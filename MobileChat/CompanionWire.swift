@@ -30,6 +30,28 @@ nonisolated enum MobileChatFailure: String, Codable, Sendable {
 nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let repositories: [MobileChatRepository]
     let jobs: [MobileChatJob]
+    let openWorkspaces: MobileChatOpenWorkspaces?
+
+    init(repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil) {
+        self.repositories = repositories
+        self.jobs = jobs
+        self.openWorkspaces = openWorkspaces
+    }
+}
+
+nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {
+    let items: [MobileChatWorkspace]
+    let hasMore: Bool
+}
+
+nonisolated struct MobileChatWorkspace: Codable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let activity: Activity?
+
+    enum Activity: String, Codable, Sendable {
+        case working, blocked, idle
+    }
 }
 
 nonisolated struct MobileChatRepository: Codable, Identifiable, Sendable {

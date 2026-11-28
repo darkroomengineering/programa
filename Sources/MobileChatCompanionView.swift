@@ -70,6 +70,7 @@ final class MobileChatCompanionModel {
         var repositoryIDs: [String: UUID] = [:]
         var executable: URL?
         var enabled = false
+        var shareOpenWorkspaces: Bool?
     }
 
     private static let defaultsKey = "mobileChatCompanion.configuration"
@@ -86,6 +87,18 @@ final class MobileChatCompanionModel {
 
     var checkout: URL? { configuration.repository?.checkout }
     var isOptedIn: Bool { configuration.enabled }
+    var hasPairedPhone: Bool {
+        guard case .running(let connection) = service, case .paired = connection.enrollment else { return false }
+        return true
+    }
+    var shareOpenWorkspaces: Bool {
+        get { configuration.shareOpenWorkspaces ?? false }
+        set {
+            guard hasPairedPhone else { return }
+            configuration.shareOpenWorkspaces = newValue
+            save()
+        }
+    }
     var executable: URL {
         configuration.executable ?? Self.defaultExecutable
     }
@@ -176,14 +189,17 @@ final class MobileChatCompanionModel {
                 jobs = try await Self.openJobs(repository: repository, program: program)
                 jobsByRepository[repository.id] = jobs
             }
-            let host = try await MobileChatHost.start(jobs: jobs) { [weak self] name in
+            let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
+                self?.openWorkspaces()
+            }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)
                 }
             }
+            let name = await host.pairedDeviceName()
+            if name == nil { configuration.shareOpenWorkspaces = nil }
             configuration.enabled = true
             save()
-            let name = await host.pairedDeviceName()
             service = .running(Connection(id: id, host: host, enrollment: name.map(Enrollment.paired) ?? .unpaired))
         } catch {
             service = .stopped
@@ -200,6 +216,8 @@ final class MobileChatCompanionModel {
         }
 
         service = .stopping
+        configuration.shareOpenWorkspaces = nil
+        save()
         do {
             if let connection {
                 await connection.host.cancelInvitation()
@@ -275,6 +293,8 @@ final class MobileChatCompanionModel {
         guard case .running(var connection) = service, case .paired(let name) = connection.enrollment else { return }
         connection.enrollment = .revoking(name)
         service = .running(connection)
+        configuration.shareOpenWorkspaces = nil
+        save()
         issue = nil
         do {
             try await connection.host.revoke()
@@ -285,6 +305,32 @@ final class MobileChatCompanionModel {
             service = .running(current)
             issue = .revoke
         }
+    }
+
+    private func openWorkspaces() -> MobileChatOpenWorkspaces? {
+        guard hasPairedPhone, shareOpenWorkspaces, let delegate = AppDelegate.shared else { return nil }
+        let limit = 64
+        let windows = delegate.listMainWindowSummaries().sorted {
+            if $0.isKeyWindow != $1.isKeyWindow { return $0.isKeyWindow }
+            if $0.isVisible != $1.isVisible { return $0.isVisible }
+            return $0.windowId.uuidString < $1.windowId.uuidString
+        }
+        let workspaces = windows
+            .compactMap { delegate.tabManagerFor(windowId: $0.windowId) }
+            .flatMap(\.tabs)
+            .lazy.filter { !$0.isWorktreeFolder }
+            .prefix(limit + 1)
+        let items = workspaces.prefix(limit).map { workspace in
+            let activity = AgentSupervisionMetadata.currentActivityState(
+                for: workspace, records: AgentSupervisionMetadata.relatedRecords(for: workspace)
+            ).flatMap(MobileChatWorkspace.Activity.init(rawValue:))
+            return MobileChatWorkspace(
+                id: workspace.id,
+                title: String(decoding: workspace.title.utf8.prefix(256), as: UTF8.self),
+                activity: activity
+            )
+        }
+        return MobileChatOpenWorkspaces(items: Array(items), hasMore: workspaces.count > limit)
     }
 
     func copyPairingCode() {
@@ -409,6 +455,15 @@ struct MobileChatCompanionView: View {
             }
             Section {
                 serviceControls
+                if model.hasPairedPhone {
+                    Toggle(
+                        String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"),
+                        isOn: Binding(get: { model.shareOpenWorkspaces }, set: { model.shareOpenWorkspaces = $0 })
+                    )
+                    Text(String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Your paired iPhone can see the names and agent status of workspaces across all Mac windows."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let issue = model.issue {
                     Label(issue.message, systemImage: "exclamationmark.circle")
                         .foregroundStyle(.secondary)

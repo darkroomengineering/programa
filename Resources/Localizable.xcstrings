@@ -106,6 +106,18 @@
         "ja": { "stringUnit": { "state": "translated", "value": "Claude Code" } }
       }
     },
+    "mobileChat.shareWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Share Open Workspaces" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているワークスペースを共有" } }
+      }
+    },
+    "mobileChat.shareWorkspaces.detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Your paired iPhone can see the names and agent status of workspaces across all Mac windows." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリングしたiPhoneで、Macのすべてのウインドウにあるワークスペースの名前とエージェントの状態を確認できます。" } }
+      }
+    },
     "mobileChat.section.connection": {
       "extractionState": "manual",
       "localizations": {

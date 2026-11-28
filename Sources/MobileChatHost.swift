@@ -12,6 +12,7 @@ actor MobileChatHost {
     private let jobs: MobileChatJobs
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @Sendable (String?) -> Void
+    private let openWorkspaces: @MainActor @Sendable () -> MobileChatOpenWorkspaces?
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
@@ -22,6 +23,7 @@ actor MobileChatHost {
 
     static func start(
         jobs: MobileChatJobs,
+        openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) async throws -> MobileChatHost {
         let storage = MobileChatIdentityStore()
@@ -39,7 +41,7 @@ actor MobileChatHost {
         ))
         let host = MobileChatHost(
             endpoint: endpoint, jobs: jobs, storage: storage,
-            identity: identity, onDeviceChange: onDeviceChange
+            identity: identity, openWorkspaces: openWorkspaces, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
         return host
@@ -50,12 +52,14 @@ actor MobileChatHost {
         jobs: MobileChatJobs,
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
+        openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) {
         self.endpoint = endpoint
         self.jobs = jobs
         self.storage = storage
         self.identity = identity
+        self.openWorkspaces = openWorkspaces
         self.onDeviceChange = onDeviceChange
     }
 
@@ -198,7 +202,13 @@ actor MobileChatHost {
             return .paired
         }
         guard identity.peer?.id == peerID else { return .failure(.unauthorized) }
-        return await jobs.handle(request, peerID: peerID)
+        let response = await jobs.handle(request, peerID: peerID)
+        guard case let .snapshot(snapshot) = response else { return response }
+        let workspaces = await openWorkspaces()
+        guard accepting, identity.peer?.id == peerID else { return .failure(.unauthorized) }
+        return .snapshot(MobileChatSnapshot(
+            repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces
+        ))
     }
 
     private func validName(_ value: String) -> String? {
