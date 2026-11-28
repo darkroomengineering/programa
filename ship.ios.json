@@ -1,0 +1,11 @@
+{
+  "name": "Programa iPhone Companion",
+  "version": { "file": "ios/project.yml", "yaml": "targets.Programa.settings.base.MARKETING_VERSION" },
+  "notesPaths": ["ios", "MobileChat", "Sources/MobileChatCompanionView.swift", "Sources/MobileChatHost.swift", "Sources/MobileChatJobs.swift"],
+  "ios": {
+    "kind": "xcodegen",
+    "dir": "ios",
+    "scheme": "Programa",
+    "bundleId": "com.darkroom.programa.iphone"
+  }
+}
