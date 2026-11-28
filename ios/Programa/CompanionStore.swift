@@ -22,11 +22,15 @@ import Observation
     private(set) var repositories: [MobileChatRepository] = []
     private(set) var jobs: [MobileChatJob] = []
     private(set) var openWorkspaces: MobileChatOpenWorkspaces?
+    private(set) var supportsWorkspaceTasks = false
+    private(set) var supportsClosingWorkspaces = false
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
     private var pairingGeneration = UUID()
     private var jobsGeneration = 0
     private var snapshotGeneration = 0
+
+    var canStartTask: Bool { supportsWorkspaceTasks || !repositories.isEmpty }
 
     func launch() async {
         guard case .loading = connection else { return }
@@ -64,6 +68,8 @@ import Observation
         do {
             try await client.forget()
             repositories = []
+            supportsWorkspaceTasks = false
+            supportsClosingWorkspaces = false
             jobs = []
             acknowledged = [:]
             connection = .unpaired(nil)
@@ -81,8 +87,14 @@ import Observation
     func refreshInbox() async {
         await launch()
         await refresh()
-        while !Task.isCancelled, jobs.contains(where: { $0.state.isActive }) {
-            let delay: Duration = if case .offline = connection { .seconds(8) } else { .seconds(2) }
+        while !Task.isCancelled {
+            let hasActiveJobs = jobs.contains { $0.state.isActive }
+            guard hasActiveJobs || openWorkspaces != nil else { return }
+            let delay: Duration = if case .offline = connection {
+                .seconds(8)
+            } else {
+                hasActiveJobs ? .seconds(2) : .seconds(10)
+            }
             do { try await Task.sleep(for: delay) } catch { return }
             await refresh()
         }
@@ -97,6 +109,8 @@ import Observation
             guard generation == snapshotGeneration else { return }
             guard case let .snapshot(snapshot) = response else { throw CompanionIssue.unexpectedReply }
             repositories = snapshot.repositories
+            supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
+            supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
             openWorkspaces = snapshot.openWorkspaces
             if revision == jobsGeneration {
                 jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
@@ -130,6 +144,19 @@ import Observation
             acknowledged[jobID] = nil
         }
         return page
+    }
+
+    func closeWorkspace(for jobID: UUID, referenceID: UUID) async throws {
+        guard case .workspaceClosed = try await request(.closeWorkspace(jobID: jobID, referenceID: referenceID)) else {
+            throw CompanionIssue.unexpectedReply
+        }
+        if let openWorkspaces {
+            self.openWorkspaces = MobileChatOpenWorkspaces(
+                items: openWorkspaces.items.filter { $0.referenceID != referenceID },
+                hasMore: openWorkspaces.hasMore
+            )
+        }
+        await refresh()
     }
 
     func acknowledgedMessage(for jobID: UUID) -> MobileChatMessage? {

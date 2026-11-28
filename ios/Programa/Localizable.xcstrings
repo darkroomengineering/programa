@@ -13,10 +13,28 @@
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで開いているワークスペースはありません。" } }
       }
     },
-    "workspaces.enable" : {
+    "workspaces.close" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "On your Mac, open File → iPhone Companion and turn on Share Open Workspaces." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで「ファイル」→「iPhoneコンパニオン」を開き、「開いているワークスペースを共有」をオンにしてください。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じる" } }
+      }
+    },
+    "workspaces.close.confirm" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace on Your Mac?" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macでワークスペースを閉じますか？" } }
+      }
+    },
+    "workspaces.close.failed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t Close Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じられませんでした" } }
+      }
+    },
+    "workspaces.closing" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Closing Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じています" } }
       }
     },
     "workspaces.truncated" : {
@@ -37,10 +55,10 @@
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "待機中" } }
       }
     },
-    "workspaces.done" : {
+    "common.ok" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
       }
     },
     "common.cancel" : {
@@ -141,20 +159,26 @@
     },
     "inbox.empty.description" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start a task to work on a repository from your Mac." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始すると、Mac上のリポジトリで作業できます。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start a task to work with Programa on your Mac." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始して、MacのProgramaで作業できます。" } }
       }
     },
-    "inbox.empty.repositories" : {
+    "inbox.empty.setup" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a repository in Programa on your Mac to start a task." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始するには、MacのProgramaでリポジトリを追加してください。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Set up iPhone access in Programa on your Mac to start a task." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始するには、MacのProgramaでiPhoneからのアクセスを設定してください。" } }
       }
     },
     "inbox.empty.title" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No Tasks Yet" } },
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクはまだありません" } }
+      }
+    },
+    "inbox.tasks" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tasks" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク" } }
       }
     },
     "job.failed" : {
@@ -185,6 +209,12 @@
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Working" } },
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "作業中" } }
+      }
+    },
+    "job.sharedWorkspace" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "共有ワークスペース" } }
       }
     },
     "pair.cameraUnavailable" : {
