@@ -19,6 +19,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darkroom.programa.iphone
+        # Iroh links statically and has no resources. Xcode's embedded stub has mismatched minimum iOS metadata.
+        PACKAGE_SKIP_AUTO_EMBEDDING_STATIC_BINARY_FRAMEWORKS: YES
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
