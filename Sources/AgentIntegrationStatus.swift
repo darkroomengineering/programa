@@ -142,13 +142,13 @@ struct SidebarAgentSetupHint: View {
         if !isDismissed && !claudeWrapperHooksEnabled && store.state.showsSetupHint {
             HStack(spacing: 4) {
                 Menu {
-                    Button(String(localized: "menu.file.installClaudeIntegration", defaultValue: "Install Claude Code Integration…")) {
+                    Button(String(localized: "integration.installClaude", defaultValue: "Install Claude Code Integration…")) {
                         AppDelegate.shared?.openClaudeIntegrationInstaller(debugSource: "sidebar.agentSetupHint")
                     }
-                    Button(String(localized: "menu.file.installCodexIntegration", defaultValue: "Install Codex Integration…")) {
+                    Button(String(localized: "integration.installCodex", defaultValue: "Install Codex Integration…")) {
                         AppDelegate.shared?.openCodexIntegrationInstaller(debugSource: "sidebar.agentSetupHint")
                     }
-                    Button(String(localized: "menu.file.installOpenCodeIntegration", defaultValue: "Install OpenCode Integration…")) {
+                    Button(String(localized: "integration.installOpenCode", defaultValue: "Install OpenCode Integration…")) {
                         AppDelegate.shared?.openOpenCodeIntegrationInstaller(debugSource: "sidebar.agentSetupHint")
                     }
                 } label: {

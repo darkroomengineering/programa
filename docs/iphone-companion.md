@@ -1,8 +1,8 @@
 # iPhone companion
 
-Programa for iPhone sends coding tasks to Programa on an awake Mac. The Mac creates a Git
-worktree for each conversation, runs Claude Code there, and saves the conversation. A reply
-continues the Claude session for that worktree. The iPhone can reconnect over cellular through
+Programa for iPhone sends coding tasks to Programa on an awake Mac. The Mac creates isolated
+Git worktrees for the approved repositories, runs Claude Code there, and saves the conversation.
+A reply continues the Claude session in the same worktrees. The iPhone can reconnect over cellular through
 an Iroh relay. The connection is encrypted between the iPhone and Mac.
 
 ## Build the pilot
@@ -17,19 +17,20 @@ an Iroh relay. The connection is encrypted between the iPhone and Mac.
 
 ## Pair and send a task
 
-1. On the Mac, open **File → iPhone Companion**. Select the Git checkout and Claude Code
-   executable, then enable the companion and generate a pairing code.
+1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
+   **Use Open Workspaces** to grant access to your open Git workspaces, or choose one repository.
+   Confirm the Claude Code executable, then turn on iPhone access and generate a pairing code.
 2. On the iPhone, open Programa and scan the Mac's QR code or paste the pairing link. The code
-   expires after five minutes and enrolls one phone. Use the Mac pairing window to revoke access.
-3. Start a task with **New Chat**. Start a second conversation for independent work. Replies in
-   an existing conversation use that conversation's worktree and Claude session.
+   expires after five minutes and enrolls one phone. Use the Mac's Integrations tab to revoke access.
+3. Start a task with **New Task**. Start a second conversation for independent work. Replies in
+   an existing conversation use that conversation's worktrees and Claude session.
 4. After a reply appears, use the conversation's workspace link to find the worktree on the
    Mac. In that workspace, choose **Open Review Panel** from the command palette for the diff.
 
 To see workspaces you already have open on the Mac, turn on **Share Open Workspaces** in
-**File → iPhone Companion**. Tap **Open Workspaces** in the iPhone app's toolbar and pull
-down to refresh immediately. The list updates while it is visible and includes workspace
-names and agent status across Mac windows.
+**Settings → Integrations**. The iPhone inbox shows workspace names and agent status across
+Mac windows. Pull down to refresh immediately. Swipe left on an idle companion-created workspace
+to close it on the Mac and keep its conversation and worktrees.
 
 The Mac continues running a task when the iPhone app closes. Reopen the conversation to fetch
 its latest messages. If Programa quits mid-turn, the worktree stays on disk and the conversation

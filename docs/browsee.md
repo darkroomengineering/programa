@@ -14,7 +14,8 @@ programa browsee install-mcp     # registers `browsee` with Claude Code and Code
 programa browsee uninstall-mcp
 ```
 
-`File > Install browsee MCP…` runs the same installer in a new workspace. The installer
+In **Settings → Integrations**, choose **Install…** next to **browsee MCP** to run the
+installer in a new workspace. The installer
 lists the `claude mcp add` and `codex mcp add` commands it will run and asks first; `--yes`
 skips the question. A `browsee` entry that runs anything else, such as `browsee-mcp` directly
 or a Programa that has since moved, is replaced: the preview shows the old and the new

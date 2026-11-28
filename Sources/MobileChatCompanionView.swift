@@ -564,7 +564,7 @@ final class MobileChatCompanionModel {
     }
 }
 
-struct MobileChatCompanionView: View {
+struct MobileChatCompanionSettings: View {
     private enum Confirmation: Identifiable {
         case revoke
         case disable
@@ -576,83 +576,85 @@ struct MobileChatCompanionView: View {
     @State private var confirmation: Confirmation?
 
     var body: some View {
-        Form {
-            Section(String(localized: "mobileChat.section.taskAccess", defaultValue: "Task Access")) {
-                if model.isFindingOpenWorkspaces {
-                    ProgressView(String(localized: "mobileChat.findingOpenWorkspaces", defaultValue: "Finding open Git workspaces…"))
-                } else {
-                    Button(String(localized: "mobileChat.useOpenWorkspaces", defaultValue: "Use Open Workspaces")) {
-                        Task { await model.useOpenWorkspaces() }
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsSectionHeader(title: String(localized: "settings.integrations.iphone", defaultValue: "iPhone Companion"))
+            SettingsCard {
+                SettingsCardRow(
+                    String(localized: "mobileChat.section.taskAccess", defaultValue: "Task Access"),
+                    subtitle: String(localized: "mobileChat.useOpenWorkspaces.detail", defaultValue: "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now.")
+                ) {
+                    if model.isFindingOpenWorkspaces {
+                        ProgressView(String(localized: "mobileChat.findingOpenWorkspaces", defaultValue: "Finding open Git workspaces…"))
+                    } else {
+                        Button(String(localized: "mobileChat.useOpenWorkspaces", defaultValue: "Use Open Workspaces")) {
+                            Task { await model.useOpenWorkspaces() }
+                        }
+                        .disabled(!model.canChangeTaskAccess)
                     }
-                    .disabled(!model.canChangeTaskAccess)
                 }
-                Text(String(localized: "mobileChat.useOpenWorkspaces.detail", defaultValue: "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Text(String(localized: "mobileChat.primaryRepository", defaultValue: "Primary Repository"))
-                    Spacer(minLength: 12)
-                    pathLabel(model.checkout)
-                    Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
-                        Task { await model.chooseRepository() }
+                SettingsCardDivider()
+                SettingsCardRow(String(localized: "mobileChat.primaryRepository", defaultValue: "Primary Repository"), controlWidth: 280) {
+                    HStack {
+                        pathLabel(model.checkout)
+                        Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
+                            Task { await model.chooseRepository() }
+                        }
+                        .accessibilityLabel(String(localized: "mobileChat.chooseRepository", defaultValue: "Choose Repository"))
+                        .disabled(!model.canChooseRepository)
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(Text(String(localized: "mobileChat.chooseRepository", defaultValue: "Choose Repository")))
-                    .disabled(!model.canChooseRepository)
                 }
-                .accessibilityElement(children: .contain)
                 if !model.additionalCheckouts.isEmpty {
-                    LabeledContent(String(localized: "mobileChat.additionalRepositories", defaultValue: "Additional Repositories")) {
+                    SettingsCardDivider()
+                    SettingsCardRow(String(localized: "mobileChat.additionalRepositories", defaultValue: "Additional Repositories"), controlWidth: 280) {
                         VStack(alignment: .trailing, spacing: 4) {
                             ForEach(model.additionalCheckouts, id: \.self) { checkout in
                                 pathLabel(checkout)
                             }
+                            Button(String(localized: "mobileChat.removeAdditionalRepositories", defaultValue: "Remove Additional Repositories")) {
+                                Task { await model.removeAdditionalRepositories() }
+                            }
+                            .disabled(!model.canChangeTaskAccess)
                         }
                     }
                 }
-                if !model.additionalCheckouts.isEmpty {
-                    Button(String(localized: "mobileChat.removeAdditionalRepositories", defaultValue: "Remove Additional Repositories")) {
-                        Task { await model.removeAdditionalRepositories() }
+                SettingsCardDivider()
+                SettingsCardRow(String(localized: "mobileChat.executable", defaultValue: "Claude Code"), controlWidth: 280) {
+                    HStack {
+                        pathLabel(model.executable)
+                        Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
+                            Task { await model.chooseExecutable() }
+                        }
+                        .accessibilityLabel(String(localized: "mobileChat.chooseExecutable", defaultValue: "Choose Claude Code"))
+                        .disabled(!model.canChooseExecutable)
                     }
-                    .disabled(!model.canChangeTaskAccess)
                 }
-                HStack {
-                    Text(String(localized: "mobileChat.executable", defaultValue: "Claude Code"))
-                    Spacer(minLength: 12)
-                    pathLabel(model.executable)
-                    Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
-                        Task { await model.chooseExecutable() }
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(Text(String(localized: "mobileChat.chooseExecutable", defaultValue: "Choose Claude Code")))
-                    .disabled(!model.canChooseExecutable)
-                }
-                .accessibilityElement(children: .contain)
             }
-            Section {
-                Group { serviceControls }
+            SettingsSectionHeader(title: String(localized: "mobileChat.section.connection", defaultValue: "iPhone Connection"))
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 8) { serviceControls }
+                    .padding(.horizontal, SettingsCardMetrics.textInset)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(model.isApplyingTaskAccess)
                 if model.hasPairedPhone {
-                    Toggle(
+                    SettingsCardDivider()
+                    SettingsCardRow(
                         String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"),
-                        isOn: Binding(get: { model.shareOpenWorkspaces }, set: { model.shareOpenWorkspaces = $0 })
-                    )
-                    Text(String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Your paired iPhone can see the names and agent status of workspaces across all Mac windows."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        subtitle: String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Your paired iPhone can see the names and agent status of workspaces across all Mac windows.")
+                    ) {
+                        Toggle(isOn: Binding(get: { model.shareOpenWorkspaces }, set: { model.shareOpenWorkspaces = $0 })) {
+                            Text(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                    }
                 }
                 if let issue = model.issue {
-                    Label(issue.message, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.secondary)
+                    SettingsCardNote(issue.message)
                 }
-            } header: {
-                Text(String(localized: "mobileChat.section.connection", defaultValue: "iPhone Connection"))
-            } footer: {
-                Text(String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to run jobs from your iPhone."))
             }
+            SettingsSectionFooter(String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to run jobs from your iPhone."))
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 440, minHeight: 320)
         .alert(item: $confirmation) { action in
             switch action {
             case .revoke:

@@ -29,18 +29,25 @@
         "ja": { "stringUnit": { "state": "translated", "value": "Claude Codeを選択" } }
       }
     },
-    "menu.file.mobileChatCompanion": {
+    "settings.integrations.install": {
       "extractionState": "manual",
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "iPhone Companion…" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "iPhoneコンパニオン…" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Install…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "インストール…" } }
       }
     },
-    "window.mobileChatCompanion.title": {
+    "settings.integrations.iphone": {
       "extractionState": "manual",
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "iPhone Companion" } },
         "ja": { "stringUnit": { "state": "translated", "value": "iPhoneコンパニオン" } }
+      }
+    },
+    "settings.integrations.installers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Install Integrations" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "連携をインストール" } }
       }
     },
     "mobileChat.error.repository": {
@@ -10201,7 +10208,7 @@
         }
       }
     },
-    "menu.file.installClaudeIntegration": {
+    "integration.installClaude": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -10218,7 +10225,7 @@
         }
       }
     },
-    "menu.file.installCodexIntegration": {
+    "integration.installCodex": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -10235,7 +10242,7 @@
         }
       }
     },
-    "menu.file.installOpenCodeIntegration": {
+    "integration.installOpenCode": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -12564,7 +12571,7 @@
         }
       }
     },
-    "menu.file.installBrowseeMCP": {
+    "integration.installBrowseeMCP": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -13497,6 +13504,13 @@
             "value": "一般"
           }
         }
+      }
+    },
+    "settings.tab.integrations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Integrations" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "連携" } }
       }
     },
     "settings.tab.shortcuts": {

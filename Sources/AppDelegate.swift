@@ -3228,9 +3228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         openWorkspaceRunning("claude\n", inFocusedDirectory: true, event: event, debugSource: debugSource)
     }
 
-    /// The integration installers target the user's global agent settings, not a project,
-    /// so they open without a working-directory override. Reached from the File menu (#138)
-    /// and the sidebar's agent setup hint (`SidebarAgentSetupHint`).
+    /// The integration installers target the user's global agent settings, so they open
+    /// without a working-directory override.
     @discardableResult
     func openClaudeIntegrationInstaller(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
         AgentIntegrationStatusStore.shared.noteInstallerOpened()
