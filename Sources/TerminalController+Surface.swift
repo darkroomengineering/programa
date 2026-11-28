@@ -277,7 +277,19 @@ extension TerminalController {
         }
     }
     nonisolated func v2SurfaceCreate(params: [String: Any]) -> V2CallResult {
-        v2MainSync {
+        let initialInput = v2RawString(params, "initial_command")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let workingDirectory = v2String(params, "cwd")
+        if params["initial_command"] != nil, initialInput?.isEmpty != false {
+            return v2InvalidParam("initial_command")
+        }
+        if params["cwd"] != nil {
+            var isDirectory: ObjCBool = false
+            guard let workingDirectory, workingDirectory.hasPrefix("/"),
+                  FileManager.default.fileExists(atPath: workingDirectory, isDirectory: &isDirectory), isDirectory.boolValue else {
+                return v2InvalidParam("cwd")
+            }
+        }
+        return v2MainSync {
             guard let tabManager = v2ResolveTabManager(params: params) else {
                 return .err(code: "unavailable", message: "TabManager not available", data: nil)
             }
@@ -305,7 +317,12 @@ extension TerminalController {
             }
 
             let newPanelId: UUID?
-            let terminalPanel = ws.newTerminalSurface(inPane: paneId, focus: v2FocusAllowed())
+            let terminalPanel = ws.newTerminalSurface(
+                inPane: paneId,
+                focus: v2FocusAllowed(),
+                workingDirectory: workingDirectory,
+                initialInput: initialInput.map { $0 + "\n" }
+            )
             // A terminal created without focus is never attached to a visible view, so start
             // its shell explicitly or it would sit idle until the user selects it.
             terminalPanel?.surface.requestBackgroundSurfaceStartIfNeeded()

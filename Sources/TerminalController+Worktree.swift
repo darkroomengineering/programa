@@ -122,6 +122,7 @@ extension TerminalController {
         return .ok([
             "worktree": ["path": entry.path, "branch": v2OrNull(entry.branch), "repo": repoRoot],
             "workspace_id": ws.id.uuidString,
+            "workspace_reference_id": ws.referenceID.uuidString,
             "workspace_ref": v2Ref(kind: .workspace, uuid: ws.id),
             "window_id": windowId.uuidString,
             "window_ref": v2Ref(kind: .window, uuid: windowId)
@@ -158,6 +159,7 @@ extension TerminalController {
                 return .ok([
                     "worktree": ["path": entry.path, "branch": self.v2OrNull(entry.branch), "repo": repoRoot],
                     "workspace_id": existingWorkspace.id.uuidString,
+                    "workspace_reference_id": existingWorkspace.referenceID.uuidString,
                     "workspace_ref": self.v2Ref(kind: .workspace, uuid: existingWorkspace.id),
                     "window_id": self.v2OrNull(windowId.uuidString),
                     "window_ref": self.v2Ref(kind: .window, uuid: windowId)

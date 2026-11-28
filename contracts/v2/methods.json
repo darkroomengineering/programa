@@ -3163,6 +3163,12 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "initial_command": {
+            "type": "string"
+          },
           "pane_id": {
             "format": "pane:N",
             "type": "string"

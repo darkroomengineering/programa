@@ -203,6 +203,9 @@ when `cwd` is not an existing directory.
 
 `workspace.create` runs `initial_command` as input in the user's login shell, with the shell's
 startup configuration and PATH. The pane stays open after the command exits.
+`surface.create` accepts the same `initial_command` and an optional absolute `cwd`. The
+directory must exist. The command is shell input, so pass untrusted text through a separate
+data channel.
 
 ### Units
 
@@ -984,7 +987,8 @@ focus by default — `worktree.create` and `worktree.open` accept an opt-in `foc
 | `layout` | string | no | Name of a saved layout (`layout.save`) to apply into the new workspace, baseCwd = the worktree root. |
 | `focus` | bool | no | Default `false`. |
 
-Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref", "window_id", "window_ref"}`.
+Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_reference_id", "workspace_ref", "window_id", "window_ref"}`.
+Use `workspace_reference_id` for a `programa://workspace/<id>` link that survives session restore.
 
 Errors: `not_a_git_repo`, `branch_checked_out` (pre-detected via `git worktree list --porcelain`,
 not git's error text), `worktree_path_exists`, `layout_not_found`, `git_command_failed`.
