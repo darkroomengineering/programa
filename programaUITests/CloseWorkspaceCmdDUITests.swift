@@ -27,12 +27,12 @@ final class CloseWorkspaceCmdDUITests: XCTestCase {
         )
     }
 
-    func testCmdWClosingLastTabClosesWorkspaceWindowWhenWarningDisabled() {
+    func testCmdWClosingLastTabConfirmsAndClosesWorkspaceWindow() {
         let app = XCUIApplication()
         let keyequivPath = "/tmp/programa-ui-test-keyequiv-\(UUID().uuidString).json"
         try? FileManager.default.removeItem(atPath: keyequivPath)
         app.launchEnvironment["PROGRAMA_UI_TEST_KEYEQUIV_PATH"] = keyequivPath
-        app.launchArguments += ["-confirmCloseLastPane", "NO"]
+        app.launchEnvironment["PROGRAMA_UI_TEST_FORCE_CONFIRM_CLOSE_WORKSPACE"] = "1"
         app.launch()
         app.activate()
 
@@ -45,6 +45,8 @@ final class CloseWorkspaceCmdDUITests: XCTestCase {
             waitForKeyequivInt("closePanelInvocations", toBeAtLeast: baseline + 1, atPath: keyequivPath, timeout: 5.0),
             "Expected Cmd+W to route through the close-current-tab action"
         )
+        XCTAssertTrue(waitForCloseWorkspaceAlert(app: app, timeout: 5.0))
+        app.typeKey("d", modifierFlags: [.command])
 
         XCTAssertTrue(
             workspaceWindow.waitForNonExistence(timeout: 6.0),
