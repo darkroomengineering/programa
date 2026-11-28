@@ -420,7 +420,7 @@ actor MobileChatJobs {
         }.compactMap { delegate.tabManagerFor(windowId: $0.windowId) }
         for manager in managers {
             if let workspace = manager.tabs.first(where: {
-                $0.referenceID == reference && matches($0, worktree: tree.url, branch: tree.branch)
+                $0.referenceID == reference && $0.worktreeBranch == tree.branch
             }) {
                 return workspace.referenceID
             }
@@ -440,7 +440,8 @@ actor MobileChatJobs {
         for summary in delegate.listMainWindowSummaries() {
             guard let manager = delegate.tabManagerFor(windowId: summary.windowId),
                   let workspace = manager.tabs.first(where: { $0.referenceID == reference }) else { continue }
-            guard matches(workspace, worktree: worktree, branch: branch), manager.tabs.count > 1,
+            guard workspace.worktreeBranch == branch, isInsideWorktree(workspace.currentDirectory, worktree),
+                  manager.tabs.count > 1,
                   manager.canCloseWorkspace(workspace), !workspace.needsConfirmClose() else {
                 return .failure(.unavailable)
             }
@@ -450,9 +451,9 @@ actor MobileChatJobs {
         return .workspaceClosed
     }
 
-    @MainActor
-    private static func matches(_ workspace: Workspace, worktree: URL, branch: String) -> Bool {
-        workspace.worktreeBranch == branch && URL(fileURLWithPath: workspace.currentDirectory).standardizedFileURL.path == worktree.path
+    private static func isInsideWorktree(_ directory: String, _ worktree: URL) -> Bool {
+        let path = URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return path.starts(with: worktree.pathComponents)
     }
 
     private static func blocking<Value: Sendable>(_ action: @escaping @Sendable () throws -> Value) async throws -> Value {
