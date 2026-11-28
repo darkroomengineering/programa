@@ -6,13 +6,14 @@ import Observation
         case loading
         case unpaired(CompanionIssue?)
         case pairing
+        case forgetting
         case online(PairedMac)
         case offline(PairedMac, CompanionIssue)
 
         var mac: PairedMac? {
             switch self {
             case let .online(mac), let .offline(mac, _): mac
-            case .loading, .unpaired, .pairing: nil
+            case .loading, .unpaired, .pairing, .forgetting: nil
             }
         }
     }
@@ -20,10 +21,12 @@ import Observation
     private(set) var connection: Connection = .loading
     private(set) var repositories: [MobileChatRepository] = []
     private(set) var jobs: [MobileChatJob] = []
+    private(set) var openWorkspaces: MobileChatOpenWorkspaces?
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
     private var pairingGeneration = UUID()
     private var jobsGeneration = 0
+    private var snapshotGeneration = 0
 
     func launch() async {
         guard case .loading = connection else { return }
@@ -56,6 +59,8 @@ import Observation
     func forgetMac() async {
         guard let mac = connection.mac else { return }
         pairingGeneration = UUID()
+        connection = .forgetting
+        openWorkspaces = nil
         do {
             try await client.forget()
             repositories = []
@@ -68,6 +73,8 @@ import Observation
     }
 
     func suspend() async {
+        snapshotGeneration += 1
+        openWorkspaces = nil
         await client.disconnect()
     }
 
@@ -82,18 +89,23 @@ import Observation
     }
 
     func refresh() async {
+        snapshotGeneration += 1
+        let generation = snapshotGeneration
         let revision = jobsGeneration
         do {
             let response = try await request(.list)
+            guard generation == snapshotGeneration else { return }
             guard case let .snapshot(snapshot) = response else { throw CompanionIssue.unexpectedReply }
             repositories = snapshot.repositories
+            openWorkspaces = snapshot.openWorkspaces
             if revision == jobsGeneration {
                 jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
             }
         } catch {
-            if case CompanionIssue.unexpectedReply = error, let mac = connection.mac {
-                connection = .offline(mac, .unexpectedReply)
-            }
+            guard generation == snapshotGeneration, !(error is CancellationError),
+                  let mac = connection.mac else { return }
+            openWorkspaces = nil
+            connection = .offline(mac, CompanionIssue(error))
         }
     }
 
@@ -142,6 +154,8 @@ import Observation
             let issue = CompanionIssue(error)
             switch issue {
             case .refused(.unauthorized), .unreachable, .unexpectedReply:
+                snapshotGeneration += 1
+                openWorkspaces = nil
                 connection = .offline(mac, issue)
             case .refused, .malformedCode, .pairingRefused, .credential:
                 break

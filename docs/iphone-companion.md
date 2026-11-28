@@ -26,6 +26,11 @@ an Iroh relay. The connection is encrypted between the iPhone and Mac.
 4. After a reply appears, use the conversation's workspace link to find the worktree on the
    Mac. In that workspace, choose **Open Review Panel** from the command palette for the diff.
 
+To see workspaces you already have open on the Mac, turn on **Share Open Workspaces** in
+**File → iPhone Companion**. Tap **Open Workspaces** in the iPhone app's toolbar and pull
+down to refresh immediately. The list updates while it is visible and includes workspace
+names and agent status across Mac windows.
+
 The Mac continues running a task when the iPhone app closes. Reopen the conversation to fetch
 its latest messages. If Programa quits mid-turn, the worktree stays on disk and the conversation
 shows it was interrupted. Start a new conversation to run more work after inspecting the

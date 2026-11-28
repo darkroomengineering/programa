@@ -1,6 +1,48 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "workspaces.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Workspaces" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "開いているワークスペース" } }
+      }
+    },
+    "workspaces.empty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "There are no open workspaces on your Mac." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで開いているワークスペースはありません。" } }
+      }
+    },
+    "workspaces.enable" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "On your Mac, open File → iPhone Companion and turn on Share Open Workspaces." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで「ファイル」→「iPhoneコンパニオン」を開き、「開いているワークスペースを共有」をオンにしてください。" } }
+      }
+    },
+    "workspaces.truncated" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Showing the first 64 open workspaces." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "開いているワークスペースのうち、先頭の64件を表示しています。" } }
+      }
+    },
+    "workspaces.needsInput" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Needs Input" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力待ち" } }
+      }
+    },
+    "workspaces.idle" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Idle" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "待機中" } }
+      }
+    },
+    "workspaces.done" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } }
+      }
+    },
     "common.cancel" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } },
