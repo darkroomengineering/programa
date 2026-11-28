@@ -296,6 +296,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case appearance
     case automation
+    case integrations
     case shortcuts
 
     var id: String { rawValue }
@@ -305,6 +306,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: String(localized: "settings.tab.general", defaultValue: "General")
         case .appearance: String(localized: "settings.tab.appearance", defaultValue: "Appearance")
         case .automation: String(localized: "settings.tab.automation", defaultValue: "Automation")
+        case .integrations: String(localized: "settings.tab.integrations", defaultValue: "Integrations")
         case .shortcuts: String(localized: "settings.tab.shortcuts", defaultValue: "Shortcuts")
         }
     }
@@ -314,6 +316,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "paintbrush"
         case .automation: "bolt"
+        case .integrations: "puzzlepiece.extension"
         case .shortcuts: "keyboard"
         }
     }

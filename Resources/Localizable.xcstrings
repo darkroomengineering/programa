@@ -29,18 +29,25 @@
         "ja": { "stringUnit": { "state": "translated", "value": "Claude Codeを選択" } }
       }
     },
-    "menu.file.mobileChatCompanion": {
+    "settings.integrations.install": {
       "extractionState": "manual",
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "iPhone Companion…" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "iPhoneコンパニオン…" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Install…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "インストール…" } }
       }
     },
-    "window.mobileChatCompanion.title": {
+    "settings.integrations.iphone": {
       "extractionState": "manual",
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "iPhone Companion" } },
         "ja": { "stringUnit": { "state": "translated", "value": "iPhoneコンパニオン" } }
+      }
+    },
+    "settings.integrations.installers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Install Integrations" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "連携をインストール" } }
       }
     },
     "mobileChat.error.repository": {
@@ -48,6 +55,24 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Choose a Git checkout that Programa can open." } },
         "ja": { "stringUnit": { "state": "translated", "value": "Programaで開けるGitチェックアウトを選んでください。" } }
+      }
+    },
+    "mobileChat.error.noOpenRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open a Git workspace in Programa first." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "まずProgramaでGitワークスペースを開いてください。" } }
+      }
+    },
+    "mobileChat.error.tooManyRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Task access is limited to %lld repositories. Close some Git workspaces and try again." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タスクでアクセスできるリポジトリは%lld件までです。いくつかのGitワークスペースを閉じてから、もう一度お試しください。" } }
+      }
+    },
+    "mobileChat.error.scopeUpdate": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Programa couldn’t update task access. Try again." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Programaでタスクのアクセス権を更新できませんでした。もう一度お試しください。" } }
       }
     },
     "mobileChat.error.executable": {
@@ -85,18 +110,46 @@
         "ja": { "stringUnit": { "state": "translated", "value": "選択" } }
       }
     },
-    "mobileChat.section.project": {
-      "extractionState": "manual",
+    "mobileChat.section.taskAccess": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Project" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "プロジェクト" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Task Access" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タスクのアクセス権" } }
       }
     },
-    "mobileChat.repository": {
-      "extractionState": "manual",
+    "mobileChat.primaryRepository": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Repository" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "リポジトリ" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Primary Repository" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メインのリポジトリ" } }
+      }
+    },
+    "mobileChat.additionalRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Additional Repositories" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "追加のリポジトリ" } }
+      }
+    },
+    "mobileChat.findingOpenWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Finding open Git workspaces…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているGitワークスペースを検索中…" } }
+      }
+    },
+    "mobileChat.useOpenWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use Open Workspaces" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているワークスペースを使う" } }
+      }
+    },
+    "mobileChat.useOpenWorkspaces.detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "iPhoneからのタスクに、現在Programaで開いているGitリポジトリの独立した作業コピーへのアクセスを許可します。" } }
+      }
+    },
+    "mobileChat.removeAdditionalRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Remove Additional Repositories" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "追加のリポジトリへのアクセスを取り消す" } }
       }
     },
     "mobileChat.executable": {
@@ -104,6 +157,18 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Claude Code" } },
         "ja": { "stringUnit": { "state": "translated", "value": "Claude Code" } }
+      }
+    },
+    "mobileChat.shareWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Share Open Workspaces" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているワークスペースを共有" } }
+      }
+    },
+    "mobileChat.shareWorkspaces.detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Your paired iPhone can see the names and agent status of workspaces across all Mac windows." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリングしたiPhoneで、Macのすべてのウインドウにあるワークスペースの名前とエージェントの状態を確認できます。" } }
       }
     },
     "mobileChat.section.connection": {
@@ -10143,7 +10208,7 @@
         }
       }
     },
-    "menu.file.installClaudeIntegration": {
+    "integration.installClaude": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -10160,7 +10225,7 @@
         }
       }
     },
-    "menu.file.installCodexIntegration": {
+    "integration.installCodex": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -10177,7 +10242,7 @@
         }
       }
     },
-    "menu.file.installOpenCodeIntegration": {
+    "integration.installOpenCode": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -12506,7 +12571,7 @@
         }
       }
     },
-    "menu.file.installBrowseeMCP": {
+    "integration.installBrowseeMCP": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -13439,6 +13504,13 @@
             "value": "一般"
           }
         }
+      }
+    },
+    "settings.tab.integrations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Integrations" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "連携" } }
       }
     },
     "settings.tab.shortcuts": {

@@ -16,6 +16,12 @@ actor MobileChatJobs {
         let sessionID: UUID
         var worktree: URL?
         var attemptedClaude = false
+        var workspaceGrants: [Grant]?
+    }
+
+    private struct Grant: Codable, Equatable, Sendable {
+        let id: UUID
+        let checkout: URL
     }
 
     private enum JobError: Error {
@@ -23,13 +29,14 @@ actor MobileChatJobs {
     }
 
     private let directory: URL
-    private let repositories: [MobileChatRepositoryConfiguration]
+    private var repositories: [MobileChatRepositoryConfiguration]
     private var claudeExecutable: URL
     private let worktreesDirectory: String
     private var records: [UUID: Record] = [:]
     private var active: Set<UUID> = []
 
     private static let simultaneousJobs = 4
+    static let maximumWorkspaceRepositories = 8
     private static let jobLimit = 64
     private static let messageLimit = 512
     private static let pageLimit = 24
@@ -37,22 +44,13 @@ actor MobileChatJobs {
     private static let workerTimeout: TimeInterval = 10 * 60
 
     init(directory: URL, repositories: [MobileChatRepositoryConfiguration], claudeExecutable: URL) throws {
-        guard directory.isFileURL,
-              !repositories.isEmpty, repositories.count <= Self.jobLimit,
-              Set(repositories.map(\.id)).count == repositories.count,
-              repositories.allSatisfy({ $0.checkout.isFileURL && !$0.name.isEmpty && $0.name.utf8.count <= 160 }) else {
-            throw JobError.invalidConfiguration
-        }
-        self.directory = directory
-        self.repositories = repositories.map {
-            MobileChatRepositoryConfiguration(
-                id: $0.id, name: $0.name, checkout: $0.checkout.standardizedFileURL.resolvingSymlinksInPath()
-            )
-        }
+        guard directory.isFileURL else { throw JobError.invalidConfiguration }
+        self.directory = directory.standardizedFileURL.resolvingSymlinksInPath()
+        self.repositories = try Self.validatedRepositories(repositories)
         self.claudeExecutable = try Self.validatedClaudeExecutable(claudeExecutable)
         worktreesDirectory = StorageSettings.read().directory
-        try Self.prepareStorage(directory)
-        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        try Self.prepareStorage(self.directory)
+        let files = try FileManager.default.contentsOfDirectory(at: self.directory, includingPropertiesForKeys: nil)
         for file in files where file.pathExtension == "json" {
             guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
             let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
@@ -77,6 +75,36 @@ actor MobileChatJobs {
         claudeExecutable = try Self.validatedClaudeExecutable(executable)
     }
 
+    func updateRepositories(_ repositories: [MobileChatRepositoryConfiguration]) throws {
+        self.repositories = try Self.validatedRepositories(repositories)
+    }
+
+    private static func validatedRepositories(
+        _ repositories: [MobileChatRepositoryConfiguration]
+    ) throws -> [MobileChatRepositoryConfiguration] {
+        guard !repositories.isEmpty, repositories.count <= maximumWorkspaceRepositories,
+              Set(repositories.map(\.id)).count == repositories.count,
+              repositories.allSatisfy({ $0.checkout.isFileURL && !$0.name.isEmpty && $0.name.utf8.count <= 160 }) else {
+            throw JobError.invalidConfiguration
+        }
+        guard Set(repositories.map { $0.checkout.path }).count == repositories.count,
+              repositories.allSatisfy({ $0.checkout.standardizedFileURL.resolvingSymlinksInPath().path == $0.checkout.path }) else {
+            throw JobError.invalidConfiguration
+        }
+        return repositories
+    }
+
+    private func grants(for record: Record) -> [Grant]? {
+        let grants = record.workspaceGrants ?? [Grant(id: record.job.repositoryID, checkout: record.checkout)]
+        guard let first = grants.first, first.id == record.job.repositoryID, first.checkout.path == record.checkout.path,
+              grants.count <= Self.maximumWorkspaceRepositories,
+              Set(grants.map(\.id)).count == grants.count,
+              grants.allSatisfy({ grant in
+                  repositories.contains { $0.id == grant.id && $0.checkout.path == grant.checkout.path }
+              }) else { return nil }
+        return grants
+    }
+
     func handle(_ request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
         guard !peerID.isEmpty, peerID.utf8.count <= 256 else { return .failure(.unauthorized) }
         switch request {
@@ -88,7 +116,8 @@ actor MobileChatJobs {
                 jobs: records.values.filter { $0.peerID == peerID }.map(\.job).sorted {
                     if $0.updatedAt == $1.updatedAt { return $0.id.uuidString < $1.id.uuidString }
                     return $0.updatedAt > $1.updatedAt
-                }
+                },
+                supportsWorkspaceTasks: true, supportsClosingWorkspaces: true
             ))
         case let .start(jobID, messageID, repositoryID, prompt):
             return start(jobID: jobID, messageID: messageID, repositoryID: repositoryID, prompt: prompt, peerID: peerID)
@@ -96,20 +125,24 @@ actor MobileChatJobs {
             return reply(jobID: jobID, messageID: messageID, prompt: prompt, peerID: peerID)
         case let .history(jobID, before):
             return history(jobID: jobID, before: before, peerID: peerID)
+        case let .closeWorkspace(jobID, referenceID):
+            return await closeWorkspace(jobID: jobID, referenceID: referenceID, peerID: peerID)
         }
     }
 
-    private func start(jobID: UUID, messageID: UUID, repositoryID: UUID, prompt: String, peerID: String) -> MobileChatResponse {
+    private func start(jobID: UUID, messageID: UUID, repositoryID: UUID?, prompt: String, peerID: String) -> MobileChatResponse {
         guard let text = Self.promptText(prompt) else { return .failure(.invalidRequest) }
         if let record = records[jobID] {
             guard record.peerID == peerID else { return .failure(.notFound) }
-            guard record.job.repositoryID == repositoryID,
+            let originalRepository = record.workspaceGrants == nil ? record.job.repositoryID : nil
+            guard originalRepository == repositoryID,
                   let first = record.messages.first, first.id == messageID, first.text == text else {
                 return .failure(.invalidRequest)
             }
             return .job(record.job)
         }
-        guard let repository = repositories.first(where: { $0.id == repositoryID }) else {
+        let scope = repositoryID.map { id in repositories.filter { $0.id == id } } ?? repositories
+        guard let repository = scope.first else {
             return .failure(.notFound)
         }
         guard records.count < Self.jobLimit else { return .failure(.storage) }
@@ -117,13 +150,14 @@ actor MobileChatJobs {
         let now = Date()
         let record = Record(
             job: MobileChatJob(
-                id: jobID, repositoryID: repositoryID, title: Self.bounded(firstLine, bytes: 160),
-                state: .queued, updatedAt: now, workspaceReference: nil
+                id: jobID, repositoryID: repository.id, title: Self.bounded(firstLine, bytes: 160),
+                state: .queued, updatedAt: now, workspaceReference: nil, workspaceScoped: repositoryID == nil ? true : nil
             ),
             messages: [MobileChatMessage(id: messageID, role: .user, text: text, createdAt: now)],
             peerID: peerID,
             checkout: repository.checkout,
-            sessionID: UUID()
+            sessionID: UUID(),
+            workspaceGrants: repositoryID == nil ? scope.map { Grant(id: $0.id, checkout: $0.checkout) } : nil
         )
         return accept(record)
     }
@@ -138,7 +172,7 @@ actor MobileChatJobs {
         guard record.job.state != .interrupted else { return .failure(.unavailable) }
         guard record.job.state != .queued, !active.contains(jobID) else { return .failure(.busy) }
         guard record.messages.count + 2 <= Self.messageLimit else { return .failure(.storage) }
-        guard repositories.contains(where: { $0.id == record.job.repositoryID && $0.checkout == record.checkout }) else {
+        guard grants(for: record) != nil else {
             return .failure(.unavailable)
         }
         record.job = Self.update(record.job, state: .queued)
@@ -154,6 +188,21 @@ actor MobileChatJobs {
         } catch {
             return .failure(.storage)
         }
+    }
+
+    private func closeWorkspace(jobID: UUID, referenceID: UUID, peerID: String) async -> MobileChatResponse {
+        guard let record = records[jobID], record.peerID == peerID,
+              record.job.workspaceReference == referenceID, let worktree = record.worktree else {
+            return .failure(.notFound)
+        }
+        guard record.job.state != .queued, record.job.state != .interrupted,
+              active.insert(jobID).inserted else { return .failure(.busy) }
+        defer {
+            active.remove(jobID)
+            schedule()
+        }
+        let branch = Self.branch(for: record, grantID: record.job.repositoryID)
+        return await Self.closeWorkspace(reference: referenceID, worktree: worktree, branch: branch)
     }
 
     private func history(jobID: UUID, before: UUID?, peerID: String) -> MobileChatResponse {
@@ -206,27 +255,31 @@ actor MobileChatJobs {
         guard var record = records[jobID], let prompt = record.messages.last?.text else { return }
         let resume = record.attemptedClaude
         do {
-            guard repositories.contains(where: { $0.id == record.job.repositoryID && $0.checkout == record.checkout }) else {
-                throw JobError.invalidConfiguration
-            }
-            let checkout = record.checkout
-            let expected = record.worktree
+            guard let scope = grants(for: record), let primary = scope.first else { throw JobError.invalidConfiguration }
             let sessionID = record.sessionID
-            let branch = "programa-mobile/\(sessionID.uuidString.lowercased())"
+            let branch = Self.branch(for: record)
             let worktrees = worktreesDirectory
-            let tree = try await Self.blocking {
-                try Self.prepareWorktree(checkout: checkout, branch: branch, baseDirectory: worktrees, expected: expected)
+            let directory = directory
+            let expected = record.worktree
+            let workspaceScoped = record.workspaceGrants != nil
+            let trees = try await Self.blocking {
+                if workspaceScoped && scope.count > 1 {
+                    return try Self.prepareWorkspaceTrees(scope, branch: branch, directory: directory, expected: expected)
+                }
+                return [try Self.prepareWorktree(checkout: primary.checkout, branch: branch, baseDirectory: worktrees, expected: expected)]
             }
-            let reference = await Self.openWorkspace(tree, branch: branch, reference: record.job.workspaceReference)
+            guard let tree = trees.first, grants(for: record) == scope else { throw JobError.invalidConfiguration }
+            let reference = await Self.openWorkspace(tree, reference: record.job.workspaceReference, title: record.job.title)
+            guard grants(for: record) == scope else { throw JobError.invalidConfiguration }
             record.worktree = tree.url
             record.job = Self.update(record.job, state: .running, workspaceReference: reference)
             record.attemptedClaude = true
             try persist(record)
             let executable = claudeExecutable
-            let directory = directory
+            let additionalDirectories = trees.dropFirst().map(\.url)
             let result = try await Self.blocking {
                 try Self.runClaude(
-                    executable: executable, worktree: tree.url, inputDirectory: directory,
+                    executable: executable, worktree: tree.url, additionalDirectories: additionalDirectories, inputDirectory: directory,
                     sessionID: sessionID, resume: resume, prompt: prompt
                 )
             }
@@ -280,7 +333,7 @@ actor MobileChatJobs {
     ) -> MobileChatJob {
         MobileChatJob(
             id: job.id, repositoryID: job.repositoryID, title: job.title, state: state, updatedAt: Date(),
-            workspaceReference: workspaceReference ?? job.workspaceReference
+            workspaceReference: workspaceReference ?? job.workspaceReference, workspaceScoped: job.workspaceScoped
         )
     }
 
@@ -300,34 +353,65 @@ actor MobileChatJobs {
     private struct Worktree: Sendable {
         let url: URL
         let root: String
+        let branch: String
     }
 
-    private static func prepareWorktree(checkout: URL, branch: String, baseDirectory: String, expected: URL?) throws -> Worktree {
-        guard let root = GitWorktreeManager.resolveRepoRoot(from: checkout.path) else {
+    private static func branch(for record: Record, grantID: UUID? = nil) -> String {
+        let branch = "programa-mobile/\(record.sessionID.uuidString.lowercased())"
+        guard let grantID, record.workspaceGrants?.count ?? 0 > 1 else { return branch }
+        return branch + "-" + grantID.uuidString.lowercased()
+    }
+
+    private static func prepareWorkspaceTrees(
+        _ grants: [Grant], branch: String, directory: URL, expected: URL?
+    ) throws -> [Worktree] {
+        let session = directory.appendingPathComponent(GitWorktreeManager.branchSlug(branch), isDirectory: true)
+        guard session.resolvingSymlinksInPath().path == session.path else { throw JobError.worktreeUnavailable }
+        try prepareStorage(session)
+        return try grants.enumerated().map { index, grant in
+            let name = String(decoding: grant.checkout.lastPathComponent.utf8.prefix(100), as: UTF8.self)
+            let child = session.appendingPathComponent("\(index + 1)-\(name)", isDirectory: true)
+            let targetBranch = branch + "-" + grant.id.uuidString.lowercased()
+            if index == 0, let expected, expected.path != child.path { throw JobError.worktreeUnavailable }
+            return try prepareWorktree(
+                checkout: grant.checkout, branch: targetBranch, baseDirectory: session.path,
+                expected: expected == nil ? nil : child, destination: child
+            )
+        }
+    }
+
+    private static func prepareWorktree(
+        checkout: URL, branch: String, baseDirectory: String, expected: URL?, destination: URL? = nil
+    ) throws -> Worktree {
+        guard let root = GitWorktreeManager.resolveRepoRoot(from: checkout.path),
+              URL(fileURLWithPath: root).resolvingSymlinksInPath().path == checkout.path else {
             throw JobError.worktreeUnavailable
         }
-        let candidate = URL(fileURLWithPath: baseDirectory)
+        let candidate = destination ?? URL(fileURLWithPath: baseDirectory)
             .appendingPathComponent(GitWorktreeManager.repoName(forRepoRoot: root))
             .appendingPathComponent(GitWorktreeManager.branchSlug(branch))
             .standardizedFileURL.resolvingSymlinksInPath()
+        guard candidate.resolvingSymlinksInPath().path == candidate.path else { throw JobError.worktreeUnavailable }
         if let existing = GitWorktreeManager.worktreeEntry(forBranch: branch, repoRoot: root) {
             let url = URL(fileURLWithPath: existing.path).standardizedFileURL.resolvingSymlinksInPath()
-            guard url == (expected ?? candidate), FileManager.default.fileExists(atPath: url.path) else {
+            guard url.path == (expected ?? candidate).path, FileManager.default.fileExists(atPath: url.path) else {
                 throw JobError.worktreeUnavailable
             }
-            return Worktree(url: url, root: root)
+            return Worktree(url: url, root: root, branch: branch)
         }
         guard expected == nil else { throw JobError.worktreeUnavailable }
         switch GitWorktreeManager.add(repoRoot: root, branch: branch, base: nil, path: candidate.path, runCheckoutHooks: false) {
         case .success(let entry):
-            return Worktree(url: URL(fileURLWithPath: entry.path).standardizedFileURL.resolvingSymlinksInPath(), root: root)
+            let url = URL(fileURLWithPath: entry.path).standardizedFileURL.resolvingSymlinksInPath()
+            guard url.path == candidate.path else { throw JobError.worktreeUnavailable }
+            return Worktree(url: url, root: root, branch: branch)
         case .worktreePathExists, .gitCommandFailed:
             throw JobError.worktreeUnavailable
         }
     }
 
     @MainActor
-    private static func openWorkspace(_ tree: Worktree, branch: String, reference: UUID?) -> UUID? {
+    private static func openWorkspace(_ tree: Worktree, reference: UUID?, title: String) -> UUID? {
         guard let delegate = AppDelegate.shared else { return nil }
         let managers = delegate.listMainWindowSummaries().sorted { first, second in
             if first.isKeyWindow != second.isKeyWindow { return first.isKeyWindow }
@@ -336,15 +420,40 @@ actor MobileChatJobs {
         }.compactMap { delegate.tabManagerFor(windowId: $0.windowId) }
         for manager in managers {
             if let workspace = manager.tabs.first(where: {
-                $0.referenceID == reference ||
-                    URL(fileURLWithPath: $0.currentDirectory).standardizedFileURL == tree.url.standardizedFileURL
+                $0.referenceID == reference && $0.worktreeBranch == tree.branch
             }) {
                 return workspace.referenceID
             }
         }
-        return managers.first?.addWorktreeWorkspace(
-            path: tree.url.path, branch: branch, repoRoot: tree.root, select: false, eagerLoadTerminal: false
-        ).referenceID
+        let workspace = managers.first?.addWorktreeWorkspace(
+            path: tree.url.path, branch: tree.branch, repoRoot: tree.root, select: false, eagerLoadTerminal: false
+        )
+        workspace?.setCustomTitle(title)
+        return workspace?.referenceID
+    }
+
+    @MainActor
+    private static func closeWorkspace(reference: UUID, worktree: URL, branch: String) -> MobileChatResponse {
+        let companion = MobileChatCompanionModel.shared
+        guard companion.hasPairedPhone, companion.shareOpenWorkspaces,
+              let delegate = AppDelegate.shared else { return .failure(.unavailable) }
+        for summary in delegate.listMainWindowSummaries() {
+            guard let manager = delegate.tabManagerFor(windowId: summary.windowId),
+                  let workspace = manager.tabs.first(where: { $0.referenceID == reference }) else { continue }
+            guard workspace.worktreeBranch == branch, isInsideWorktree(workspace.currentDirectory, worktree),
+                  manager.tabs.count > 1,
+                  manager.canCloseWorkspace(workspace), !workspace.needsConfirmClose() else {
+                return .failure(.unavailable)
+            }
+            manager.closeWorkspace(workspace)
+            return manager.tabs.contains(where: { $0.id == workspace.id }) ? .failure(.unavailable) : .workspaceClosed
+        }
+        return .workspaceClosed
+    }
+
+    private static func isInsideWorktree(_ directory: String, _ worktree: URL) -> Bool {
+        let path = URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return path.starts(with: worktree.pathComponents)
     }
 
     private static func blocking<Value: Sendable>(_ action: @escaping @Sendable () throws -> Value) async throws -> Value {
@@ -363,7 +472,7 @@ actor MobileChatJobs {
     }
 
     private static func runClaude(
-        executable: URL, worktree: URL, inputDirectory: URL, sessionID: UUID, resume: Bool, prompt: String
+        executable: URL, worktree: URL, additionalDirectories: [URL], inputDirectory: URL, sessionID: UUID, resume: Bool, prompt: String
     ) throws -> String {
         let inputURL = inputDirectory.appendingPathComponent(".prompt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: inputURL) }
@@ -380,7 +489,7 @@ actor MobileChatJobs {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        process.arguments = [
+        var arguments = [
             "--print", "--output-format", "json", "--safe-mode", "--restricted",
             "--permission-mode", "acceptEdits", "--permission-prompts", "none",
             "--tools", "Read,Glob,Grep,Edit,Write", "--disallowedTools", "mcp__*",
@@ -389,6 +498,10 @@ actor MobileChatJobs {
             "Reply with a brief result or ask one specific follow-up question. This reply goes to the owner's phone. Keep it under 2,000 characters. Never include secrets, raw tool output or large diffs. Report any checks you could not run.",
             resume ? "--resume" : "--session-id", sessionID.uuidString.lowercased(),
         ]
+        if !additionalDirectories.isEmpty {
+            arguments += ["--add-dir"] + additionalDirectories.map(\.path)
+        }
+        process.arguments = arguments
         let allowed = Set(["HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "LANG", "LC_ALL"])
         process.environment = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }
         do {

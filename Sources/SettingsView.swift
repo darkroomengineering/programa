@@ -279,6 +279,9 @@ struct SettingsView: View {
                         socketControlSection
                         agentsSection
                         customCommandsSection
+                    case .integrations:
+                        MobileChatCompanionSettings()
+                        integrationInstallersSection
                     case .shortcuts:
                         keyboardShortcutsSection
                     }
@@ -777,6 +780,47 @@ struct SettingsView: View {
             String(localized: "settings.automation.claudeCode.note", defaultValue: "When enabled, Programa wraps the claude command to inject session tracking and notification hooks. Disable if you prefer to manage Claude Code hooks yourself."),
             String(localized: "settings.automation.agentScreenDetection.note", defaultValue: "Applies to agents such as Gemini CLI and GitHub Copilot CLI that have no installed hooks. A hooks-managed session (Claude Code, Codex, OpenCode) always takes priority over this.")
         )
+    }
+
+    @ViewBuilder
+    private var integrationInstallersSection: some View {
+        SettingsSectionHeader(title: String(localized: "settings.integrations.installers", defaultValue: "Install Integrations"))
+        SettingsCard {
+            integrationInstaller(
+                "Claude Code", actionLabel: String(localized: "integration.installClaude", defaultValue: "Install Claude Code Integration…")
+            ) { delegate in
+                delegate.openClaudeIntegrationInstaller(debugSource: "settings.installClaudeIntegration")
+            }
+            SettingsCardDivider()
+            integrationInstaller(
+                "Codex", actionLabel: String(localized: "integration.installCodex", defaultValue: "Install Codex Integration…")
+            ) { delegate in
+                delegate.openCodexIntegrationInstaller(debugSource: "settings.installCodexIntegration")
+            }
+            SettingsCardDivider()
+            integrationInstaller(
+                "OpenCode", actionLabel: String(localized: "integration.installOpenCode", defaultValue: "Install OpenCode Integration…")
+            ) { delegate in
+                delegate.openOpenCodeIntegrationInstaller(debugSource: "settings.installOpenCodeIntegration")
+            }
+            SettingsCardDivider()
+            integrationInstaller(
+                "browsee MCP", actionLabel: String(localized: "integration.installBrowseeMCP", defaultValue: "Install browsee MCP…")
+            ) { delegate in
+                delegate.openBrowseeMCPInstaller(debugSource: "settings.installBrowseeMCP")
+            }
+        }
+    }
+
+    private func integrationInstaller(_ title: String, actionLabel: String, action: @escaping (AppDelegate) -> UUID?) -> some View {
+        SettingsCardRow(title) {
+            Button(String(localized: "settings.integrations.install", defaultValue: "Install…")) {
+                guard let delegate = AppDelegate.shared, let workspaceID = action(delegate),
+                      let window = delegate.mainWindowContainingWorkspace(workspaceID) else { return }
+                delegate.bringToFront(window)
+            }
+            .accessibilityLabel(actionLabel)
+        }
     }
 
     @ViewBuilder

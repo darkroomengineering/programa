@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "workspaces.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Workspaces" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "開いているワークスペース" } }
+      }
+    },
+    "workspaces.empty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "There are no open workspaces on your Mac." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで開いているワークスペースはありません。" } }
+      }
+    },
+    "workspaces.close" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じる" } }
+      }
+    },
+    "workspaces.close.confirm" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace on Your Mac?" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macでワークスペースを閉じますか？" } }
+      }
+    },
+    "workspaces.close.failed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t Close Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じられませんでした" } }
+      }
+    },
+    "workspaces.closing" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Closing Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じています" } }
+      }
+    },
+    "workspaces.truncated" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Showing the first 64 open workspaces." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "開いているワークスペースのうち、先頭の64件を表示しています。" } }
+      }
+    },
+    "workspaces.needsInput" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Needs Input" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力待ち" } }
+      }
+    },
+    "workspaces.idle" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Idle" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "待機中" } }
+      }
+    },
+    "common.ok" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
     "common.cancel" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } },
@@ -99,20 +159,26 @@
     },
     "inbox.empty.description" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start a task to work on a repository from your Mac." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始すると、Mac上のリポジトリで作業できます。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start a task to work with Programa on your Mac." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始して、MacのProgramaで作業できます。" } }
       }
     },
-    "inbox.empty.repositories" : {
+    "inbox.empty.setup" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a repository in Programa on your Mac to start a task." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始するには、MacのProgramaでリポジトリを追加してください。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Set up iPhone access in Programa on your Mac to start a task." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを開始するには、MacのProgramaでiPhoneからのアクセスを設定してください。" } }
       }
     },
     "inbox.empty.title" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No Tasks Yet" } },
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクはまだありません" } }
+      }
+    },
+    "inbox.tasks" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tasks" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク" } }
       }
     },
     "job.failed" : {
@@ -143,6 +209,12 @@
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Working" } },
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "作業中" } }
+      }
+    },
+    "job.sharedWorkspace" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shared Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "共有ワークスペース" } }
       }
     },
     "pair.cameraUnavailable" : {

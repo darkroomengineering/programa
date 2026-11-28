@@ -39,6 +39,9 @@ final class MobileChatCompanionModel {
 
     enum Issue {
         case repository
+        case noOpenRepositories
+        case tooManyRepositories
+        case scopeUpdate
         case executable
         case start
         case invitation
@@ -48,6 +51,12 @@ final class MobileChatCompanionModel {
             switch self {
             case .repository:
                 String(localized: "mobileChat.error.repository", defaultValue: "Choose a Git checkout that Programa can open.")
+            case .noOpenRepositories:
+                String(localized: "mobileChat.error.noOpenRepositories", defaultValue: "Open a Git workspace in Programa first.")
+            case .tooManyRepositories:
+                String(localized: "mobileChat.error.tooManyRepositories", defaultValue: "Task access is limited to \(MobileChatJobs.maximumWorkspaceRepositories) repositories. Close some Git workspaces and try again.")
+            case .scopeUpdate:
+                String(localized: "mobileChat.error.scopeUpdate", defaultValue: "Programa couldn’t update task access. Try again.")
             case .executable:
                 String(localized: "mobileChat.error.executable", defaultValue: "Choose an executable Claude Code binary.")
             case .start:
@@ -60,22 +69,48 @@ final class MobileChatCompanionModel {
         }
     }
 
-    private struct Repository: Codable {
+    private struct Repository: Codable, Sendable {
         let id: UUID
         let checkout: URL
     }
 
     private struct Configuration: Codable {
         var repository: Repository?
+        var additionalRepositories: [Repository]?
         var repositoryIDs: [String: UUID] = [:]
         var executable: URL?
         var enabled = false
+        var shareOpenWorkspaces: Bool?
+
+        var repositories: [Repository] {
+            guard let repository else { return [] }
+            return [repository] + (additionalRepositories ?? [])
+        }
+
+        mutating func grant(_ checkout: URL) -> Repository {
+            let id = repositoryIDs[checkout.path] ?? UUID()
+            repositoryIDs[checkout.path] = id
+            return Repository(id: id, checkout: checkout)
+        }
+    }
+
+    private enum ScopeEdit {
+        case idle
+        case resolving
+        case applying
+    }
+
+    private enum OpenRepositories: Sendable {
+        case none
+        case limitExceeded
+        case available([URL])
     }
 
     private static let defaultsKey = "mobileChatCompanion.configuration"
     private let defaults = UserDefaults.standard
     private var configuration: Configuration
     @ObservationIgnored private var jobsByRepository: [UUID: MobileChatJobs] = [:]
+    private var scopeEdit = ScopeEdit.idle
     private(set) var service: Service = .stopped
     private(set) var issue: Issue?
 
@@ -85,7 +120,20 @@ final class MobileChatCompanionModel {
     }
 
     var checkout: URL? { configuration.repository?.checkout }
+    var additionalCheckouts: [URL] { (configuration.additionalRepositories ?? []).map(\.checkout) }
     var isOptedIn: Bool { configuration.enabled }
+    var hasPairedPhone: Bool {
+        guard case .running(let connection) = service, case .paired = connection.enrollment else { return false }
+        return true
+    }
+    var shareOpenWorkspaces: Bool {
+        get { configuration.shareOpenWorkspaces ?? false }
+        set {
+            guard hasPairedPhone else { return }
+            configuration.shareOpenWorkspaces = newValue
+            save()
+        }
+    }
     var executable: URL {
         configuration.executable ?? Self.defaultExecutable
     }
@@ -101,8 +149,31 @@ final class MobileChatCompanionModel {
     }()
 
     var canChooseRepository: Bool {
-        if case .stopped = service { return !configuration.enabled }
+        if case .stopped = service { return !configuration.enabled && scopeEdit == .idle }
         return false
+    }
+
+    var canChangeTaskAccess: Bool { scopeEdit == .idle && acceptsScopeChanges }
+    var isApplyingTaskAccess: Bool { scopeEdit == .applying }
+    var isFindingOpenWorkspaces: Bool { scopeEdit == .resolving }
+
+    private var acceptsScopeChanges: Bool {
+        switch service {
+        case .stopped:
+            true
+        case .running(let connection):
+            switch connection.enrollment {
+            case .paired, .unpaired: true
+            default: false
+            }
+        case .starting, .stopping:
+            false
+        }
+    }
+
+    private var activeConnectionID: UUID? {
+        if case .running(let connection) = service { return connection.id }
+        return nil
     }
 
     var canChooseExecutable: Bool {
@@ -119,13 +190,65 @@ final class MobileChatCompanionModel {
             issue = .repository
             return
         }
-        if configuration.repository?.checkout != root {
-            let id = configuration.repositoryIDs[root.path] ?? UUID()
-            configuration.repositoryIDs[root.path] = id
-            configuration.repository = Repository(id: id, checkout: root)
-            save()
+        var next = configuration
+        if next.repository?.checkout != root {
+            next.repository = next.grant(root)
         }
-        issue = nil
+        next.additionalRepositories = nil
+        await applyTaskAccess(next)
+    }
+
+    func useOpenWorkspaces() async {
+        guard canChangeTaskAccess else { return }
+        let connectionID = activeConnectionID
+        let anchor = checkout
+        let directories = currentWorkspaces().compactMap { workspace -> String? in
+            guard !workspace.isWorktreeFolder, workspace.worktreeBranch?.hasPrefix("programa-mobile/") != true,
+                  workspace.currentDirectory.hasPrefix("/") else { return nil }
+            return workspace.currentDirectory
+        }
+        scopeEdit = .resolving
+        defer { scopeEdit = .idle }
+        let open = await Self.resolveOpenRepositories(directories, anchor: anchor)
+        guard acceptsScopeChanges, activeConnectionID == connectionID else { return }
+        switch open {
+        case .none:
+            issue = .noOpenRepositories
+        case .limitExceeded:
+            issue = .tooManyRepositories
+        case .available(let checkouts):
+            var next = configuration
+            if next.repository == nil, let primary = checkouts.first {
+                next.repository = next.grant(primary)
+            }
+            let additional = checkouts.dropFirst().map { next.grant($0) }
+            next.additionalRepositories = additional.isEmpty ? nil : additional
+            await applyTaskAccess(next)
+        }
+    }
+
+    func removeAdditionalRepositories() async {
+        guard canChangeTaskAccess, !additionalCheckouts.isEmpty else { return }
+        var next = configuration
+        next.additionalRepositories = nil
+        await applyTaskAccess(next)
+    }
+
+    private func applyTaskAccess(_ next: Configuration) async {
+        scopeEdit = .applying
+        defer { scopeEdit = .idle }
+        do {
+            if let primary = next.repository, let jobs = jobsByRepository[primary.id] {
+                try await jobs.updateRepositories(Self.jobConfigurations(next.repositories))
+            }
+            configuration.repository = next.repository
+            configuration.additionalRepositories = next.additionalRepositories
+            configuration.repositoryIDs = next.repositoryIDs
+            save()
+            issue = nil
+        } catch {
+            issue = .scopeUpdate
+        }
     }
 
     func chooseExecutable() async {
@@ -149,7 +272,7 @@ final class MobileChatCompanionModel {
     }
 
     func enable() async {
-        guard case .stopped = service else { return }
+        guard case .stopped = service, !isApplyingTaskAccess else { return }
         guard let repository = configuration.repository else {
             issue = .repository
             return
@@ -168,22 +291,27 @@ final class MobileChatCompanionModel {
         }
         let id = UUID()
         do {
+            let repositories = Self.jobConfigurations(configuration.repositories)
             let jobs: MobileChatJobs
             if let existing = jobsByRepository[repository.id] {
                 try await existing.updateClaudeExecutable(program)
+                try await existing.updateRepositories(repositories)
                 jobs = existing
             } else {
-                jobs = try await Self.openJobs(repository: repository, program: program)
+                jobs = try await Self.openJobs(repositoryID: repository.id, repositories: repositories, program: program)
                 jobsByRepository[repository.id] = jobs
             }
-            let host = try await MobileChatHost.start(jobs: jobs) { [weak self] name in
+            let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
+                self?.openWorkspaces()
+            }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)
                 }
             }
+            let name = await host.pairedDeviceName()
+            if name == nil { configuration.shareOpenWorkspaces = nil }
             configuration.enabled = true
             save()
-            let name = await host.pairedDeviceName()
             service = .running(Connection(id: id, host: host, enrollment: name.map(Enrollment.paired) ?? .unpaired))
         } catch {
             service = .stopped
@@ -192,6 +320,7 @@ final class MobileChatCompanionModel {
     }
 
     func disable() async {
+        guard !isApplyingTaskAccess else { return }
         let connection: Connection?
         switch service {
         case .running(let current): connection = current
@@ -200,6 +329,8 @@ final class MobileChatCompanionModel {
         }
 
         service = .stopping
+        configuration.shareOpenWorkspaces = nil
+        save()
         do {
             if let connection {
                 await connection.host.cancelInvitation()
@@ -227,7 +358,8 @@ final class MobileChatCompanionModel {
     }
 
     func generateInvitation() async {
-        guard case .running(var connection) = service, case .unpaired = connection.enrollment else { return }
+        guard !isApplyingTaskAccess, case .running(var connection) = service,
+              case .unpaired = connection.enrollment else { return }
         connection.enrollment = .openingInvitation
         service = .running(connection)
         issue = nil
@@ -272,9 +404,12 @@ final class MobileChatCompanionModel {
     }
 
     func revoke() async {
-        guard case .running(var connection) = service, case .paired(let name) = connection.enrollment else { return }
+        guard !isApplyingTaskAccess, case .running(var connection) = service,
+              case .paired(let name) = connection.enrollment else { return }
         connection.enrollment = .revoking(name)
         service = .running(connection)
+        configuration.shareOpenWorkspaces = nil
+        save()
         issue = nil
         do {
             try await connection.host.revoke()
@@ -287,6 +422,38 @@ final class MobileChatCompanionModel {
         }
     }
 
+    private func currentWorkspaces() -> [Workspace] {
+        guard let delegate = AppDelegate.shared else { return [] }
+        let windows = delegate.listMainWindowSummaries().sorted {
+            if $0.isKeyWindow != $1.isKeyWindow { return $0.isKeyWindow }
+            if $0.isVisible != $1.isVisible { return $0.isVisible }
+            return $0.windowId.uuidString < $1.windowId.uuidString
+        }
+        return windows
+            .compactMap { delegate.tabManagerFor(windowId: $0.windowId) }
+            .flatMap(\.tabs)
+    }
+
+    private func openWorkspaces() -> MobileChatOpenWorkspaces? {
+        guard hasPairedPhone, shareOpenWorkspaces else { return nil }
+        let limit = 64
+        let workspaces = currentWorkspaces()
+            .lazy.filter { !$0.isWorktreeFolder }
+            .prefix(limit + 1)
+        let items = workspaces.prefix(limit).map { workspace in
+            let activity = AgentSupervisionMetadata.currentActivityState(
+                for: workspace, records: AgentSupervisionMetadata.relatedRecords(for: workspace)
+            ).flatMap(MobileChatWorkspace.Activity.init(rawValue:))
+            return MobileChatWorkspace(
+                id: workspace.id,
+                title: String(decoding: workspace.title.utf8.prefix(256), as: UTF8.self),
+                activity: activity,
+                referenceID: workspace.referenceID
+            )
+        }
+        return MobileChatOpenWorkspaces(items: Array(items), hasMore: workspaces.count > limit)
+    }
+
     func copyPairingCode() {
         guard case .running(let connection) = service,
               case .invitation(let invitation) = connection.enrollment,
@@ -297,14 +464,48 @@ final class MobileChatCompanionModel {
 
     private enum IssueError: Error { case invalidCode, missingSupportDirectory }
 
+    nonisolated private static func canonicalRepository(_ directory: String) -> URL? {
+        GitWorktreeManager.resolveRepoRoot(from: directory)
+            .map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL }
+    }
+
     private static func resolveRepository(_ directory: URL) async -> URL? {
         await Task.detached(priority: .userInitiated) {
-            GitWorktreeManager.resolveRepoRoot(from: directory.path)
-                .map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL }
+            canonicalRepository(directory.path)
         }.value
     }
 
-    private static func openJobs(repository: Repository, program: URL) async throws -> MobileChatJobs {
+    private static func resolveOpenRepositories(_ directories: [String], anchor: URL?) async -> OpenRepositories {
+        await Task.detached(priority: .userInitiated) {
+            var checkouts = anchor.map { [$0] } ?? []
+            var seen = Set<String>()
+            var hasOpenRepository = false
+            for directory in directories where seen.insert(directory).inserted {
+                guard let checkout = canonicalRepository(directory) else { continue }
+                if checkout == anchor {
+                    hasOpenRepository = true
+                    continue
+                }
+                guard !checkouts.contains(checkout),
+                      let entry = GitWorktreeManager.worktreeEntry(atPath: checkout.path, repoRoot: checkout.path),
+                      entry.branch?.hasPrefix("programa-mobile/") != true else { continue }
+                hasOpenRepository = true
+                checkouts.append(checkout)
+                if checkouts.count > MobileChatJobs.maximumWorkspaceRepositories { return .limitExceeded }
+            }
+            return hasOpenRepository ? .available(checkouts) : .none
+        }.value
+    }
+
+    private static func jobConfigurations(_ repositories: [Repository]) -> [MobileChatRepositoryConfiguration] {
+        repositories.map {
+            MobileChatRepositoryConfiguration(id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout)
+        }
+    }
+
+    private static func openJobs(
+        repositoryID: UUID, repositories: [MobileChatRepositoryConfiguration], program: URL
+    ) async throws -> MobileChatJobs {
         try await Task.detached(priority: .userInitiated) {
             guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
                   let bundleID = Bundle.main.bundleIdentifier else {
@@ -313,13 +514,8 @@ final class MobileChatCompanionModel {
             let directory = support.appendingPathComponent("programa/companion", isDirectory: true)
                 .appendingPathComponent(bundleID, isDirectory: true)
                 .appendingPathComponent("jobs", isDirectory: true)
-                .appendingPathComponent(repository.id.uuidString, isDirectory: true)
-            let configuration = MobileChatRepositoryConfiguration(
-                id: repository.id,
-                name: repository.checkout.lastPathComponent,
-                checkout: repository.checkout
-            )
-            return try MobileChatJobs(directory: directory, repositories: [configuration], claudeExecutable: program)
+                .appendingPathComponent(repositoryID.uuidString, isDirectory: true)
+            return try MobileChatJobs(directory: directory, repositories: repositories, claudeExecutable: program)
         }.value
     }
 
@@ -368,7 +564,7 @@ final class MobileChatCompanionModel {
     }
 }
 
-struct MobileChatCompanionView: View {
+struct MobileChatCompanionSettings: View {
     private enum Confirmation: Identifiable {
         case revoke
         case disable
@@ -380,47 +576,85 @@ struct MobileChatCompanionView: View {
     @State private var confirmation: Confirmation?
 
     var body: some View {
-        Form {
-            Section(String(localized: "mobileChat.section.project", defaultValue: "Project")) {
-                HStack {
-                    Text(String(localized: "mobileChat.repository", defaultValue: "Repository"))
-                    Spacer(minLength: 12)
-                    pathLabel(model.checkout)
-                    Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
-                        Task { await model.chooseRepository() }
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsSectionHeader(title: String(localized: "settings.integrations.iphone", defaultValue: "iPhone Companion"))
+            SettingsCard {
+                SettingsCardRow(
+                    String(localized: "mobileChat.section.taskAccess", defaultValue: "Task Access"),
+                    subtitle: String(localized: "mobileChat.useOpenWorkspaces.detail", defaultValue: "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now.")
+                ) {
+                    if model.isFindingOpenWorkspaces {
+                        ProgressView(String(localized: "mobileChat.findingOpenWorkspaces", defaultValue: "Finding open Git workspaces…"))
+                    } else {
+                        Button(String(localized: "mobileChat.useOpenWorkspaces", defaultValue: "Use Open Workspaces")) {
+                            Task { await model.useOpenWorkspaces() }
+                        }
+                        .disabled(!model.canChangeTaskAccess)
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(Text(String(localized: "mobileChat.chooseRepository", defaultValue: "Choose Repository")))
-                    .disabled(!model.canChooseRepository)
                 }
-                .accessibilityElement(children: .contain)
-                HStack {
-                    Text(String(localized: "mobileChat.executable", defaultValue: "Claude Code"))
-                    Spacer(minLength: 12)
-                    pathLabel(model.executable)
-                    Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
-                        Task { await model.chooseExecutable() }
+                SettingsCardDivider()
+                SettingsCardRow(String(localized: "mobileChat.primaryRepository", defaultValue: "Primary Repository"), controlWidth: 280) {
+                    HStack {
+                        pathLabel(model.checkout)
+                        Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
+                            Task { await model.chooseRepository() }
+                        }
+                        .accessibilityLabel(String(localized: "mobileChat.chooseRepository", defaultValue: "Choose Repository"))
+                        .disabled(!model.canChooseRepository)
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(Text(String(localized: "mobileChat.chooseExecutable", defaultValue: "Choose Claude Code")))
-                    .disabled(!model.canChooseExecutable)
                 }
-                .accessibilityElement(children: .contain)
+                if !model.additionalCheckouts.isEmpty {
+                    SettingsCardDivider()
+                    SettingsCardRow(String(localized: "mobileChat.additionalRepositories", defaultValue: "Additional Repositories"), controlWidth: 280) {
+                        VStack(alignment: .trailing, spacing: 4) {
+                            ForEach(model.additionalCheckouts, id: \.self) { checkout in
+                                pathLabel(checkout)
+                            }
+                            Button(String(localized: "mobileChat.removeAdditionalRepositories", defaultValue: "Remove Additional Repositories")) {
+                                Task { await model.removeAdditionalRepositories() }
+                            }
+                            .disabled(!model.canChangeTaskAccess)
+                        }
+                    }
+                }
+                SettingsCardDivider()
+                SettingsCardRow(String(localized: "mobileChat.executable", defaultValue: "Claude Code"), controlWidth: 280) {
+                    HStack {
+                        pathLabel(model.executable)
+                        Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
+                            Task { await model.chooseExecutable() }
+                        }
+                        .accessibilityLabel(String(localized: "mobileChat.chooseExecutable", defaultValue: "Choose Claude Code"))
+                        .disabled(!model.canChooseExecutable)
+                    }
+                }
             }
-            Section {
-                serviceControls
+            SettingsSectionHeader(title: String(localized: "mobileChat.section.connection", defaultValue: "iPhone Connection"))
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 8) { serviceControls }
+                    .padding(.horizontal, SettingsCardMetrics.textInset)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(model.isApplyingTaskAccess)
+                if model.hasPairedPhone {
+                    SettingsCardDivider()
+                    SettingsCardRow(
+                        String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"),
+                        subtitle: String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Your paired iPhone can see the names and agent status of workspaces across all Mac windows.")
+                    ) {
+                        Toggle(isOn: Binding(get: { model.shareOpenWorkspaces }, set: { model.shareOpenWorkspaces = $0 })) {
+                            Text(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                    }
+                }
                 if let issue = model.issue {
-                    Label(issue.message, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.secondary)
+                    SettingsCardNote(issue.message)
                 }
-            } header: {
-                Text(String(localized: "mobileChat.section.connection", defaultValue: "iPhone Connection"))
-            } footer: {
-                Text(String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to run jobs from your iPhone."))
             }
+            SettingsSectionFooter(String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to run jobs from your iPhone."))
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 440, minHeight: 320)
         .alert(item: $confirmation) { action in
             switch action {
             case .revoke:

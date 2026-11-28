@@ -1,16 +1,23 @@
 import SwiftUI
 
-private struct PromptDraft: Equatable {
+private struct PromptDraft {
+    enum Target: Equatable {
+        case start(repositoryID: UUID?)
+        case reply(jobID: UUID)
+    }
+
     let messageID: UUID
     let jobID: UUID
-    let repositoryID: UUID?
+    let target: Target
     let text: String
 
     var request: MobileChatRequest {
-        if let repositoryID {
-            return .start(jobID: jobID, messageID: messageID, repositoryID: repositoryID, prompt: text)
+        switch target {
+        case let .start(repositoryID):
+            .start(jobID: jobID, messageID: messageID, repositoryID: repositoryID, prompt: text)
+        case .reply:
+            .reply(jobID: jobID, messageID: messageID, prompt: text)
         }
-        return .reply(jobID: jobID, messageID: messageID, prompt: text)
     }
 }
 
@@ -29,13 +36,16 @@ private enum PromptSubmission {
         return nil
     }
 
-    func draft(text: String, jobID: UUID? = nil, repositoryID: UUID? = nil) -> PromptDraft {
+    func draft(text: String, target: PromptDraft.Target) -> PromptDraft {
         if case let .failed(previous, _) = self,
-           previous.text == text, previous.repositoryID == repositoryID,
-           jobID == nil || previous.jobID == jobID {
+           previous.text == text, previous.target == target {
             return previous
         }
-        return PromptDraft(messageID: UUID(), jobID: jobID ?? UUID(), repositoryID: repositoryID, text: text)
+        let jobID = switch target {
+        case .start: UUID()
+        case let .reply(jobID): jobID
+        }
+        return PromptDraft(messageID: UUID(), jobID: jobID, target: target, text: text)
     }
 }
 
@@ -58,18 +68,27 @@ struct NewTaskView: View {
     @State private var prompt = ""
     @State private var submission: PromptSubmission = .editing
 
-    private var selectedRepository: UUID? { repositoryID ?? store.repositories.first?.id }
+    private var selectedRepository: UUID? {
+        store.repositories.first { $0.id == repositoryID }?.id ?? store.repositories.first?.id
+    }
+
+    private var target: PromptDraft.Target? {
+        if store.supportsWorkspaceTasks { return .start(repositoryID: nil) }
+        return selectedRepository.map { .start(repositoryID: $0) }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker(
-                        String(localized: "task.repository", defaultValue: "Repository"),
-                        selection: Binding(get: { selectedRepository }, set: { repositoryID = $0 })
-                    ) {
-                        ForEach(store.repositories) { repository in
-                            Text(repository.name).tag(Optional(repository.id))
+                    if !store.supportsWorkspaceTasks && store.repositories.count > 1 {
+                        Picker(
+                            String(localized: "task.repository", defaultValue: "Repository"),
+                            selection: Binding(get: { selectedRepository }, set: { repositoryID = $0 })
+                        ) {
+                            ForEach(store.repositories) { repository in
+                                Text(repository.name).tag(Optional(repository.id))
+                            }
                         }
                     }
                     TextField(
@@ -101,7 +120,7 @@ struct NewTaskView: View {
                             .accessibilityLabel(String(localized: "task.sending", defaultValue: "Sending"))
                     } else {
                         Button(String(localized: "task.start", defaultValue: "Start"), action: send)
-                            .disabled(selectedRepository == nil || !prompt.preparedPrompt.canSubmitPrompt)
+                            .disabled(target == nil || !prompt.preparedPrompt.canSubmitPrompt)
                     }
                 }
             }
@@ -111,8 +130,8 @@ struct NewTaskView: View {
 
     private func send() {
         let text = prompt.preparedPrompt
-        guard text.canSubmitPrompt, let selectedRepository, !submission.isSending else { return }
-        let draft = submission.draft(text: text, repositoryID: selectedRepository)
+        guard text.canSubmitPrompt, let target, !submission.isSending else { return }
+        let draft = submission.draft(text: text, target: target)
         submission = .sending(draft)
         Task {
             do {
@@ -386,7 +405,7 @@ struct ConversationView: View {
     private func send() {
         let text = reply.preparedPrompt
         guard text.canSubmitPrompt, !submission.isSending else { return }
-        let draft = submission.draft(text: text, jobID: jobID)
+        let draft = submission.draft(text: text, target: .reply(jobID: jobID))
         submission = .sending(draft)
         Task {
             do {

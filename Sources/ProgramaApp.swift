@@ -68,7 +68,6 @@ final class PrimaryTabManagerStore: ObservableObject {
 
 @main
 struct programaApp: App {
-    @Environment(\.openWindow) private var openWindow
     @StateObject private var primaryTabManagerStore: PrimaryTabManagerStore
     @StateObject private var notificationStore = TerminalNotificationStore.shared
     @StateObject private var sidebarState = SidebarState()
@@ -477,50 +476,10 @@ struct programaApp: App {
                 Button(String(localized: "menu.file.openBrowseeChat", defaultValue: "Open Browsee Chat from Clipboard")) {
                     AppDelegate.shared?.openBrowseeChatFromClipboard()
                 }
-
-                Button(
-                    String(
-                        localized: "menu.file.installClaudeIntegration",
-                        defaultValue: "Install Claude Code Integration…"
-                    )
-                ) {
-                    AppDelegate.shared?.openClaudeIntegrationInstaller(debugSource: "menu.installClaudeIntegration")
-                }
-
-                Button(
-                    String(
-                        localized: "menu.file.installCodexIntegration",
-                        defaultValue: "Install Codex Integration…"
-                    )
-                ) {
-                    AppDelegate.shared?.openCodexIntegrationInstaller(debugSource: "menu.installCodexIntegration")
-                }
-
-                Button(
-                    String(
-                        localized: "menu.file.installOpenCodeIntegration",
-                        defaultValue: "Install OpenCode Integration…"
-                    )
-                ) {
-                    AppDelegate.shared?.openOpenCodeIntegrationInstaller(debugSource: "menu.installOpenCodeIntegration")
-                }
-
-                Button(
-                    String(
-                        localized: "menu.file.installBrowseeMCP",
-                        defaultValue: "Install browsee MCP…"
-                    )
-                ) {
-                    AppDelegate.shared?.openBrowseeMCPInstaller(debugSource: "menu.installBrowseeMCP")
-                }
             }
 
             // Close tab/workspace
             CommandGroup(after: .newItem) {
-                Button(String(localized: "menu.file.mobileChatCompanion", defaultValue: "iPhone Companion…")) {
-                    openWindow(id: "mobile-chat-companion")
-                }
-
                 splitCommandButton(title: String(localized: "menu.file.goToWorkspace", defaultValue: "Go to Workspace…"), shortcut: menuShortcut(for: .goToWorkspace)) {
                     let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow
                     NotificationCenter.default.post(name: .commandPaletteSwitcherRequested, object: targetWindow)
@@ -688,11 +647,6 @@ struct programaApp: App {
                 }
             }
         }
-
-        Window(String(localized: "window.mobileChatCompanion.title", defaultValue: "iPhone Companion"), id: "mobile-chat-companion") {
-            MobileChatCompanionView()
-        }
-        .defaultSize(width: 460, height: 450)
     }
 
     private func showAboutPanel() {
