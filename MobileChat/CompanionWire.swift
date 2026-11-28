@@ -10,9 +10,10 @@ enum MobileChatWire {
 nonisolated enum MobileChatRequest: Codable, Sendable {
     case pair(code: String, deviceName: String)
     case list
-    case start(jobID: UUID, messageID: UUID, repositoryID: UUID, prompt: String)
+    case start(jobID: UUID, messageID: UUID, repositoryID: UUID?, prompt: String)
     case reply(jobID: UUID, messageID: UUID, prompt: String)
     case history(jobID: UUID, before: UUID?)
+    case closeWorkspace(jobID: UUID, referenceID: UUID)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -20,6 +21,7 @@ nonisolated enum MobileChatResponse: Codable, Sendable {
     case snapshot(MobileChatSnapshot)
     case job(MobileChatJob)
     case conversation(MobileChatConversation)
+    case workspaceClosed
     case failure(MobileChatFailure)
 }
 
@@ -31,11 +33,18 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let repositories: [MobileChatRepository]
     let jobs: [MobileChatJob]
     let openWorkspaces: MobileChatOpenWorkspaces?
+    let supportsWorkspaceTasks: Bool?
+    let supportsClosingWorkspaces: Bool?
 
-    init(repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil) {
+    init(
+        repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
+        supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil
+    ) {
         self.repositories = repositories
         self.jobs = jobs
         self.openWorkspaces = openWorkspaces
+        self.supportsWorkspaceTasks = supportsWorkspaceTasks
+        self.supportsClosingWorkspaces = supportsClosingWorkspaces
     }
 }
 
@@ -48,6 +57,7 @@ nonisolated struct MobileChatWorkspace: Codable, Identifiable, Sendable {
     let id: UUID
     let title: String
     let activity: Activity?
+    var referenceID: UUID? = nil
 
     enum Activity: String, Codable, Sendable {
         case working, blocked, idle
@@ -66,6 +76,20 @@ nonisolated struct MobileChatJob: Codable, Identifiable, Sendable {
     let state: MobileChatJobState
     let updatedAt: Date
     let workspaceReference: UUID?
+    let workspaceScoped: Bool?
+
+    init(
+        id: UUID, repositoryID: UUID, title: String, state: MobileChatJobState, updatedAt: Date,
+        workspaceReference: UUID?, workspaceScoped: Bool? = nil
+    ) {
+        self.id = id
+        self.repositoryID = repositoryID
+        self.title = title
+        self.state = state
+        self.updatedAt = updatedAt
+        self.workspaceReference = workspaceReference
+        self.workspaceScoped = workspaceScoped
+    }
 }
 
 nonisolated enum MobileChatJobState: String, Codable, Sendable {

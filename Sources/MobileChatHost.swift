@@ -202,12 +202,19 @@ actor MobileChatHost {
             return .paired
         }
         guard identity.peer?.id == peerID else { return .failure(.unauthorized) }
+        if case .closeWorkspace = request {
+            guard await openWorkspaces() != nil, accepting, identity.peer?.id == peerID else {
+                return .failure(.unavailable)
+            }
+        }
         let response = await jobs.handle(request, peerID: peerID)
         guard case let .snapshot(snapshot) = response else { return response }
         let workspaces = await openWorkspaces()
         guard accepting, identity.peer?.id == peerID else { return .failure(.unauthorized) }
         return .snapshot(MobileChatSnapshot(
-            repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces
+            repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces,
+            supportsWorkspaceTasks: snapshot.supportsWorkspaceTasks,
+            supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces
         ))
     }
 

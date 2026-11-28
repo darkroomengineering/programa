@@ -50,6 +50,24 @@
         "ja": { "stringUnit": { "state": "translated", "value": "Programaで開けるGitチェックアウトを選んでください。" } }
       }
     },
+    "mobileChat.error.noOpenRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open a Git workspace in Programa first." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "まずProgramaでGitワークスペースを開いてください。" } }
+      }
+    },
+    "mobileChat.error.tooManyRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Task access is limited to %lld repositories. Close some Git workspaces and try again." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タスクでアクセスできるリポジトリは%lld件までです。いくつかのGitワークスペースを閉じてから、もう一度お試しください。" } }
+      }
+    },
+    "mobileChat.error.scopeUpdate": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Programa couldn’t update task access. Try again." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Programaでタスクのアクセス権を更新できませんでした。もう一度お試しください。" } }
+      }
+    },
     "mobileChat.error.executable": {
       "extractionState": "manual",
       "localizations": {
@@ -85,18 +103,46 @@
         "ja": { "stringUnit": { "state": "translated", "value": "選択" } }
       }
     },
-    "mobileChat.section.project": {
-      "extractionState": "manual",
+    "mobileChat.section.taskAccess": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Project" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "プロジェクト" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Task Access" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タスクのアクセス権" } }
       }
     },
-    "mobileChat.repository": {
-      "extractionState": "manual",
+    "mobileChat.primaryRepository": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Repository" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "リポジトリ" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Primary Repository" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メインのリポジトリ" } }
+      }
+    },
+    "mobileChat.additionalRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Additional Repositories" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "追加のリポジトリ" } }
+      }
+    },
+    "mobileChat.findingOpenWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Finding open Git workspaces…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているGitワークスペースを検索中…" } }
+      }
+    },
+    "mobileChat.useOpenWorkspaces": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use Open Workspaces" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開いているワークスペースを使う" } }
+      }
+    },
+    "mobileChat.useOpenWorkspaces.detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "iPhoneからのタスクに、現在Programaで開いているGitリポジトリの独立した作業コピーへのアクセスを許可します。" } }
+      }
+    },
+    "mobileChat.removeAdditionalRepositories": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Remove Additional Repositories" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "追加のリポジトリへのアクセスを取り消す" } }
       }
     },
     "mobileChat.executable": {
