@@ -18,10 +18,23 @@ import Observation
         }
     }
 
+    enum WorkspaceSnapshot {
+        case unavailable
+        case current(MobileChatOpenWorkspaces)
+        case lastKnown(MobileChatOpenWorkspaces)
+
+        var details: MobileChatOpenWorkspaces? {
+            switch self {
+            case .unavailable: nil
+            case let .current(workspaces), let .lastKnown(workspaces): workspaces
+            }
+        }
+    }
+
     private(set) var connection: Connection = .loading
     private(set) var repositories: [MobileChatRepository] = []
     private(set) var jobs: [MobileChatJob] = []
-    private(set) var openWorkspaces: MobileChatOpenWorkspaces?
+    private(set) var workspaceSnapshot: WorkspaceSnapshot = .unavailable
     private(set) var supportsWorkspaceTasks = false
     private(set) var supportsClosingWorkspaces = false
     private var acknowledged: [UUID: MobileChatMessage] = [:]
@@ -31,6 +44,11 @@ import Observation
     private var snapshotGeneration = 0
 
     var canStartTask: Bool { supportsWorkspaceTasks || !repositories.isEmpty }
+
+    var openWorkspaces: MobileChatOpenWorkspaces? {
+        guard case let .current(workspaces) = workspaceSnapshot else { return nil }
+        return workspaces
+    }
 
     func launch() async {
         guard case .loading = connection else { return }
@@ -64,7 +82,7 @@ import Observation
         guard let mac = connection.mac else { return }
         pairingGeneration = UUID()
         connection = .forgetting
-        openWorkspaces = nil
+        workspaceSnapshot = .unavailable
         do {
             try await client.forget()
             repositories = []
@@ -80,16 +98,16 @@ import Observation
 
     func suspend() async {
         snapshotGeneration += 1
-        openWorkspaces = nil
+        retainLastWorkspaceSnapshot()
         await client.disconnect()
     }
 
-    func refreshInbox() async {
+    func refreshInbox(whileShowingWorkspace: Bool = false) async {
         await launch()
         await refresh()
         while !Task.isCancelled {
             let hasActiveJobs = jobs.contains { $0.state.isActive }
-            guard hasActiveJobs || openWorkspaces != nil else { return }
+            guard whileShowingWorkspace || hasActiveJobs || openWorkspaces != nil else { return }
             let delay: Duration = if case .offline = connection {
                 .seconds(8)
             } else {
@@ -111,15 +129,21 @@ import Observation
             repositories = snapshot.repositories
             supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
             supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
-            openWorkspaces = snapshot.openWorkspaces
+            workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
             if revision == jobsGeneration {
                 jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
             }
         } catch {
             guard generation == snapshotGeneration, !(error is CancellationError),
                   let mac = connection.mac else { return }
-            openWorkspaces = nil
+            retainLastWorkspaceSnapshot()
             connection = .offline(mac, CompanionIssue(error))
+        }
+    }
+
+    private func retainLastWorkspaceSnapshot() {
+        if case let .current(workspaces) = workspaceSnapshot {
+            workspaceSnapshot = .lastKnown(workspaces)
         }
     }
 
@@ -151,10 +175,10 @@ import Observation
             throw CompanionIssue.unexpectedReply
         }
         if let openWorkspaces {
-            self.openWorkspaces = MobileChatOpenWorkspaces(
+            workspaceSnapshot = .current(MobileChatOpenWorkspaces(
                 items: openWorkspaces.items.filter { $0.referenceID != referenceID },
                 hasMore: openWorkspaces.hasMore
-            )
+            ))
         }
         await refresh()
     }
@@ -180,9 +204,13 @@ import Observation
             if Task.isCancelled || pairingGeneration != generation { throw CancellationError() }
             let issue = CompanionIssue(error)
             switch issue {
-            case .refused(.unauthorized), .unreachable, .unexpectedReply:
+            case .refused(.unauthorized):
                 snapshotGeneration += 1
-                openWorkspaces = nil
+                workspaceSnapshot = .unavailable
+                connection = .offline(mac, issue)
+            case .unreachable, .unexpectedReply:
+                snapshotGeneration += 1
+                retainLastWorkspaceSnapshot()
                 connection = .offline(mac, issue)
             case .refused, .malformedCode, .pairingRefused, .credential:
                 break

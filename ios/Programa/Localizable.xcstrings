@@ -13,6 +13,36 @@
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macで開いているワークスペースはありません。" } }
       }
     },
+    "workspaces.activity" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Agent Activity" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "エージェントの状態" } }
+      }
+    },
+    "workspaces.noActivity" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No Reported Activity" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "状態の報告なし" } }
+      }
+    },
+    "workspaces.lastKnown" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Showing the last known workspace details." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "最後に取得したワークスペースの情報を表示しています。" } }
+      }
+    },
+    "workspaces.detail" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペース" } }
+      }
+    },
+    "workspaces.unavailable" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace Details Unavailable" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースの詳細を表示できません" } }
+      }
+    },
     "workspaces.close" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace" } },

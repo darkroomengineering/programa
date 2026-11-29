@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct MacWorkspaceShareLink: View {
+    let referenceID: UUID
+
+    var body: some View {
+        if let url = URL(string: "programa://workspace/\(referenceID.uuidString.lowercased())") {
+            ShareLink(item: url) {
+                Label(String(localized: "thread.shareMac", defaultValue: "Share Mac Workspace Link"), systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+}
+
 @main struct ProgramaApp: App {
     var body: some Scene {
         WindowGroup {
@@ -12,11 +24,77 @@ private struct ProgramaHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("selectedTask") private var selectedTask: String?
     @State private var store = CompanionStore()
-    @State private var path: [UUID] = []
+    @State private var path: [Route] = []
     @State private var showComposer = false
     @State private var showForget = false
     @State private var workspaceClosure: WorkspaceClosure = .idle
     @State private var restoredSelection = false
+
+    private enum Route: Hashable {
+        case job(UUID)
+        case workspace(WorkspaceSelection)
+
+        var jobID: UUID? {
+            guard case let .job(id) = self else { return nil }
+            return id
+        }
+    }
+
+    private struct WorkspaceSelection: Hashable {
+        let id: UUID
+        let referenceID: UUID?
+
+        init(_ workspace: MobileChatWorkspace) {
+            id = workspace.id
+            referenceID = workspace.referenceID
+        }
+    }
+
+    private struct WorkspaceDetail: View {
+        let store: CompanionStore
+        let selection: WorkspaceSelection
+        @Environment(\.scenePhase) private var scenePhase
+
+        private var workspace: MobileChatWorkspace? {
+            store.workspaceSnapshot.details?.items.first { workspace in
+                if let reference = selection.referenceID { return workspace.referenceID == reference }
+                return workspace.id == selection.id
+            }
+        }
+
+        var body: some View {
+            List {
+                if let workspace {
+                    Section {
+                        LabeledContent(
+                            String(localized: "workspaces.activity", defaultValue: "Agent Activity"),
+                            value: workspace.activity?.label ?? String(localized: "workspaces.noActivity", defaultValue: "No Reported Activity")
+                        )
+                        if let reference = workspace.referenceID {
+                            MacWorkspaceShareLink(referenceID: reference)
+                        }
+                    } footer: {
+                        if case .lastKnown = store.workspaceSnapshot {
+                            Text(String(localized: "workspaces.lastKnown", defaultValue: "Showing the last known workspace details."))
+                        }
+                    }
+                } else {
+                    Section {
+                        Label(
+                            String(localized: "workspaces.unavailable", defaultValue: "Workspace Details Unavailable"),
+                            systemImage: "rectangle.slash"
+                        )
+                    }
+                }
+            }
+            .navigationTitle(workspace?.title ?? String(localized: "workspaces.detail", defaultValue: "Workspace"))
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: scenePhase) {
+                if scenePhase == .active { await store.refreshInbox(whileShowingWorkspace: true) }
+            }
+            .refreshable { await store.refresh() }
+        }
+    }
 
     private struct InboxActivity: Equatable {
         let scene: ScenePhase
@@ -60,8 +138,13 @@ private struct ProgramaHome: View {
                 }
             }
             .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
-            .navigationDestination(for: UUID.self) { id in
-                ConversationView(store: store, jobID: id)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case let .job(id):
+                    ConversationView(store: store, jobID: id)
+                case let .workspace(selection):
+                    WorkspaceDetail(store: store, selection: selection)
+                }
             }
         }
         .task(id: InboxActivity(scene: scenePhase, inboxVisible: path.isEmpty, paired: store.connection.mac != nil)) {
@@ -71,7 +154,7 @@ private struct ProgramaHome: View {
                 if !restoredSelection, store.connection.mac != nil {
                     restoredSelection = true
                     if path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask) {
-                        path = [id]
+                        path = [.job(id)]
                     }
                 }
                 if path.isEmpty { await store.refreshInbox() }
@@ -84,12 +167,12 @@ private struct ProgramaHome: View {
             }
         }
         .onChange(of: path) { _, path in
-            selectedTask = path.last?.uuidString
+            selectedTask = path.last?.jobID?.uuidString
         }
         .sheet(isPresented: $showComposer) {
             NewTaskView(store: store) { job in
                 showComposer = false
-                path.append(job.id)
+                path.append(.job(job.id))
             }
         }
         .confirmationDialog(
@@ -182,7 +265,7 @@ private struct ProgramaHome: View {
     private var tasksSection: some View {
         Section(String(localized: "inbox.tasks", defaultValue: "Tasks")) {
             ForEach(store.jobs) { job in
-                NavigationLink(value: job.id) {
+                NavigationLink(value: Route.job(job.id)) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(job.title).font(.headline).lineLimit(2)
                         HStack {
@@ -221,7 +304,9 @@ private struct ProgramaHome: View {
                    let job = store.jobs.first(where: { $0.workspaceReference == reference }) {
                     workspaceLink(workspace, job: job)
                 } else {
-                    workspaceLabel(workspace)
+                    NavigationLink(value: Route.workspace(WorkspaceSelection(workspace))) {
+                        workspaceLabel(workspace)
+                    }
                 }
             }
             if workspaces.hasMore {
@@ -234,7 +319,7 @@ private struct ProgramaHome: View {
 
     @ViewBuilder
     private func workspaceLink(_ workspace: MobileChatWorkspace, job: MobileChatJob) -> some View {
-        let row = NavigationLink(value: job.id) {
+        let row = NavigationLink(value: Route.job(job.id)) {
             HStack {
                 workspaceLabel(workspace)
                 if case let .closing(jobID) = workspaceClosure, jobID == job.id {
@@ -281,16 +366,18 @@ private struct ProgramaHome: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workspace.title)
             if let activity = workspace.activity {
-                Text(label(for: activity))
+                Text(activity.label)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func label(for activity: MobileChatWorkspace.Activity) -> String {
-        switch activity {
+private extension MobileChatWorkspace.Activity {
+    var label: String {
+        switch self {
         case .working: MobileChatJobState.running.label
         case .blocked: String(localized: "workspaces.needsInput", defaultValue: "Needs Input")
         case .idle: String(localized: "workspaces.idle", defaultValue: "Idle")
