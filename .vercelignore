@@ -15,5 +15,5 @@ node_modules/
 .build/
 *.framework/
 *.xcframework/
-scripts/
+/scripts/
 tests/
