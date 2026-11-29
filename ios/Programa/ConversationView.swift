@@ -186,11 +186,6 @@ struct ConversationView: View {
         return LoadedHistory(messages: messages, earlier: .none, includesEarlier: false)
     }
 
-    private var workspaceURL: URL? {
-        guard let reference = job?.workspaceReference else { return nil }
-        return URL(string: "programa://workspace/\(reference.uuidString.lowercased())")
-    }
-
     var body: some View {
         Group {
             switch history {
@@ -220,11 +215,9 @@ struct ConversationView: View {
         .navigationTitle(job?.title ?? String(localized: "thread.title", defaultValue: "Conversation"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let workspaceURL {
+            if let reference = job?.workspaceReference {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: workspaceURL) {
-                        Label(String(localized: "thread.shareMac", defaultValue: "Share Mac Workspace Link"), systemImage: "square.and.arrow.up")
-                    }
+                    MacWorkspaceShareLink(referenceID: reference)
                 }
             }
         }
