@@ -24,7 +24,7 @@
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="The Programa app icon next to the name and the line Run many coding agents at once and always know which one needs you">
     <meta name="twitter:card" content="summary_large_image">
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Programa","url":"https://programa.darkroom.engineering/","description":"Programa is an open source terminal for running many coding agents in parallel. Every workspace shows whether its agent is working, blocked or idle, and a waiting agent's pane lights up. Native macOS on Ghostty.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS 14 or later","downloadUrl":"https://github.com/darkroomengineering/programa/releases/latest/download/programa-macos.dmg","image":"https://programa.darkroom.engineering/og.png","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Working, blocked or idle status for every agent workspace","Notifications that point at the agent waiting for you","Vertical workspace sidebar with branch, PR status and ports","Diff review panel that sends comments to the agent","Git worktrees as workspaces","Native Swift and AppKit with libghostty rendering"],"publisher":{"@type":"Organization","name":"Darkroom Engineering","url":"https://darkroom.engineering"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Programa","url":"https://programa.darkroom.engineering/","description":"Programa is an open source terminal for running many coding agents in parallel. Every workspace shows whether its agent is working, blocked or idle, and a waiting agent's pane lights up. Native macOS on Ghostty.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS 14 or later","downloadUrl":"https://github.com/darkroomengineering/programa/releases/latest/download/programa-macos.dmg","image":"https://programa.darkroom.engineering/og.png","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Working, blocked or idle status for every agent workspace","Notifications that point at the agent waiting for you","Vertical workspace sidebar with branch, PR status and ports","Diff review panel that sends comments to the agent","Git worktrees as workspaces","Workspace links that jump to a workspace from a note or chat","Pilot iPhone companion that sends Claude Code tasks to your Mac","Native Swift and AppKit with libghostty rendering"],"publisher":{"@type":"Organization","name":"Darkroom Engineering","url":"https://darkroom.engineering"}}</script>
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Programa","url":"https://programa.darkroom.engineering/"}</script>
     <link rel="stylesheet" href="/styles.css">
   </head>
@@ -43,7 +43,7 @@
             <li><a href="https://github.com/darkroomengineering/programa/releases/latest/download/programa-windows.exe" class="download-secondary">Windows preview</a></li>
             <li><a href="https://github.com/darkroomengineering/programa" class="download-secondary">Source on GitHub</a></li>
           </ul>
-          <p class="requirements">macOS 14 or later. The Mac app updates itself. The Windows app is in development: desktop interaction testing and macOS feature parity are incomplete. Free and open source under GPL-3.0.</p>
+          <p class="requirements">macOS 14 or later. The Mac app updates itself. The Windows app is in development: desktop interaction testing and macOS feature parity are incomplete. New Windows terminals start in the shell and directory you set in settings.json. Free and open source under GPL-3.0.</p>
         </div>
       </header>
       <div class="wrap">
@@ -71,11 +71,21 @@
             </ul>
           </section>
           <section class="feature">
+            <h2 class="feature-title">Send tasks from your iPhone</h2>
+            <ul class="feature-list">
+              <li>Pair an iPhone by scanning a code from Programa's Integrations settings. Each task you send runs Claude Code on your Mac in its own git worktree, and a reply continues that conversation's session.</li>
+              <li>Turn on Share Open Workspaces and the iPhone inbox lists your open Mac workspaces with their agent status.</li>
+              <li>The connection is encrypted between iPhone and Mac and works over cellular. The Mac has to be awake, and a task keeps running after you close the iPhone app.</li>
+              <li>The companion is a pilot: you build it from source in Xcode, for iOS 26 or later. It runs Claude Code only, with file tools limited to the task's worktree.</li>
+            </ul>
+          </section>
+          <section class="feature">
             <h2 class="feature-title">Native and scriptable</h2>
             <ul class="feature-list">
               <li>Swift and AppKit with libghostty rendering, no Electron. It reads your existing Ghostty config for themes, fonts and colors.</li>
               <li>Relaunch restores layout, directories and scrollback, and terminal processes survive Programa quitting or crashing.</li>
               <li>A CLI, a Unix-socket JSON-RPC API and an MCP server, so agents can split panes and read a sibling pane's output.</li>
+              <li>Copy Workspace Link in the sidebar copies the workspace name and a <code class="code">programa://workspace</code> link. Opening the link brings that workspace forward, and the link keeps working after a relaunch.</li>
             </ul>
           </section>
         </div>
