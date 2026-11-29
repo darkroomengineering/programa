@@ -95,7 +95,9 @@ def make_executable(path: Path, text: str) -> None:
 
 
 class Sandbox:
-    def __init__(self, root: str, with_browsee: bool = True, long_home: bool = False) -> None:
+    def __init__(
+        self, root: str, with_browsee: bool = True, long_home: bool = False, legacy_helper: bool = False
+    ) -> None:
         self.root = Path(root)
         self.home = self.root / ("home-" + "x" * 48 if long_home else "home")
         self.home.mkdir(parents=True)
@@ -104,7 +106,8 @@ class Sandbox:
         self.cli = bin_dir / "programa"
         shutil.copy2(CLI_PATH, self.cli)
         if with_browsee:
-            make_executable(self.home / "Applications/browsee.app/Contents/MacOS/browsee-mcp", FAKE_HELPER)
+            directory = "MacOS" if legacy_helper else "Helpers"
+            make_executable(self.home / f"Applications/browsee.app/Contents/{directory}/browsee-mcp", FAKE_HELPER)
         self.fake_bin = self.root / "fake-bin"
         make_executable(self.fake_bin / "claude", FAKE_CLIENT)
         make_executable(self.fake_bin / "codex", FAKE_CLIENT)
@@ -274,6 +277,13 @@ class BrowseeIntegrationTests(unittest.TestCase):
         self.assertEqual(proc.stdout, "helper-stdout\n", "only the helper may write to stdout")
         self.assertEqual(box.log("helper.log"), [f"--session programa-{SURFACE_ID}"])
         self.assertEqual(box.log("open.log"), [], "a running browsee is not launched again")
+
+    def test_mcp_runs_the_helper_in_a_legacy_browsee_bundle(self) -> None:
+        box = self.sandbox(legacy_helper=True)
+        box.start_browsee()
+        proc = box.run("mcp")
+        self.assertOK(proc)
+        self.assertEqual(box.log("helper.log"), ["--session programa"])
 
     def test_mcp_outside_a_pane_or_with_a_session_uses_that_session(self) -> None:
         box = self.sandbox()

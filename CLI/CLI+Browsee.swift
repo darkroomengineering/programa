@@ -16,16 +16,18 @@ enum BrowseeApp {
     /// macOS `sun_path` holds 104 bytes including the terminating NUL.
     static let sunPathBytes = 104
 
-    static func appPath(home: String?, fileExists: (String) -> Bool) -> String? {
+    static func installation(home: String?, isExecutable: (String) -> Bool) -> (app: String, helper: String)? {
         var candidates = ["/Applications/browsee.app"]
         if let home, !home.isEmpty {
             candidates.insert((home as NSString).appendingPathComponent("Applications/browsee.app"), at: 0)
         }
-        return candidates.first { fileExists(helperPath(app: $0)) }
-    }
-
-    static func helperPath(app: String) -> String {
-        (app as NSString).appendingPathComponent("Contents/MacOS/browsee-mcp")
+        for app in candidates {
+            for directory in ["Helpers", "MacOS"] {
+                let helper = (app as NSString).appendingPathComponent("Contents/\(directory)/browsee-mcp")
+                if isExecutable(helper) { return (app, helper) }
+            }
+        }
+        return nil
     }
 
     /// The sockets whose answer means browsee runs. A socket path that does not fit `sun_path`
@@ -155,8 +157,8 @@ extension ProgramaCLI {
             .contains { browseeSocketAccepts($0) }
     }
 
-    private func browseeAppPath() -> String? {
-        BrowseeApp.appPath(home: browseeHome) { FileManager.default.isExecutableFile(atPath: $0) }
+    private func browseeInstallation() -> (app: String, helper: String)? {
+        BrowseeApp.installation(home: browseeHome) { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Whether browsee's MCP socket accepts a connection, which is what "running" means. The
@@ -207,7 +209,7 @@ extension ProgramaCLI {
     /// Becomes `browsee-mcp --session <id>` with this process's stdio. Starts browsee in the
     /// background first when its socket does not answer. Writes nothing to stdout.
     private func runBrowseeMCPServer(explicitSession: String?) throws {
-        guard let app = browseeAppPath() else {
+        guard let helper = browseeInstallation()?.helper else {
             throw CLIError(message: "browsee is not installed: no browsee.app in ~/Applications or /Applications.")
         }
         if !browseeIsRunning() {
@@ -222,7 +224,6 @@ extension ProgramaCLI {
                 throw CLIError(message: "browsee did not start within \(Int(BrowseeApp.launchWait)) seconds. Open browsee, then restart this agent.")
             }
         }
-        let helper = BrowseeApp.helperPath(app: app)
         let session = BrowseeApp.session(explicit: explicitSession, environment: ProcessInfo.processInfo.environment)
         // main() ignores SIGPIPE, and an ignored signal stays ignored across exec.
         signal(SIGPIPE, SIG_DFL)
@@ -284,7 +285,7 @@ extension ProgramaCLI {
             try runBrowseeMCPServer(explicitSession: optionValue(arguments, name: "--session"))
 
         case "status":
-            let app = browseeAppPath()
+            let app = browseeInstallation()?.app
             print("browsee: \(app ?? "not found, install browsee.app in /Applications")")
             print("Running: \(browseeIsRunning() ? "yes" : "no")")
             let programaCLI = resolvedExecutableURL()?.path
@@ -295,7 +296,7 @@ extension ProgramaCLI {
         case "install-mcp", "uninstall-mcp":
             let install = subcommand == "install-mcp"
             // Removal only needs the client CLIs; browsee may already be gone.
-            if install, browseeAppPath() == nil {
+            if install, browseeInstallation() == nil {
                 throw CLIError(message: "browsee not found. Install browsee.app in /Applications, then re-run this command.")
             }
             guard let programaCLI = resolvedExecutableURL()?.path else {
