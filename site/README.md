@@ -10,6 +10,10 @@ Markdown from the same page content and preserves content negotiation for
 The screenshot and icon renditions in `public/assets/` preserve the
 production variants and URLs.
 
-The Vercel Build Output API artifact lives in `.vercel/output`. Use the
-existing `programa-site` project. The build reads `PUBLIC_SITE_URL` for
-absolute metadata and `PUBLIC_SITE_INDEXABLE` for robots and sitemap output.
+Pushes to `main` deploy the `site` directory through Darkroom’s `programa-site`
+Vercel project. Vercel runs `bun run build` and serves the Build Output API
+artifact from `.vercel/output` at `https://programa.darkroom.engineering`.
+
+The production environment sets `PUBLIC_SITE_URL` to that origin and
+`PUBLIC_SITE_INDEXABLE` to `true`. These values set the canonical URLs and
+enable indexing. Preview builds omit the sitemap and ask crawlers to stay out.
