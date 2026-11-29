@@ -293,14 +293,23 @@ struct ConversationView: View {
     }
 
     private func messageRow(_ message: MobileChatMessage) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let outgoing = message.role == .user
+        return VStack(alignment: .leading, spacing: 5) {
             Text(message.role.label)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             Text(verbatim: message.text)
+                .foregroundStyle(message.role == .system ? .secondary : .primary)
                 .textSelection(.enabled)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(outgoing ? 12 : 0)
+        .background {
+            if outgoing {
+                RoundedRectangle(cornerRadius: 16).fill(Color.accentColor.opacity(0.12))
+            }
+        }
+        .padding(.leading, outgoing ? 32 : 0)
+        .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -320,7 +329,10 @@ struct ConversationView: View {
             HStack(alignment: .bottom, spacing: 10) {
                 TextField(String(localized: "thread.reply", defaultValue: "Message"), text: $reply, axis: .vertical)
                     .lineLimit(1...5)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 18))
                     .disabled(submission.isSending)
                 if submission.isSending {
                     ProgressView()
@@ -329,7 +341,7 @@ struct ConversationView: View {
                 } else {
                     Button(action: send) {
                         Label(String(localized: "thread.send", defaultValue: "Send Message"), systemImage: "arrow.up.circle.fill")
-                            .font(.title2)
+                            .font(.title)
                             .labelStyle(.iconOnly)
                             .frame(width: 44, height: 44)
                     }
@@ -338,7 +350,7 @@ struct ConversationView: View {
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(.bar)
     }
 
