@@ -27,15 +27,17 @@ final class CloseWorkspaceCmdDUITests: XCTestCase {
         )
     }
 
-    func testCmdWClosingLastTabKeepsWorkspaceWindowOpen() {
+    func testCmdWClosingLastTabConfirmsAndClosesWorkspaceWindow() {
         let app = XCUIApplication()
         let keyequivPath = "/tmp/programa-ui-test-keyequiv-\(UUID().uuidString).json"
         try? FileManager.default.removeItem(atPath: keyequivPath)
         app.launchEnvironment["PROGRAMA_UI_TEST_KEYEQUIV_PATH"] = keyequivPath
-        // This test covers the Close tab? path; the idle last-tab prompt has its own unit tests.
-        app.launchArguments += ["-confirmCloseLastPane", "NO"]
+        app.launchEnvironment["PROGRAMA_UI_TEST_FORCE_CONFIRM_CLOSE_WORKSPACE"] = "1"
         app.launch()
         app.activate()
+
+        let workspaceWindow = app.windows.containing(.splitGroup, identifier: "MainSidebarSplit").firstMatch
+        XCTAssertTrue(workspaceWindow.waitForExistence(timeout: 5.0))
 
         let baseline = loadJSON(atPath: keyequivPath)?["closePanelInvocations"].flatMap(Int.init) ?? 0
         app.typeKey("w", modifierFlags: [.command])
@@ -43,18 +45,12 @@ final class CloseWorkspaceCmdDUITests: XCTestCase {
             waitForKeyequivInt("closePanelInvocations", toBeAtLeast: baseline + 1, atPath: keyequivPath, timeout: 5.0),
             "Expected Cmd+W to route through the close-current-tab action"
         )
-
-        if waitForCloseTabAlert(app: app, timeout: 5.0) {
-            clickCloseOnCloseTabAlert(app: app)
-            XCTAssertFalse(
-                isCloseTabAlertPresent(app: app),
-                "Expected close tab confirmation to dismiss after confirming the close"
-            )
-        }
+        XCTAssertTrue(waitForCloseWorkspaceAlert(app: app, timeout: 5.0))
+        app.typeKey("d", modifierFlags: [.command])
 
         XCTAssertTrue(
-            waitForWindowCount(app: app, atLeast: 1, timeout: 6.0),
-            "Expected Cmd+W on the last tab to keep the workspace window open"
+            workspaceWindow.waitForNonExistence(timeout: 6.0),
+            "Expected Cmd+W on the last tab to close the workspace window"
         )
     }
 
@@ -615,43 +611,6 @@ final class CloseWorkspaceCmdDUITests: XCTestCase {
             object: NSObject()
         )
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
-    }
-
-    private func waitForCloseTabAlert(app: XCUIApplication, timeout: TimeInterval) -> Bool {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in
-                self.isCloseTabAlertPresent(app: app)
-            },
-            object: NSObject()
-        )
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
-    }
-
-    // Must match the defaultValue for dialog.closeTab.title in TabManager.
-    private func isCloseTabAlertPresent(app: XCUIApplication) -> Bool {
-        if app.dialogs.containing(.staticText, identifier: "Close tab?").firstMatch.exists { return true }
-        if app.alerts.containing(.staticText, identifier: "Close tab?").firstMatch.exists { return true }
-        return app.staticTexts["Close tab?"].exists
-    }
-
-    // Must match the defaultValue for dialog.closeTab.title in TabManager.
-    private func clickCloseOnCloseTabAlert(app: XCUIApplication) {
-        let dialog = app.dialogs.containing(.staticText, identifier: "Close tab?").firstMatch
-        if dialog.exists {
-            dialog.buttons["Close"].firstMatch.click()
-            return
-        }
-
-        let alert = app.alerts.containing(.staticText, identifier: "Close tab?").firstMatch
-        if alert.exists {
-            alert.buttons["Close"].firstMatch.click()
-            return
-        }
-
-        let anyDialog = app.dialogs.firstMatch
-        if anyDialog.exists, anyDialog.buttons["Close"].exists {
-            anyDialog.buttons["Close"].firstMatch.click()
-        }
     }
 
     private func waitForWindowCount(app: XCUIApplication, toBe count: Int, timeout: TimeInterval) -> Bool {
