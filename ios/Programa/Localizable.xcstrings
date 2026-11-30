@@ -1,6 +1,13 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "global.persona.neutral" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Neutral" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ニュートラル" } } } },
+    "global.persona.kawaii" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kawaii" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "かわいい" } } } },
+    "global.persona.overseer" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Overseer" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "監督者" } } } },
+    "global.persona.kawaii.message" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "What shall we check?" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "何を確認しましょうか？" } } } },
+    "global.persona.overseer.message" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "State your objective" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "目的を提示してください" } } } },
+    "global.persona.kawaii.empty" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Let’s Check Your Workspaces" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを確認しましょう" } } } },
+    "global.persona.overseer.empty" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Awaiting Your Objective" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "目的の提示を待機中" } } } },
     "global.previewDraft" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Add Output to Draft" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "出力を下書きに追加" } } } },
     "global.activity" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace Activity" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースのアクティビティ" } } } },
     "global.all" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "All Workspaces" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "すべてのワークスペース" } } } },

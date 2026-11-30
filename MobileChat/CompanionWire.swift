@@ -64,6 +64,36 @@ nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
     }
 }
 
+nonisolated enum GlobalChatPersona: String, CaseIterable, Codable, Sendable {
+    case neutral, kawaii, overseer
+
+    static let settingsKey = "globalChat.persona"
+
+    var title: String {
+        switch self {
+        case .neutral: String(localized: "global.persona.neutral", defaultValue: "Neutral")
+        case .kawaii: String(localized: "global.persona.kawaii", defaultValue: "Kawaii")
+        case .overseer: String(localized: "global.persona.overseer", defaultValue: "Overseer")
+        }
+    }
+
+    var composerPlaceholder: String {
+        switch self {
+        case .neutral: String(localized: "global.message", defaultValue: "Message Global")
+        case .kawaii: String(localized: "global.persona.kawaii.message", defaultValue: "What shall we check?")
+        case .overseer: String(localized: "global.persona.overseer.message", defaultValue: "State your objective")
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .neutral: String(localized: "global.empty", defaultValue: "Ask About Your Workspaces")
+        case .kawaii: String(localized: "global.persona.kawaii.empty", defaultValue: "Let’s Check Your Workspaces")
+        case .overseer: String(localized: "global.persona.overseer.empty", defaultValue: "Awaiting Your Objective")
+        }
+    }
+}
+
 nonisolated enum GlobalChatRequest: Codable, Sendable {
     case snapshot
     case history(before: UUID)
@@ -154,6 +184,7 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let seenThrough: Int64
     let provider: GlobalChatProvider
     let providerRevision: UUID
+    let persona: GlobalChatPersona?
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?

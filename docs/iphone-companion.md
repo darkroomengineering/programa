@@ -18,6 +18,9 @@ the iPhone and Mac. The relay sees routing metadata such as IP addresses and tim
 
 ## Use Global on both devices
 
+Choose Global’s reply style on the Mac in **Settings → Automation → Agents → Global Chat Persona**.
+New turns from either device use this selection.
+
 1. Open **Global** above Workspaces on the Mac. Choose Codex or Claude Code. Before switching,
    review and edit the handoff text the next provider will receive.
 2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and

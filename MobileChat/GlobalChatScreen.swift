@@ -208,7 +208,7 @@ struct GlobalChatScreen: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if messages.isEmpty {
                         ContentUnavailableView(
-                            String(localized: "global.empty", defaultValue: "Ask About Your Workspaces"),
+                            (snapshot.persona ?? .neutral).emptyTitle,
                             systemImage: "bubble.left.and.bubble.right"
                         )
                     }
@@ -420,7 +420,8 @@ struct GlobalChatScreen: View {
             }
             .font(.callout)
             HStack(alignment: .bottom) {
-                TextField(String(localized: "global.message", defaultValue: "Message Global"), text: $draft, axis: .vertical)
+                TextField((snapshot.persona ?? .neutral).composerPlaceholder, text: $draft, axis: .vertical)
+                    .accessibilityLabel(String(localized: "global.message", defaultValue: "Message Global"))
                     .lineLimit(1...6)
                     .accessibilityIdentifier("GlobalChatComposer")
                     .padding(8)

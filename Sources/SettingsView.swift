@@ -48,6 +48,7 @@ struct SettingsView: View {
     private var claudeTeamsByDefault = ClaudeCodeIntegrationSettings.defaultTeamsByDefault
     @AppStorage(AgentScreenDetectionSettings.enabledKey)
     private var agentScreenDetectionEnabled = AgentScreenDetectionSettings.defaultEnabled
+    @AppStorage(GlobalChatPersona.settingsKey) private var globalChatPersona: GlobalChatPersona = .neutral
     @AppStorage(DraftGuardSettings.enabledKey)
     private var holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
     @AppStorage(ApprovalGuardSettings.enabledKey)
@@ -703,6 +704,20 @@ struct SettingsView: View {
     private var agentsSection: some View {
         SettingsSectionHeader(title: String(localized: "settings.section.agents", defaultValue: "Agents"))
         SettingsCard {
+            SettingsPickerRow(
+                String(localized: "settings.globalChat.persona", defaultValue: "Global Chat Persona"),
+                controlWidth: pickerColumnWidth,
+                selection: $globalChatPersona,
+                accessibilityId: "SettingsGlobalChatPersona"
+            ) {
+                ForEach(GlobalChatPersona.allCases, id: \.self) { persona in
+                    Text(persona.title).tag(persona)
+                }
+            }
+            .managedBySettingsFile(settingsFileStatus.isManaged(.globalChatPersona))
+
+            SettingsCardDivider()
+
             SettingsCardRow(
                 String(localized: "settings.automation.claudeCode", defaultValue: "Claude Code Integration"),
                 subtitle: claudeCodeHooksEnabled
@@ -926,6 +941,7 @@ struct SettingsView: View {
         claudeCodeHooksEnabled = ClaudeCodeIntegrationSettings.defaultHooksEnabled
         claudeTeamsByDefault = ClaudeCodeIntegrationSettings.defaultTeamsByDefault
         agentScreenDetectionEnabled = AgentScreenDetectionSettings.defaultEnabled
+        globalChatPersona = .neutral
         holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
         protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
         notificationSound = NotificationSoundSettings.defaultValue
