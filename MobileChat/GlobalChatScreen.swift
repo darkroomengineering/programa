@@ -124,7 +124,6 @@ struct GlobalChatScreen: View {
                 header(snapshot)
                 Divider()
                 transcript(snapshot)
-                Divider()
                 composer(snapshot)
             }
         }
@@ -168,9 +167,23 @@ struct GlobalChatScreen: View {
         .onChange(of: workspaceID) { _, _ in sendReceipt = nil }
     }
 
+    private func identity(_ snapshot: GlobalChatSnapshot) -> GlobalChatIdentity {
+        snapshot.identity ?? .standard
+    }
+
     private func header(_ snapshot: GlobalChatSnapshot) -> some View {
-        HStack {
-            Text(String(localized: "global.title", defaultValue: "Global")).font(.headline)
+        let identity = identity(snapshot)
+        return HStack(spacing: 10) {
+            GlobalChatAvatar(emoji: identity.emoji, size: 34, isActive: snapshot.busy)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: identity.name).font(.headline)
+                Text(snapshot.busy
+                    ? String(localized: "global.status.thinking", defaultValue: "Thinking…")
+                    : String(localized: "global.status.watching", defaultValue: "Watching \(snapshot.workspaces.count) workspaces"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+            }
             Spacer()
             Menu {
                 ForEach(GlobalChatProvider.allCases, id: \.self) { provider in
@@ -183,8 +196,13 @@ struct GlobalChatScreen: View {
                     .disabled(snapshot.provider == provider)
                 }
             } label: {
-                Label(snapshot.provider.title, systemImage: "chevron.up.chevron.down")
+                Label(snapshot.provider.title, systemImage: "cpu")
             }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .fixedSize()
             .disabled(snapshot.busy || requestState.isMutating)
             .accessibilityLabel(String(localized: "global.provider", defaultValue: "Chat Provider"))
             .accessibilityValue(snapshot.provider.title)
@@ -193,11 +211,13 @@ struct GlobalChatScreen: View {
                     Label(String(localized: "global.import", defaultValue: "Import History"), systemImage: "square.and.arrow.down")
                 }
                 .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help(String(localized: "global.import", defaultValue: "Import History"))
                 .disabled(snapshot.busy || requestState.isMutating)
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
     }
 
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
@@ -205,26 +225,27 @@ struct GlobalChatScreen: View {
         let messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if messages.isEmpty {
-                        ContentUnavailableView(
-                            (snapshot.persona ?? .neutral).emptyTitle,
-                            systemImage: "bubble.left.and.bubble.right"
-                        )
-                    }
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
                         Button(String(localized: "global.loadEarlier", defaultValue: "Load Earlier Messages")) {
                             Task { await loadEarlier(before: first) }
                         }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
                         .disabled(requestState.isMutating)
                     }
                     ForEach(messages) { message in messageRow(message, snapshot: snapshot).id(message.id) }
                     if let action = snapshot.pendingAction { pendingAction(action) }
                     catchUp(snapshot)
                     pendingQuestions(snapshot)
-                    if snapshot.busy { ProgressView().accessibilityLabel(String(localized: "global.working", defaultValue: "Working")) }
+                    if snapshot.busy { thinking(snapshot) }
                     if let issue = issue ?? snapshot.issue {
-                        Text(issue.globalLabel).font(.callout).foregroundStyle(.secondary)
+                        Label(issue.globalLabel, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
                         if issue == .signInRequired, let signIn {
                             Button(String(localized: "global.signIn", defaultValue: "Sign In")) { signIn(snapshot.provider) }
                                 .buttonStyle(.borderedProminent)
@@ -250,11 +271,62 @@ struct GlobalChatScreen: View {
         .refreshable { await refresh() }
     }
 
+    private func welcome(_ snapshot: GlobalChatSnapshot) -> some View {
+        let identity = identity(snapshot)
+        let persona = snapshot.persona ?? .neutral
+        let suggestions = [
+            String(localized: "global.suggestion.attention", defaultValue: "What needs my attention?"),
+            String(localized: "global.suggestion.summary", defaultValue: "Summarize every workspace"),
+            String(localized: "global.suggestion.stuck", defaultValue: "Which agents are stuck?"),
+        ]
+        let chips = ForEach(suggestions, id: \.self) { suggestion in
+            Button(suggestion) { submit(suggestion, fromDraft: false, using: snapshot.providerRevision) }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .disabled(snapshot.busy || requestState.isMutating)
+        }
+        return VStack(spacing: 12) {
+            GlobalChatAvatar(emoji: identity.emoji, size: 88, isActive: snapshot.busy)
+                .padding(.bottom, 6)
+            Text(verbatim: persona.emptyTitle(name: identity.name))
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Text(verbatim: persona.emptySubtitle)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            ViewThatFits {
+                HStack(spacing: 8) { chips }
+                VStack(spacing: 8) { chips }
+            }
+            .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 48)
+    }
+
+    private func thinking(_ snapshot: GlobalChatSnapshot) -> some View {
+        let identity = identity(snapshot)
+        return HStack(spacing: 10) {
+            GlobalChatAvatar(emoji: identity.emoji, size: 26, isActive: true)
+            Text(String(localized: "global.thinking.named", defaultValue: "\(identity.name) is thinking…"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "global.working", defaultValue: "Working"))
+    }
+
     private func pendingAction(_ action: GlobalChatAction) -> some View {
-        section(String(localized: "global.reviewAction", defaultValue: "Review Terminal Action")) {
+        card(String(localized: "global.reviewAction", defaultValue: "Review Terminal Action"), systemImage: "terminal.fill", tint: .accentColor) {
             workspaceLink(action.workspaceTitle, id: action.workspaceID, surfaceID: action.surfaceID)
             Text(verbatim: action.surfaceTitle).font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: action.text).textSelection(.enabled)
+            Text(verbatim: action.text)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             HStack {
                 Button(String(localized: "global.sendToTerminal", defaultValue: "Send to Terminal")) {
                     Task { await mutate(.deliver(actionID: action.id)) }
@@ -263,29 +335,65 @@ struct GlobalChatScreen: View {
                 Button(String(localized: "global.cancel", defaultValue: "Cancel")) {
                     Task { await mutate(.dismiss(actionID: action.id)) }
                 }
+                .buttonStyle(.bordered)
             }
             .disabled(requestState.isMutating)
         }
     }
 
+    @ViewBuilder
     private func messageRow(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
-        HStack {
-            if message.role == .user { Spacer(minLength: 24) }
-            VStack(alignment: .leading, spacing: 6) {
-                if let provider = message.provider, message.role == .assistant {
-                    Text(verbatim: provider.title).font(.caption).foregroundStyle(.secondary)
-                }
-                Text(verbatim: message.text)
-                    .textSelection(.enabled)
-                if let id = message.workspaceID,
-                   let workspace = snapshot.workspaces.first(where: { $0.id == id }) {
-                    workspaceLink(workspace.title, id: id, surfaceID: message.surfaceID)
-                        .font(.caption)
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 48)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(verbatim: message.text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    messageWorkspace(message, snapshot: snapshot)
                 }
             }
-            .padding(message.role == .user ? 10 : 0)
-            .background(message.role == .user ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-            if message.role != .user { Spacer(minLength: 24) }
+        } else if message.role == .activity {
+            Label {
+                Text(verbatim: message.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } icon: {
+                Image(systemName: "terminal")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 36)
+        } else {
+            let identity = identity(snapshot)
+            HStack(alignment: .top, spacing: 10) {
+                GlobalChatAvatar(emoji: identity.emoji, size: 26)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text(verbatim: identity.name).fontWeight(.semibold)
+                        if let provider = message.provider {
+                            Text(verbatim: "· \(provider.title)").foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.caption)
+                    Text(verbatim: message.text)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    messageWorkspace(message, snapshot: snapshot)
+                }
+                Spacer(minLength: 24)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func messageWorkspace(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
+        if let id = message.workspaceID,
+           let workspace = snapshot.workspaces.first(where: { $0.id == id }) {
+            workspaceLink(workspace.title, id: id, surfaceID: message.surfaceID)
+                .font(.caption)
         }
     }
 
@@ -298,21 +406,30 @@ struct GlobalChatScreen: View {
                 if ($0.kind == .needsInput) != ($1.kind == .needsInput) { return $0.kind == .needsInput }
                 return $0.id > $1.id
             }
-            section(cutoff != nil
+            card(cutoff != nil
                 ? String(localized: "global.catchUp", defaultValue: "While You Were Away")
-                : String(localized: "global.activity", defaultValue: "Workspace Activity")) {
+                : String(localized: "global.activity", defaultValue: "Workspace Activity"),
+                systemImage: cutoff != nil ? "clock.arrow.circlepath" : "waveform.path.ecg",
+                tint: .blue) {
                 ForEach(recent) { event in
                     VStack(alignment: .leading, spacing: 4) {
-                        workspaceLink(event.workspaceTitle, id: event.workspaceID, surfaceID: event.surfaceID)
-                        Text(eventLabel(event, snapshot: snapshot)).font(.caption).foregroundStyle(.secondary)
-                        if let text = event.text { Text(verbatim: text).lineLimit(3) }
+                        HStack(spacing: 8) {
+                            workspaceLink(event.workspaceTitle, id: event.workspaceID, surfaceID: event.surfaceID)
+                            Spacer(minLength: 0)
+                            let status = eventStatus(event, snapshot: snapshot)
+                            statusPill(status.label, tint: status.tint)
+                        }
+                        if let text = event.text { Text(verbatim: text).font(.callout).lineLimit(3) }
                     }
+                    if event.id != recent.last?.id { Divider() }
                 }
                 Button(String(localized: "global.caughtUp", defaultValue: "Mark as Seen")) {
                     Task {
                         if await mutate(.markSeen(through: through)) { activityContext = .current }
                     }
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(requestState.isMutating)
             }
         }
@@ -323,12 +440,25 @@ struct GlobalChatScreen: View {
         return through
     }
 
-    private func eventLabel(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> String {
+    private func eventStatus(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> (label: String, tint: Color) {
         if event.kind == .needsInput,
            snapshot.workspaces.first(where: { $0.id == event.workspaceID })?.surfaces.first(where: { $0.id == event.surfaceID })?.prompt == nil {
-            return String(localized: "global.resolved", defaultValue: "Resolved")
+            return (String(localized: "global.resolved", defaultValue: "Resolved"), .green)
         }
-        return event.kind.globalLabel
+        return (event.kind.globalLabel, event.kind.tint)
+    }
+
+    private func statusPill(_ label: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+            Text(verbatim: label)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(tint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.12), in: Capsule())
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -336,11 +466,16 @@ struct GlobalChatScreen: View {
         ForEach(snapshot.workspaces) { workspace in
             ForEach(workspace.surfaces.filter { $0.prompt != nil }) { surface in
                 if let prompt = surface.prompt {
-                    section(prompt.kind == .permission
+                    card(prompt.kind == .permission
                         ? String(localized: "global.approval", defaultValue: "Needs Approval")
-                        : String(localized: "global.question", defaultValue: "Needs Input")) {
-                        workspaceLink(workspace.title, id: workspace.id, surfaceID: surface.id)
-                        if let provider = surface.provider { Text(verbatim: provider.title).font(.caption).foregroundStyle(.secondary) }
+                        : String(localized: "global.question", defaultValue: "Needs Input"),
+                        systemImage: prompt.kind == .permission ? "hand.raised.fill" : "questionmark.bubble.fill",
+                        tint: .orange) {
+                        HStack(spacing: 8) {
+                            workspaceLink(workspace.title, id: workspace.id, surfaceID: surface.id)
+                            Spacer(minLength: 0)
+                            if let provider = surface.provider { statusPill(provider.title, tint: .secondary) }
+                        }
                         Text(verbatim: prompt.text).textSelection(.enabled)
                     }
                 }
@@ -348,18 +483,25 @@ struct GlobalChatScreen: View {
         }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 8, content: content).frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Text(verbatim: title).font(.headline)
+    private func card<Content: View>(
+        _ title: String, systemImage: String, tint: Color, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 8, content: content)
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.22)))
     }
 
     @ViewBuilder
     private func workspaceLink(_ title: String, id: UUID, surfaceID: UUID?) -> some View {
         if let openWorkspace {
-            HStack {
+            HStack(spacing: 6) {
                 Button { openWorkspace(id) } label: { Label(title, systemImage: "macwindow") }
                     .buttonStyle(.borderless)
                 if let surfaceID {
@@ -368,6 +510,7 @@ struct GlobalChatScreen: View {
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .help(String(localized: "global.preview", defaultValue: "Terminal Preview"))
                 }
             }
         } else if let surfaceID {
@@ -385,7 +528,11 @@ struct GlobalChatScreen: View {
     private func composer(_ snapshot: GlobalChatSnapshot) -> some View {
         let workspace = snapshot.workspaces.first { $0.id == workspaceID }
         let targetAvailable = workspaceID == nil || workspace != nil
-        return VStack(alignment: .leading, spacing: 6) {
+        let canSend = targetAvailable && !snapshot.busy && !requestState.isMutating
+            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draft.utf8.count <= MobileChatWire.maximumPromptBytes
+        let name = identity(snapshot).name
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Menu {
                     Button(String(localized: "global.all", defaultValue: "All Workspaces")) { workspaceID = nil }
@@ -395,8 +542,11 @@ struct GlobalChatScreen: View {
                 } label: {
                     Label(workspace?.title ?? (targetAvailable
                         ? String(localized: "global.all", defaultValue: "All Workspaces")
-                        : String(localized: "global.workspaceUnavailable", defaultValue: "Workspace Unavailable")), systemImage: "at")
+                        : String(localized: "global.workspaceUnavailable", defaultValue: "Workspace Unavailable")), systemImage: "scope")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 }
+                .frame(maxWidth: 260, alignment: .leading)
                 Spacer()
                 Menu {
                     ForEach(snapshot.workspaces) { workspace in
@@ -416,33 +566,60 @@ struct GlobalChatScreen: View {
                 } label: {
                     Label(String(localized: "global.workspaces", defaultValue: "Workspaces"), systemImage: "macwindow.on.rectangle")
                 }
+                .fixedSize()
                 .disabled(snapshot.workspaces.isEmpty)
             }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
             .font(.callout)
-            HStack(alignment: .bottom) {
-                TextField((snapshot.persona ?? .neutral).composerPlaceholder, text: $draft, axis: .vertical)
-                    .accessibilityLabel(String(localized: "global.message", defaultValue: "Message Global"))
+            .foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
                     .lineLimit(1...6)
                     .accessibilityIdentifier("GlobalChatComposer")
-                    .padding(8)
+                    .padding(.leading, 16)
+                    .padding(.vertical, 12)
+                    #if os(macOS)
+                    .onSubmit { send(using: snapshot.providerRevision) }
+                    #endif
                 Button {
                     send(using: snapshot.providerRevision)
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2).frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.35), in: Circle())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "global.send", defaultValue: "Send Message"))
-                .disabled(!targetAvailable || snapshot.busy || requestState.isMutating || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > MobileChatWire.maximumPromptBytes)
+                .disabled(!canSend)
+                .animation(.smooth(duration: 0.15), value: canSend)
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.trailing, 2)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         }
         .frame(maxWidth: 720)
         .padding(.horizontal)
-        .padding(.bottom, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
     }
 
     private func send(using providerRevision: UUID) {
+        submit(draft, fromDraft: true, using: providerRevision)
+    }
+
+    /// A suggestion is sent as is and never written into the draft: the draft's onChange would
+    /// drop the receipt this call creates, and the user's own typing would be lost.
+    private func submit(_ input: String, fromDraft: Bool, using providerRevision: UUID) {
         guard !requestState.isMutating else { return }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= MobileChatWire.maximumPromptBytes else { return }
         let receipt: SendReceipt
         if let current = sendReceipt, current.matches(text, workspaceID: workspaceID, providerRevision: providerRevision) {
@@ -453,10 +630,9 @@ struct GlobalChatScreen: View {
         }
         Task {
             let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
-            if await mutate(command), sendReceipt?.id == receipt.id, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                sendReceipt = nil
-                draft = ""
-            }
+            guard await mutate(command), sendReceipt?.id == receipt.id else { return }
+            sendReceipt = nil
+            if fromDraft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
         }
     }
 
@@ -473,35 +649,84 @@ struct GlobalChatScreen: View {
     }
 
     private func handoffView(_ provider: GlobalChatProvider, revision: UUID) -> some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(String(localized: "global.handoffInfo", defaultValue: "Review what the next provider receives. Add only the context you want to share."))
+        let snapshot: GlobalChatSnapshot? = if case let .ready(snapshot) = state { snapshot } else { nil }
+        let identity = snapshot?.identity ?? .standard
+        let limit = 2_000
+        let bytes = handoff.utf8.count
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                GlobalChatAvatar(emoji: identity.emoji, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(String(localized: "global.handoff.title", defaultValue: "Hand Off to \(provider.title)"))
+                        .font(.title3.weight(.semibold))
+                    Text(String(localized: "global.handoff.info.named", defaultValue: "\(identity.name) starts a fresh \(provider.title) session. Only the notes below carry over."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let current = snapshot?.provider {
+                HStack(spacing: 8) {
+                    statusPill(current.title, tint: .secondary)
+                    Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    statusPill(provider.title, tint: .accentColor)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ZStack(alignment: .topLeading) {
                 TextEditor(text: $handoff)
+                    .scrollContentBackground(.hidden)
                     .accessibilityLabel(String(localized: "global.handoff", defaultValue: "Provider Handoff"))
-                    .frame(minHeight: 100)
+                    .padding(8)
+                if handoff.isEmpty {
+                    Text(String(localized: "global.handoff.placeholder", defaultValue: "Nothing carries over yet. Add notes for the next provider, or leave this empty for a clean start."))
+                        .foregroundStyle(.tertiary)
+                        #if os(macOS)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        #else
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 16)
+                        #endif
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 140)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+            HStack(alignment: .firstTextBaseline) {
                 if let issue {
-                    Text(issue.globalLabel).font(.callout).foregroundStyle(.secondary)
+                    Label(issue.globalLabel, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
                 }
+                Spacer()
+                Text(String(localized: "global.handoff.count", defaultValue: "\(bytes) of \(limit) bytes"))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(bytes > limit ? Color.red : Color.secondary)
             }
-            .padding()
-            .navigationTitle(String(localized: "global.handoff", defaultValue: "Provider Handoff"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "global.cancel", defaultValue: "Cancel")) { sheet = nil }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "global.switch", defaultValue: "Switch Provider")) {
-                        let text = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Task {
-                            if await mutate(.switchProvider(id: UUID(), provider: provider, handoff: text, providerRevision: revision)) { sheet = nil }
-                        }
+            HStack {
+                Spacer()
+                Button(String(localized: "global.cancel", defaultValue: "Cancel")) { sheet = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button(String(localized: "global.handoff.switch", defaultValue: "Switch to \(provider.title)")) {
+                    let text = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task {
+                        if await mutate(.switchProvider(id: UUID(), provider: provider, handoff: text, providerRevision: revision)) { sheet = nil }
                     }
-                    .disabled(requestState.isMutating || handoff.utf8.count > 2_000)
                 }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(requestState.isMutating || bytes > limit)
             }
+            .controlSize(.large)
         }
+        .padding(20)
         #if os(macOS)
-        .frame(idealWidth: 520, idealHeight: 260)
+        .frame(width: 520)
+        #else
+        .presentationDetents([.medium, .large])
         #endif
     }
 
@@ -640,9 +865,9 @@ private extension GlobalChatIssue {
         switch self {
         case .disabled: String(localized: "global.disabled", defaultValue: "Enable Global Chat access in Programa on your Mac.")
         case .invalid: String(localized: "global.invalid", defaultValue: "Programa couldn’t use that request.")
-        case .busy: String(localized: "global.busy", defaultValue: "Global is still working.")
+        case .busy: String(localized: "global.busy", defaultValue: "Still working on the last request.")
         case .stale: String(localized: "global.stale", defaultValue: "The terminal changed. Review the current state and try again.")
-        case .unavailable: String(localized: "global.unavailable", defaultValue: "Global is unavailable. Try again.")
+        case .unavailable: String(localized: "global.unavailable", defaultValue: "The global chat is unavailable. Try again.")
         case .providerUnavailable: String(localized: "global.providerUnavailable", defaultValue: "Check the selected provider’s installation and sign-in on your Mac.")
         case .signInRequired: String(localized: "global.signInRequired", defaultValue: "Sign in to the selected provider on your Mac.")
         case .storage: String(localized: "global.storage", defaultValue: "Programa couldn’t save the conversation.")
@@ -659,5 +884,44 @@ private extension GlobalChatEvent.Kind {
         case .completed: String(localized: "global.completed", defaultValue: "Finished")
         case .failed: String(localized: "global.failed", defaultValue: "Failed")
         }
+    }
+
+    var tint: Color {
+        switch self {
+        case .needsInput: .orange
+        case .working: .blue
+        case .idle: .secondary
+        case .completed: .green
+        case .failed: .red
+        }
+    }
+}
+
+/// The Global chat's face: the owner's emoji in a red-rimmed disc that glows while a turn runs.
+struct GlobalChatAvatar: View {
+    let emoji: String
+    let size: CGFloat
+    var isActive = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    var body: some View {
+        Text(verbatim: emoji)
+            .font(.system(size: size * 0.55))
+            .frame(width: size, height: size)
+            .background(Circle().fill(Color.red.opacity(0.1)))
+            .overlay(Circle().strokeBorder(Color.red.opacity(isActive ? 0.75 : 0.3), lineWidth: max(1, size / 28)))
+            .background {
+                Circle()
+                    .fill(Color.red.opacity(0.45))
+                    .blur(radius: size / 5)
+                    .scaleEffect(pulsing ? 1.2 : 0.8)
+                    .opacity(isActive ? (pulsing ? 0.9 : 0.4) : 0.18)
+            }
+            .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : .smooth, value: pulsing)
+            .onAppear { pulsing = isActive && !reduceMotion }
+            .onChange(of: isActive) { _, active in pulsing = active && !reduceMotion }
+            .onChange(of: reduceMotion) { _, reduced in pulsing = isActive && !reduced }
+            .accessibilityHidden(true)
     }
 }

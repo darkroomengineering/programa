@@ -23,6 +23,7 @@ OWNED_COMMAND_EVENT_BY_HOOK_EVENT = {
     "UserPromptSubmit": "prompt-submit",
     "Stop": "stop",
     "PermissionRequest": "notification",
+    "PostToolUse": "post-tool-use",
     "Notification": "notification",
     "SessionEnd": "session-end",
 }
@@ -31,6 +32,7 @@ EVENT_LABELS = {
     "UserPromptSubmit": "user_prompt_submit",
     "Stop": "stop",
     "PermissionRequest": "permission_request",
+    "PostToolUse": "post_tool_use",
     "SessionEnd": "session_end",
 }
 

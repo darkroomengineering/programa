@@ -104,6 +104,29 @@ extension ProgramaCLI {
         }
     }
 
+    /// Codex's PostToolUse: a tool finished, so a permission request Codex raised for it was
+    /// answered or auto-approved. Reporting `working` ends the stop for input and clears its
+    /// notification; nothing else from Codex does until the turn's Stop. Mid-turn, only that
+    /// PermissionRequest sets the saved message (prompt-submit clears it), so a tool that never
+    /// asked leaves the workspace's other notifications alone.
+    func runCodexPostToolUse(_ ctx: AgentHookContext) {
+        let client = ctx.client
+        guard let sessionId = ctx.parsed.sessionId,
+              let session = ctx.store.lookup(sessionId: sessionId), session.lastBody != nil else { return }
+        try? ctx.store.clearSavedMessage(sessionId: sessionId)
+        guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
+            preferred: session.workspaceId, fallback: ctx.workspaceArg, client: client
+        ) else { return }
+        _ = try? client.sendV2(method: V2MethodNames.notificationClear, params: ["workspace_id": workspaceId])
+        guard let surfaceId = try? resolvePreferredSurfaceIdForClaudeHook(
+            preferred: session.surfaceId, fallback: ctx.surfaceArg, workspaceId: workspaceId, client: client
+        ) else { return }
+        reportAgentStateAndEvent(
+            client: client, provider: "codex", eventType: "item.completed", workspaceId: workspaceId,
+            surfaceId: surfaceId, state: .working, sessionId: ctx.parsed.sessionId, pid: session.pid
+        )
+    }
+
     /// A `working` report with `route_only`: it moves what event routes see of the agent, never
     /// the badge, for a hook whose badge update the program's own status owns. `resumed` lets it
     /// end a stop for input; send it only from a hook that proves the prompt was answered.

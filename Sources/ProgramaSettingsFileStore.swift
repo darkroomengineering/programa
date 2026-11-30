@@ -447,13 +447,23 @@ final class ProgramaSettingsFileStore {
         if let automationSection = root["automation"] as? [String: Any] {
             parseAutomationSection(automationSection, snapshot: &snapshot)
         }
-        if let section = root["globalChat"] as? [String: Any], let value = section["persona"] {
-            if let raw = jsonString(value), let persona = GlobalChatPersona(rawValue: raw) {
-                snapshot.managedUserDefaults[GlobalChatPersona.settingsKey] = .string(persona.rawValue)
-            } else {
-                snapshot.addProblem(
-                    GlobalChatPersona.settingsKey, expectedOneOf(GlobalChatPersona.allCases.map(\.rawValue))
-                )
+        if let section = root["globalChat"] as? [String: Any] {
+            if let value = section["persona"] {
+                if let raw = jsonString(value), let persona = GlobalChatPersona(rawValue: raw) {
+                    snapshot.managedUserDefaults[GlobalChatPersona.settingsKey] = .string(persona.rawValue)
+                } else {
+                    snapshot.addProblem(
+                        GlobalChatPersona.settingsKey, expectedOneOf(GlobalChatPersona.allCases.map(\.rawValue))
+                    )
+                }
+            }
+            for (field, key) in [("name", GlobalChatIdentity.nameKey), ("emoji", GlobalChatIdentity.emojiKey)] {
+                guard let value = section[field] else { continue }
+                if let raw = jsonString(value) {
+                    snapshot.managedUserDefaults[key] = .string(raw)
+                } else {
+                    snapshot.addProblem(key, "expected a string")
+                }
             }
         }
         if let customCommandsSection = root["customCommands"] as? [String: Any] {
@@ -1329,7 +1339,9 @@ final class ProgramaSettingsFileStore {
             ],
             [
                 "globalChat": [
-                    "persona": GlobalChatPersona.neutral.rawValue,
+                    "persona": GlobalChatPersona.defaultValue.rawValue,
+                    "name": GlobalChatIdentity.defaultName,
+                    "emoji": GlobalChatIdentity.defaultEmoji,
                 ],
             ],
             [

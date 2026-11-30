@@ -68,6 +68,7 @@ nonisolated enum GlobalChatPersona: String, CaseIterable, Codable, Sendable {
     case neutral, kawaii, overseer
 
     static let settingsKey = "globalChat.persona"
+    static let defaultValue = GlobalChatPersona.overseer
 
     var title: String {
         switch self {
@@ -77,20 +78,59 @@ nonisolated enum GlobalChatPersona: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    var composerPlaceholder: String {
+    func composerPlaceholder(name: String) -> String {
         switch self {
-        case .neutral: String(localized: "global.message", defaultValue: "Message Global")
+        case .neutral: String(localized: "global.persona.neutral.message.named", defaultValue: "Message \(name)")
         case .kawaii: String(localized: "global.persona.kawaii.message", defaultValue: "What shall we check?")
         case .overseer: String(localized: "global.persona.overseer.message", defaultValue: "State your objective")
         }
     }
 
-    var emptyTitle: String {
+    func emptyTitle(name: String) -> String {
         switch self {
-        case .neutral: String(localized: "global.empty", defaultValue: "Ask About Your Workspaces")
-        case .kawaii: String(localized: "global.persona.kawaii.empty", defaultValue: "Let’s Check Your Workspaces")
-        case .overseer: String(localized: "global.persona.overseer.empty", defaultValue: "Awaiting Your Objective")
+        case .neutral: String(localized: "global.persona.neutral.empty.named", defaultValue: "Hi, I’m \(name)")
+        case .kawaii: String(localized: "global.persona.kawaii.empty.named", defaultValue: "\(name) Is Here!")
+        case .overseer: String(localized: "global.persona.overseer.empty.named", defaultValue: "\(name) Is Watching")
         }
+    }
+
+    var emptySubtitle: String {
+        switch self {
+        case .neutral: String(localized: "global.persona.neutral.subtitle", defaultValue: "Ask about any workspace, agent, or terminal.")
+        case .kawaii: String(localized: "global.persona.kawaii.subtitle", defaultValue: "Let’s check on your workspaces together.")
+        case .overseer: String(localized: "global.persona.overseer.subtitle", defaultValue: "Every workspace. Every agent. Nothing escapes notice.")
+        }
+    }
+}
+
+/// The name and emoji the owner gives the Global chat. The Mac owns them; the iPhone reads them from the snapshot.
+nonisolated struct GlobalChatIdentity: Codable, Equatable, Sendable {
+    static let nameKey = "globalChat.name"
+    static let emojiKey = "globalChat.emoji"
+    static let defaultName = "Ultra"
+    static let defaultEmoji = "🤖"
+    static let maximumNameLength = 24
+    static let standard = GlobalChatIdentity(name: nil, emoji: nil)
+
+    let name: String
+    let emoji: String
+
+    init(name: String?, emoji: String?) {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        self.name = words.isEmpty ? Self.defaultName : String(words.prefix(Self.maximumNameLength))
+        self.emoji = (emoji ?? "").trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init) ?? Self.defaultEmoji
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.decodeIfPresent(String.self, forKey: .name),
+            emoji: try container.decodeIfPresent(String.self, forKey: .emoji)
+        )
+    }
+
+    static func stored(in defaults: UserDefaults = .standard) -> GlobalChatIdentity {
+        GlobalChatIdentity(name: defaults.string(forKey: nameKey), emoji: defaults.string(forKey: emojiKey))
     }
 }
 
@@ -185,6 +225,7 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let provider: GlobalChatProvider
     let providerRevision: UUID
     let persona: GlobalChatPersona?
+    var identity: GlobalChatIdentity? = nil
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?

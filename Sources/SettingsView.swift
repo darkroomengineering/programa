@@ -48,7 +48,9 @@ struct SettingsView: View {
     private var claudeTeamsByDefault = ClaudeCodeIntegrationSettings.defaultTeamsByDefault
     @AppStorage(AgentScreenDetectionSettings.enabledKey)
     private var agentScreenDetectionEnabled = AgentScreenDetectionSettings.defaultEnabled
-    @AppStorage(GlobalChatPersona.settingsKey) private var globalChatPersona: GlobalChatPersona = .neutral
+    @AppStorage(GlobalChatPersona.settingsKey) private var globalChatPersona: GlobalChatPersona = .defaultValue
+    @AppStorage(GlobalChatIdentity.nameKey) private var globalChatName = GlobalChatIdentity.defaultName
+    @AppStorage(GlobalChatIdentity.emojiKey) private var globalChatEmoji = GlobalChatIdentity.defaultEmoji
     @AppStorage(DraftGuardSettings.enabledKey)
     private var holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
     @AppStorage(ApprovalGuardSettings.enabledKey)
@@ -719,6 +721,39 @@ struct SettingsView: View {
             SettingsCardDivider()
 
             SettingsCardRow(
+                String(localized: "settings.globalChat.identity", defaultValue: "Global Chat Name"),
+                subtitle: String(localized: "settings.globalChat.identity.subtitle", defaultValue: "The name and emoji shown in the sidebar, the chat, and on your iPhone.")
+            ) {
+                HStack(spacing: 6) {
+                    TextField(
+                        String(localized: "settings.globalChat.emoji", defaultValue: "Emoji"),
+                        text: $globalChatEmoji,
+                        prompt: Text(verbatim: GlobalChatIdentity.defaultEmoji)
+                    )
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 44)
+                        .disabled(settingsFileStatus.isManaged(.globalChatEmoji))
+                        .accessibilityIdentifier("SettingsGlobalChatEmoji")
+                    TextField(
+                        String(localized: "settings.globalChat.name", defaultValue: "Name"),
+                        text: $globalChatName,
+                        prompt: Text(verbatim: GlobalChatIdentity.defaultName)
+                    )
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 140)
+                        .disabled(settingsFileStatus.isManaged(.globalChatName))
+                        .accessibilityIdentifier("SettingsGlobalChatName")
+                }
+            }
+            .managedBySettingsFile(
+                settingsFileStatus.isManaged(.globalChatName) || settingsFileStatus.isManaged(.globalChatEmoji),
+                disablesRow: false
+            )
+
+            SettingsCardDivider()
+
+            SettingsCardRow(
                 String(localized: "settings.automation.claudeCode", defaultValue: "Claude Code Integration"),
                 subtitle: claudeCodeHooksEnabled
                     ? String(localized: "settings.automation.claudeCode.subtitleOn", defaultValue: "Sidebar shows Claude session status and notifications.")
@@ -941,7 +976,9 @@ struct SettingsView: View {
         claudeCodeHooksEnabled = ClaudeCodeIntegrationSettings.defaultHooksEnabled
         claudeTeamsByDefault = ClaudeCodeIntegrationSettings.defaultTeamsByDefault
         agentScreenDetectionEnabled = AgentScreenDetectionSettings.defaultEnabled
-        globalChatPersona = .neutral
+        globalChatPersona = .defaultValue
+        globalChatName = GlobalChatIdentity.defaultName
+        globalChatEmoji = GlobalChatIdentity.defaultEmoji
         holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
         protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
         notificationSound = NotificationSoundSettings.defaultValue
@@ -1093,10 +1130,10 @@ extension View {
     /// Disables a Settings row whose value settings.json controls (the store would revert any
     /// edit on its next reapply) and says so under the row.
     @ViewBuilder
-    func managedBySettingsFile(_ isManaged: Bool) -> some View {
+    func managedBySettingsFile(_ isManaged: Bool, disablesRow: Bool = true) -> some View {
         if isManaged {
             VStack(alignment: .leading, spacing: 0) {
-                self.disabled(true)
+                self.disabled(disablesRow)
                 SettingsCardNote(String(localized: "settings.terminalTheme.managedByFile", defaultValue: "Managed in settings.json"))
             }
         } else {

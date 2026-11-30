@@ -34,6 +34,7 @@ EXPECTED_EVENTS = [
     "UserPromptSubmit",
     "Stop",
     "PermissionRequest",
+    "PostToolUse",
     "SessionEnd",
 ]
 # The unguarded form older installs wrote. Ownership is an exact match on a known command, so
@@ -153,11 +154,13 @@ def test_preserves_user_hooks_and_replaces_stale_entry(cli: str) -> None:
         data = json.loads(hooks_path.read_text(encoding="utf-8"))
         hooks = data.get("hooks", {})
 
-        # Unrelated event untouched.
+        # PostToolUse: the user's hook kept verbatim, Programa's appended beside it.
         post_tool_commands = _hooks_commands(hooks, "PostToolUse")
         _must(
-            post_tool_commands == ["echo user-post-tool-hook"],
-            f"PostToolUse should be preserved verbatim, got: {post_tool_commands}",
+            post_tool_commands[:1] == ["echo user-post-tool-hook"]
+            and sum(CODEX_HOOK_MARKER in cmd for cmd in post_tool_commands) == 1
+            and len(post_tool_commands) == 2,
+            f"PostToolUse should keep the user hook and add one programa hook, got: {post_tool_commands}",
         )
 
         # SessionStart: user's custom hook preserved, stale programa entry replaced
