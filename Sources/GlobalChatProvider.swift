@@ -250,7 +250,13 @@ nonisolated enum GlobalChatProviderRunner {
             let title = "Programa"
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         }
+        struct Capabilities: Encodable {
+            // Codex gates the empty environments list behind its experimental protocol.
+            let experimentalApi = true
+            let requestAttestation = false
+        }
         let clientInfo = Client()
+        let capabilities = Capabilities()
     }
 
     private struct CodexTurnStart: Encodable {
