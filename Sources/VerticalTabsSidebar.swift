@@ -212,7 +212,7 @@ struct VerticalTabsSidebar: View {
                             Button {
                                 selection = .globalChat
                             } label: {
-                                Label(String(localized: "global.title", defaultValue: "Global"), systemImage: "bubble.left.and.bubble.right")
+                                GlobalChatSidebarLabel()
                                     .fontWeight(.medium)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 10)
@@ -429,5 +429,20 @@ struct VerticalTabsSidebar: View {
     private func debugShortSidebarTabId(_ id: UUID?) -> String {
         guard let id else { return "nil" }
         return String(id.uuidString.prefix(5))
+    }
+}
+
+/// Owns its own settings reads so renaming the Global chat redraws only this row.
+private struct GlobalChatSidebarLabel: View {
+    @AppStorage(GlobalChatIdentity.nameKey) private var name = GlobalChatIdentity.defaultName
+    @AppStorage(GlobalChatIdentity.emojiKey) private var emoji = GlobalChatIdentity.defaultEmoji
+
+    var body: some View {
+        let identity = GlobalChatIdentity(name: name, emoji: emoji)
+        Label {
+            Text(verbatim: identity.name)
+        } icon: {
+            Text(verbatim: identity.emoji)
+        }
     }
 }

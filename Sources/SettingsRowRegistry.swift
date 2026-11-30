@@ -54,6 +54,8 @@ enum SettingsRow: String, CaseIterable {
     case protectApprovalPrompts = "automation.protectApprovalPrompts"
     case agentScreenDetection = "automation.agentScreenDetection"
     case globalChatPersona = "globalChat.persona"
+    case globalChatName = "globalChat.name"
+    case globalChatEmoji = "globalChat.emoji"
 
     // Automation > Custom Commands
     case trustedDirectories = "customCommands.trustedDirectories"
@@ -96,6 +98,8 @@ enum SettingsRow: String, CaseIterable {
         case .protectApprovalPrompts: ApprovalGuardSettings.enabledKey
         case .agentScreenDetection: AgentScreenDetectionSettings.enabledKey
         case .globalChatPersona: GlobalChatPersona.settingsKey
+        case .globalChatName: GlobalChatIdentity.nameKey
+        case .globalChatEmoji: GlobalChatIdentity.emojiKey
         case .desktopNotifications, .terminalTheme, .terminalFont, .socketPassword,
              .trustedDirectories, .shortcutBindings:
             nil

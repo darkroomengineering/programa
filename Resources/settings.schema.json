@@ -229,8 +229,19 @@
         "persona": {
           "type": "string",
           "enum": ["neutral", "kawaii", "overseer"],
-          "default": "neutral",
+          "default": "overseer",
           "description": "The reply style for new Global chat turns on the Mac and its paired iPhone."
+        },
+        "name": {
+          "type": "string",
+          "default": "Ultra",
+          "maxLength": 24,
+          "description": "The Global chat's name in the sidebar, the chat and the paired iPhone. Empty uses the default."
+        },
+        "emoji": {
+          "type": "string",
+          "default": "🤖",
+          "description": "The Global chat's avatar emoji. Only the first character is used; empty uses the default."
         }
       }
     },
