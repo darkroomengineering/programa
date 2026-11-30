@@ -34,6 +34,7 @@ EXPECTED_EVENTS = [
     "UserPromptSubmit",
     "Stop",
     "PermissionRequest",
+    "PostToolUse",
     "SessionEnd",
 ]
 # The unguarded form older installs wrote. Ownership is an exact match on a known command, so

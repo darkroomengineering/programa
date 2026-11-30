@@ -141,7 +141,7 @@ extension ProgramaCLI {
                 helpLines: [],
                 grammar: Self.agentHookGrammar(
                     valueOptions: ["workspace", "surface"],
-                    events: ["session-start", "prompt-submit", "stop", "notification", "notify", "session-end"],
+                    events: ["session-start", "prompt-submit", "stop", "notification", "notify", "post-tool-use", "session-end"],
                     onlyInsideSurface: true
                 ),
                 execute: { ctx in

@@ -407,7 +407,7 @@ extension ProgramaCLI {
             title: "Codex",
             statusKey: "codex",
             ack: "{}",
-            helpLine: "programa codex-hook <session-start|prompt-submit|stop|notification|session-end> [--workspace <id>] [--surface <id>]",
+            helpLine: "programa codex-hook <session-start|prompt-submit|stop|notification|post-tool-use|session-end> [--workspace <id>] [--surface <id>]",
             requiresSurfaceEnv: true,
             stateFileName: "codex-hook-sessions.json",
             taskHost: nil,
@@ -426,7 +426,9 @@ extension ProgramaCLI {
             notification: { parsed, session in
                 self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Codex"), session: session)
             },
-            extraEvents: [:]
+            extraEvents: [
+                "post-tool-use": { self.runCodexPostToolUse($0) },
+            ]
         )
     }
 

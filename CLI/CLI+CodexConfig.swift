@@ -28,6 +28,9 @@ extension ProgramaCLI {
         CodexHookSpec(event: "UserPromptSubmit", label: "user_prompt_submit", commandEvent: "prompt-submit", timeout: 10),
         CodexHookSpec(event: "Stop", label: "stop", commandEvent: "stop", timeout: 10),
         CodexHookSpec(event: "PermissionRequest", label: "permission_request", commandEvent: "notification", timeout: 10),
+        // A finished tool proves any approval for it was answered (or auto-approved), so this
+        // is what ends Codex's stop for input mid-turn; without it the badge stays blocked.
+        CodexHookSpec(event: "PostToolUse", label: "post_tool_use", commandEvent: "post-tool-use", timeout: 5),
         CodexHookSpec(event: "SessionEnd", label: "session_end", commandEvent: "session-end", timeout: 1),
     ]
     private static let codexOwnedCommandEventByHookEvent: [String: String] = {
