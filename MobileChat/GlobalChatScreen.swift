@@ -280,7 +280,7 @@ struct GlobalChatScreen: View {
             String(localized: "global.suggestion.stuck", defaultValue: "Which agents are stuck?"),
         ]
         let chips = ForEach(suggestions, id: \.self) { suggestion in
-            Button(suggestion) { submit(suggestion, using: snapshot.providerRevision) }
+            Button(suggestion) { submit(suggestion, fromDraft: false, using: snapshot.providerRevision) }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .disabled(snapshot.busy || requestState.isMutating)
@@ -355,6 +355,17 @@ struct GlobalChatScreen: View {
                     messageWorkspace(message, snapshot: snapshot)
                 }
             }
+        } else if message.role == .activity {
+            Label {
+                Text(verbatim: message.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } icon: {
+                Image(systemName: "terminal")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 36)
         } else {
             let identity = identity(snapshot)
             HStack(alignment: .top, spacing: 10) {
@@ -532,8 +543,10 @@ struct GlobalChatScreen: View {
                     Label(workspace?.title ?? (targetAvailable
                         ? String(localized: "global.all", defaultValue: "All Workspaces")
                         : String(localized: "global.workspaceUnavailable", defaultValue: "Workspace Unavailable")), systemImage: "scope")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 }
-                .fixedSize()
+                .frame(maxWidth: 260, alignment: .leading)
                 Spacer()
                 Menu {
                     ForEach(snapshot.workspaces) { workspace in
@@ -599,14 +612,15 @@ struct GlobalChatScreen: View {
     }
 
     private func send(using providerRevision: UUID) {
-        submit(draft, using: providerRevision)
+        submit(draft, fromDraft: true, using: providerRevision)
     }
 
-    private func submit(_ input: String, using providerRevision: UUID) {
+    /// A suggestion is sent as is and never written into the draft: the draft's onChange would
+    /// drop the receipt this call creates, and the user's own typing would be lost.
+    private func submit(_ input: String, fromDraft: Bool, using providerRevision: UUID) {
         guard !requestState.isMutating else { return }
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= MobileChatWire.maximumPromptBytes else { return }
-        if draft != input { draft = input }
         let receipt: SendReceipt
         if let current = sendReceipt, current.matches(text, workspaceID: workspaceID, providerRevision: providerRevision) {
             receipt = current
@@ -616,10 +630,9 @@ struct GlobalChatScreen: View {
         }
         Task {
             let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
-            if await mutate(command), sendReceipt?.id == receipt.id, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                sendReceipt = nil
-                draft = ""
-            }
+            guard await mutate(command), sendReceipt?.id == receipt.id else { return }
+            sendReceipt = nil
+            if fromDraft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
         }
     }
 
