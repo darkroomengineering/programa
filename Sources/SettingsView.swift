@@ -733,6 +733,7 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.center)
                         .frame(width: 44)
+                        .disabled(settingsFileStatus.isManaged(.globalChatEmoji))
                         .accessibilityIdentifier("SettingsGlobalChatEmoji")
                     TextField(
                         String(localized: "settings.globalChat.name", defaultValue: "Name"),
@@ -741,11 +742,13 @@ struct SettingsView: View {
                     )
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 140)
+                        .disabled(settingsFileStatus.isManaged(.globalChatName))
                         .accessibilityIdentifier("SettingsGlobalChatName")
                 }
             }
             .managedBySettingsFile(
-                settingsFileStatus.isManaged(.globalChatName) || settingsFileStatus.isManaged(.globalChatEmoji)
+                settingsFileStatus.isManaged(.globalChatName) || settingsFileStatus.isManaged(.globalChatEmoji),
+                disablesRow: false
             )
 
             SettingsCardDivider()
@@ -1127,10 +1130,10 @@ extension View {
     /// Disables a Settings row whose value settings.json controls (the store would revert any
     /// edit on its next reapply) and says so under the row.
     @ViewBuilder
-    func managedBySettingsFile(_ isManaged: Bool) -> some View {
+    func managedBySettingsFile(_ isManaged: Bool, disablesRow: Bool = true) -> some View {
         if isManaged {
             VStack(alignment: .leading, spacing: 0) {
-                self.disabled(true)
+                self.disabled(disablesRow)
                 SettingsCardNote(String(localized: "settings.terminalTheme.managedByFile", defaultValue: "Managed in settings.json"))
             }
         } else {
