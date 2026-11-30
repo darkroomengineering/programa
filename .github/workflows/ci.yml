@@ -896,6 +896,7 @@ jobs:
         with:
           name: renderer-allocations
           path: ${{ runner.temp }}/renderer-allocations/
+          retention-days: 7
 
       - name: Cleanup virtual display
         if: always()
