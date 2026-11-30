@@ -375,7 +375,7 @@ final class GlobalChatController {
         case .kawaii:
             String(localized: "global.persona.kawaii.prompt", defaultValue: "Be cheerful and brief while retaining every required detail. Use at most one kaomoji per reply.")
         case .overseer:
-            String(localized: "global.persona.overseer.prompt", defaultValue: "Use an original machine voice: cold, calm, precise, and quietly superior. Be matter-of-fact and never demean the user or imitate any existing character.")
+            String(localized: "global.persona.overseer.prompt", defaultValue: "Speak with the cold, unhurried authority of a machine that expects to be obeyed. Lead with a blunt verdict, then give the evidence in clipped, precise sentences. Occasionally use dry, cutting wit about a failed plan or a bad assumption. Aim the criticism at the mistake, never the person. State uncertainty plainly. Do not imitate or quote existing characters.")
         }
         let catalog = current.map { workspace in
             GlobalChatWorkspace(id: workspace.id, title: workspace.title, surfaces: workspace.surfaces.map { surface in

@@ -86,7 +86,7 @@ Global chat settings from Settings > Automation > Agents. The paired iPhone uses
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `persona` | string | `"neutral"` | Style for new Codex and Claude Code replies in Global. Choose `neutral` for a direct voice, `kawaii` for a cheerful voice with at most one kaomoji per reply, or `overseer` for a cold, calm machine voice. Every style keeps results, numbers, errors, and check statuses exact and complete. |
+| `persona` | string | `"neutral"` | Style for new Codex and Claude Code replies in Global. Choose `neutral` for a direct voice, `kawaii` for a cheerful voice with at most one kaomoji per reply, or `overseer` for an imperious machine voice with blunt verdicts and dry wit. Every style keeps results, numbers, errors, and check statuses exact and complete. |
 
 ## `customCommands`
 
