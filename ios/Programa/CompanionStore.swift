@@ -37,6 +37,7 @@ import Observation
     private(set) var workspaceSnapshot: WorkspaceSnapshot = .unavailable
     private(set) var supportsWorkspaceTasks = false
     private(set) var supportsClosingWorkspaces = false
+    private(set) var supportsGlobalChat = false
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
     private var pairingGeneration = UUID()
@@ -88,6 +89,7 @@ import Observation
             repositories = []
             supportsWorkspaceTasks = false
             supportsClosingWorkspaces = false
+            supportsGlobalChat = false
             jobs = []
             acknowledged = [:]
             connection = .unpaired(nil)
@@ -129,6 +131,7 @@ import Observation
             repositories = snapshot.repositories
             supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
             supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
+            supportsGlobalChat = snapshot.supportsGlobalChat == true
             workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
             if revision == jobsGeneration {
                 jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
@@ -181,6 +184,18 @@ import Observation
             ))
         }
         await refresh()
+    }
+
+    func global(_ command: GlobalChatRequest) async -> GlobalChatResponse {
+        guard supportsGlobalChat else { return .failure(.disabled) }
+        do {
+            guard case let .global(response) = try await request(.global(command)) else { return .failure(.unavailable) }
+            return response
+        } catch CompanionIssue.refused(.unauthorized) {
+            return .failure(.disabled)
+        } catch {
+            return .failure(.unavailable)
+        }
     }
 
     func acknowledgedMessage(for jobID: UUID) -> MobileChatMessage? {

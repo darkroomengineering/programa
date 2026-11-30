@@ -80,6 +80,14 @@ Socket control and agent settings. `socketControlMode` and `socketPassword` are 
 | `protectApprovalPrompts` | boolean | `true` | Refuse agent and script writes to a terminal while the agent there waits on a permission or sign-in prompt, so only you can answer it. Socket writes return `agent_awaiting_approval` instead (see [socket-api.md](socket-api.md#approval-prompts-agent_awaiting_approval)). The refusal lifts when you press a key at the prompt or the agent moves on. Questions are not protected. |
 | `agentScreenDetection` | boolean | `true` | Show working, blocked and idle status for agent CLIs that have no installed integration, such as Gemini CLI and GitHub Copilot CLI, by reading the terminal screen. Sessions with hooks (Claude Code, Codex, OpenCode) are not affected. |
 
+## `globalChat`
+
+Global chat settings from Settings > Automation > Agents. The paired iPhone uses the Mac’s selection.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `persona` | string | `"neutral"` | Style for new Codex and Claude Code replies in Global. Choose `neutral` for a direct voice, `kawaii` for a cheerful voice with at most one kaomoji per reply, or `overseer` for an imperious machine voice with blunt verdicts and dry wit. Every style keeps results, numbers, errors, and check statuses exact and complete. |
+
 ## `customCommands`
 
 Custom command trust settings from Settings > Automation > Custom Commands.

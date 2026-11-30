@@ -33,6 +33,7 @@ private struct ProgramaHome: View {
     private enum Route: Hashable {
         case job(UUID)
         case workspace(WorkspaceSelection)
+        case inbox
 
         var jobID: UUID? {
             guard case let .job(id) = self else { return nil }
@@ -134,7 +135,25 @@ private struct ProgramaHome: View {
                 case .unpaired, .pairing:
                     PairMacView(store: store)
                 case let .online(mac), let .offline(mac, _):
-                    inbox(mac)
+                    if store.supportsGlobalChat {
+                        GlobalChatScreen(isVisible: path.isEmpty, request: store.global)
+                            .toolbar {
+                                ToolbarItem(placement: .primaryAction) {
+                                    Menu {
+                                        Button { path.append(.inbox) } label: {
+                                            Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
+                                        }
+                                        Button(role: .destructive) { showForget = true } label: {
+                                            Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
+                                        }
+                                    } label: {
+                                        Label(mac.name, systemImage: "desktopcomputer")
+                                    }
+                                }
+                            }
+                    } else {
+                        inbox(mac)
+                    }
                 }
             }
             .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
@@ -144,6 +163,12 @@ private struct ProgramaHome: View {
                     ConversationView(store: store, jobID: id)
                 case let .workspace(selection):
                     WorkspaceDetail(store: store, selection: selection)
+                case .inbox:
+                    if let mac = store.connection.mac {
+                        inbox(mac)
+                            .navigationTitle(String(localized: "global.inbox", defaultValue: "Companion Inbox"))
+                            .task { await store.refresh() }
+                    }
                 }
             }
         }
@@ -152,12 +177,13 @@ private struct ProgramaHome: View {
             case .active:
                 await store.launch()
                 if !restoredSelection, store.connection.mac != nil {
+                    await store.refresh()
                     restoredSelection = true
-                    if path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask) {
+                    if !store.supportsGlobalChat, path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask) {
                         path = [.job(id)]
                     }
                 }
-                if path.isEmpty { await store.refreshInbox() }
+                if path.isEmpty, !store.supportsGlobalChat { await store.refreshInbox() }
             case .background:
                 await store.suspend()
             case .inactive:

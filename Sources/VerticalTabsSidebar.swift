@@ -209,6 +209,27 @@ struct VerticalTabsSidebar: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
                         VStack(spacing: 0) {
+                            Button {
+                                selection = .globalChat
+                            } label: {
+                                Label(String(localized: "global.title", defaultValue: "Global"), systemImage: "bubble.left.and.bubble.right")
+                                    .fontWeight(.medium)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background {
+                                        if selection == .globalChat {
+                                            RoundedRectangle(cornerRadius: 7).fill(.quaternary)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("GlobalChatSidebarButton")
+                            .accessibilityAddTraits(selection == .globalChat ? .isSelected : [])
+                            .padding(.horizontal, 8)
+                            .padding(.top, 8)
+
                             // Workspaces are bounded, so prefer a non-lazy stack here.
                             // LazyVStack + drag-state invalidations can recurse through layout.
                             VStack(spacing: tabRowSpacing) {

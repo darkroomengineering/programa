@@ -1,0 +1,512 @@
+import Darwin
+import Foundation
+
+nonisolated struct GlobalProviderReply: Sendable {
+    let text: String
+    let sessionID: String?
+}
+
+nonisolated enum GlobalProviderRunError: Error, Equatable {
+    case executableUnavailable, authenticationRequired, policyConflict, sessionUnavailable, failed, timedOut
+}
+
+nonisolated enum GlobalChatProviderRunner {
+    static func run(
+        provider: GlobalChatProvider, prompt: String, sessionID: String?, directory: URL
+    ) async throws -> GlobalProviderReply {
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            guard let executable = executable(for: provider) else { throw GlobalProviderRunError.executableUnavailable }
+            let deadline = ContinuousClock.now + .seconds(100)
+            switch provider {
+            case .codex:
+                return try runCodex(executable: executable, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline)
+            case .claude:
+                return try runClaude(executable: executable, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline)
+            }
+        }
+        return try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    private static func executable(for provider: GlobalChatProvider) -> URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let name = provider.rawValue
+        var paths = [
+            home.appendingPathComponent(".local/bin/\(name)").path,
+            home.appendingPathComponent(".bun/bin/\(name)").path,
+            "/opt/homebrew/bin/\(name)",
+            "/usr/local/bin/\(name)",
+        ]
+        if provider == .codex {
+            paths += ["/Applications/Codex.app/Contents/Resources/codex", home.appendingPathComponent("Applications/Codex.app/Contents/Resources/codex").path]
+        }
+        return paths.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
+    private struct ClaudeResult: Decodable {
+        let type: String
+        let is_error: Bool
+        let session_id: UUID
+        let result: String?
+    }
+
+    private struct ClaudeAccount: Decodable { let loggedIn: Bool }
+
+    private static func runClaude(
+        executable: URL, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
+    ) throws -> GlobalProviderReply {
+        let requestedID = try validatedSessionID(sessionID) ?? UUID()
+        let account = try GlobalProviderProcess(
+            executable: executable, arguments: ["auth", "status", "--json"], directory: directory, deadline: deadline
+        )
+        account.closeInput()
+        let status = try account.readToEnd()
+        _ = try account.exitStatus()
+        guard let auth = try? JSONDecoder().decode(ClaudeAccount.self, from: status) else {
+            throw GlobalProviderRunError.failed
+        }
+        guard auth.loggedIn else { throw GlobalProviderRunError.authenticationRequired }
+        let worker = try GlobalProviderProcess(
+            executable: executable,
+            arguments: [
+                "--print", "--input-format", "text", "--output-format", "json", "--safe-mode", "--restricted",
+                "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+                "--permission-prompts", "none", sessionID == nil ? "--session-id" : "--resume",
+                requestedID.uuidString.lowercased(),
+            ],
+            directory: directory,
+            deadline: deadline
+        )
+        try worker.write(Data(prompt.utf8))
+        worker.closeInput()
+        let output = try worker.readToEnd()
+        guard try worker.exitStatus() == 0, let result = try? JSONDecoder().decode(ClaudeResult.self, from: output),
+              result.type == "result", !result.is_error, result.session_id == requestedID, let text = result.result else {
+            throw GlobalProviderRunError.failed
+        }
+        return try reply(text, sessionID: requestedID.uuidString.lowercased())
+    }
+
+    private static let disabledCodexFeatures = [
+        "apps", "browser_use", "computer_use", "hooks", "image_generation", "multi_agent", "multi_agent_v2",
+        "plugins", "remote_control", "remote_plugin", "shell_snapshot", "shell_tool", "tool_suggest", "unified_exec",
+    ]
+
+    private static func runCodex(
+        executable: URL, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
+    ) throws -> GlobalProviderReply {
+        let requestedID = try validatedSessionID(sessionID)
+        let arguments = [
+            "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
+            "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
+        ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
+        var client = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+        let enabled = try client.enabledServers(in: directory)
+        if !enabled.isEmpty {
+            guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
+            client = try CodexClient(executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline)
+            guard try client.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+        }
+
+        let account: CodexAccount = try client.request("account/read", id: 2, params: ["refreshToken": false])
+        if account.requiresOpenaiAuth && account.account == nil { throw GlobalProviderRunError.authenticationRequired }
+
+        let settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "read-only")
+        let thread: CodexThreadEnvelope
+        if let requestedID {
+            do {
+                thread = try client.request(
+                    "thread/resume", id: 3,
+                    params: CodexThreadResume(threadId: requestedID.uuidString.lowercased(), settings: settings)
+                )
+            } catch let error as GlobalProviderRunError where error == .failed {
+                throw GlobalProviderRunError.sessionUnavailable
+            }
+            guard thread.thread.id == requestedID else { throw GlobalProviderRunError.sessionUnavailable }
+        } else {
+            thread = try client.request(
+                "thread/start", id: 3,
+                params: CodexThreadStart(settings: settings)
+            )
+        }
+        let threadID = thread.thread.id.uuidString.lowercased()
+        let answer = try client.turn(threadID: threadID, prompt: prompt)
+        return try reply(answer, sessionID: threadID)
+    }
+
+    private static func disabledMCPTable(for names: [String]) -> String? {
+        // Codex merges tables recursively. Override each enabled server; an empty table leaves all of them enabled.
+        guard names.count <= 128, names.allSatisfy({ name in
+            !name.isEmpty && name.utf8.count <= 100 && name.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
+            }
+        }) else { return nil }
+        return "mcp_servers={\(names.sorted().map { "\"\($0)\"={enabled=false}" }.joined(separator: ","))}"
+    }
+
+    private static func validatedSessionID(_ id: String?) throws -> UUID? {
+        guard let id else { return nil }
+        guard let value = UUID(uuidString: id) else { throw GlobalProviderRunError.sessionUnavailable }
+        return value
+    }
+
+    private static func reply(_ text: String, sessionID: String) throws -> GlobalProviderReply {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 16 * 1024 else { throw GlobalProviderRunError.failed }
+        return GlobalProviderReply(text: text, sessionID: sessionID)
+    }
+
+    private struct CodexThreadSettings {
+        let cwd: String
+        let approvalPolicy: String
+        let sandbox: String
+    }
+
+    private struct CodexThreadStart: Encodable {
+        let cwd: String
+        let approvalPolicy: String
+        let sandbox: String
+        let environments: [String] = []
+        let dynamicTools: [String] = []
+
+        init(settings: CodexThreadSettings) {
+            cwd = settings.cwd
+            approvalPolicy = settings.approvalPolicy
+            sandbox = settings.sandbox
+        }
+    }
+
+    private struct CodexThreadResume: Encodable {
+        let threadId: String
+        let cwd: String
+        let approvalPolicy: String
+        let sandbox: String
+        let excludeTurns = true
+
+        init(threadId: String, settings: CodexThreadSettings) {
+            self.threadId = threadId
+            cwd = settings.cwd
+            approvalPolicy = settings.approvalPolicy
+            sandbox = settings.sandbox
+        }
+    }
+
+    private struct CodexThreadEnvelope: Decodable {
+        struct Thread: Decodable { let id: UUID }
+        let thread: Thread
+    }
+
+    private struct CodexAccount: Decodable {
+        struct Account: Decodable { let type: String }
+        let account: Account?
+        let requiresOpenaiAuth: Bool
+    }
+
+    private struct CodexConfigEnvelope: Decodable {
+        struct Config: Decodable {
+            struct MCPServer: Decodable { let enabled: Bool }
+            let mcp_servers: [String: MCPServer]?
+            let model_provider: String?
+            let approval_policy: String?
+            let sandbox_mode: String?
+            let web_search: String?
+            let features: [String: Bool?]?
+        }
+        let config: Config
+    }
+
+    private struct CodexRequest<Params: Encodable>: Encodable {
+        let id: Int?
+        let method: String
+        let params: Params?
+    }
+
+    private struct CodexMessage: Decodable {
+        let id: Int?
+        let method: String?
+        let isRequest: Bool
+
+        private enum CodingKeys: String, CodingKey { case id, method }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            id = try? fields.decode(Int.self, forKey: .id)
+            method = try fields.decodeIfPresent(String.self, forKey: .method)
+            isRequest = fields.contains(.id) && method != nil
+        }
+    }
+
+    private struct CodexResult<Result: Decodable>: Decodable { let result: Result }
+    private struct CodexNotification<Params: Decodable>: Decodable { let params: Params }
+    private struct Empty: Codable {}
+
+    private struct CodexInitialize: Encodable {
+        struct Client: Encodable {
+            let name = "programa"
+            let title = "Programa"
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        }
+        struct Capabilities: Encodable {
+            // Codex gates the empty environments list behind its experimental protocol.
+            let experimentalApi = true
+            let requestAttestation = false
+        }
+        let clientInfo = Client()
+        let capabilities = Capabilities()
+    }
+
+    private struct CodexTurnStart: Encodable {
+        struct Text: Encodable {
+            let type = "text"
+            let text: String
+            let text_elements: [String] = []
+        }
+        let threadId: String
+        let input: [Text]
+        let environments: [String] = []
+    }
+
+    private struct CodexItem: Decodable {
+        let type: String
+        let text: String?
+        let phase: String?
+
+        var answer: String? {
+            guard type == "agentMessage", phase == nil || phase == "final_answer" else { return nil }
+            return text
+        }
+    }
+
+    private struct CodexItemCompleted: Decodable {
+        let threadId: String
+        let turnId: String
+        let item: CodexItem
+    }
+
+    private struct CodexTurn: Decodable {
+        let id: String
+        let status: String
+        let items: [CodexItem]
+    }
+
+    private struct CodexTurnEnvelope: Decodable {
+        let threadId: String?
+        let turn: CodexTurn
+    }
+
+    private struct CodexClient {
+        private let worker: GlobalProviderProcess
+        private let decoder = JSONDecoder()
+        private let encoder = JSONEncoder()
+
+        init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
+            worker = try GlobalProviderProcess(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            let _: Empty = try request("initialize", id: 0, params: CodexInitialize())
+            try send("initialized", id: nil, params: Empty())
+        }
+
+        func enabledServers(in directory: URL) throws -> [String] {
+            let response: CodexConfigEnvelope = try request("config/read", id: 1, params: ["cwd": directory.path])
+            let config = response.config
+            guard config.model_provider == "openai", config.approval_policy == "never", config.sandbox_mode == "read-only",
+                  config.web_search == "disabled", disabledCodexFeatures.allSatisfy({ config.features?[$0] == .some(false) }) else {
+                throw GlobalProviderRunError.policyConflict
+            }
+            return (config.mcp_servers ?? [:]).compactMap { $0.value.enabled ? $0.key : nil }
+        }
+
+        func request<Params: Encodable, Result: Decodable>(_ method: String, id: Int, params: Params) throws -> Result {
+            try send(method, id: id, params: params)
+            while let line = try worker.readLine() {
+                let message = try decoder.decode(CodexMessage.self, from: line)
+                if message.isRequest { throw GlobalProviderRunError.policyConflict }
+                if message.id == id {
+                    guard let response = try? decoder.decode(CodexResult<Result>.self, from: line) else {
+                        throw GlobalProviderRunError.failed
+                    }
+                    return response.result
+                }
+            }
+            throw GlobalProviderRunError.failed
+        }
+
+        func turn(threadID: String, prompt: String) throws -> String {
+            let requestID = 4
+            try send("turn/start", id: requestID, params: CodexTurnStart(threadId: threadID, input: [.init(text: prompt)]))
+            var id: String?
+            var answers: [String: String] = [:]
+            var completed: CodexTurn?
+            while let line = try worker.readLine() {
+                let message = try decoder.decode(CodexMessage.self, from: line)
+                if message.isRequest { throw GlobalProviderRunError.policyConflict }
+                if message.id == requestID {
+                    guard let response = try? decoder.decode(CodexResult<CodexTurnEnvelope>.self, from: line) else {
+                        throw GlobalProviderRunError.failed
+                    }
+                    id = response.result.turn.id
+                }
+                switch message.method {
+                case "item/completed":
+                    let item = try decoder.decode(CodexNotification<CodexItemCompleted>.self, from: line).params
+                    if item.threadId == threadID, let answer = item.item.answer { answers[item.turnId] = answer }
+                case "turn/completed":
+                    let response = try decoder.decode(CodexNotification<CodexTurnEnvelope>.self, from: line).params
+                    if response.threadId == threadID { completed = response.turn }
+                default:
+                    break
+                }
+                if let id, let completed, completed.id == id {
+                    guard completed.status == "completed",
+                          let text = completed.items.reversed().compactMap(\.answer).first ?? answers[id] else {
+                        throw GlobalProviderRunError.failed
+                    }
+                    return text
+                }
+            }
+            throw GlobalProviderRunError.failed
+        }
+
+        private func send<Params: Encodable>(_ method: String, id: Int?, params: Params) throws {
+            var bytes = try encoder.encode(CodexRequest(id: id, method: method, params: params))
+            bytes.append(0x0A)
+            try worker.write(bytes)
+        }
+    }
+}
+
+/// Each instance is owned by a single detached task. The polling window bounds cancellation latency without a reader task or an unbounded pipe buffer.
+nonisolated private final class GlobalProviderProcess {
+    private let process = Process()
+    private let stdin = Pipe()
+    private let stdout = Pipe()
+    private let deadline: ContinuousClock.Instant
+    private var buffer = Data()
+    private var receivedBytes = 0
+    private let outputLimit = 4 * 1024 * 1024
+
+    init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
+        self.deadline = deadline
+        process.executableURL = executable
+        process.currentDirectoryURL = directory
+        process.arguments = arguments
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        let environment = ProcessInfo.processInfo.environment
+        process.environment = environment.filter { ["USER", "LOGNAME", "LANG", "LC_ALL"].contains($0.key) }.merging([
+            "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
+            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "TMPDIR": FileManager.default.temporaryDirectory.path,
+        ]) { _, controlled in controlled }
+        let input = stdin.fileHandleForWriting.fileDescriptor
+        let output = stdout.fileHandleForReading.fileDescriptor
+        guard fcntl(input, F_SETNOSIGPIPE, 1) >= 0,
+              fcntl(input, F_SETFL, O_NONBLOCK) >= 0, fcntl(output, F_SETFL, O_NONBLOCK) >= 0 else {
+            throw GlobalProviderRunError.failed
+        }
+        do {
+            try process.run()
+        } catch {
+            throw GlobalProviderRunError.executableUnavailable
+        }
+        try? stdin.fileHandleForReading.close()
+        try? stdout.fileHandleForWriting.close()
+    }
+
+    deinit {
+        if process.isRunning {
+            Darwin.kill(process.processIdentifier, SIGKILL)
+            process.waitUntilExit()
+        }
+        closeInput()
+        try? stdout.fileHandleForReading.close()
+    }
+
+    func exitStatus() throws -> Int32 {
+        while process.isRunning {
+            try checkDeadline()
+            usleep(10_000)
+        }
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    func closeInput() {
+        try? stdin.fileHandleForWriting.close()
+    }
+
+    func write(_ bytes: Data) throws {
+        let fd = stdin.fileHandleForWriting.fileDescriptor
+        try bytes.withUnsafeBytes { storage in
+            guard let base = storage.baseAddress else { return }
+            var offset = 0
+            while offset < storage.count {
+                try wait(on: fd, event: Int16(POLLOUT))
+                let count = Darwin.write(fd, base.advanced(by: offset), storage.count - offset)
+                if count > 0 {
+                    offset += count
+                } else if count == 0 || (errno != EINTR && errno != EAGAIN) {
+                    throw GlobalProviderRunError.failed
+                }
+            }
+        }
+    }
+
+    func readLine() throws -> Data? {
+        while true {
+            if let newline = buffer.firstIndex(of: 0x0A) {
+                let line = Data(buffer[..<newline])
+                buffer.removeSubrange(...newline)
+                if !line.isEmpty { return line }
+                continue
+            }
+            guard let chunk = try readChunk() else {
+                guard !buffer.isEmpty else { return nil }
+                defer { buffer.removeAll() }
+                return buffer
+            }
+            buffer.append(chunk)
+        }
+    }
+
+    func readToEnd() throws -> Data {
+        var data = Data()
+        while let chunk = try readChunk() { data.append(chunk) }
+        return data
+    }
+
+    private func readChunk() throws -> Data? {
+        let fd = stdout.fileHandleForReading.fileDescriptor
+        var bytes = [UInt8](repeating: 0, count: 16 * 1024)
+        while true {
+            try wait(on: fd, event: Int16(POLLIN))
+            let count = bytes.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            if count == 0 { return nil }
+            if count > 0 {
+                receivedBytes += count
+                guard receivedBytes <= outputLimit else { throw GlobalProviderRunError.failed }
+                return Data(bytes.prefix(count))
+            }
+            if errno != EINTR && errno != EAGAIN { throw GlobalProviderRunError.failed }
+        }
+    }
+
+    private func wait(on fd: Int32, event: Int16) throws {
+        var descriptor = pollfd(fd: fd, events: event, revents: 0)
+        while true {
+            try checkDeadline()
+            let status = Darwin.poll(&descriptor, 1, 100)
+            if status > 0 { return }
+            if status < 0, errno != EINTR { throw GlobalProviderRunError.failed }
+        }
+    }
+
+    private func checkDeadline() throws {
+        try Task.checkCancellation()
+        guard .now < deadline else { throw GlobalProviderRunError.timedOut }
+    }
+}

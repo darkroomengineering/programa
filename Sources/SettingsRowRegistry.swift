@@ -53,6 +53,7 @@ enum SettingsRow: String, CaseIterable {
     case holdAgentTextWhileTyping = "automation.holdAgentTextWhileTyping"
     case protectApprovalPrompts = "automation.protectApprovalPrompts"
     case agentScreenDetection = "automation.agentScreenDetection"
+    case globalChatPersona = "globalChat.persona"
 
     // Automation > Custom Commands
     case trustedDirectories = "customCommands.trustedDirectories"
@@ -94,6 +95,7 @@ enum SettingsRow: String, CaseIterable {
         case .holdAgentTextWhileTyping: DraftGuardSettings.enabledKey
         case .protectApprovalPrompts: ApprovalGuardSettings.enabledKey
         case .agentScreenDetection: AgentScreenDetectionSettings.enabledKey
+        case .globalChatPersona: GlobalChatPersona.settingsKey
         case .desktopNotifications, .terminalTheme, .terminalFont, .socketPassword,
              .trustedDirectories, .shortcutBindings:
             nil

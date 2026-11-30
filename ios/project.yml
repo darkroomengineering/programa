@@ -13,6 +13,7 @@ targets:
     sources:
       - Programa
       - ../MobileChat/CompanionWire.swift
+      - ../MobileChat/GlobalChatScreen.swift
     dependencies:
       - package: Iroh
         product: IrohLib

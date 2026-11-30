@@ -14,6 +14,7 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     case reply(jobID: UUID, messageID: UUID, prompt: String)
     case history(jobID: UUID, before: UUID?)
     case closeWorkspace(jobID: UUID, referenceID: UUID)
+    case global(GlobalChatRequest)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -22,6 +23,7 @@ nonisolated enum MobileChatResponse: Codable, Sendable {
     case job(MobileChatJob)
     case conversation(MobileChatConversation)
     case workspaceClosed
+    case global(GlobalChatResponse)
     case failure(MobileChatFailure)
 }
 
@@ -35,17 +37,157 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let openWorkspaces: MobileChatOpenWorkspaces?
     let supportsWorkspaceTasks: Bool?
     let supportsClosingWorkspaces: Bool?
+    let supportsGlobalChat: Bool?
 
     init(
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
-        supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil
+        supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
+        supportsGlobalChat: Bool? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
         self.openWorkspaces = openWorkspaces
         self.supportsWorkspaceTasks = supportsWorkspaceTasks
         self.supportsClosingWorkspaces = supportsClosingWorkspaces
+        self.supportsGlobalChat = supportsGlobalChat
     }
+}
+
+nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
+    case codex, claude
+
+    var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        }
+    }
+}
+
+nonisolated enum GlobalChatPersona: String, CaseIterable, Codable, Sendable {
+    case neutral, kawaii, overseer
+
+    static let settingsKey = "globalChat.persona"
+
+    var title: String {
+        switch self {
+        case .neutral: String(localized: "global.persona.neutral", defaultValue: "Neutral")
+        case .kawaii: String(localized: "global.persona.kawaii", defaultValue: "Kawaii")
+        case .overseer: String(localized: "global.persona.overseer", defaultValue: "Overseer")
+        }
+    }
+
+    var composerPlaceholder: String {
+        switch self {
+        case .neutral: String(localized: "global.message", defaultValue: "Message Global")
+        case .kawaii: String(localized: "global.persona.kawaii.message", defaultValue: "What shall we check?")
+        case .overseer: String(localized: "global.persona.overseer.message", defaultValue: "State your objective")
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .neutral: String(localized: "global.empty", defaultValue: "Ask About Your Workspaces")
+        case .kawaii: String(localized: "global.persona.kawaii.empty", defaultValue: "Let’s Check Your Workspaces")
+        case .overseer: String(localized: "global.persona.overseer.empty", defaultValue: "Awaiting Your Objective")
+        }
+    }
+}
+
+nonisolated enum GlobalChatRequest: Codable, Sendable {
+    case snapshot
+    case history(before: UUID)
+    case send(id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID)
+    case switchProvider(id: UUID, provider: GlobalChatProvider, handoff: String, providerRevision: UUID)
+    case markSeen(through: Int64)
+    case terminal(workspaceID: UUID, surfaceID: UUID)
+    case deliver(actionID: UUID)
+    case dismiss(actionID: UUID)
+}
+
+nonisolated enum GlobalChatResponse: Codable, Sendable {
+    case snapshot(GlobalChatSnapshot)
+    case messages([GlobalChatMessage])
+    case terminal(GlobalChatTerminal)
+    case failure(GlobalChatIssue)
+}
+
+nonisolated enum GlobalChatIssue: String, Codable, Sendable {
+    case disabled, invalid, busy, stale, unavailable, providerUnavailable, signInRequired, storage
+}
+
+nonisolated struct GlobalChatTerminal: Codable, Sendable {
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let title: String
+    let text: String
+}
+
+nonisolated struct GlobalChatWorkspace: Codable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let surfaces: [GlobalChatSurface]
+}
+
+nonisolated struct GlobalChatSurface: Codable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let provider: GlobalChatProvider?
+    let activity: MobileChatWorkspace.Activity?
+    let prompt: GlobalChatPrompt?
+}
+
+nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable { case question, permission }
+    let id: UUID
+    let kind: Kind
+    let text: String
+}
+
+nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
+    let id: UUID
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let workspaceTitle: String
+    let surfaceTitle: String
+    let text: String
+}
+
+nonisolated struct GlobalChatEvent: Codable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable { case needsInput, working, idle, completed, failed }
+    let id: Int64
+    let kind: Kind
+    let date: Date
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let workspaceTitle: String
+    let surfaceTitle: String
+    let text: String?
+}
+
+nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
+    enum Role: String, Codable, Sendable { case user, assistant, activity }
+    let id: UUID
+    let role: Role
+    let text: String
+    let date: Date
+    var provider: GlobalChatProvider? = nil
+    var workspaceID: UUID? = nil
+    var surfaceID: UUID? = nil
+}
+
+nonisolated struct GlobalChatSnapshot: Codable, Sendable {
+    let messages: [GlobalChatMessage]
+    let hasEarlier: Bool
+    let workspaces: [GlobalChatWorkspace]
+    let events: [GlobalChatEvent]
+    let seenThrough: Int64
+    let provider: GlobalChatProvider
+    let providerRevision: UUID
+    let persona: GlobalChatPersona?
+    let busy: Bool
+    let pendingAction: GlobalChatAction?
+    let issue: GlobalChatIssue?
 }
 
 nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {

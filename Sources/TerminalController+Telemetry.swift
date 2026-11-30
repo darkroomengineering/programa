@@ -345,11 +345,15 @@ extension TerminalController {
         ]
         if routeOnly {
             let resumesBlocked = v2Bool(params, "resumed") == true
-            v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { tabManager, _, sid in
+            v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { tabManager, tab, sid in
+                let previous = tab.panelAgentPresence[sid]?.route?.state ?? tab.panelAgentPresence[sid]?.state
                 tabManager.updateSurfaceRouteAgentState(
                     tabId: workspaceId, surfaceId: sid, state: state, source: source, sessionKey: sessionKey,
                     resumesBlocked: resumesBlocked
                 )
+                if source == .hooks {
+                    GlobalWorkspaceAccess.shared.noteHookChange(workspace: tab, surfaceID: sid, previous: previous, session: sessionKey)
+                }
             }
             return .ok(reply)
         }
@@ -359,9 +363,13 @@ extension TerminalController {
         // It applies normally while nothing is stopped. A report that omits `resumed` ends a stop.
         let endsStop = state != .working || v2Bool(params, "resumed") != false
         v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { [weak self] tabManager, tab, sid in
+            let previous = tab.panelAgentPresence[sid]?.route?.state ?? tab.panelAgentPresence[sid]?.state
             tabManager.updateSurfaceAgentState(
                 tabId: workspaceId, surfaceId: sid, state: state, source: source, sessionKey: sessionKey, endsStop: endsStop
             )
+            if source == .hooks {
+                GlobalWorkspaceAccess.shared.noteHookChange(workspace: tab, surfaceID: sid, previous: previous, session: sessionKey)
+            }
             // A held report leaves the supervision record blocked too; the pid bookkeeping below
             // still runs.
             if endsStop || !tab.panelAgentStopped(sid) {
@@ -470,9 +478,13 @@ extension TerminalController {
         switch outcome {
         case .applyState(let state):
             v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { [weak self] tabManager, tab, sid in
+                let previous = tab.panelAgentPresence[sid]?.route?.state ?? tab.panelAgentPresence[sid]?.state
                 tabManager.updateSurfaceAgentState(
                     tabId: workspaceId, surfaceId: sid, state: state, source: .hooks, sessionKey: sessionKey,
                     transcriptPath: transcriptPath, promptKind: promptKind
+                )
+                GlobalWorkspaceAccess.shared.noteHookChange(
+                    workspace: tab, surfaceID: sid, previous: previous, session: sessionKey, eventType: eventType
                 )
                 _ = try? AgentSupervisionRegistry.shared.updateActiveSurface(
                     workspaceId: workspaceId,
@@ -489,8 +501,12 @@ extension TerminalController {
             response["source"] = AgentStateSource.hooks.rawValue
 
         case .clearState:
-            v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { tabManager, _, sid in
+            v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { tabManager, tab, sid in
+                let previous = tab.panelAgentPresence[sid]?.route?.state ?? tab.panelAgentPresence[sid]?.state
                 tabManager.clearSurfaceAgentState(tabId: workspaceId, surfaceId: sid)
+                GlobalWorkspaceAccess.shared.noteHookChange(
+                    workspace: tab, surfaceID: sid, previous: previous, session: sessionKey, eventType: eventType
+                )
                 _ = try? AgentSupervisionRegistry.shared.finishActiveSurface(
                     workspaceId: workspaceId,
                     surfaceId: sid
@@ -535,13 +551,15 @@ extension TerminalController {
             reportedPid = nil
         }
 
-        var kind: String?
+        let kind: String?
         if v2HasNonNullParam(params, "kind") {
             guard let rawKind = v2RawString(params, "kind"),
                   ["permission", "question"].contains(rawKind) else {
                 return .err(code: "invalid_params", message: "kind must be permission or question", data: nil)
             }
             kind = rawKind
+        } else {
+            kind = nil
         }
 
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
@@ -554,6 +572,10 @@ extension TerminalController {
             )
 
             let resolvedTitle = TerminalController.v2ResolveNotificationTitle(title: title, workspace: tab, surfaceId: sid)
+            GlobalWorkspaceAccess.shared.notePrompt(
+                workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
+                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body
+            )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move
             // together (see `RouteEngine.ingestNeedsInput`). A built-in entry that gives way to a

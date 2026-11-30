@@ -447,6 +447,15 @@ final class ProgramaSettingsFileStore {
         if let automationSection = root["automation"] as? [String: Any] {
             parseAutomationSection(automationSection, snapshot: &snapshot)
         }
+        if let section = root["globalChat"] as? [String: Any], let value = section["persona"] {
+            if let raw = jsonString(value), let persona = GlobalChatPersona(rawValue: raw) {
+                snapshot.managedUserDefaults[GlobalChatPersona.settingsKey] = .string(persona.rawValue)
+            } else {
+                snapshot.addProblem(
+                    GlobalChatPersona.settingsKey, expectedOneOf(GlobalChatPersona.allCases.map(\.rawValue))
+                )
+            }
+        }
         if let customCommandsSection = root["customCommands"] as? [String: Any] {
             parseCustomCommandsSection(customCommandsSection, snapshot: &snapshot)
         }
@@ -1316,6 +1325,11 @@ final class ProgramaSettingsFileStore {
                     "holdAgentTextWhileTyping": DraftGuardSettings.defaultEnabled,
                     "protectApprovalPrompts": ApprovalGuardSettings.defaultEnabled,
                     "agentScreenDetection": AgentScreenDetectionSettings.defaultEnabled,
+                ],
+            ],
+            [
+                "globalChat": [
+                    "persona": GlobalChatPersona.neutral.rawValue,
                 ],
             ],
             [

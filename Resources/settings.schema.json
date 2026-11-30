@@ -220,6 +220,20 @@
         }
       }
     },
+    "globalChat": {
+      "title": "globalChat",
+      "description": "Global chat settings from Settings > Automation > Agents.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "persona": {
+          "type": "string",
+          "enum": ["neutral", "kawaii", "overseer"],
+          "default": "neutral",
+          "description": "The reply style for new Global chat turns on the Mac and its paired iPhone."
+        }
+      }
+    },
     "customCommands": {
       "title": "customCommands",
       "description": "Custom command trust settings from Settings > Custom Commands.",

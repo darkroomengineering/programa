@@ -869,6 +869,7 @@ final class MiddleClickCaptureView: NSView {
 enum SidebarSelection {
     case tabs
     case notifications
+    case globalChat
 }
 
 struct ClearScrollBackground: ViewModifier {

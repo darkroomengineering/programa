@@ -1,9 +1,9 @@
 # iPhone companion
 
-Programa for iPhone sends coding tasks to Programa on an awake Mac. The Mac creates isolated
-Git worktrees for the approved repositories, runs Claude Code there, and saves the conversation.
-A reply continues the Claude session in the same worktrees. The iPhone can reconnect over cellular through
-an Iroh relay. The connection is encrypted between the iPhone and Mac.
+Global is a native chat shared by Programa on the Mac and its iPhone companion. The Mac owns
+the conversation and runs the selected Codex or Claude Code CLI using its local sign-in. The
+iPhone can reconnect over cellular through an Iroh relay. The connection is encrypted between
+the iPhone and Mac. The relay sees routing metadata such as IP addresses and timing.
 
 ## Build the pilot
 
@@ -12,19 +12,40 @@ an Iroh relay. The connection is encrypted between the iPhone and Mac.
   Generate it with `xcodegen generate --spec ios/project.yml`. Open
   `ios/Programa.xcodeproj` in Xcode, select a development signing team and a connected iPhone,
   then run the scheme. The iPhone requires iOS 26 or later.
-- Sign in to Claude Code on the Mac. The pilot expects Claude Code 2.1.332 or later with support
-  for `--restricted` and `--permission-prompts none`.
+- Install Codex or Claude Code on the Mac and sign in with `codex login` or `claude auth login`.
+  Global uses the local CLI sign-in. Claude Code requires support for `--restricted` and
+  `--permission-prompts none`.
 
-## Pair and send a task
+## Use Global on both devices
+
+Choose Global’s reply style on the Mac in **Settings → Automation → Agents → Global Chat Persona**.
+New turns from either device use this selection.
+
+1. Open **Global** above Workspaces on the Mac. Choose Codex or Claude Code. Before switching,
+   review and edit the handoff text the next provider will receive.
+2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and
+   generate a pairing code. The code expires after five minutes and enrolls one phone.
+3. Scan the QR code on the iPhone. On the Mac, enable **Share Global Chat** to give that phone
+   access to the conversation and terminals across your open workspaces. You can turn sharing
+   off or revoke the phone in the same settings.
+4. Ask Global what is running or give it an instruction for a specific workspace. Review the
+   terminal and text before confirming a suggested follow-up. Programa rechecks the live target
+   before delivery.
+
+The workspace list shows which agents need input. Open a terminal preview for the latest output.
+Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
+terminal cannot report an exact question or approval action, answer it in Programa on the Mac.
+Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
+**Import History** on the Mac can read a selected text or JSONL transcript once.
+
+## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
    **Use Open Workspaces** to grant access to your open Git workspaces, or choose one repository.
-   Confirm the Claude Code executable, then turn on iPhone access and generate a pairing code.
-2. On the iPhone, open Programa and scan the Mac's QR code or paste the pairing link. The code
-   expires after five minutes and enrolls one phone. Use the Mac's Integrations tab to revoke access.
-3. Start a task with **New Task**. Start a second conversation for independent work. Replies in
+   Confirm the Claude Code executable.
+2. Start a task with **New Task**. Start a second conversation for independent work. Replies in
    an existing conversation use that conversation's worktrees and Claude session.
-4. After a reply appears, use the conversation's workspace link to find the worktree on the
+3. After a reply appears, use the conversation's workspace link to find the worktree on the
    Mac. In that workspace, choose **Open Review Panel** from the command palette for the diff.
 
 To see workspaces you already have open on the Mac, turn on **Share Open Workspaces** in
@@ -40,11 +61,11 @@ on the Mac and remain private to the phone identity that created them.
 
 The pilot gives the Claude worker file tools scoped to its worktree. Shell commands, browser
 automation, remote permission buttons, and iOS push notifications are outside the pilot.
-The relay sees routing metadata such as IP addresses and timing.
 
 ## Verify cellular on device
 
 With the Mac on its normal network and the iPhone's Wi-Fi switched off, pair the phone, start
-two jobs, and confirm they open two worktrees. Reply to one, confirm only that conversation
-changes, then use its workspace link to find its diff on the Mac. Relaunch the iPhone app and
-confirm both conversations return. Revoke the phone on the Mac and confirm the iPhone loses access.
+a Global turn, and confirm the reply appears on both devices. Open a terminal preview and
+confirm that an instruction reaches only the selected running agent. Switch providers with a
+reviewed handoff. Reopen Global after one hour away and acknowledge the catch-up on one device.
+Revoke the phone on the Mac and confirm the iPhone loses access.
