@@ -48,6 +48,17 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     }
 }
 
+nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
+    case codex, claude
+
+    var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        }
+    }
+}
+
 nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {
     let items: [MobileChatWorkspace]
     let hasMore: Bool
