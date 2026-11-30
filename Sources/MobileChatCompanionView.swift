@@ -81,6 +81,7 @@ final class MobileChatCompanionModel {
         var executable: URL?
         var enabled = false
         var shareOpenWorkspaces: Bool?
+        var shareGlobalChat: Bool?
 
         var repositories: [Repository] {
             guard let repository else { return [] }
@@ -131,6 +132,14 @@ final class MobileChatCompanionModel {
         set {
             guard hasPairedPhone else { return }
             configuration.shareOpenWorkspaces = newValue
+            save()
+        }
+    }
+    var shareGlobalChat: Bool {
+        get { configuration.shareGlobalChat == true && hasPairedPhone }
+        set {
+            guard hasPairedPhone else { return }
+            configuration.shareGlobalChat = newValue
             save()
         }
     }
@@ -238,8 +247,9 @@ final class MobileChatCompanionModel {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
-            if let primary = next.repository, let jobs = jobsByRepository[primary.id] {
-                try await jobs.updateRepositories(Self.jobConfigurations(next.repositories))
+            if let primary = next.repository, case .running(let connection) = service {
+                let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
+                await connection.host.setJobs(jobs)
             }
             configuration.repository = next.repository
             configuration.additionalRepositories = next.additionalRepositories
@@ -273,43 +283,33 @@ final class MobileChatCompanionModel {
 
     func enable() async {
         guard case .stopped = service, !isApplyingTaskAccess else { return }
-        guard let repository = configuration.repository else {
-            issue = .repository
-            return
-        }
-        let program = executable
-        guard FileManager.default.isExecutableFile(atPath: program.path) else {
-            issue = .executable
-            return
-        }
         service = .starting
         issue = nil
-        guard await Self.resolveRepository(repository.checkout) == repository.checkout else {
-            service = .stopped
-            issue = .repository
-            return
-        }
         let id = UUID()
         do {
-            let repositories = Self.jobConfigurations(configuration.repositories)
-            let jobs: MobileChatJobs
-            if let existing = jobsByRepository[repository.id] {
-                try await existing.updateClaudeExecutable(program)
-                try await existing.updateRepositories(repositories)
-                jobs = existing
+            let jobs: MobileChatJobs?
+            if let repository = configuration.repository,
+               FileManager.default.isExecutableFile(atPath: executable.path),
+               await Self.resolveRepository(repository.checkout) == repository.checkout {
+                jobs = try await legacyJobs(for: repository, repositories: configuration.repositories)
             } else {
-                jobs = try await Self.openJobs(repositoryID: repository.id, repositories: repositories, program: program)
-                jobsByRepository[repository.id] = jobs
+                jobs = nil
             }
             let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
                 self?.openWorkspaces()
+            }, globalRequest: { [weak self] request in
+                guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
+                return GlobalChatController.shared.handle(request)
             }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)
                 }
             }
             let name = await host.pairedDeviceName()
-            if name == nil { configuration.shareOpenWorkspaces = nil }
+            if name == nil {
+                configuration.shareOpenWorkspaces = nil
+                configuration.shareGlobalChat = nil
+            }
             configuration.enabled = true
             save()
             service = .running(Connection(id: id, host: host, enrollment: name.map(Enrollment.paired) ?? .unpaired))
@@ -317,6 +317,19 @@ final class MobileChatCompanionModel {
             service = .stopped
             issue = .start
         }
+    }
+
+    private func legacyJobs(for primary: Repository, repositories: [Repository]) async throws -> MobileChatJobs {
+        let configs = Self.jobConfigurations(repositories)
+        let program = executable
+        if let existing = jobsByRepository[primary.id] {
+            try await existing.updateClaudeExecutable(program)
+            try await existing.updateRepositories(configs)
+            return existing
+        }
+        let jobs = try await Self.openJobs(repositoryID: primary.id, repositories: configs, program: program)
+        jobsByRepository[primary.id] = jobs
+        return jobs
     }
 
     func disable() async {
@@ -330,6 +343,7 @@ final class MobileChatCompanionModel {
 
         service = .stopping
         configuration.shareOpenWorkspaces = nil
+        configuration.shareGlobalChat = nil
         save()
         do {
             if let connection {
@@ -409,6 +423,7 @@ final class MobileChatCompanionModel {
         connection.enrollment = .revoking(name)
         service = .running(connection)
         configuration.shareOpenWorkspaces = nil
+        configuration.shareGlobalChat = nil
         save()
         issue = nil
         do {
@@ -648,6 +663,17 @@ struct MobileChatCompanionSettings: View {
                         .labelsHidden()
                         .controlSize(.small)
                     }
+                    SettingsCardDivider()
+                    SettingsCardRow(
+                        String(localized: "global.remote.enable", defaultValue: "Share Global Chat"),
+                        subtitle: String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and confirm instructions to running agents.")
+                    ) {
+                        Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
+                            Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                    }
                 }
                 if let issue = model.issue {
                     SettingsCardNote(issue.message)
@@ -685,7 +711,6 @@ struct MobileChatCompanionSettings: View {
             Button(String(localized: "mobileChat.enable", defaultValue: "Turn On iPhone Access")) {
                 Task { await model.enable() }
             }
-            .disabled(model.checkout == nil)
             if model.isOptedIn { disableButton }
         case .starting:
             ProgressView(String(localized: "mobileChat.starting", defaultValue: "Starting the iPhone connection…"))

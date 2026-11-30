@@ -9,10 +9,11 @@ actor MobileChatHost {
     }
 
     private let endpoint: Endpoint
-    private let jobs: MobileChatJobs
+    private var jobs: MobileChatJobs?
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @Sendable (String?) -> Void
     private let openWorkspaces: @MainActor @Sendable () -> MobileChatOpenWorkspaces?
+    private let globalRequest: @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
@@ -22,8 +23,9 @@ actor MobileChatHost {
     private var connections: [UUID: Connection] = [:]
 
     static func start(
-        jobs: MobileChatJobs,
+        jobs: MobileChatJobs?,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) async throws -> MobileChatHost {
         let storage = MobileChatIdentityStore()
@@ -41,7 +43,7 @@ actor MobileChatHost {
         ))
         let host = MobileChatHost(
             endpoint: endpoint, jobs: jobs, storage: storage,
-            identity: identity, openWorkspaces: openWorkspaces, onDeviceChange: onDeviceChange
+            identity: identity, openWorkspaces: openWorkspaces, globalRequest: globalRequest, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
         return host
@@ -49,10 +51,11 @@ actor MobileChatHost {
 
     private init(
         endpoint: Endpoint,
-        jobs: MobileChatJobs,
+        jobs: MobileChatJobs?,
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) {
         self.endpoint = endpoint
@@ -60,11 +63,16 @@ actor MobileChatHost {
         self.storage = storage
         self.identity = identity
         self.openWorkspaces = openWorkspaces
+        self.globalRequest = globalRequest
         self.onDeviceChange = onDeviceChange
     }
 
     func pairedDeviceName() -> String? {
         identity.peer?.name
+    }
+
+    func setJobs(_ jobs: MobileChatJobs) {
+        self.jobs = jobs
     }
 
     func newInvitation(macName: String) async throws -> MobileChatPairingCode {
@@ -202,19 +210,32 @@ actor MobileChatHost {
             return .paired
         }
         guard identity.peer?.id == peerID else { return .failure(.unauthorized) }
+        if case let .global(request) = request {
+            let result = await globalRequest(request)
+            guard accepting, identity.peer?.id == peerID else { return .failure(.unauthorized) }
+            return .global(result)
+        }
         if case .closeWorkspace = request {
             guard await openWorkspaces() != nil, accepting, identity.peer?.id == peerID else {
                 return .failure(.unavailable)
             }
         }
-        let response = await jobs.handle(request, peerID: peerID)
+        let response: MobileChatResponse
+        if let jobs {
+            response = await jobs.handle(request, peerID: peerID)
+        } else if case .list = request {
+            response = .snapshot(MobileChatSnapshot(repositories: [], jobs: []))
+        } else {
+            return .failure(.unavailable)
+        }
         guard case let .snapshot(snapshot) = response else { return response }
         let workspaces = await openWorkspaces()
         guard accepting, identity.peer?.id == peerID else { return .failure(.unauthorized) }
         return .snapshot(MobileChatSnapshot(
             repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces,
             supportsWorkspaceTasks: snapshot.supportsWorkspaceTasks,
-            supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces
+            supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces,
+            supportsGlobalChat: true
         ))
     }
 

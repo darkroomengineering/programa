@@ -206,7 +206,7 @@ enum SessionSidebarSelection: String, Codable, Sendable, Equatable {
 
     init(selection: SidebarSelection) {
         switch selection {
-        case .tabs:
+        case .tabs, .globalChat:
             self = .tabs
         case .notifications:
             self = .notifications
