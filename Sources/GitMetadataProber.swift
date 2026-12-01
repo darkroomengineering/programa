@@ -715,6 +715,7 @@ struct GitMetadataProber {
         let url: String
         let updatedAt: String?
         var headRefOid: String? = nil
+        var isCrossRepository: Bool? = nil
     }
 
     private struct GitHubPullRequestCheckItem: Decodable {
@@ -904,7 +905,7 @@ struct GitMetadataProber {
                 "--repo", repoSlug,
                 "--state", "all",
                 "--head", branch,
-                "--json", "number,state,url,updatedAt,headRefOid",
+                "--json", "number,state,url,updatedAt,headRefOid,isCrossRepository",
             ],
             timeout: workspacePullRequestProbeTimeout
         )
@@ -990,9 +991,16 @@ struct GitMetadataProber {
                 status: status,
                 branch: branch,
                 checks: checks,
-                headSHA: pullRequest.headRefOid
+                headSHA: pullRequest.headRefOid == checkedOutCommit(directory: directory) ? pullRequest.headRefOid : nil,
+                source: .probe(repoSlug: repoSlug, directory: directory)
             )
         )
+    }
+
+    /// The commit checked out at `directory`, so a pull request counts as this checkout's only
+    /// while its head is the same commit.
+    private nonisolated static func checkedOutCommit(directory: String) -> String? {
+        runGitCommand(directory: directory, arguments: ["rev-parse", "HEAD"])?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     nonisolated static func preferredPullRequest(
@@ -1035,7 +1043,10 @@ struct GitMetadataProber {
 
         var best: GitHubPullRequestProbeItem?
         for pullRequest in pullRequests {
+            // `--head` matches the branch name in any fork, so a fork's pull request with the same
+            // branch name is someone else's work.
             guard pullRequestStatus(from: pullRequest.state) != nil,
+                  pullRequest.isCrossRepository != true,
                   isWellFormedHTTPURL(pullRequest.url) else {
                 continue
             }
