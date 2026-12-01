@@ -16,12 +16,19 @@ final class GlobalWorkspaceAccess {
         let shownSince: TimeInterval
     }
 
-    private struct ProcessIdentity: Equatable {
+    fileprivate struct ProcessIdentity: Equatable {
         let pid: pid_t
         let group: UInt32
         let terminal: UInt32
         let startedSeconds: UInt64
         let startedMicroseconds: UInt64
+    }
+
+    /// The agent running in a terminal: its hook session and its foreground process, start time
+    /// included, so a restarted or different agent never matches.
+    struct AgentBinding: Equatable {
+        fileprivate let session: AgentSessionKey
+        fileprivate let process: ProcessIdentity
     }
 
     private struct RunnableAgent: Equatable {
@@ -111,6 +118,17 @@ final class GlobalWorkspaceAccess {
         guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return nil }
         let presence = workspace.panelAgentPresence[panel.id]
         return (bounded(workspace.title, bytes: 256), title(panel, in: workspace), (presence?.route?.state ?? presence?.state) == .working)
+    }
+
+    func agentBinding(workspaceID: UUID, surfaceID: UUID) -> AgentBinding? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target),
+              let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
+              let provider = provider(for: session.provider), session.sessionId?.isEmpty == false,
+              let pid = session.pid, pid > 1, let handle = panel.surface.surface,
+              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
+              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider) else { return nil }
+        return AgentBinding(session: session, process: process)
     }
 
     func prepare(workspaceID: UUID, surfaceID: UUID, text: String) -> GlobalChatAction? {

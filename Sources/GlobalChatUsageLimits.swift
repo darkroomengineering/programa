@@ -10,6 +10,10 @@ final class GlobalChatUsageLimits {
 
     private struct Card {
         var action: GlobalChatAction
+        /// The agent that hit the limit; the resume goes only to that same session and process.
+        let agent: GlobalWorkspaceAccess.AgentBinding
+        /// The notice line as found; the resume needs it still on screen.
+        let notice: String
         var timer: Task<Void, Never>?
         /// The agent reported work after the card appeared, so it is no longer stopped at the limit.
         var workedSince = false
@@ -22,6 +26,7 @@ final class GlobalChatUsageLimits {
 
     private static let continueText = "continue"
     private static let maximumCards = 16
+    private static let maximumSeen = 64
     private let workspaces = GlobalWorkspaceAccess.shared
     private var cards: [Card] = []
     private var pendingScans: Set<Target> = []
@@ -86,6 +91,7 @@ final class GlobalChatUsageLimits {
         pendingScans.remove(target)
         let now = Date()
         guard let place = workspaces.agentTerminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID), !place.working,
+              let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
               let terminal = workspaces.terminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
               let notice = UsageLimitNotice.find(in: terminal.text, now: now, timeZone: .current) else { return }
         seen = seen.filter { $0.value > now }
@@ -99,12 +105,29 @@ final class GlobalChatUsageLimits {
             cards.remove(at: existing)
         }
         seen[key] = max(notice.resetsAt ?? now, now).addingTimeInterval(6 * 3_600)
+        if seen.count > Self.maximumSeen, let oldest = seen.min(by: { $0.value < $1.value })?.key {
+            seen.removeValue(forKey: oldest)
+        }
         cards.append(Card(action: GlobalChatAction(
             id: UUID(), workspaceID: target.workspaceID, surfaceID: target.surfaceID,
             workspaceTitle: place.workspaceTitle, surfaceTitle: place.surfaceTitle, text: Self.continueText,
             usageLimit: GlobalChatUsageLimit(resetsAt: notice.resetsAt)
-        )))
-        if cards.count > Self.maximumCards { cards.removeFirst().timer?.cancel() }
+        ), agent: agent, notice: notice.line))
+        if cards.count > Self.maximumCards { evictOne() }
+    }
+
+    /// Drops the oldest offer; a scheduled resume goes only when every card is scheduled, and the
+    /// chat says it was cancelled.
+    private func evictOne() {
+        let index = cards.firstIndex { $0.action.usageLimit?.resumeAt == nil } ?? cards.startIndex
+        let card = cards.remove(at: index)
+        guard let timer = card.timer else { return }
+        timer.cancel()
+        let action = card.action
+        GlobalChatController.shared.noteUsageLimitOutcome(
+            String(localized: "global.limit.evicted", defaultValue: "I cancelled the resume for \(action.surfaceTitle) in \(action.workspaceTitle): too many agents are waiting on usage limits."),
+            workspaceID: action.workspaceID, surfaceID: action.surfaceID
+        )
     }
 
     private func fire(_ id: UUID) {
@@ -113,9 +136,18 @@ final class GlobalChatUsageLimits {
         let action = card.action
         let text: String
         if let place = workspaces.agentTerminal(workspaceID: action.workspaceID, surfaceID: action.surfaceID) {
+            // The owner approved this hours ago, so everything is checked again now: the same agent
+            // process, its limit notice still the last thing it printed, and nothing on screen that
+            // Enter would choose instead of sending the message.
+            let screen = workspaces.terminal(workspaceID: action.workspaceID, surfaceID: action.surfaceID)?.text
             if card.workedSince || place.working {
                 text = String(localized: "global.limit.skipped.working", defaultValue: "\(place.surfaceTitle) in \(place.workspaceTitle) was already working again, so I didn’t resume it.")
-            } else if let prepared = workspaces.prepare(workspaceID: action.workspaceID, surfaceID: action.surfaceID, text: Self.continueText),
+            } else if workspaces.agentBinding(workspaceID: action.workspaceID, surfaceID: action.surfaceID) != card.agent {
+                text = String(localized: "global.limit.skipped.agent", defaultValue: "I didn’t resume \(place.surfaceTitle) in \(place.workspaceTitle): a different agent is running there now.")
+            } else if let screen, UsageLimitNotice.find(in: screen, now: Date(), timeZone: .current)?.line != card.notice {
+                text = String(localized: "global.limit.skipped.notice", defaultValue: "I didn’t resume \(place.surfaceTitle) in \(place.workspaceTitle): its limit notice is gone.")
+            } else if let screen, !UsageLimitNotice.blocksTyping(screen),
+                      let prepared = workspaces.prepare(workspaceID: action.workspaceID, surfaceID: action.surfaceID, text: Self.continueText),
                       workspaces.deliver(prepared) {
                 text = String(localized: "global.limit.resumed", defaultValue: "Its usage limit reset, so I told \(place.surfaceTitle) in \(place.workspaceTitle) to continue.")
             } else {
