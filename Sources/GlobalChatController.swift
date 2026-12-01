@@ -65,6 +65,8 @@ final class GlobalChatController {
         case idle(GlobalChatIssue?)
         /// `stop` is the provider turn the owner can end; an import has none.
         case running(UUID, stop: Task<Void, Never>?)
+        /// Stop was pressed; the provider and its tools are still being ended. Idle follows with `issue`.
+        case stopping(UUID, issue: GlobalChatIssue?)
     }
 
     private let directory: URL
@@ -155,7 +157,7 @@ final class GlobalChatController {
                 stop.cancel()
                 var updated = history
                 updated.interruptedTurn = nil
-                turn = .idle(store(updated) ? nil : .storage)
+                turn = .stopping(id, issue: store(updated) ? nil : .storage)
             }
         case let .deliver(actionID):
             if let delivery = history.deliveries[actionID] {
@@ -248,6 +250,8 @@ final class GlobalChatController {
         let directory = self.directory.appendingPathComponent("Agent", isDirectory: true)
         let worker = Task { [weak self] in
             guard let self else { return }
+            // The runner returns only after the provider and its tools have exited.
+            defer { if case let .stopping(stopped, issue) = self.turn, stopped == id { self.turn = .idle(issue) } }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let prompt = Self.providerPrompt(
@@ -514,6 +518,7 @@ final class GlobalChatController {
         switch turn {
         case .idle(let current): busy = false; issue = current; runningTurn = nil
         case let .running(id, stop): busy = true; issue = nil; runningTurn = stop == nil ? nil : id
+        case .stopping: busy = true; issue = nil; runningTurn = nil
         }
         let current = workspaces.snapshot()
         let messages = Self.visibleMessages(history.messages[...])
