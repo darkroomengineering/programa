@@ -991,7 +991,7 @@ struct GitMetadataProber {
                 status: status,
                 branch: branch,
                 checks: checks,
-                headSHA: pullRequest.headRefOid == checkedOutCommit(directory: directory) ? pullRequest.headRefOid : nil,
+                headSHA: shippableHead(pullRequest, directory: directory),
                 source: .probe(repoSlug: repoSlug, directory: directory)
             )
         )
@@ -1032,6 +1032,15 @@ struct GitMetadataProber {
             return .checksNotPassing
         }
         return .ready
+    }
+
+    /// The head commit Ship may pin, or nil. `--head` matches the branch name in every fork, so a
+    /// cross-repository pull request (or one whose origin `gh` did not report) is never shippable,
+    /// though the sidebar still shows it; nor is one whose head is not the checked-out commit.
+    private nonisolated static func shippableHead(_ pullRequest: GitHubPullRequestProbeItem, directory: String) -> String? {
+        guard pullRequest.isCrossRepository == false, let head = pullRequest.headRefOid,
+              head == checkedOutCommit(directory: directory) else { return nil }
+        return head
     }
 
     /// The commit checked out at `directory`, so a pull request counts as this checkout's only
@@ -1080,10 +1089,7 @@ struct GitMetadataProber {
 
         var best: GitHubPullRequestProbeItem?
         for pullRequest in pullRequests {
-            // `--head` matches the branch name in any fork, so a fork's pull request with the same
-            // branch name is someone else's work.
             guard pullRequestStatus(from: pullRequest.state) != nil,
-                  pullRequest.isCrossRepository != true,
                   isWellFormedHTTPURL(pullRequest.url) else {
                 continue
             }
