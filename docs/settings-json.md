@@ -88,6 +88,7 @@ Global chat settings from Settings > Automation > Agents. The paired iPhone uses
 |---|---|---|---|
 | `persona` | string | `"overseer"` | Style for new Codex and Claude Code replies in Global. Choose `neutral` for a direct voice, `kawaii` for a cheerful voice with at most one kaomoji per reply, or `overseer` for an imperious machine voice with blunt verdicts and dry wit. Every style keeps results, numbers, errors, and check statuses exact and complete. |
 | `name` | string | `"Ultra"` | The Global chat's name in the sidebar, the chat header and the paired iPhone. The assistant also introduces itself by it. Up to 24 characters; empty uses the default. |
+| `autoApprove` | boolean | `false` | Let the Global chat answer an agent's approval prompt by itself when the command is low risk. Code rules first send anything that deletes, pushes, deploys, reaches the network, installs software or touches secrets back to you; the signed-in Codex or Claude Code then judges the rest. It only ever allows once, and posts a message in the chat each time. |
 | `emoji` | string | `"🤖"` | The Global chat's avatar. Only the first character is used; empty uses the default. |
 
 ## `customCommands`

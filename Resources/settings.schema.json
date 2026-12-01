@@ -242,6 +242,11 @@
           "type": "string",
           "default": "🤖",
           "description": "The Global chat's avatar emoji. Only the first character is used; empty uses the default."
+        },
+        "autoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the Global chat allow an agent's low-risk approval prompt once by itself and tell you in the chat. Anything that deletes, pushes, deploys, reaches the network, installs software or touches secrets still waits for you."
         }
       }
     },

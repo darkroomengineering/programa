@@ -242,6 +242,22 @@ final class GlobalChatController {
         return .snapshot(snapshot())
     }
 
+    var autopilotProvider: GlobalChatProvider { history.provider }
+    var autopilotDirectory: URL { directory.appendingPathComponent("Agent", isDirectory: true) }
+
+    func recordAutopilotDecision(
+        command: String, reason: String, workspaceID: UUID, surfaceID: UUID, provider: GlobalChatProvider
+    ) {
+        var updated = history
+        let lead = String(localized: "global.autopilot.allowed", defaultValue: "I allowed this once so the agent could keep going:")
+        let why = reason.isEmpty ? "" : "\n\(reason)"
+        updated.messages.append(GlobalChatMessage(
+            id: UUID(), role: .assistant, text: "\(lead)\n\(command)\(why)", date: Date(),
+            provider: provider, workspaceID: workspaceID, surfaceID: surfaceID
+        ))
+        _ = store(updated)
+    }
+
     private func isRunning(_ id: UUID) -> Bool {
         if case .running(id) = turn { return true }
         return false

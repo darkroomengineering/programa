@@ -465,6 +465,13 @@ final class ProgramaSettingsFileStore {
                     snapshot.addProblem(key, "expected a string")
                 }
             }
+            if let value = section["autoApprove"] {
+                if let enabled = jsonBool(value) {
+                    snapshot.managedUserDefaults[GlobalChatAutopilot.enabledKey] = .bool(enabled)
+                } else {
+                    snapshot.addProblem(GlobalChatAutopilot.enabledKey, "expected a boolean")
+                }
+            }
         }
         if let customCommandsSection = root["customCommands"] as? [String: Any] {
             parseCustomCommandsSection(customCommandsSection, snapshot: &snapshot)
@@ -1342,6 +1349,7 @@ final class ProgramaSettingsFileStore {
                     "persona": GlobalChatPersona.defaultValue.rawValue,
                     "name": GlobalChatIdentity.defaultName,
                     "emoji": GlobalChatIdentity.defaultEmoji,
+                    "autoApprove": GlobalChatAutopilot.defaultEnabled,
                 ],
             ],
             [

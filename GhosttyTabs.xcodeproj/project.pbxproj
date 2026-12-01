@@ -14,6 +14,7 @@
 			AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000013 /* MobileChatJobs.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
+		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
 			AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000112 /* GlobalChatProvider.swift */; };
 			AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */; };
 			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
@@ -524,6 +525,7 @@
 			AB1C00000000000000000013 /* MobileChatJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatJobs.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
+		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000112 /* GlobalChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatProvider.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalWorkspaceAccess.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
@@ -1083,6 +1085,7 @@
 					AB1C00000000000000000013 /* MobileChatJobs.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
+					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
 					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
@@ -1727,6 +1730,7 @@
 					AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
+					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
 					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,

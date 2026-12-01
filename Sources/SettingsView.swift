@@ -53,6 +53,7 @@ struct SettingsView: View {
     @AppStorage(GlobalChatIdentity.emojiKey) private var globalChatEmoji = GlobalChatIdentity.defaultEmoji
     @AppStorage(DraftGuardSettings.enabledKey)
     private var holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
+    @AppStorage(GlobalChatAutopilot.enabledKey) private var globalChatAutoApprove = GlobalChatAutopilot.defaultEnabled
     @AppStorage(ApprovalGuardSettings.enabledKey)
     private var protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
     @AppStorage(NotificationSoundSettings.key) private var notificationSound = NotificationSoundSettings.defaultValue
@@ -754,6 +755,21 @@ struct SettingsView: View {
             SettingsCardDivider()
 
             SettingsCardRow(
+                String(localized: "settings.globalChat.autoApprove", defaultValue: "Let Global Chat Approve Low-Risk Actions"),
+                subtitle: globalChatAutoApprove
+                    ? String(localized: "settings.globalChat.autoApprove.subtitleOn", defaultValue: "Allows reads, builds, tests and local commits once, and tells you in the chat. Anything that deletes, pushes, deploys or touches secrets still waits for you.")
+                    : String(localized: "settings.globalChat.autoApprove.subtitleOff", defaultValue: "Every approval waits for you.")
+            ) {
+                Toggle("", isOn: $globalChatAutoApprove)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("SettingsGlobalChatAutoApproveToggle")
+            }
+            .managedBySettingsFile(settingsFileStatus.isManaged(.globalChatAutoApprove))
+
+            SettingsCardDivider()
+
+            SettingsCardRow(
                 String(localized: "settings.automation.claudeCode", defaultValue: "Claude Code Integration"),
                 subtitle: claudeCodeHooksEnabled
                     ? String(localized: "settings.automation.claudeCode.subtitleOn", defaultValue: "Sidebar shows Claude session status and notifications.")
@@ -979,6 +995,7 @@ struct SettingsView: View {
         globalChatPersona = .defaultValue
         globalChatName = GlobalChatIdentity.defaultName
         globalChatEmoji = GlobalChatIdentity.defaultEmoji
+        globalChatAutoApprove = GlobalChatAutopilot.defaultEnabled
         holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
         protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
         notificationSound = NotificationSoundSettings.defaultValue

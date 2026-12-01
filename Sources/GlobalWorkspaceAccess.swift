@@ -203,6 +203,12 @@ final class GlobalWorkspaceAccess {
         )
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
+        if valueKind == .permission, let stored = prompts[target] {
+            GlobalChatAutopilot.shared.consider(
+                promptID: stored.value.id, text: normalized, agent: currentSession.provider,
+                workspaceID: workspace.id, workspaceTitle: workspace.title, surfaceID: surfaceID
+            )
+        }
         if prompts.count > Self.maximumEvents {
             let retained = Set(journal.lazy.filter { $0.kind == .needsInput }.map {
                 Target(workspaceID: $0.workspaceID, surfaceID: $0.surfaceID)
