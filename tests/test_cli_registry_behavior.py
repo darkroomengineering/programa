@@ -1330,9 +1330,14 @@ def main() -> int:
             saved_hook("stop", {})
             saved_hook("prompt-submit", {})
             fresh = needs_input(saved_hook("notification", {
-                "notification_type": "idle_prompt", "message": "Claude needs your attention"}))
+                "notification_type": "elicitation_dialog", "message": "Claude needs your attention"}))
             check(len(fresh) == 1 and "Completed" not in json.dumps(fresh[0]) and "completed" not in json.dumps(fresh[0]),
                   f"a new prompt kept the previous turn's saved message: {fresh!r}")
+
+            saved_hook("stop", {})
+            idle = needs_input(saved_hook("notification", {
+                "notification_type": "idle_prompt", "message": "Claude is waiting for your input"}))
+            check(idle == [], f"Claude's idle reminder after a finished turn was reported as needing input: {idle!r}")
 
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")

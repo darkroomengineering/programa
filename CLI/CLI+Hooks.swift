@@ -1634,7 +1634,7 @@ extension ProgramaCLI {
             if let fallback = parsedInput.rawFallback, !fallback.isEmpty {
                 return classifyAgentNotification(signal: fallback, message: fallback, agentName: agentName)
             }
-            return ("Waiting", "\(agentName) is waiting for your input")
+            return ("Attention", "\(agentName) needs your attention")
         }
 
         let nested = (object["notification"] as? [String: Any]) ?? (object["data"] as? [String: Any]) ?? [:]
@@ -1660,6 +1660,8 @@ extension ProgramaCLI {
 
     private func classifyAgentNotification(signal: String, message: String, agentName: String) -> (subtitle: String, body: String) {
         let lower = "\(signal) \(message)".lowercased()
+        // Claude's idle reminder fires a minute after a finished turn; nothing is being asked.
+        if lower.contains("idle_prompt") || lower.hasSuffix("is waiting for your input") { return ("Idle", message) }
         if lower.contains("permission") || lower.contains("approve") || lower.contains("approval") || lower.contains("permission_prompt") {
             let body = message.isEmpty ? "Approval needed" : message
             return ("Permission", body)
@@ -1672,10 +1674,7 @@ extension ProgramaCLI {
             let body = message.isEmpty ? "Task completed" : message
             return ("Completed", body)
         }
-        if lower.contains("idle") || lower.contains("wait") || lower.contains("input") || lower.contains("idle_prompt") {
-            let body = message.isEmpty ? "Waiting for input" : message
-            return ("Waiting", body)
-        }
+        if lower.contains("elicitation") { return ("Waiting", message.isEmpty ? "Waiting for input" : message) }
         // Use the message directly if it's meaningful (not a generic placeholder).
         if !message.isEmpty, message != "\(agentName) needs your input" {
             return ("Attention", message)

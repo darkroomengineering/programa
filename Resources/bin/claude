@@ -68,7 +68,14 @@ if [[ -n "$PROGRAMA_SURFACE_ID" ]]; then
     IN_PROGRAMA=1
 fi
 
-if [[ "$IN_PROGRAMA" == "0" || "$PROGRAMA_CLAUDE_HOOKS_DISABLED" == "1" ]] || ! programa_socket_available; then
+# A headless run (-p/--print: scripts, bots, an agent's own sub-calls) never waits on the
+# person at this terminal, so it must not report into the terminal's agent state.
+HEADLESS=0
+for arg in "$@"; do
+    case "$arg" in -p|--print) HEADLESS=1 ;; esac
+done
+
+if [[ "$IN_PROGRAMA" == "0" || "$HEADLESS" == "1" || "$PROGRAMA_CLAUDE_HOOKS_DISABLED" == "1" ]] || ! programa_socket_available; then
     # In programa-launched shells, preserve old behavior and always clear nested
     # Claude session markers, even when we must pass through due to stale socket.
     if [[ "$IN_PROGRAMA" == "1" ]]; then
