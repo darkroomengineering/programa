@@ -240,6 +240,17 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?
+    /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
+    var pendingTask: GlobalChatTaskProposal? = nil
+}
+
+/// A task Ultra proposes in a repository the owner granted task access to. Nothing runs until the owner starts it.
+nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
+    let id: UUID
+    let repositoryID: UUID
+    let repositoryName: String
+    let title: String
+    let prompt: String
 }
 
 nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {
