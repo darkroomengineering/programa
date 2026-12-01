@@ -1132,6 +1132,9 @@ struct GlobalChatScreen: View {
             switch activityContext {
             case .returning:
                 activityContext = latest > snapshot.seenThrough ? .catchUp(through: latest) : .current
+            // Another device dismissed the card, or newer events pushed its events out of the snapshot.
+            case .catchUp where catchUpEvents(snapshot).isEmpty:
+                activityContext = .current
             case .current where latest > snapshot.seenThrough:
                 _ = await acknowledge(through: latest)
             case .current, .catchUp:
