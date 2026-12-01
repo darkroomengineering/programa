@@ -550,13 +550,13 @@ struct GlobalChatScreen: View {
             case .granted:
                 Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
             case let .checkout(path):
-                Text(String(localized: "global.task.ask.checkout", defaultValue: "I can start this task in \(name) on a new worktree. Starting also adds it to Task Access. Should I start it?"))
+                Text(String(localized: "global.task.ask.checkout", defaultValue: "I can start this task in \(name) on a new worktree. Starting also adds it to Task Access, where it stays after the task ends. Should I start it?"))
                 Text(verbatim: path)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             case let .clone(_, destination, isFork, visibility):
-                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into the folder below, adds it to Task Access and starts this task on a new worktree. Should I start it?"))
+                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into the folder below, adds it to Task Access, where it stays after the task ends, and starts this task on a new worktree. Should I start it?"))
                 Text(verbatim: destination)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
