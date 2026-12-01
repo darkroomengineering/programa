@@ -261,11 +261,15 @@ final class GlobalWorkspaceAccess {
         AppDelegate.shared?.workspaceFor(tabId: workspaceID).map { isPrivate($0) } ?? false
     }
 
-    /// The workspace's pull request with this number, whatever its state; nil once it is gone.
-    func pullRequest(workspaceID: UUID, number: Int) -> SidebarPullRequestState? {
+    /// The workspace's pull request with this number in `repoSlug`, as the probe last reported it,
+    /// whatever its state; nil once it is gone. A socket report names no repository, so it never matches.
+    func pullRequest(workspaceID: UUID, repoSlug: String, number: Int) -> SidebarPullRequestState? {
         guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
               !workspace.isWorktreeFolder, !isPrivate(workspace) else { return nil }
-        return workspace.sidebarPullRequestsInDisplayOrder().first { $0.number == number }
+        return workspace.sidebarPullRequestsInDisplayOrder().first { pullRequest in
+            guard case let .probe(slug, _) = pullRequest.source else { return false }
+            return slug == repoSlug && pullRequest.number == number
+        }
     }
 
     func events() -> [GlobalChatEvent] {

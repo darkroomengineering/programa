@@ -30,6 +30,9 @@ final class GlobalChatCards {
         var card: GlobalChatCard
         /// The agent session a Ship card or an ask is bound to. Nothing is typed to any other.
         var boundSession: AgentSessionKey?
+        /// The `owner/name` a Ship card was offered for. Its pull request is checked, merged and
+        /// looked up only there.
+        var repoSlug: String?
     }
 
     static let shipChoice = "ship"
@@ -139,8 +142,8 @@ final class GlobalChatCards {
         case .pending, .answered: break
         default: return nil
         }
-        guard visible else { return .superseded }
-        guard let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, number: ship.number) else {
+        guard visible, let repoSlug = entry.repoSlug else { return .superseded }
+        guard let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number) else {
             return state.isPending ? .superseded : nil
         }
         switch pullRequest.status {
@@ -153,11 +156,11 @@ final class GlobalChatCards {
     }
 
     /// The terminal's current Ship binding, while it still matches the card: open and passing,
-    /// the same pull request at the same commit, and the same agent session.
+    /// the same pull request in the same repository at the same commit, and the same agent session.
     private func binding(for entry: Entry, ship: GlobalChatShip) -> GlobalWorkspaceAccess.ShipBinding? {
         guard let binding = workspaces.shipBinding(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID),
               binding.isReady, binding.number == ship.number, binding.headSHA == ship.headSHA,
-              let bound = entry.boundSession, Self.isSameAgent(binding.session, bound) else { return nil }
+              binding.repoSlug == entry.repoSlug, let bound = entry.boundSession, Self.isSameAgent(binding.session, bound) else { return nil }
         return binding
     }
 
@@ -171,14 +174,15 @@ final class GlobalChatCards {
         let offered = entries.contains { entry in
             guard case let .ship(ship) = entry.card.content,
                   entry.card.state != .superseded, entry.card.state != .failed(.unverified) else { return false }
-            return ship.workspaceID == workspace.id && ship.number == binding.number && ship.headSHA == binding.headSHA
+            return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
+                && ship.number == binding.number && ship.headSHA == binding.headSHA
         }
         guard !offered else { return }
         let ship = GlobalChatShip(
             workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: workspace.title,
             number: binding.number, label: binding.label, headSHA: binding.headSHA
         )
-        entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(ship)), boundSession: binding.session))
+        entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(ship)), boundSession: binding.session, repoSlug: binding.repoSlug))
     }
 
     /// The owner pressed Ship. Asks GitHub again off the main thread, then types the merge
@@ -188,13 +192,13 @@ final class GlobalChatCards {
     func ship(_ id: UUID, isAuthorized: GlobalChatAuthorization) async -> Choice {
         guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
-        guard let binding = self.binding(for: entry, ship: ship) else {
+        guard let binding = self.binding(for: entry, ship: ship), let repoSlug = entry.repoSlug else {
             settle(id, as: .superseded)
             return .settled
         }
         shipsInFlight.insert(id)
         defer { shipsInFlight.remove(id) }
-        let number = ship.number, headSHA = ship.headSHA, repoSlug = binding.repoSlug, directory = binding.directory
+        let number = ship.number, headSHA = ship.headSHA, directory = binding.directory
         let verdict = await Task.detached(priority: .userInitiated) {
             GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
         }.value
