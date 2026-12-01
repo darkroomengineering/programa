@@ -333,6 +333,7 @@ struct GlobalChatScreen: View {
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
+                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -370,6 +371,9 @@ struct GlobalChatScreen: View {
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: snapshot.pendingTask?.id) { _, _ in
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
@@ -428,7 +432,7 @@ struct GlobalChatScreen: View {
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.pendingAction != nil || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
             || snapshot.events.contains { $0.id > snapshot.seenThrough }
     }
@@ -519,6 +523,25 @@ struct GlobalChatScreen: View {
                 Task { await mutate(.dismiss(actionID: action.id)) }
             }
             terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+        }
+    }
+
+    /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
+    private func pendingTask(_ task: GlobalChatTaskProposal, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot) {
+            Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(task.repositoryName) on a new worktree. Should I start it?"))
+            Text(verbatim: task.title).font(.headline)
+            codeBlock(task.prompt)
+        } replies: {
+            Button(String(localized: "global.task.start", defaultValue: "Start")) {
+                Task { await mutate(.deliver(actionID: task.id)) }
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
+            Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
+                Task { await mutate(.dismiss(actionID: task.id)) }
+            }
+            .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
         }
     }
 
@@ -1069,7 +1092,8 @@ struct GlobalChatScreen: View {
             if case let .ready(previous) = state,
                previous.messages.last?.id != snapshot.messages.last?.id
                 || previous.busy != snapshot.busy
-                || previous.pendingAction?.id != snapshot.pendingAction?.id {
+                || previous.pendingAction?.id != snapshot.pendingAction?.id
+                || previous.pendingTask?.id != snapshot.pendingTask?.id {
                 withAnimation(bubbleSpring) { state = .ready(snapshot) }
             } else {
                 state = .ready(snapshot)
