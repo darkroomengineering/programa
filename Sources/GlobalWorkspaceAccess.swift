@@ -83,7 +83,7 @@ final class GlobalWorkspaceAccess {
                         id: terminal.id,
                         title: title(terminal, in: workspace),
                         provider: provider(for: hookSession(for: target, presence: presence)?.provider ?? presence?.inferredAgent),
-                        activity: presence.flatMap { MobileChatWorkspace.Activity(rawValue: $0.state.rawValue) },
+                        activity: activity(presence, prompt: prompt),
                         prompt: prompt
                     )
                 }
@@ -251,6 +251,18 @@ final class GlobalWorkspaceAccess {
               let panel = workspace.panels[target.surfaceID] as? TerminalPanel,
               panel.workspaceId == target.workspaceID else { return nil }
         return (workspace, panel)
+    }
+
+    /// What Ultra may say about a terminal. A hook's "blocked" alone can come from a background
+    /// subagent, an idle reminder or a run that already ended, so it counts only while a verified
+    /// prompt is up (or the program itself reports it). An agent whose process is gone, or a
+    /// non-idle report silent for ten minutes, says nothing rather than something stale.
+    private func activity(_ presence: AgentPresence?, prompt: GlobalChatPrompt?) -> MobileChatWorkspace.Activity? {
+        guard let presence else { return nil }
+        if let pid = presence.sessionKey?.pid, pid > 0, kill(pid, 0) != 0, errno == ESRCH { return nil }
+        if presence.isStale(now: .now) { return nil }
+        if presence.state == .blocked, prompt == nil, presence.source != .program { return nil }
+        return MobileChatWorkspace.Activity(rawValue: presence.state.rawValue)
     }
 
     private func activePrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {
