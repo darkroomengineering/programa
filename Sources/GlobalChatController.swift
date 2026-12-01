@@ -207,7 +207,8 @@ final class GlobalChatController {
         turn = .running(id)
         pendingAction = nil
         let provider = history.provider
-        let canFallBack = history.providerChosen != true
+        // Codex is the default, so a history set to Claude without the flag was the user's choice.
+        let canFallBack = !(history.providerChosen ?? (history.provider != .codex))
         let sessionID = history.sessionID
         let handoff = history.handoff
         let persona = self.persona
@@ -225,7 +226,12 @@ final class GlobalChatController {
                 } catch let error as GlobalProviderRunError
                     where canFallBack && (error == .authenticationRequired || error == .executableUnavailable) {
                     used = provider == .codex ? .claude : .codex
-                    reply = try await GlobalChatProviderRunner.run(provider: used, prompt: prompt, sessionID: nil, directory: directory)
+                    // When the other provider can't run either, report the first failure, so a
+                    // signed-out primary still offers its Sign In action.
+                    guard let fallback = try? await GlobalChatProviderRunner.run(
+                        provider: used, prompt: prompt, sessionID: nil, directory: directory
+                    ) else { throw error }
+                    reply = fallback
                 }
                 guard self.isRunning(id) else { return }
                 self.complete(id, provider: used, reply: reply, current: current, selectedWorkspace: workspaceID)
