@@ -126,6 +126,27 @@ extension ProgramaCLI {
         }
     }
 
+    /// Claude Code's StopFailure: an API error, such as a usage limit, ended the turn. Claude fires
+    /// it instead of Stop, so without it the terminal would stay working until it went stale.
+    /// `turn.aborted` lets Ultra read the limit notice off the screen and offer a resume.
+    func runClaudeStopFailure(_ ctx: AgentHookContext) {
+        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        clearClaudePendingQuestion(ctx)
+        let session = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
+            preferred: session?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
+        ), let surfaceId = try? resolvePreferredSurfaceIdForClaudeHook(
+            preferred: session?.surfaceId, fallback: ctx.surfaceArg, workspaceId: workspaceId, client: ctx.client
+        ) else { return }
+        _ = try? ctx.client.sendV2(method: V2MethodNames.workspaceSetStatus, params: [
+            "workspace_id": workspaceId, "key": "claude_code", "value": "Idle", "icon": "pause.circle.fill", "color": "#8E8E93",
+        ])
+        reportAgentStateAndEvent(
+            client: ctx.client, provider: "claude-code", eventType: "turn.aborted", workspaceId: workspaceId,
+            surfaceId: surfaceId, state: .idle, sessionId: ctx.parsed.sessionId, pid: session?.pid, transcriptPath: ctx.parsed.transcriptPath
+        )
+    }
+
     /// Codex's PostToolUse: a tool finished, so a permission request Codex raised for it was
     /// answered or auto-approved. Reporting `working` ends the stop for input and clears its
     /// notification; nothing else from Codex does until the turn's Stop. Mid-turn, only that

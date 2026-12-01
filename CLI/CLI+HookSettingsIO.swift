@@ -80,6 +80,8 @@ extension ProgramaCLI {
     private static let claudeHookEventSpecs: [ClaudeHookEventSpec] = [
         ClaudeHookEventSpec(name: "SessionStart", event: "session-start", timeout: 10, isAsync: false),
         ClaudeHookEventSpec(name: "Stop", event: "stop", timeout: 10, isAsync: false),
+        // Fires instead of Stop when an API error, such as a usage limit, ends the turn.
+        ClaudeHookEventSpec(name: "StopFailure", event: "stop-failure", timeout: 10, isAsync: false),
         ClaudeHookEventSpec(name: "SessionEnd", event: "session-end", timeout: 1, isAsync: false),
         ClaudeHookEventSpec(name: "Notification", event: "notification", timeout: 10, isAsync: false),
         ClaudeHookEventSpec(name: "UserPromptSubmit", event: "prompt-submit", timeout: 10, isAsync: false),

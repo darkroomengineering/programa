@@ -223,6 +223,7 @@ fi
 # - PermissionRequest: records which agent has a prompt open, so a finished tool ends the stop
 #   only once no agent's request is left (see claudeToolEndsStop)
 # - SubagentStart/SubagentStop: adds and finishes helpers in the sidebar helpers popover
+# - StopFailure: fires instead of Stop when an API error, such as a usage limit, ends the turn
 HOOKS_JSON='{"hooks":{"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook session-start","timeout":10}]}],"Stop":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook stop","timeout":10}]}],"SessionEnd":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook session-end","timeout":1}]}],"Notification":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook notification","timeout":10}]}],"UserPromptSubmit":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook prompt-submit","timeout":10}]}],"PreToolUse":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook pre-tool-use","timeout":5,"async":true}]}],"PostToolUse":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook post-tool-use","timeout":5}]}],"SubagentStart":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook subagent-start","timeout":5}]}],"SubagentStop":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook subagent-stop","timeout":5}]}]}}'
 
 # Detect which optional flags the resolved claude binary supports. Some
@@ -230,7 +231,7 @@ HOOKS_JSON='{"hooks":{"SessionStart":[{"matcher":"","hooks":[{"type":"command","
 # older binary that rejects them (#1818). Cache the result per binary
 # path+mtime so the --help subprocess only runs once per binary update.
 _claude_real_mtime="$(stat -f '%m' "$REAL_CLAUDE" 2>/dev/null || stat -c '%Y' "$REAL_CLAUDE" 2>/dev/null || echo 0)"
-_claude_cache_key="4:${REAL_CLAUDE}:${_claude_real_mtime}"
+_claude_cache_key="5:${REAL_CLAUDE}:${_claude_real_mtime}"
 if [[ "${_PROGRAMA_CLAUDE_FLAGS_CACHE_KEY:-}" == "$_claude_cache_key" ]]; then
     _claude_flags="$_PROGRAMA_CLAUDE_FLAGS_CACHE_VAL"
 else
@@ -249,6 +250,8 @@ else
         (( _claude_version >= 2001032 )) && _claude_flags+="agent-teams tool-result-hooks "
         # Claude Code 2.1.295+ reports its own OSC 7501 status once Programa answers its probe.
         (( _claude_version >= 2001295 )) && _claude_flags+="program-status "
+        # StopFailure's first version was not checked; 2.1.331 has it, so this gate errs late.
+        (( _claude_version >= 2001331 )) && _claude_flags+="stop-failure-hook "
     fi
     export _PROGRAMA_CLAUDE_FLAGS_CACHE_KEY="$_claude_cache_key"
     export _PROGRAMA_CLAUDE_FLAGS_CACHE_VAL="$_claude_flags"
@@ -259,6 +262,10 @@ if [[ "$_claude_flags" == *" tool-result-hooks "* ]]; then
     _post_tool_use_failure_hook='"PostToolUseFailure":[{"matcher":"*","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook post-tool-use","timeout":5}]}]'
     _permission_request_hook='"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook permission-request","timeout":5}]}]'
     HOOKS_JSON="${HOOKS_JSON%\}\}},${_post_tool_use_failure_hook},${_permission_request_hook}}}"
+fi
+if [[ "$_claude_flags" == *" stop-failure-hook "* ]]; then
+    _stop_failure_hook='"StopFailure":[{"matcher":"","hooks":[{"type":"command","command":"\"${PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN:-programa}\" claude-hook stop-failure","timeout":10}]}]'
+    HOOKS_JSON="${HOOKS_JSON%\}\}},${_stop_failure_hook}}}"
 fi
 
 # Agent teams are on by default (automation.claudeTeamsByDefault): launch through
