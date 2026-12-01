@@ -762,6 +762,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
                 CwdChanged?.Invoke(SurfaceId);
             }
             WriteInitialCommand(session);
+            CheckAgentInterrupted();
         }
         var statusGeneration = NativeTerminal.ProgramStatusGeneration(session);
         if (statusGeneration != _programStatusGeneration) RefreshProgramStatus(session, statusGeneration);

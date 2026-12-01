@@ -54,6 +54,10 @@ public sealed partial class MainWindow
             terminal.LastAgentSession = new AgentSession(Text(p, "provider") ?? "claude", id, terminal.Cwd);
             terminal.AgentSessionFromHook = true;
         }
+        // A session the hooks opened and never closed, when the shell shows a prompt again, was killed.
+        if (eventType == "session.started") terminal.HookSessionOpen = true;
+        else if (eventType == "session.exited") terminal.HookSessionOpen = false;
+        if (eventType == "session.started") terminal.HideInterruptedBanner();
         // The state the event means (docs/plans/agent-events.md); session.exited clears it. The hooks'
         // provider "claude" is the badge's "claude-code", which their state reports name.
         var provider = Text(p, "provider") is "claude" ? "claude-code" : Text(p, "provider");
@@ -61,6 +65,21 @@ public sealed partial class MainWindow
         return state is null
             ? new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType }
             : new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType, state, source = "hooks" };
+    }
+
+    /// <summary>The interrupted-agent banner, as on macOS: shown only when the terminal has a session to
+    /// resume (a Claude session whose transcript still exists). Resume types the resume command once the
+    /// shell is at its prompt; while something runs there it does nothing and the bar stays.</summary>
+    private void OnAgentInterrupted(TerminalView terminal)
+    {
+        if (terminal.LastAgentSession is not { } session || (session.Provider == "claude" && !AgentSessions.ClaudeTranscriptExists(session.Id))) return;
+        terminal.ShowInterruptedBanner(TerminalView.AgentBrand(session.Provider), () =>
+        {
+            if (IsBusy(terminal) || terminal.LastAgentSession is not { } current) return false;
+            terminal.SendText(AgentSessions.ResumeCommand(current, terminal.WorkingDirectory) + "\r");
+            terminal.FocusTerminal();
+            return true;
+        });
     }
 
     /// <summary>Each agent event's state, as macOS's AgentEventNormalizer.</summary>
