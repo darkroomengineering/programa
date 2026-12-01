@@ -406,16 +406,43 @@ final class GlobalChatController {
         return nil
     }
 
+    /// The task card is the owner's only view of what will run, so provider text must not be able to
+    /// hide part of itself: control, format and other invisible characters (variation selectors,
+    /// fillers), and line or paragraph separators.
+    private static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
+        CharacterSet.controlCharacters.contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
+            || scalar == "\u{2028}" || scalar == "\u{2029}" || scalar == "\u{2800}"
+    }
+
+    /// Rejects padding that would push part of the prompt out of view on the card: more than 80 lines,
+    /// more than two blank lines in a row, or long runs of horizontal whitespace.
+    private static func showsWhole(_ prompt: String) -> Bool {
+        let lines = prompt.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count <= 80 else { return false }
+        var blanks = 0
+        for line in lines {
+            if line.allSatisfy(\.isWhitespace) { blanks += 1 } else { blanks = 0 }
+            if blanks > 2 { return false }
+            var run = 0
+            for character in line {
+                run = character.isWhitespace ? run + 1 : 0
+                if run > 24 { return false }
+            }
+        }
+        return true
+    }
+
     private static func proposal(
         _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration]
     ) -> GlobalChatTaskProposal? {
-        let isControl = { (scalar: Unicode.Scalar) in CharacterSet.controlCharacters.contains(scalar) }
         guard let id = task.repositoryID, let repository = repositories.first(where: { $0.id == id }),
               let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty, title.count <= 80, !title.unicodeScalars.contains(where: isControl),
+              !title.isEmpty, title.utf8.count <= 240, !title.hasPrefix("/"),
+              !title.unicodeScalars.contains(where: hidesText), !title.contains("\n"),
               let prompt = task.prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, !prompt.hasPrefix("/"),
-              !prompt.unicodeScalars.contains(where: { isControl($0) && $0 != "\n" && $0 != "\t" }) else { return nil }
+              !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
+              showsWhole(prompt) else { return nil }
         return GlobalChatTaskProposal(
             id: UUID(), repositoryID: repository.id, repositoryName: repository.name, title: title, prompt: prompt
         )

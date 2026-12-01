@@ -333,7 +333,7 @@ struct GlobalChatScreen: View {
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
-                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot) }
+                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot).id(task.id) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -373,8 +373,10 @@ struct GlobalChatScreen: View {
             .onChange(of: snapshot.pendingAction?.id) { _, _ in
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: snapshot.pendingTask?.id) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: snapshot.pendingTask?.id) { _, id in
+                // Show the card from its top so the title and the start of the prompt are in view.
+                guard let id else { return }
+                withAnimation(bubbleSpring) { scroll.scrollTo(id, anchor: .top) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
                 if cutoff != nil { withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) } }
