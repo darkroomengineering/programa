@@ -51,16 +51,19 @@ repository, and it does the work itself and reports what it ran. It starts in an
 Programa's Application Support directory and reaches your repositories by absolute path.
 
 Global can do anything you can do in a terminal, so text it reads from files, web pages or issues
-can try to steer it. Follow-ups to running agents and new tasks still wait for **Send It** or
-**Start**.
+can try to steer it. Global is told to wait for **Send It** before messaging a running agent and
+for **Start** before starting a task. Those buttons are an instruction to Global, not a
+safeguard: with full access it can type into a terminal or start work itself if it decides to.
 
 A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
 **Stop** ends the turn early on either device. A turn that reaches the limit is stopped and Global
-says so. Stopping a turn, or quitting Programa, also ends the commands it started. Replies are
+says so. Stopping a turn, or quitting Programa, also ends the commands it started that are still
+attached to it. A process that detached itself (a daemon, or one started with `setsid`), and
+anything left running after Programa crashes or is force-quit, can keep running. Replies are
 capped at 16 KB.
 
 When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
-runs with no tools. On Windows, Global runs the provider with no tools and a 100-second limit, and
+runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
 has no **Stop** button.
 
 ## Start an isolated task from Inbox
