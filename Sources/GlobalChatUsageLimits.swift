@@ -38,11 +38,11 @@ final class GlobalChatUsageLimits {
 
     var actions: [GlobalChatAction] { cards.map(\.action) }
 
-    /// Called for every hook report on a terminal. Claude Code reports a limit through its
-    /// StopFailure hook (`turn.aborted`); its normal Stop is never a limit, so only other agents
-    /// are checked when a turn completes.
+    /// Called for every hook report on a terminal. Claude Code reports a limit only through its
+    /// StopFailure hook with `error: rate_limit` (`turn.aborted` with a usage-limit stop reason),
+    /// so nothing else from it is checked. Codex has no such hook, so its turn ends are.
     func noteHook(
-        workspaceID: UUID, surfaceID: UUID, provider: String?, eventType: String?,
+        workspaceID: UUID, surfaceID: UUID, provider: String?, eventType: String?, stopReason: AgentStopReason?,
         state: AgentActivityState?, previous: AgentActivityState?
     ) {
         if state == .working {
@@ -50,11 +50,14 @@ final class GlobalChatUsageLimits {
                 cards[index].workedSince = true
             }
         }
-        let ended = switch eventType {
-        case "turn.aborted": true
-        case "turn.completed": provider != "claude-code"
-        case nil: provider != "claude-code" && state == .idle && previous == .working
-        default: false
+        let ended = if provider == "claude-code" {
+            eventType == "turn.aborted" && stopReason == .usageLimit
+        } else {
+            switch eventType {
+            case "turn.aborted", "turn.completed": true
+            case nil: state == .idle && previous == .working
+            default: false
+            }
         }
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard ended, pendingScans.insert(target).inserted else { return }
@@ -71,7 +74,7 @@ final class GlobalChatUsageLimits {
         guard let limit = cards[index].action.usageLimit, let resetsAt = limit.resetsAt else { return false }
         if limit.resumeAt != nil { return true }
         let deadline = max(resetsAt.addingTimeInterval(60), Date().addingTimeInterval(5))
-        cards[index].action.usageLimit = GlobalChatUsageLimit(resetsAt: resetsAt, resumeAt: deadline)
+        cards[index].action.usageLimit?.resumeAt = deadline
         cards[index].timer = Task { [weak self] in
             // Wall-clock deadline in short naps, so a Mac that slept past it resumes on wake.
             while deadline.timeIntervalSinceNow > 0 {
@@ -92,6 +95,7 @@ final class GlobalChatUsageLimits {
         let now = Date()
         guard let place = workspaces.agentTerminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID), !place.working,
               let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
+              let provider = agent.provider,
               let terminal = workspaces.terminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
               let notice = UsageLimitNotice.find(in: terminal.text, now: now, timeZone: .current) else { return }
         seen = seen.filter { $0.value > now }
@@ -111,7 +115,9 @@ final class GlobalChatUsageLimits {
         cards.append(Card(action: GlobalChatAction(
             id: UUID(), workspaceID: target.workspaceID, surfaceID: target.surfaceID,
             workspaceTitle: place.workspaceTitle, surfaceTitle: place.surfaceTitle, text: Self.continueText,
-            usageLimit: GlobalChatUsageLimit(resetsAt: notice.resetsAt)
+            usageLimit: GlobalChatUsageLimit(
+                resetsAt: notice.resetsAt, provider: provider, notice: String(decoding: notice.line.utf8.prefix(300), as: UTF8.self)
+            )
         ), agent: agent, notice: notice.line))
         if cards.count > Self.maximumCards { evictOne() }
     }

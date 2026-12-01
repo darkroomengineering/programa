@@ -200,6 +200,9 @@ nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
 nonisolated struct GlobalChatUsageLimit: Codable, Sendable {
     /// Nil when the agent's notice gave no reset time Programa could read.
     let resetsAt: Date?
+    let provider: GlobalChatProvider
+    /// The notice line as the agent printed it; untrusted terminal text.
+    let notice: String
     /// Set once the owner chose to resume: when the continue message goes out.
     var resumeAt: Date? = nil
 }

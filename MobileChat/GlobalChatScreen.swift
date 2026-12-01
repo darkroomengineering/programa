@@ -333,7 +333,9 @@ struct GlobalChatScreen: View {
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
-                        ForEach(snapshot.usageLimits ?? []) { usageLimit($0, snapshot: snapshot) }
+                        ForEach(snapshot.usageLimits ?? []) { action in
+                            if let limit = action.usageLimit { usageLimit(action, limit: limit, snapshot: snapshot) }
+                        }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -528,17 +530,23 @@ struct GlobalChatScreen: View {
 
     /// An agent stopped at its usage limit: offer to resume it a minute after the reset, or,
     /// once scheduled, to cancel. Without a known reset time only Dismiss is offered.
-    private func usageLimit(_ action: GlobalChatAction, snapshot: GlobalChatSnapshot) -> some View {
-        let resetsAt = action.usageLimit?.resetsAt
-        let resumeAt = action.usageLimit?.resumeAt
+    private func usageLimit(_ action: GlobalChatAction, limit: GlobalChatUsageLimit, snapshot: GlobalChatSnapshot) -> some View {
+        let resetsAt = limit.resetsAt
+        let resumeAt = limit.resumeAt
         return fromUltra(snapshot, attention: resumeAt == nil) {
             if let resumeAt {
                 Text(String(localized: "global.limit.scheduled", defaultValue: "I’ll tell \(action.surfaceTitle) in \(action.workspaceTitle) to continue at \(Self.limitTime(resumeAt))."))
             } else if let resetsAt {
-                Text(String(localized: "global.limit.hit", defaultValue: "\(action.surfaceTitle) in \(action.workspaceTitle) hit its usage limit. It resets at \(Self.limitTime(resetsAt))."))
+                Text(String(localized: "global.limit.hit", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). It resets at \(Self.limitTime(resetsAt))."))
             } else {
-                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(action.surfaceTitle) in \(action.workspaceTitle) hit its usage limit. I couldn’t tell when it resets."))
+                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). I couldn’t tell when it resets."))
             }
+            // The agent's own words, so the owner can judge the notice; never rendered as markup.
+            Text(verbatim: limit.notice)
+                .font(.callout.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
         } replies: {
             if resumeAt == nil, let resetsAt {
                 Button(String(localized: "global.limit.resume", defaultValue: "Resume at \(Self.limitTime(max(resetsAt.addingTimeInterval(60), .now)))")) {

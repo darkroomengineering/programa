@@ -29,6 +29,8 @@ final class GlobalWorkspaceAccess {
     struct AgentBinding: Equatable {
         fileprivate let session: AgentSessionKey
         fileprivate let process: ProcessIdentity
+
+        var provider: GlobalChatProvider? { session.provider == "codex" ? .codex : session.provider == "claude-code" ? .claude : nil }
     }
 
     private struct RunnableAgent: Equatable {
@@ -253,7 +255,8 @@ final class GlobalWorkspaceAccess {
     }
 
     func noteHookChange(
-        workspace: Workspace, surfaceID: UUID, previous: AgentActivityState?, session: AgentSessionKey?, eventType: String? = nil
+        workspace: Workspace, surfaceID: UUID, previous: AgentActivityState?, session: AgentSessionKey?, eventType: String? = nil,
+        stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
@@ -266,7 +269,7 @@ final class GlobalWorkspaceAccess {
         }
         GlobalChatUsageLimits.shared.noteHook(
             workspaceID: workspace.id, surfaceID: surfaceID, provider: session?.provider ?? hookSession(for: target, presence: presence)?.provider,
-            eventType: eventType, state: presence?.route?.state ?? presence?.state, previous: previous
+            eventType: eventType, stopReason: stopReason, state: presence?.route?.state ?? presence?.state, previous: previous
         )
         switch eventType {
         case "turn.completed": append(.completed, workspace: workspace, panel: panel)
