@@ -772,8 +772,11 @@ struct GlobalChatScreen: View {
     /// A read receipt stays off the user-action lock, so it never blocks or drops a send. Its snapshot is applied only
     /// if no user action started or finished meanwhile; a failed receipt stays silent and the next poll retries it.
     private func acknowledge(_ ids: [Int64], in snapshot: GlobalChatSnapshot) async {
+        let receipt = Self.receipt(for: ids, in: snapshot)
+        // A host without `seenIDs` drops the ids, so a receipt that cannot move its cursor would only repeat every poll.
+        if snapshot.seenIDs == nil, case .markSeen(snapshot.seenThrough, _) = receipt { return }
         let revision: UUID? = if case let .ready(id) = requestState { id } else { nil }
-        let response = await request(Self.receipt(for: ids, in: snapshot))
+        let response = await request(receipt)
         guard case .snapshot = response, let revision, !Task.isCancelled, case .ready(revision) = requestState else { return }
         accept(response)
     }
