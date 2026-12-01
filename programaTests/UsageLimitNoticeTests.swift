@@ -117,7 +117,43 @@ final class UsageLimitNoticeTests: XCTestCase {
             in: "The agent said you've hit your limit · resets 3pm, so I waited.", now: now, timeZone: lisbon
         ))
         XCTAssertNil(UsageLimitNotice.find(in: "Context limit reached", now: now, timeZone: lisbon))
+        XCTAssertNil(UsageLimitNotice.find(in: "> You've hit your limit · resets 3pm", now: now, timeZone: lisbon))
+        XCTAssertNil(UsageLimitNotice.find(in: "- You've hit your limit · resets 3pm", now: now, timeZone: lisbon))
         let scrolledAway = (["You've hit your limit · resets 3pm"] + (1...20).map { "line \($0)" }).joined(separator: "\n")
         XCTAssertNil(UsageLimitNotice.find(in: scrolledAway, now: now, timeZone: lisbon))
+    }
+
+    func testRejectsResetsMoreThanEightDaysAhead() {
+        XCTAssertNil(parse("You've hit your usage limit. Try again in 9 days."))
+        XCTAssertNil(parse("You've hit your usage limit. Try again in 99999 hours."))
+        XCTAssertNil(parse("Claude AI usage limit reached|9999999999"))
+        XCTAssertNil(parse("Claude AI usage limit reached|17646012001"))
+        XCTAssertNil(parse("You’ve hit your usage limit. Try again at Dec 2nd, 2027 4:12 PM."))
+        XCTAssertNotNil(parse("You've hit your usage limit. Try again in 7 days 23 hours."))
+    }
+
+    func testBlocksTypingWhileAMenuOrAutoContinueIsUp() {
+        let notice = "  ⎿  You've hit your limit · resets 3pm (Europe/Lisbon)"
+        XCTAssertTrue(UsageLimitNotice.blocksTyping("""
+        \(notice)
+         What do you want to do?
+         ❯ 1. Stop and wait for limit to reset
+           2. Upgrade your plan
+        """))
+        XCTAssertTrue(UsageLimitNotice.blocksTyping("■ You’ve hit your usage limit.\n› 1. Switch model\n  2. Keep waiting"))
+        XCTAssertTrue(UsageLimitNotice.blocksTyping("\(notice)\nUsage limit has reset · Press enter to continue"))
+        XCTAssertTrue(UsageLimitNotice.blocksTyping("\(notice)\n1. Wait\n2. Upgrade"))
+    }
+
+    func testDoesNotBlockTypingAtAPlainPrompt() {
+        XCTAssertFalse(UsageLimitNotice.blocksTyping("""
+        I made three changes:
+        1. Fixed the parser
+        2. Added tests
+          ⎿  You've hit your limit · resets 3pm (Europe/Lisbon)
+        ╭──────────────────────────────╮
+        │ >                            │
+        ╰──────────────────────────────╯
+        """))
     }
 }
