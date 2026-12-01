@@ -245,16 +245,25 @@ final class GlobalChatController {
     var autopilotProvider: GlobalChatProvider { history.provider }
     var autopilotDirectory: URL { directory.appendingPathComponent("Agent", isDirectory: true) }
 
+    /// Records the decision before the key is sent, so a decision is never made silently.
     func recordAutopilotDecision(
         command: String, reason: String, workspaceID: UUID, surfaceID: UUID, provider: GlobalChatProvider
-    ) {
+    ) -> UUID? {
         var updated = history
+        let id = UUID()
         let lead = String(localized: "global.autopilot.allowed", defaultValue: "I allowed this once so the agent could keep going:")
         let why = reason.isEmpty ? "" : "\n\(reason)"
         updated.messages.append(GlobalChatMessage(
-            id: UUID(), role: .assistant, text: "\(lead)\n\(command)\(why)", date: Date(),
+            id: id, role: .assistant, text: "\(lead)\n\(command)\(why)", date: Date(),
             provider: provider, workspaceID: workspaceID, surfaceID: surfaceID
         ))
+        return store(updated) ? id : nil
+    }
+
+    /// Removes a recorded decision whose key could not be sent.
+    func retractAutopilotDecision(_ id: UUID) {
+        var updated = history
+        updated.messages.removeAll { $0.id == id }
         _ = store(updated)
     }
 

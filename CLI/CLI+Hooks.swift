@@ -1654,7 +1654,7 @@ extension ProgramaCLI {
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
         var classified = classifyAgentNotification(signal: signal, message: normalizedMessage, agentName: agentName)
 
-        classified.body = truncate(classified.body, maxLength: 180)
+        classified.body = truncate(classified.body, maxLength: classified.body.hasPrefix("Permission to run: ") ? 900 : 180) // the whole command, so Ultra can show it before Allow
         return classified
     }
 
