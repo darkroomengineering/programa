@@ -264,11 +264,18 @@ final class GlobalChatController {
                     where canFallBack && (error == .authenticationRequired || error == .executableUnavailable) {
                     used = provider == .codex ? .claude : .codex
                     // When the other provider can't run either, report the first failure, so a
-                    // signed-out primary still offers its Sign In action.
-                    guard let fallback = try? await GlobalChatProviderRunner.run(
-                        provider: used, access: .full, prompt: prompt, sessionID: nil, directory: directory
-                    ) else { throw error }
-                    reply = fallback
+                    // signed-out primary still offers its Sign In action. A fallback that ran out of time or
+                    // was stopped reports that instead.
+                    let primary = error
+                    do {
+                        reply = try await GlobalChatProviderRunner.run(
+                            provider: used, access: .full, prompt: prompt, sessionID: nil, directory: directory
+                        )
+                    } catch let error where error is CancellationError || (error as? GlobalProviderRunError) == .timedOut {
+                        throw error
+                    } catch {
+                        throw primary
+                    }
                 }
                 guard self.isRunning(id) else { return }
                 self.complete(
