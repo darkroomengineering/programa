@@ -193,6 +193,8 @@ struct CLICommandDispatcher {
         throw CLIError(message: "Command is unavailable: \(command)")
     }
 
+    // The claude wrapper marks headless (-p) runs; hooks installed in ~/.claude still fire there, but nobody at this terminal is waiting.
+    if command == "claude-hook", ProcessInfo.processInfo.environment["PROGRAMA_CLAUDE_HEADLESS"] == "1", let ack = cli.failOpenHookAck(command: command) { print(ack); return }
     let resolvedSocketPath = resolveSocketPath()
 
     let client = SocketClient(path: resolvedSocketPath)
