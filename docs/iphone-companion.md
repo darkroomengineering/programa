@@ -70,6 +70,31 @@ When Global answers an agent's approval prompt by itself (`globalChat.autoApprov
 runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
 has no **Stop** button.
 
+## Start a task from Global
+
+Ask Global, on the Mac or the iPhone, to start new work in a repository, and it proposes a task:
+a title and the full instructions a coding agent gets. Nothing runs until you press the card's
+start button. The task runs in a new worktree on the Mac, so you can start it from the phone
+and continue at the desk.
+
+The repository can be one granted under **Task Access**, any Git checkout under your home folder,
+or any GitHub repository your `gh` login can see, cloned or not. Global finds a repository you
+name itself: first as a checkout on the Mac, then on GitHub with `gh`. You don't need to grant
+it first. The card says what pressing it does:
+
+- A granted repository shows **Start**.
+- A checkout that isn't granted shows its path and **Start in** the folder name.
+- A GitHub repository with no checkout on the Mac shows **Clone** `owner/name` **and start**.
+
+Before the card appears, the Mac checks that a path is the top of a Git checkout under your home
+folder, and that `gh repo view` can see a GitHub repository. For a GitHub repository it also
+looks for a checkout whose `origin` is that repository, first among the granted ones and then up
+to three folders deep in `~/Developer`, and shows a match as that checkout. On start it looks
+again; if there is still no checkout, it runs `gh repo clone` into `~/Developer/<name>`, or
+`~/Developer/<name>-<owner>` when that folder exists. It then adds the checkout to
+**Task Access**, where it shows in Settings, and starts the task. Global posts a message if the
+clone fails or **Task Access** already holds 8 repositories.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
