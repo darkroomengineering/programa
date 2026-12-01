@@ -283,6 +283,10 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
 nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
     /// Where the task runs. The Mac checks the source before showing the card and again on Start, and starts
     /// only when the Start request echoes the source the card showed.
+    ///
+    /// Put any new fact the owner must see before Start (a path, a warning) in a new case, never in a new field on
+    /// an existing case. An older build decodes a new case as `.unsupported` and offers no Start, but it would
+    /// silently drop a new field and show the card without it.
     nonisolated enum Source: Codable, Equatable, Sendable {
         /// A repository the owner granted under Task Access.
         case granted(repositoryID: UUID)
