@@ -288,22 +288,24 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
         case granted(repositoryID: UUID)
         /// A Git checkout on the Mac; Start adds it to Task Access.
         case checkout(path: String)
-        /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it and adds it to Task Access.
-        case clone(slug: String)
+        /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it into `destination`, which
+        /// was free when the card was built, and adds it to Task Access. Fork and visibility come from GitHub.
+        case clone(slug: String, destination: String, isFork: Bool, visibility: Visibility)
         /// A source this build can't read. Its card asks the owner to update the app and has no Start button.
         case unsupported
 
         private enum Known: Codable {
             case granted(repositoryID: UUID)
             case checkout(path: String)
-            case clone(slug: String)
+            case clone(slug: String, destination: String, isFork: Bool, visibility: Visibility)
         }
 
         init(from decoder: Decoder) throws {
             self = switch try? Known(from: decoder) {
             case let .granted(repositoryID): .granted(repositoryID: repositoryID)
             case let .checkout(path): .checkout(path: path)
-            case let .clone(slug): .clone(slug: slug)
+            case let .clone(slug, destination, isFork, visibility):
+                .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)
             case nil: .unsupported
             }
         }
@@ -312,7 +314,8 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
             let known: Known? = switch self {
             case let .granted(repositoryID): .granted(repositoryID: repositoryID)
             case let .checkout(path): .checkout(path: path)
-            case let .clone(slug): .clone(slug: slug)
+            case let .clone(slug, destination, isFork, visibility):
+                .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)
             case .unsupported: nil
             }
             if let known {
@@ -322,6 +325,11 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
                 try value.encode([String: String]())
             }
         }
+    }
+
+    /// GitHub's `visibility` values.
+    nonisolated enum Visibility: String, Codable, Sendable {
+        case `public` = "PUBLIC", `private` = "PRIVATE", `internal` = "INTERNAL"
     }
 
     let id: UUID

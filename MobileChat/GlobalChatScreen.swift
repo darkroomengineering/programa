@@ -555,8 +555,15 @@ struct GlobalChatScreen: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-            case .clone:
-                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into ~/Developer, adds it to Task Access and starts this task on a new worktree. Should I start it?"))
+            case let .clone(_, destination, isFork, visibility):
+                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into the folder below, adds it to Task Access and starts this task on a new worktree. Should I start it?"))
+                Text(verbatim: destination)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Text(Self.describe(visibility, isFork: isFork))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             case .unsupported:
                 Text(String(localized: "global.task.ask.unsupported", defaultValue: "Update Programa on this device to see where this task would run and to start it."))
             }
@@ -582,6 +589,18 @@ struct GlobalChatScreen: View {
             }
             .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
         }
+    }
+
+    private static func describe(_ visibility: GlobalChatTaskProposal.Visibility, isFork: Bool) -> String {
+        let kind = switch visibility {
+        case .public: String(localized: "global.task.repo.public", defaultValue: "Public GitHub repository.")
+        case .private: String(localized: "global.task.repo.private", defaultValue: "Private GitHub repository.")
+        case .internal: String(localized: "global.task.repo.internal", defaultValue: "Internal GitHub repository.")
+        }
+        let fork = isFork
+            ? String(localized: "global.task.repo.fork", defaultValue: "It is a fork of another repository.")
+            : String(localized: "global.task.repo.notFork", defaultValue: "It is not a fork.")
+        return "\(kind) \(fork)"
     }
 
     /// The spoken label names the task only for a granted repository; elsewhere it keeps what Start will do.

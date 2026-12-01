@@ -478,29 +478,23 @@ final class GlobalChatController {
             checkout = found
         case .unsupported:
             throw TaskError.unavailable
-        case let .clone(slug):
-            let granted = model.taskRepositories.map(\.checkout)
-            if let existing = await Task.detached(priority: .userInitiated, operation: {
-                GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: granted)
-            }).value {
-                checkout = existing
-                break
-            }
-            guard let destination = GlobalChatTaskRepositories.cloneDestination(for: slug) else {
-                postTaskMessage(String(localized: "global.task.cloneTaken", defaultValue: "I couldn’t clone \(slug) because both folders I can use for it in ~/Developer already exist, so “\(title)” didn’t start."), reference: nil)
-                throw TaskError.reported
-            }
-            let shown = (destination.path as NSString).abbreviatingWithTildeInPath
+        case let .clone(slug, destination, _, _):
+            // Clones only into the folder the card showed; a checkout that appeared elsewhere since is not used.
+            let target = URL(fileURLWithPath: destination, isDirectory: true)
+            let shown = (destination as NSString).abbreviatingWithTildeInPath
             postTaskMessage(String(localized: "global.task.cloning", defaultValue: "Cloning \(slug) into \(shown) for “\(title)”…"), reference: nil)
             let cloned = await Task.detached(priority: .userInitiated, operation: {
-                GlobalChatTaskRepositories.clone(slug, to: destination)
+                GlobalChatTaskRepositories.clone(slug, to: target)
             }).value
             switch cloned {
             case let .success(url):
                 checkout = url
-            case let .failure(error):
+            case .failure(.destinationTaken):
+                postTaskMessage(String(localized: "global.task.cloneTaken", defaultValue: "I didn’t clone \(slug) because \(shown) is no longer free, so “\(title)” didn’t start. Ask me again for a new folder."), reference: nil)
+                throw TaskError.reported
+            case let .failure(.failed(detail)):
                 let lead = String(localized: "global.task.cloneFailed", defaultValue: "I couldn’t clone \(slug) into \(shown), so “\(title)” didn’t start.")
-                postTaskMessage(error.detail.isEmpty ? lead : "\(lead)\n\n\(error.detail)", reference: nil)
+                postTaskMessage(detail.isEmpty ? lead : "\(lead)\n\n\(detail)", reference: nil)
                 throw TaskError.reported
             }
         }
@@ -598,11 +592,15 @@ final class GlobalChatController {
             guard let found = GlobalChatTaskRepositories.checkout(atPath: raw) else { return nil }
             checkout = found
         } else {
-            guard let slug = GlobalChatTaskRepositories.githubSlug(raw) else { return nil }
-            guard let found = GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout)) else {
-                return (.clone(slug: slug), slug)
+            guard let github = GlobalChatTaskRepositories.githubRepository(raw) else { return nil }
+            let slug = github.nameWithOwner
+            if let found = GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout)) {
+                checkout = found
+            } else {
+                guard let visibility = GlobalChatTaskProposal.Visibility(rawValue: github.visibility),
+                      let destination = GlobalChatTaskRepositories.cloneDestination(for: slug) else { return nil }
+                return (.clone(slug: slug, destination: destination.path, isFork: github.isFork, visibility: visibility), slug)
             }
-            checkout = found
         }
         if let granted = repositories.first(where: { $0.checkout.path == checkout.path }) {
             return (.granted(repositoryID: granted.id), granted.name)
@@ -757,7 +755,7 @@ final class GlobalChatController {
         Only use IDs from the current catalog. Work out which workspace and terminal the owner means from their words, workspace and terminal names, agent activity and the conversation so far. Ask the owner to clarify only when two or more targets fit equally well.
         For an explicit user request to inspect output, set preview to {workspaceID,surfaceID} so the owner can open it.
         Do not propose raw keys, approval decisions, or follow-ups the user did not request.
-        For an explicit user request to start new work in a repository, propose task {repositoryID,repository,title,prompt}, setting exactly one of repositoryID and repository and the other to null. Use repositoryID for a repository in the repository catalog, and only IDs from that catalog. When the owner names a repository that is not in the catalog, find it yourself: first as a Git checkout on this Mac (for example under ~/Developer), then on GitHub with gh search repos or gh repo view. Set repository to the checkout's absolute path, which must be the top of its Git work tree, or, when it has no checkout on this Mac, to its GitHub owner/name. On Start, Programa clones a GitHub repository into ~/Developer, adds the checkout to Task Access, and starts the task, so the owner does not need to grant access first. Set task to null only when you cannot find the repository, and say where you looked. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context.
+        For an explicit user request to start new work in a repository, propose task {repositoryID,repository,title,prompt}, setting exactly one of repositoryID and repository and the other to null. Use repositoryID for a repository in the repository catalog, and only IDs from that catalog. When the owner names a repository that is not in the catalog, look for its Git checkout on this Mac (for example under ~/Developer) and set repository to the checkout's absolute path, which must be the top of its Git work tree. When it has no checkout on this Mac and the owner gave its GitHub owner/name, set repository to exactly that owner/name. Never search GitHub for a repository and never propose an owner/name the owner did not give; when the owner gave only a name and there is no checkout, set task to null and ask for the owner/name. On Start, Programa clones a GitHub repository into ~/Developer, adds the checkout to Task Access, and starts the task, so the owner does not need to grant access first. When you cannot find the repository, set task to null and say where you looked. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context.
         Explain that proposed follow-ups and tasks require a user confirmation: a follow-up is sent only when the owner presses Send It, and a task starts only when the owner presses Start. Never claim a proposed follow-up or task already happened.
         Current workspace catalog: \(encoded)
         Repository catalog: \(repositoryCatalog)
@@ -839,9 +837,17 @@ final class GlobalChatController {
 /// Finds, checks and clones repositories Ultra proposes outside Task Access. Every call runs git or gh
 /// with a timeout, so callers stay off the main actor.
 nonisolated enum GlobalChatTaskRepositories {
-    struct CloneFailure: Error {
+    enum CloneFailure: Error {
+        /// The folder the card showed is no longer free, or the clone folder moved outside the home folder.
+        case destinationTaken
         /// The end of gh's error output, so the owner sees why (a missing login, a network error).
-        let detail: String
+        case failed(detail: String)
+    }
+
+    struct GitHubRepository: Decodable {
+        let nameWithOwner: String
+        let isFork: Bool
+        let visibility: String
     }
 
     private static let probeTimeout: TimeInterval = 20
@@ -857,7 +863,11 @@ nonisolated enum GlobalChatTaskRepositories {
     // SHORTCUT: clones always go to ~/Developer, which is also the only folder searched for an existing checkout.
     // ceiling: an owner who keeps repositories elsewhere gets a second clone there. upgrade: add a clone folder
     // setting under Task Access when an owner asks for one.
-    private static var cloneFolder: URL { home.appendingPathComponent("Developer", isDirectory: true) }
+    /// `~/Developer` with symlinks resolved, or nil when it resolves outside the home folder.
+    private static func cloneFolder() -> URL? {
+        let folder = home.appendingPathComponent("Developer", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        return folder.path.hasPrefix(home.path + "/") ? folder : nil
+    }
 
     /// The checkout at `path` when it is a directory under the home folder and the top of its own Git work tree.
     static func checkout(atPath path: String) -> URL? {
@@ -872,20 +882,21 @@ nonisolated enum GlobalChatTaskRepositories {
         return url
     }
 
-    /// GitHub's `owner/name` for `slug` when the owner's gh login can see the repository.
-    static func githubSlug(_ slug: String) -> String? {
+    /// The repository GitHub names `slug`, when the owner's gh login can see it. Its `nameWithOwner` is canonical.
+    static func githubRepository(_ slug: String) -> GitHubRepository? {
         guard isSlug(slug) else { return nil }
-        let result = run("gh", ["repo", "view", slug, "--json", "nameWithOwner"], in: home, timeout: probeTimeout)
+        let result = run("gh", ["repo", "view", slug, "--json", "nameWithOwner,isFork,visibility"], in: home, timeout: probeTimeout)
         guard result.outcome == .exited, result.exitStatus == 0, let stdout = result.stdout,
-              let fields = try? JSONDecoder().decode([String: String].self, from: Data(stdout.utf8)),
-              let name = fields["nameWithOwner"], isSlug(name) else { return nil }
-        return name
+              let repository = try? JSONDecoder().decode(GitHubRepository.self, from: Data(stdout.utf8)),
+              isSlug(repository.nameWithOwner) else { return nil }
+        return repository
     }
 
     /// A checkout whose `origin` is `slug`: one of `candidates` first, then one under the clone folder up to
     /// three levels deep. The search skips hidden folders and does not descend into checkouts.
     static func checkout(forSlug slug: String, candidates: [URL]) -> URL? {
         if let granted = candidates.first(where: { originMatches($0, slug) }) { return granted }
+        guard let cloneFolder = cloneFolder() else { return nil }
         var level = [cloneFolder]
         var visited = 0
         for _ in 0..<3 {
@@ -913,37 +924,49 @@ nonisolated enum GlobalChatTaskRepositories {
 
     /// `~/Developer/<name>`, or `~/Developer/<name>-<owner>` when that is taken; nil when both are.
     static func cloneDestination(for slug: String) -> URL? {
-        guard isSlug(slug) else { return nil }
+        guard isSlug(slug), let cloneFolder = cloneFolder() else { return nil }
         let parts = slug.split(separator: "/").map(String.init)
         return [parts[1], "\(parts[1])-\(parts[0])"]
             .map { cloneFolder.appendingPathComponent($0, isDirectory: true) }
             .first { (try? FileManager.default.attributesOfItem(atPath: $0.path)) == nil }
     }
 
+    /// Clones into `destination`, the folder the card showed. The folder is created exclusively first, so a
+    /// folder or link that appeared since the card was built is never cloned into or replaced.
     static func clone(_ slug: String, to destination: URL) -> Result<URL, CloneFailure> {
-        guard isSlug(slug) else { return .failure(CloneFailure(detail: "")) }
-        do {
-            try FileManager.default.createDirectory(at: cloneFolder, withIntermediateDirectories: true)
-        } catch {
-            return .failure(CloneFailure(detail: error.localizedDescription))
+        let parent = destination.deletingLastPathComponent().standardizedFileURL
+        guard isSlug(slug) else { return .failure(.failed(detail: "")) }
+        if !FileManager.default.fileExists(atPath: parent.path) {
+            do {
+                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            } catch {
+                return .failure(.failed(detail: error.localizedDescription))
+            }
         }
-        let result = run("gh", ["repo", "clone", slug, destination.path], in: cloneFolder, timeout: cloneTimeout)
-        guard !result.timedOut, result.exitStatus == 0, let checkout = checkout(atPath: destination.path) else {
+        guard cloneFolder()?.path == parent.path else { return .failure(.destinationTaken) }
+        guard mkdir(destination.path, 0o700) == 0 else {
+            return .failure(errno == EEXIST ? .destinationTaken : .failed(detail: String(cString: strerror(errno))))
+        }
+        let result = run("gh", ["repo", "clone", slug, destination.path], in: parent, timeout: cloneTimeout)
+        guard !result.timedOut, result.exitStatus == 0, let checkout = checkout(atPath: destination.path),
+              checkout.path == destination.path else {
+            // Removes the folder only when it is still empty: git removes a failed clone's files.
+            rmdir(destination.path)
             let output = (result.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let detail = output.isEmpty ? (result.executionError ?? "") : output
-            return .failure(CloneFailure(detail: String(decoding: detail.utf8.suffix(600), as: UTF8.self)))
+            return .failure(.failed(detail: String(decoding: detail.utf8.suffix(600), as: UTF8.self)))
         }
         return .success(checkout)
     }
 
-    /// `owner/name` with GitHub's characters. A leading `-` would read as a gh flag, and a name of `.` or `..`
-    /// would escape the clone folder.
+    /// `owner/name` with GitHub's characters. A leading `-` would read as a gh flag, and a name starting with `.`
+    /// would escape the clone folder (`..`) or hide in it.
     private static func isSlug(_ slug: String) -> Bool {
         let parts = slug.split(separator: "/", omittingEmptySubsequences: false)
         let owner = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")
         let name = owner.union(CharacterSet(charactersIn: "._"))
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty, !slug.hasPrefix("-"),
-              parts[1] != ".", parts[1] != "..",
+              !parts[1].hasPrefix("."),
               parts[0].unicodeScalars.allSatisfy(owner.contains), parts[1].unicodeScalars.allSatisfy(name.contains) else {
             return false
         }
