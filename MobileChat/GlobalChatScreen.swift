@@ -33,6 +33,8 @@ struct GlobalChatScreen: View {
     @State private var state: LoadState = .loading
     @State private var draft = ""
     @State private var workspaceID: UUID?
+    /// Terminal output added to the draft, sent with it as untrusted data.
+    @State private var draftExcerpt: String?
     @State private var sheet: Sheet?
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
@@ -71,6 +73,7 @@ struct GlobalChatScreen: View {
         let text: String
         let workspaceID: UUID?
         let providerRevision: UUID
+        let excerpt: GlobalChatExcerpt?
 
         func matches(_ text: String, workspaceID: UUID?, providerRevision: UUID) -> Bool {
             self.text == text && self.workspaceID == workspaceID && self.providerRevision == providerRevision
@@ -178,6 +181,7 @@ struct GlobalChatScreen: View {
                 revoked: clearSharedContent, addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
+                    draftExcerpt = terminal.text
                     sheet = nil
                 } : nil
             )
@@ -187,6 +191,7 @@ struct GlobalChatScreen: View {
         // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
         // retry reuses the id and the Mac does not store the message twice.
         .onChange(of: draft) { _, draft in
+            if draft.isEmpty { draftExcerpt = nil }
             if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
         }
         .onChange(of: workspaceID) { _, _ in if outgoing == nil { sendReceipt = nil } }
@@ -958,14 +963,20 @@ struct GlobalChatScreen: View {
         if let current = sendReceipt, current.matches(text, workspaceID: workspaceID, providerRevision: providerRevision) {
             receipt = current
         } else {
-            receipt = SendReceipt(id: UUID(), text: text, workspaceID: workspaceID, providerRevision: providerRevision)
+            let excerpt = fromDraft ? draftExcerpt.flatMap { GlobalChatExcerpt(locating: $0, in: text) } : nil
+            receipt = SendReceipt(
+                id: UUID(), text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt
+            )
             sendReceipt = receipt
         }
         // Like Messages: the bubble leaves the composer at once instead of after the Mac answers.
         withAnimation(bubbleSpring) { outgoing = receipt }
         if fromDraft { draft = "" }
         Task {
-            let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
+            let command = GlobalChatRequest.send(
+                id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID,
+                providerRevision: receipt.providerRevision, excerpt: receipt.excerpt
+            )
             let sent = await mutate(command)
             if outgoing?.id == receipt.id { outgoing = nil }
             guard sent, sendReceipt?.id == receipt.id else {
