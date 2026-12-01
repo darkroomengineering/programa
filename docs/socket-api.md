@@ -294,6 +294,9 @@ Session snapshot history (see `docs/plans/snapshot-restore.md`):
 Agent helpers (see "agent.task.*" below):
 - `agent.task.start`, `agent.task.update`, `agent.task.finish`, `agent.task.finish_session`, `agent.task.list`
 
+Agent asks (see "agent.ask" below):
+- `agent.ask`, `agent.ask.close`
+
 Agent detection (see "agent.detection.*" below):
 - `agent.detection.list`
 - `agent.detection.classify`
@@ -1171,6 +1174,30 @@ Starts an agent in a new workspace. A nested-workspace spawn returns `agent_id`,
 and `agent`; `pane_id` and `pane_ref` identify the pane hosting the spawned terminal, so
 callers can target it without a separate lookup. The new workspace is created without taking
 focus.
+
+## `agent.ask` / `agent.ask.close`
+
+An agent asks its owner to decide through a card in Ultra (Global) on the Mac and the paired
+iPhone. `programa ask` and `programa close-ask` call these from inside the agent's terminal.
+Neither changes focus or selection.
+
+| Param | Type | Required | Notes |
+|---|---|---|---|
+| `workspace_id` / `surface_id` | string (id or ref) | yes | The calling terminal. The socket's peer process must be that terminal's process or one of its descendants, else `permission_denied`. |
+| `question` | string | `agent.ask` | At most 1024 bytes, not starting with `/`, no control or invisible characters other than newline and tab. |
+| `options` | array of strings | `agent.ask` | 2 to 5 distinct options, each one line of at most 200 bytes, not starting with `/` or `!`, with no control or invisible characters. |
+| `ask_id` | string | `agent.ask.close` | The id `agent.ask` returned. |
+
+`agent.ask` returns `{"ask_id", "workspace_id", "surface_id"}` at once; it does not wait for the
+answer. When the owner picks an option, Programa types it into that terminal as the agent's next
+message, but only if the terminal still runs the agent session that asked and the agent waits
+at its prompt. Otherwise the card settles with the reason and nothing is typed. A newer ask from
+the same terminal marks the open one replaced. At most 8 asks are open across terminals
+(`limit_reached`). `unavailable` means no hook-reported agent session runs in that terminal, so
+there is nothing to reply to.
+
+`agent.ask.close` settles an open ask as closed and returns `{"ask_id", "closed"}`; `closed` is
+false when the ask had already settled some other way (answered, replaced, dismissed).
 
 ## `agent.task.*`
 
