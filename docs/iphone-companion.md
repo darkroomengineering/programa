@@ -5,6 +5,10 @@ the conversation and runs the selected Codex or Claude Code CLI using its local 
 iPhone can reconnect over cellular through an Iroh relay. The connection is encrypted between
 the iPhone and Mac. The relay sees routing metadata such as IP addresses and timing.
 
+Programa on Windows pairs too: **Settings → iPhone Companion** has the same pairing, sharing and
+removal controls, and Global behaves as below with “PC” for “Mac”. Starting isolated tasks from
+the iPhone inbox needs a Mac for now. See [windows/README.md](../windows/README.md).
+
 ## Build the pilot
 
 - Build the Mac app with `./scripts/reload.sh --tag ios-cellular` and open the tagged app.

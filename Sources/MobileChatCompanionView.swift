@@ -332,6 +332,15 @@ final class MobileChatCompanionModel {
         return jobs
     }
 
+    /// The repositories the owner granted task access to; Ultra may only propose tasks in these.
+    var taskRepositories: [MobileChatRepositoryConfiguration] { Self.jobConfigurations(configuration.repositories) }
+
+    /// The jobs runner for the granted repositories, opened even while the iPhone connection is off.
+    func taskJobs() async throws -> MobileChatJobs? {
+        guard let primary = configuration.repository else { return nil }
+        return try await legacyJobs(for: primary, repositories: configuration.repositories)
+    }
+
     func disable() async {
         guard !isApplyingTaskAccess else { return }
         let connection: Connection?

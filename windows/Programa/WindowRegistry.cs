@@ -53,6 +53,8 @@ internal static class WindowRegistry
         Current = Open.FirstOrDefault();
         _control = new ControlServer(HandleAsync);
         _control.Start();
+        // iPhone access stays on across launches, as on macOS.
+        Companion.ResumeIfEnabled(_dispatcher);
         _autosave = _dispatcher.CreateTimer();
         _autosave.Interval = TimeSpan.FromSeconds(30);
         _autosave.Tick += (_, _) => SaveAll();

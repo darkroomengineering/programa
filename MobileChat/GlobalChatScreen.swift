@@ -132,6 +132,10 @@ struct GlobalChatScreen: View {
                 header(snapshot)
                 Divider()
                 #endif
+                GlobalChatNeedsYou(workspaces: snapshot.workspaces) { workspaceID, surfaceID in
+                    if let openWorkspace { openWorkspace(workspaceID) }
+                    else if let surfaceID { sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID)) }
+                }
                 transcript(snapshot)
                     .safeAreaInset(edge: .bottom, spacing: 0) { composer(snapshot) }
             }
@@ -300,6 +304,13 @@ struct GlobalChatScreen: View {
         )
     }
 
+    /// Every auto-scroll goes through here so a bottom scroll cannot win over the task card in the
+    /// same update and hide its title and the start of its prompt.
+    private func scrollToLatest(_ snapshot: GlobalChatSnapshot, _ scroll: ScrollViewProxy) {
+        if let id = snapshot.pendingTask?.id { scroll.scrollTo(id, anchor: .top) }
+        else { scroll.scrollTo("bottom", anchor: .bottom) }
+    }
+
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
         let earlierIDs = Set(history.messages.map(\.id))
         var messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
@@ -336,6 +347,7 @@ struct GlobalChatScreen: View {
                         ForEach(snapshot.usageLimits ?? []) { action in
                             if let limit = action.usageLimit { usageLimit(action, limit: limit, snapshot: snapshot) }
                         }
+                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot).id(task.id) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -365,21 +377,24 @@ struct GlobalChatScreen: View {
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
-            .onAppear { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onAppear { scrollToLatest(snapshot, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+            }
+            .onChange(of: snapshot.pendingTask?.id) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: snapshot.usageLimits?.count) { _, _ in
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) } }
+                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
@@ -434,7 +449,7 @@ struct GlobalChatScreen: View {
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.pendingAction != nil || snapshot.usageLimits?.isEmpty == false || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
             || snapshot.events.contains { $0.id > snapshot.seenThrough }
     }
@@ -565,6 +580,25 @@ struct GlobalChatScreen: View {
 
     private static func limitTime(_ date: Date) -> String {
         date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
+
+    /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
+    private func pendingTask(_ task: GlobalChatTaskProposal, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot) {
+            Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(task.repositoryName) on a new worktree. Should I start it?"))
+            Text(verbatim: task.title).font(.headline)
+            codeBlock(task.prompt)
+        } replies: {
+            Button(String(localized: "global.task.start", defaultValue: "Start")) {
+                Task { await mutate(.deliver(actionID: task.id)) }
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
+            Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
+                Task { await mutate(.dismiss(actionID: task.id)) }
+            }
+            .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+        }
     }
 
     @ViewBuilder
@@ -1114,7 +1148,8 @@ struct GlobalChatScreen: View {
             if case let .ready(previous) = state,
                previous.messages.last?.id != snapshot.messages.last?.id
                 || previous.busy != snapshot.busy
-                || previous.pendingAction?.id != snapshot.pendingAction?.id {
+                || previous.pendingAction?.id != snapshot.pendingAction?.id
+                || previous.pendingTask?.id != snapshot.pendingTask?.id {
                 withAnimation(bubbleSpring) { state = .ready(snapshot) }
             } else {
                 state = .ready(snapshot)
