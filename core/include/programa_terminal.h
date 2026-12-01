@@ -48,6 +48,7 @@ PROGRAMA_TERMINAL_API int32_t programa_terminal_selection_clear(ProgramaTerminal
 PROGRAMA_TERMINAL_API bool programa_terminal_find(ProgramaTerminalSession *session, const uint8_t *text, size_t len, bool forward);
 PROGRAMA_TERMINAL_API int32_t programa_terminal_clear_scrollback(ProgramaTerminalSession *session);
 PROGRAMA_TERMINAL_API int32_t programa_terminal_take_notifications(ProgramaTerminalSession *session, ProgramaTerminalBuffer *out);
+PROGRAMA_TERMINAL_API int32_t programa_terminal_take_finished_commands(ProgramaTerminalSession *session, ProgramaTerminalBuffer *out);
 PROGRAMA_TERMINAL_API int32_t programa_terminal_set_colors(ProgramaTerminalSession *session, const uint8_t *colors_json, size_t len);
 PROGRAMA_TERMINAL_API int32_t programa_terminal_take_clipboard(ProgramaTerminalSession *session, ProgramaTerminalBuffer *out);
 PROGRAMA_TERMINAL_API void *programa_terminal_event_handle(ProgramaTerminalSession *session);

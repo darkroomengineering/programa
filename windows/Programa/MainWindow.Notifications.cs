@@ -50,6 +50,17 @@ public sealed partial class MainWindow
         _notifications.Post(workspace.Id, surfaceId, heading, body, toast: true);
     }
 
+    /// <summary>A shell command that ran 30 seconds or more finished where you are not looking, as on
+    /// macOS; skipped in a workspace whose agent reports through hooks, which notifies on its own.</summary>
+    private void OnTerminalCommandFinished(string surfaceId, int? exitCode, TimeSpan duration)
+    {
+        if (WorkspaceOf(surfaceId) is not { } workspace || IsLookingAt(surfaceId)) return;
+        var hookAgent = SidebarMetadata.AgentProcesses().Any(process => process.WorkspaceId == workspace.Id);
+        if (!LongCommand.Notifies(duration, hookAgent)) return;
+        var heading = _terminals.TryGetValue(surfaceId, out var terminal) ? TabTitle(terminal) : Localizer.Get("Terminal");
+        _notifications.Post(workspace.Id, surfaceId, heading, LongCommand.Body(exitCode, duration), toast: true);
+    }
+
     /// <summary>The root status entering blocked, done or error posts one notification, at most one per
     /// 10 seconds per terminal. It waits a moment so an agent that also sends its own notification
     /// (Claude Code's OSC 777) is announced once, in its own words.</summary>

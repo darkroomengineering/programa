@@ -265,6 +265,21 @@ are not notifications. Control characters are removed and each field keeps at
 most 256 characters. At most 64 wait; older ones are dropped. A new
 notification advances the generation.
 
+    int32_t programa_terminal_take_finished_commands(session, ProgramaTerminalBuffer *out);
+
+Writes the shell commands that finished since the last call, oldest first, and
+clears them, or an empty buffer when there are none:
+
+    [{"exit_code": 2, "duration_ms": 42000}]
+
+A command finishes at `OSC 133 ; D [; exit [; key=value...]]`. Its duration is
+the `programa_ms=` value when the shell reports one (Programa's PowerShell
+integration does, from the history entry, since PowerShell cannot mark when a
+command starts), else the time since the last `OSC 133 ; C`; a D mark with
+neither is not reported. `exit_code` is null when the mark has no exit status.
+At most 64 wait, as for notifications, and a new one advances the generation.
+Output replayed after a reattach reports none.
+
     int32_t programa_terminal_take_clipboard(session, ProgramaTerminalBuffer *out);
 
 Writes the text the program last stored with OSC 52 and clears it, or an empty

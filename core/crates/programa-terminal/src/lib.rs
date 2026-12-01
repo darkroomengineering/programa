@@ -166,6 +166,8 @@ struct SharedState {
     clipboard: Mutex<Option<String>>,
     /// OSC 777/9 desktop notifications waiting for the frontend.
     notifications: Mutex<Vec<program_status::Notification>>,
+    /// Shell commands that finished (OSC 133;D), waiting for the frontend.
+    finished_commands: Mutex<Vec<program_status::CommandFinished>>,
     /// The working directory the shell last reported (OSC 7 or 9;9), and a counter that moves
     /// on every report, so a frontend notices a new prompt in the same directory.
     cwd: Mutex<Option<String>>,
@@ -284,6 +286,14 @@ impl EventListener for EventProxy {
         if let Some(cwd) = result.cwd {
             *lock(&self.0.cwd) = Some(cwd);
             self.0.cwd_generation.fetch_add(1, Ordering::Release);
+            self.0.changed();
+        }
+        if !result.finished.is_empty() && !muted {
+            let mut pending = lock(&self.0.finished_commands);
+            pending.extend(result.finished);
+            let excess = pending.len().saturating_sub(MAX_PENDING_NOTIFICATIONS);
+            pending.drain(..excess);
+            drop(pending);
             self.0.changed();
         }
         if !result.notifications.is_empty() && !muted {
@@ -474,6 +484,7 @@ impl ProgramaTerminalSession {
             title: Mutex::new(None),
             clipboard: Mutex::new(None),
             notifications: Mutex::new(Vec::new()),
+            finished_commands: Mutex::new(Vec::new()),
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
             colors: Mutex::new(config.colors.resolve()),
@@ -1849,6 +1860,27 @@ pub unsafe extern "C" fn programa_terminal_take_notifications(
 
 /// # Safety
 ///
+/// `value` is null or a live handle from `programa_terminal_create`; `out` is null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn programa_terminal_take_finished_commands(
+    value: *mut ProgramaTerminalSession,
+    out: *mut ProgramaTerminalBuffer,
+) -> i32 {
+    ffi_status(|| {
+        clear_buffer(out)?;
+        let pending = std::mem::take(&mut *lock(&session(value)?.state.finished_commands));
+        if pending.is_empty() {
+            return Ok(());
+        }
+        set_buffer(
+            out,
+            serde_json::to_vec(&pending).map_err(|_| STATUS_FAILED)?,
+        )
+    })
+}
+
+/// # Safety
+///
 /// `value` is null or a live handle from `programa_terminal_create`; `colors` points to
 /// `len` readable bytes of a JSON colors object (see the create config).
 #[no_mangle]
@@ -2189,6 +2221,7 @@ mod tests {
             title: Mutex::new(None),
             clipboard: Mutex::new(None),
             notifications: Mutex::new(Vec::new()),
+            finished_commands: Mutex::new(Vec::new()),
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
             colors: Mutex::new(Colors::default()),

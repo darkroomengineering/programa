@@ -65,29 +65,39 @@ internal static partial class SessionHistory
         }
     }
 
-    /// <summary>snapshot.list: every archive that parses, newest first.</summary>
-    internal static object List(string? sessionPath = null)
+    /// <summary>An archive that parses: its id, when it was saved, whether Programa quit cleanly, and
+    /// its counts; <paramref name="Restorable"/> when this build can open it.</summary>
+    internal sealed record Summary(string Id, DateTimeOffset SavedAt, bool? CleanShutdown, int Windows, int Workspaces, int Panels, bool Restorable);
+
+    /// <summary>Every archive that parses, newest first.</summary>
+    internal static List<Summary> Summaries(string? sessionPath = null)
     {
         sessionPath ??= SessionStore.DefaultPath;
-        var snapshots = new List<object>();
+        var summaries = new List<Summary>();
         foreach (var path in Archives(sessionPath, owned: false))
         {
             if (Read(path) is not { } session) continue;
-            var saved = session.SavedAt ?? Stamp(path)!.Value;
             var (windows, workspaces, panels) = Counts(session);
-            snapshots.Add(new
-            {
-                id = Path.GetFileNameWithoutExtension(path),
-                saved_at = saved.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-                created_at = saved.ToUnixTimeMilliseconds() / 1000.0,
-                clean_shutdown = session.CleanShutdown,
-                window_count = windows,
-                workspace_count = workspaces,
-                panel_count = panels,
-            });
+            summaries.Add(new Summary(Path.GetFileNameWithoutExtension(path), session.SavedAt ?? Stamp(path)!.Value, session.CleanShutdown, windows, workspaces, panels,
+                session.Version == SessionStore.CurrentVersion && workspaces > 0));
         }
-        return new { snapshots };
+        return summaries;
     }
+
+    /// <summary>snapshot.list: every archive that parses, newest first.</summary>
+    internal static object List(string? sessionPath = null) => new
+    {
+        snapshots = Summaries(sessionPath).Select(summary => new
+        {
+            id = summary.Id,
+            saved_at = summary.SavedAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+            created_at = summary.SavedAt.ToUnixTimeMilliseconds() / 1000.0,
+            clean_shutdown = summary.CleanShutdown,
+            window_count = summary.Windows,
+            workspace_count = summary.Workspaces,
+            panel_count = summary.Panels,
+        }).ToList(),
+    };
 
     /// <summary>snapshot.restore: the archive named <paramref name="id"/> (else this build's newest),
     /// with fresh ids, and its counts; the caller opens its windows.</summary>

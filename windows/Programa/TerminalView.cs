@@ -101,6 +101,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _boldItalicFormat = CreateTextFormat(bold: true, italic: true);
         BuildFindBar();
         BuildCopyBadge();
+        InitializeDrop();
 
         _canvas.ClearColor = Colors.Transparent;
         _canvas.Draw += DrawTerminal;
@@ -234,6 +235,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// <summary>Raised on the UI thread with (surface id, title, body) when the program asks for a
     /// desktop notification (OSC 777 or OSC 9).</summary>
     internal event Action<string, string, string>? NotificationRequested;
+    /// <summary>A shell command finished: the surface, its exit status (or null) and how long it ran.</summary>
+    internal event Action<string, int?, TimeSpan>? CommandFinished;
 
     /// <summary>True once at least one terminal snapshot has been painted. Used by the
     /// `--smoke` CI launch check to confirm the native terminal session actually produced
@@ -550,20 +553,39 @@ public sealed partial class TerminalView : UserControl, IDisposable
         if (session is null) return;
         try
         {
+            // macOS's order: copied files as their paths, then text, then an image saved to a file.
             var content = Clipboard.GetContent();
-            if (!content.Contains(StandardDataFormats.Text)) return;
-            var text = await content.GetTextAsync();
-            var bytes = Encoding.UTF8.GetBytes(text);
-            if (!ReferenceEquals(_session, session)) return;
-            // cmd.exe and PowerShell never enable bracketed paste, so a multi-line
-            // clipboard would run every line at once.
-            if (NativeTerminal.PasteNeedsConfirmation(session, bytes) && !await ConfirmPasteAsync(text)) return;
-            if (ReferenceEquals(_session, session)) NativeTerminal.Paste(session, bytes, true);
+            if (await FilesTextAsync(content) is { } files)
+            {
+                if (ReferenceEquals(_session, session)) TypeTransfer(files);
+                return;
+            }
+            if (content.Contains(StandardDataFormats.Text))
+            {
+                await PasteTextAsync(await content.GetTextAsync(), session);
+                return;
+            }
+            if (content.Contains(StandardDataFormats.Bitmap) && await SaveImageAsync(content) is { } image && ReferenceEquals(_session, session))
+                TypeTransfer(TerminalTransfer.Quote(image));
         }
         catch (Exception error)
         {
             System.Diagnostics.Debug.WriteLine($"Clipboard paste failed: {error}");
         }
+    }
+
+    /// <summary>Pastes text as one block, asking first when it would run more than one line.</summary>
+    private async Task PasteTextAsync(string text, NativeTerminal.SafeSessionHandle? session = null)
+    {
+        EnsureStarted();
+        session ??= _session;
+        if (session is null || text.Length == 0) return;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (!ReferenceEquals(_session, session)) return;
+        // cmd.exe and PowerShell never enable bracketed paste, so a multi-line
+        // clipboard would run every line at once.
+        if (NativeTerminal.PasteNeedsConfirmation(session, bytes) && !await ConfirmPasteAsync(text)) return;
+        if (ReferenceEquals(_session, session)) NativeTerminal.Paste(session, bytes, true);
     }
 
     private async Task<bool> ConfirmPasteAsync(string text)
@@ -727,6 +749,9 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // OSC 777/9 desktop notifications, from hidden tabs too.
         foreach (var notification in NativeTerminal.TakeNotifications(session))
             NotificationRequested?.Invoke(SurfaceId, notification.Title, notification.Body);
+        // Shell commands that finished (OSC 133;D), for the long-running command notification.
+        foreach (var finished in NativeTerminal.TakeFinishedCommands(session))
+            CommandFinished?.Invoke(SurfaceId, finished.ExitCode, TimeSpan.FromMilliseconds((double)finished.DurationMs));
         var cwdGeneration = NativeTerminal.CwdGeneration(session);
         if (cwdGeneration != _cwdGeneration)
         {
@@ -1353,6 +1378,14 @@ internal static class NativeTerminal
         try { return JsonSerializer.Deserialize<TerminalNotification[]>(json, TerminalJson.Options) ?? []; }
         catch (JsonException) { return []; }
     }
+    [DllImport(Dll, EntryPoint = "programa_terminal_take_finished_commands")] private static extern int TakeFinishedCommandsNative(SafeSessionHandle session, out Buffer buffer);
+    internal static TerminalCommandFinished[] TakeFinishedCommands(SafeSessionHandle session)
+    {
+        var json = TakeFinishedCommandsNative(session, out var buffer) == 0 ? ReadAndFree(buffer) : string.Empty;
+        if (json.Length == 0) return [];
+        try { return JsonSerializer.Deserialize<TerminalCommandFinished[]>(json, TerminalJson.Options) ?? []; }
+        catch (JsonException) { return []; }
+    }
     [DllImport(Dll, EntryPoint = "programa_terminal_event_handle")] internal static extern nint EventHandle(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_acknowledge_generation")] internal static extern int Acknowledge(SafeSessionHandle session, ulong generation);
     [DllImport(Dll, EntryPoint = "programa_terminal_selection_begin")] internal static extern int SelectionBegin(SafeSessionHandle session, nuint col, nuint row, uint mode);
@@ -1410,6 +1443,7 @@ internal sealed record TerminalCursor(int Column, int Row, bool Visible, string 
 internal sealed record TerminalSelection(int StartColumn, int StartRow, int EndColumn, int EndRow, bool Block);
 internal sealed record TerminalCell(int Column, int Row, string Text, int Width, TerminalColor Foreground, bool ExplicitForeground, TerminalColor Background, bool ExplicitBackground, bool Selected, bool Bold, bool Italic, bool Underline, bool Undercurl, bool Strikethrough, bool Dim = false);
 internal sealed record TerminalNotification(string Title, string Body);
+internal sealed record TerminalCommandFinished(int? ExitCode, ulong DurationMs);
 internal sealed record ProgramStatusSnapshot(ulong Generation, ProgramStatusRecord? Root);
 internal sealed record ProgramStatusRecord(string State, string? Kind, int? Progress, string? App, string? Title, string? Msg);
 internal sealed record TerminalColor(byte R, byte G, byte B, byte A) { internal Color ToColor() => Color.FromArgb(A, R, G, B); }
