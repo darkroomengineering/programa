@@ -6,6 +6,8 @@
     <RootNamespace>Programa</RootNamespace>
     <DefaultLanguage>en-US</DefaultLanguage>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The macOS app icon (Assets.xcassets/AppIcon), so Explorer, shortcuts and the installer show it. -->
+    <ApplicationIcon>Icon\Programa.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -65,6 +67,8 @@
 
   <ItemGroup>
     <Content Include="$(PkgMicrosoft_Windows_Console_ConPTY)\build\native\runtimes\x64\OpenConsole.exe" Link="OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- MainWindow sets this on its AppWindow; WinUI windows otherwise show the default icon in the title bar, taskbar and Alt+Tab. -->
+    <Content Include="Icon\Programa.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- JetBrains Mono is Ghostty's embedded default font (the macOS app's default). -->
     <Content Include="Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The same Ghostty theme catalog the macOS app bundles. -->

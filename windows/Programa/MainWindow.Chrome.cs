@@ -23,6 +23,8 @@ public sealed partial class MainWindow
         bar.PreferredHeightOption = TitleBarHeightOption.Tall;
         bar.ButtonBackgroundColor = Colors.Transparent;
         bar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        var icon = Path.Combine(AppContext.BaseDirectory, "Icon", "Programa.ico");
+        if (File.Exists(icon)) AppWindow.SetIcon(icon);
         Root.SizeChanged += (_, _) => UpdateDragRegions();
     }
 

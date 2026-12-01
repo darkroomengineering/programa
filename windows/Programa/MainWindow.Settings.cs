@@ -70,6 +70,26 @@ public sealed partial class MainWindow
         var claudeTeams = Switch("ClaudeTeamsByDefault", app.ClaudeTeamsByDefault);
         var holdText = Switch("HoldAgentTextWhileTyping", app.HoldAgentTextWhileTyping);
         var protectPrompts = Switch("ProtectApprovalPrompts", app.ProtectApprovalPrompts);
+        // globalChat.persona, .name and .emoji, as in macOS Settings > Automation > Agents.
+        var personas = new[] { GlobalChatPersona.Neutral, GlobalChatPersona.Kawaii, GlobalChatPersona.Overseer };
+        var globalPersona = new ComboBox
+        {
+            Header = Localizer.Get("SettingsGlobalChatPersona"), MinWidth = 240,
+            ItemsSource = new[] { "GlobalPersonaNeutral", "GlobalPersonaKawaii", "GlobalPersonaOverseer" }.Select(Localizer.Get).ToList(),
+            SelectedIndex = Array.IndexOf(personas, app.GlobalChatPersona),
+        };
+        var globalEmoji = new TextBox { Header = Localizer.Get("SettingsGlobalChatEmoji"), Text = app.GlobalChatIdentity.Emoji, Width = 80 };
+        var globalName = new TextBox { Header = Localizer.Get("SettingsGlobalChatName"), Text = app.GlobalChatIdentity.Name, MaxLength = GlobalChatIdentity.MaximumNameLength, MinWidth = 200 };
+        var globalIdentity = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = Localizer.Get("SettingsGlobalChatIdentity") },
+                new TextBlock { Text = Localizer.Get("SettingsGlobalChatIdentitySubtitle"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { globalEmoji, globalName } },
+            },
+        };
         var newTerminalsNote = new TextBlock { Text = Localizer.Get("AppliesToNewTerminals"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
         // automation.socketControlMode: allowAll and the legacy names show as Automation, which is what they mean here.
         var socketModes = new[] { "off", "programaOnly", "automation", "password" };
@@ -149,7 +169,7 @@ public sealed partial class MainWindow
         bar.Items.Add(Section("SettingsWorktrees", worktreeFolder, autoRemove, autoRemoveHours));
         bar.Items.Add(Section("StorageTitle", lowDisk, autoCleanCaches));
         bar.Items.Add(Section("SettingsCustomCommands", trustedDirectories, trustNote));
-        bar.Items.Add(Section("SettingsAutomation", socketMode, socketModeNote, passwordRow, claudeIntegration, claudeTeams, holdText, protectPrompts, newTerminalsNote, screenDetection, screenDetectionNote));
+        bar.Items.Add(Section("SettingsAutomation", socketMode, socketModeNote, passwordRow, claudeIntegration, claudeTeams, holdText, protectPrompts, newTerminalsNote, screenDetection, screenDetectionNote, globalPersona, globalIdentity));
         bar.Items.Add(Section("SettingsShortcuts", shortcutPanel));
         bar.SelectionChanged += (_, _) => page.Content = (bar.SelectedItem as ListViewItem)?.Tag;
         var first = (ListViewItem)(target == "keyboardShortcuts" ? bar.Items[^1] : bar.Items[0]);
@@ -191,6 +211,12 @@ public sealed partial class MainWindow
             if (claudeTeams.IsOn != app.ClaudeTeamsByDefault) changes.Add(("automation", "claudeTeamsByDefault", claudeTeams.IsOn));
             if (holdText.IsOn != app.HoldAgentTextWhileTyping) changes.Add(("automation", "holdAgentTextWhileTyping", holdText.IsOn));
             if (protectPrompts.IsOn != app.ProtectApprovalPrompts) changes.Add(("automation", "protectApprovalPrompts", protectPrompts.IsOn));
+            if (globalPersona.SelectedIndex >= 0 && personas[globalPersona.SelectedIndex] != app.GlobalChatPersona)
+                changes.Add(("globalChat", "persona", personas[globalPersona.SelectedIndex].Raw()));
+            // Saved as typed and normalized when read; an emptied field goes back to the default.
+            var chosenIdentity = new GlobalChatIdentity(globalName.Text, globalEmoji.Text);
+            if (chosenIdentity.Name != app.GlobalChatIdentity.Name) changes.Add(("globalChat", "name", chosenIdentity.Name == GlobalChatIdentity.DefaultName ? null : chosenIdentity.Name));
+            if (chosenIdentity.Emoji != app.GlobalChatIdentity.Emoji) changes.Add(("globalChat", "emoji", chosenIdentity.Emoji == GlobalChatIdentity.DefaultEmoji ? null : chosenIdentity.Emoji));
             var chosenMode = socketModes[Math.Max(0, socketMode.SelectedIndex)];
             if (chosenMode != app.SocketControlMode) changes.Add(("automation", "socketControlMode", chosenMode));
             if (socketPassword.Password.Length > 0) changes.Add(("automation", "socketPassword", socketPassword.Password));
@@ -243,9 +269,11 @@ public sealed partial class MainWindow
         _screenDetection = settings.AgentScreenDetection;
         // The footer is rebuilt with the sidebar.
         var showUsage = settings.ShowProviderUsage;
-        if (showUsage != _showProviderUsage)
+        // The sidebar's Global row and the window title show the chat's name and emoji.
+        if (showUsage != _showProviderUsage || settings.GlobalChatIdentity != _globalChatIdentity)
         {
             _showProviderUsage = showUsage;
+            _globalChatIdentity = settings.GlobalChatIdentity;
             ProjectSnapshot();
         }
     }
@@ -274,7 +302,8 @@ public sealed partial class MainWindow
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),
         ("storage", "lowDiskWarningGB"), ("storage", "autoCleanCaches"),
         ("automation", "socketControlMode"), ("automation", "claudeCodeIntegration"), ("automation", "claudeTeamsByDefault"),
-        ("automation", "holdAgentTextWhileTyping"), ("automation", "protectApprovalPrompts"), ("automation", "agentScreenDetection"), ("windows", "shortcuts"),
+        ("automation", "holdAgentTextWhileTyping"), ("automation", "protectApprovalPrompts"), ("automation", "agentScreenDetection"),
+        ("globalChat", "persona"), ("globalChat", "name"), ("globalChat", "emoji"), ("windows", "shortcuts"),
     ];
 
     /// <summary>One Keyboard Shortcuts row, as the macOS recorder: click the binding, then press the keys. Escape keeps

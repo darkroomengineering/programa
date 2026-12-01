@@ -39,6 +39,9 @@ internal static class ProviderUsage
         return [.. await Task.WhenAll(claude, codex)];
     }
 
+    /// <summary>A provider CLI (claude, codex) as Programa runs it; also the Global chat's.</summary>
+    internal static string? FindExecutable(string name) => Find(name);
+
     /// <summary>PATH first, then where the Claude and npm installers put tools.</summary>
     private static string? Find(string name) =>
         Storage.FindTool(name) ?? new[]

@@ -202,6 +202,7 @@ public sealed partial class MainWindow
         var body = Text(p, "body");
         var kind = Text(p, "kind") is { } given && given is "permission" or "question" ? given : null;
         terminal.ReportHookState("blocked", provider, Text(p, "session_id"), kind: kind);
+        GlobalAccess.Shared.NotePrompt(this, workspace, terminal, kind, new[] { body, subtitle, title }.FirstOrDefault(part => !string.IsNullOrEmpty(part)) ?? "");
         // Routes first: a notify route can stand in for the built-in banner (the entry is still listed).
         var routeBanner = RouteNeedsInput(terminal, p, kind, provider, title, subtitle, body);
         var looking = IsLookingAt(surfaceId);

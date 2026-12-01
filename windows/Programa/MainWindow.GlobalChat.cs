@@ -1,0 +1,355 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace Programa;
+
+/// <summary>The Global chat's view of every window, as macOS's GlobalWorkspaceAccess: the open
+/// workspaces and their terminals (worktree folder rows and sign-in workspaces left out), each
+/// terminal's agent, activity and pending prompt, a preview of its output, follow-ups held for 90
+/// seconds until the owner confirms them, approvals answered with the agent's own allow-once key, and
+/// a journal of what the agents did.</summary>
+public sealed partial class MainWindow
+{
+    private static GlobalChatController? _globalChat;
+
+    /// <summary>The one Global chat, shared by every window; made on the UI thread on first use.</summary>
+    internal static GlobalChatController GlobalChat
+    {
+        get
+        {
+            if (_globalChat is not null) return _globalChat;
+            var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
+                () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
+                action => dispatcher.TryEnqueue(() => action()));
+            return _globalChat;
+        }
+    }
+
+    /// <summary>The Global chat fills this window's content in place of the selected workspace,
+    /// until a workspace is picked (any change of the selected workspace ends it).</summary>
+    private bool _globalChatVisible;
+    private string? _globalChatOver;
+    private GlobalChatView? _globalChatView;
+    /// <summary>The name and emoji the sidebar shows, so a settings change redraws it.</summary>
+    private GlobalChatIdentity? _globalChatIdentity;
+
+    private void ShowGlobalChat()
+    {
+        _globalChatVisible = true;
+        _globalChatOver = _snapshot.SelectedWorkspaceId;
+        ProjectSnapshot();
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _globalChatView?.FocusComposer());
+    }
+
+    private void HideGlobalChat()
+    {
+        if (!_globalChatVisible) return;
+        _globalChatVisible = false;
+        ProjectSnapshot();
+    }
+
+    /// <summary>Called by each projection: whether the chat shows instead of the workspace.</summary>
+    private bool GlobalChatShown()
+    {
+        if (_globalChatVisible && _snapshot.SelectedWorkspaceId != _globalChatOver) _globalChatVisible = false;
+        _globalChatView?.SetVisible(_globalChatVisible);
+        return _globalChatVisible;
+    }
+
+    private FrameworkElement GlobalChatContent()
+    {
+        if (_globalChatView is null)
+        {
+            _globalChatView = new GlobalChatView(GlobalChat, OpenWorkspaceFromGlobalChat, () => _ = ImportGlobalHistoryAsync(), SignInToProvider, ShowGlobalChatDialogAsync, () => _windowActive);
+            Closed += (_, _) => _globalChatView?.Detach();
+        }
+        if (_globalChatView.Parent is Panel parent) parent.Children.Remove(_globalChatView);
+        _globalChatView.SetVisible(true);
+        return _globalChatView;
+    }
+
+    /// <summary>The sidebar's first row: the chat's emoji and name (globalChat.emoji and .name).</summary>
+    private FrameworkElement GlobalChatSidebarButton()
+    {
+        var identity = _globalChatIdentity ??= AppSettings.Load().GlobalChatIdentity;
+        var button = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(8, 8, 8, 4), Padding = new Thickness(10, 7, 10, 7), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(7),
+            Background = _globalChatVisible ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { new TextBlock { Text = identity.Emoji }, new TextBlock { Text = identity.Name, FontWeight = Microsoft.UI.Text.FontWeights.Medium } },
+            },
+        };
+        AutomationProperties.SetAutomationId(button, "GlobalChatSidebarButton");
+        AutomationProperties.SetName(button, identity.Name);
+        AutomationProperties.SetItemStatus(button, _globalChatVisible ? Localizer.Get("GlobalSelected") : "");
+        button.Click += (_, _) => { if (!_globalChatVisible) ShowGlobalChat(); };
+        return button;
+    }
+
+    /// <summary>A workspace link in the chat: that workspace, selected and shown in its window.</summary>
+    private static void OpenWorkspaceFromGlobalChat(Guid id)
+    {
+        foreach (var window in WindowRegistry.Windows)
+            if (window._snapshot.Workspaces.FirstOrDefault(workspace => GlobalIds.For(workspace.Id) == id) is { } workspace)
+            {
+                window._globalChatVisible = false;
+                if (window._snapshot.SelectedWorkspaceId == workspace.Id) window.ProjectSnapshot();
+                else window.Apply(new { command = "select_workspace", workspace_id = workspace.Id });
+                window.Activate();
+                return;
+            }
+    }
+
+    /// <summary>Sign In: a new workspace running the provider's login, which the chat leaves out.</summary>
+    private void SignInToProvider(GlobalChatProvider provider)
+    {
+        var workspaceId = Id("workspace");
+        GlobalAccess.Shared.MarkPrivate(workspaceId);
+        _nextTerminalCommand = provider == GlobalChatProvider.Codex ? "codex login" : "claude auth login";
+        Apply(new { command = "create_workspace", workspace_id = workspaceId, pane_id = Id("pane"), surface_id = Id("surface"), session_id = Id("session"), placement = WorkspacePlacement });
+    }
+
+    /// <summary>Import History: an exported conversation (.jsonl transcript or text), once.</summary>
+    private async Task ImportGlobalHistoryAsync()
+    {
+        if (!GlobalChat.CanImport) return;
+        var picker = new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary, CommitButtonText = Localizer.Get("GlobalImportButton") };
+        foreach (var extension in new[] { ".jsonl", ".txt", ".md", "*" }) picker.FileTypeFilter.Add(extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (await picker.PickSingleFileAsync() is { } file) GlobalChat.ImportFile(file.Path);
+    }
+
+    private async Task<ContentDialogResult?> ShowGlobalChatDialogAsync(ContentDialog dialog)
+    {
+        if (_dialogOpen || Root.XamlRoot is null) return null;
+        _dialogOpen = true;
+        try
+        {
+            dialog.XamlRoot = Root.XamlRoot;
+            dialog.RequestedTheme = Root.ActualTheme;
+            return await dialog.ShowAsync();
+        }
+        finally { _dialogOpen = false; }
+    }
+
+    internal sealed class GlobalAccess : IGlobalWorkspaces
+    {
+        internal static readonly GlobalAccess Shared = new();
+
+        private const int MaximumEvents = 64;
+        private readonly record struct Target(Guid WorkspaceId, Guid SurfaceId);
+        private sealed record Prompt(GlobalChatPrompt Value, ProgramStatusRecord Record);
+        private sealed record RunnableAgent(string Provider, string Session, uint Pid, string Fingerprint);
+        private sealed record Lease(GlobalChatAction Action, RunnableAgent Agent, DateTimeOffset Expiry);
+
+        private readonly List<GlobalChatEvent> _journal = [];
+        private long _sequence = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1000;
+        private readonly Dictionary<Target, Prompt> _prompts = [];
+        private readonly Dictionary<Guid, Lease> _leases = [];
+        /// <summary>Workspaces the chat leaves alone: the ones its Sign In opened.</summary>
+        private readonly HashSet<string> _private = new(StringComparer.Ordinal);
+
+        internal void MarkPrivate(string workspaceId) => _private.Add(workspaceId);
+
+        public IReadOnlyList<GlobalChatWorkspace> Snapshot()
+        {
+            var live = new HashSet<Target>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<GlobalChatWorkspace>();
+            foreach (var window in OrderedWindows())
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (!Visible(window, workspace) || !seen.Add(workspace.Id)) continue;
+                    var workspaceGuid = GlobalIds.For(workspace.Id);
+                    var surfaces = new List<GlobalChatSurface>();
+                    foreach (var terminal in Terminals(window, workspace))
+                    {
+                        var target = new Target(workspaceGuid, GlobalIds.For(terminal.SurfaceId));
+                        var prompt = ActivePrompt(target, terminal);
+                        if (prompt is not null) live.Add(target);
+                        surfaces.Add(new GlobalChatSurface(target.SurfaceId, Utf8Text.Bounded(window.TabTitle(terminal), 256),
+                            GlobalChatNames.ProviderFor(terminal.EffectiveStatus?.App), Activity(terminal.AgentState.State), prompt));
+                    }
+                    result.Add(new GlobalChatWorkspace(workspaceGuid, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), surfaces));
+                }
+            foreach (var stale in _prompts.Keys.Where(key => !live.Contains(key)).ToList()) _prompts.Remove(stale);
+            return result;
+        }
+
+        public GlobalChatTerminal? Terminal(Guid workspaceId, Guid surfaceId)
+        {
+            // A sign-in prompt's screen is not shown.
+            if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, _, var terminal) || terminal.EffectiveStatus?.Kind == "auth") return null;
+            terminal.EnsureStarted();
+            var text = Utf8Text.Suffix(terminal.OutputText(200), 12 * 1024);
+            return new GlobalChatTerminal(workspaceId, surfaceId, Utf8Text.Bounded(window.TabTitle(terminal), 256), text);
+        }
+
+        public GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text)
+        {
+            var input = text.Trim();
+            if (input.Length == 0 || Utf8Text.Bytes(input) > 4 * 1024 || input.StartsWith('/') || input.StartsWith('!')
+                || input.Any(c => char.IsControl(c) && c != '\n')) return null;
+            if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal) || Runnable(terminal) is not { } agent) return null;
+            var action = new GlobalChatAction(Guid.NewGuid(), workspaceId, surfaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256),
+                Utf8Text.Bounded(window.TabTitle(terminal), 256), input);
+            var now = DateTimeOffset.UtcNow;
+            foreach (var expired in _leases.Where(pair => pair.Value.Expiry <= now).Select(pair => pair.Key).ToList()) _leases.Remove(expired);
+            if (_leases.Count >= 16) _leases.Remove(_leases.MinBy(pair => pair.Value.Expiry).Key);
+            _leases[action.Id] = new Lease(action, agent, now.AddSeconds(90));
+            return action;
+        }
+
+        public bool Deliver(GlobalChatAction action)
+        {
+            if (!_leases.Remove(action.Id, out var lease) || lease.Expiry <= DateTimeOffset.UtcNow || lease.Action != action) return false;
+            // The agent must be the same one, idle at the same screen, as when the follow-up was proposed.
+            if (Resolve(new Target(action.WorkspaceId, action.SurfaceId)) is not (_, _, var terminal) || Runnable(terminal) != lease.Agent
+                || NamedKeys.Parse("enter") is not { } enter) return false;
+            try
+            {
+                terminal.PasteText(lease.Action.Text);
+                if (Runnable(terminal) is not { } current || current.Session != lease.Agent.Session || current.Pid != lease.Agent.Pid) return false;
+                return terminal.SendNamedKey(enter);
+            }
+            catch (ControlException) { return false; }
+        }
+
+        /// <summary>Answers an approval prompt with the agent's own allow-once key, so the answer does
+        /// not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape declines.</summary>
+        public bool Answer(Guid promptId, bool allow)
+        {
+            if (_prompts.FirstOrDefault(pair => pair.Value.Value.Id == promptId) is not { Value: { } stored } match) return false;
+            if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Permission }) return false;
+            try
+            {
+                if (!allow) return NamedKeys.Parse("escape") is { } escape && terminal.SendNamedKey(escape);
+                if ((stored.Record.App switch { "codex" => "y", "claude-code" or "claude" => "1", _ => (string?)null }) is not { } shortcut) return false;
+                terminal.SendText(shortcut);
+                return true;
+            }
+            catch (ControlException) { return false; }
+        }
+
+        /// <summary>The journal, without questions that are no longer showing.</summary>
+        public IReadOnlyList<GlobalChatEvent> Events() =>
+            _journal.Where(item => item.Kind != GlobalChatEventKind.NeedsInput
+                || (Resolve(new Target(item.WorkspaceId, item.SurfaceId)) is (_, _, var terminal) && ActivePrompt(new Target(item.WorkspaceId, item.SurfaceId), terminal) is not null)).ToList();
+
+        /// <summary>agent.needs_input with a kind: the prompt the hook just reported, until it is answered.</summary>
+        internal void NotePrompt(MainWindow window, WorkspaceSnapshot workspace, TerminalView terminal, string? kind, string text)
+        {
+            if (_private.Contains(workspace.Id) || terminal.HookStatus is not { State: "blocked" } record) return;
+            GlobalChatPromptKind? valueKind = kind switch { "question" => GlobalChatPromptKind.Question, "permission" => GlobalChatPromptKind.Permission, _ => null };
+            if (valueKind is null || GlobalChatNames.ProviderFor(record.App) is null) return;
+            var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
+            var normalized = Utf8Text.Bounded(text, 1024);
+            if (_prompts.TryGetValue(target, out var current) && current.Value.Kind == valueKind && current.Value.Text == normalized && ReferenceEquals(current.Record, record)) return;
+            _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record);
+            _journal.RemoveAll(item => item.Kind == GlobalChatEventKind.NeedsInput && item.WorkspaceId == target.WorkspaceId && item.SurfaceId == target.SurfaceId);
+            Append(GlobalChatEventKind.NeedsInput, window, workspace, terminal);
+        }
+
+        /// <summary>A hook's report: a finished or aborted turn, or the state moving to working or idle.</summary>
+        internal void NoteHookChange(MainWindow window, WorkspaceSnapshot workspace, TerminalView terminal, string? previous, string? eventType)
+        {
+            if (_private.Contains(workspace.Id)) return;
+            var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
+            if (ActivePrompt(target, terminal) is null) _prompts.Remove(target);
+            switch (eventType)
+            {
+                case "turn.completed": Append(GlobalChatEventKind.Completed, window, workspace, terminal); break;
+                case "turn.aborted": Append(GlobalChatEventKind.Failed, window, workspace, terminal); break;
+                default:
+                    var state = terminal.RouteState;
+                    if (state is null || state == previous) return;
+                    if (state == "working") Append(GlobalChatEventKind.Working, window, workspace, terminal);
+                    else if (state == "idle") Append(previous == "working" ? GlobalChatEventKind.Completed : GlobalChatEventKind.Idle, window, workspace, terminal);
+                    break;
+            }
+        }
+
+        private void Append(GlobalChatEventKind kind, MainWindow window, WorkspaceSnapshot workspace, TerminalView terminal)
+        {
+            var (workspaceId, surfaceId) = (GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
+            if (_journal.LastOrDefault(item => item.WorkspaceId == workspaceId && item.SurfaceId == surfaceId)?.Kind == kind) return;
+            _journal.Add(new GlobalChatEvent(++_sequence, kind, DateTimeOffset.UtcNow, workspaceId, surfaceId,
+                Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), Utf8Text.Bounded(window.TabTitle(terminal), 256), null));
+            if (_journal.Count > MaximumEvents) _journal.RemoveRange(0, _journal.Count - MaximumEvents);
+        }
+
+        private GlobalChatPrompt? ActivePrompt(Target target, TerminalView terminal) =>
+            _prompts.TryGetValue(target, out var prompt) && ReferenceEquals(terminal.HookStatus, prompt.Record) && terminal.StoppedForInput ? prompt.Value : null;
+
+        /// <summary>An agent a follow-up can go to: a Claude Code or Codex session the hooks named, idle
+        /// and not stopped for input, running under the terminal's shell, with nothing typed there.</summary>
+        private static RunnableAgent? Runnable(TerminalView terminal)
+        {
+            if (terminal.AgentState.State != "idle" || terminal.StoppedForInput || terminal.HasDraft || !terminal.RoutesFromHooks
+                || terminal.HookStatus?.App is not { } app || GlobalChatNames.ProviderFor(app) is not { } provider
+                || terminal.RouteWriter is not { Length: > 0 } session || terminal.ShellPid is 0 || AgentProcess(terminal.ShellPid, provider) is not { } pid) return null;
+            return new RunnableAgent(app, session, pid, Fingerprint(terminal.OutputText(50)));
+        }
+
+        /// <summary>The agent's process under the shell: claude.exe or codex.exe (or the node.exe an npm
+        /// install runs), at most four levels down.</summary>
+        internal static uint? AgentProcess(uint shell, GlobalChatProvider provider)
+        {
+            var processes = ProcessTree.Snapshot();
+            var level = new List<uint> { shell };
+            uint? runtime = null;
+            for (var depth = 0; depth < 4 && level.Count > 0; depth++)
+            {
+                var next = processes.Where(pair => pair.Key != pair.Value.Parent && level.Contains(pair.Value.Parent)).ToList();
+                foreach (var (pid, process) in next)
+                {
+                    if (IsAgentImage(process.Name, provider)) return pid;
+                    if (runtime is null && process.Name.Equals("node.exe", StringComparison.OrdinalIgnoreCase)) runtime = pid;
+                }
+                level = next.Select(pair => pair.Key).ToList();
+            }
+            return runtime;
+        }
+
+        internal static bool IsAgentImage(string name, GlobalChatProvider provider)
+        {
+            var stem = Path.GetFileNameWithoutExtension(name).ToLowerInvariant();
+            return provider == GlobalChatProvider.Codex ? stem == "codex" || stem.StartsWith("codex-", StringComparison.Ordinal) : stem == "claude";
+        }
+
+        private static GlobalChatActivity? Activity(string? state) => state switch
+        {
+            "working" => GlobalChatActivity.Working,
+            "blocked" => GlobalChatActivity.Blocked,
+            "idle" => GlobalChatActivity.Idle,
+            _ => null,
+        };
+
+        /// <summary>The active window first, then the others in the order they opened.</summary>
+        private static IEnumerable<MainWindow> OrderedWindows() =>
+            WindowRegistry.Current is { } current ? WindowRegistry.Windows.OrderBy(window => window == current ? 0 : 1) : WindowRegistry.Windows;
+
+        private bool Visible(MainWindow window, WorkspaceSnapshot workspace) => !window.IsWorktreeFolder(workspace) && !_private.Contains(workspace.Id);
+
+        private static IEnumerable<TerminalView> Terminals(MainWindow window, WorkspaceSnapshot workspace) =>
+            workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => window._terminals.GetValueOrDefault(surface.Id)).OfType<TerminalView>();
+
+        private (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Resolve(Target target)
+        {
+            foreach (var window in WindowRegistry.Windows)
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (GlobalIds.For(workspace.Id) != target.WorkspaceId || !Visible(window, workspace)) continue;
+                    if (Terminals(window, workspace).FirstOrDefault(terminal => GlobalIds.For(terminal.SurfaceId) == target.SurfaceId) is { } found) return (window, workspace, found);
+                }
+            return null;
+        }
+    }
+}

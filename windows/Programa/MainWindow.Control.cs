@@ -306,7 +306,10 @@ public sealed partial class MainWindow
         var (workspace, _, surface) = SurfaceTarget(p);
         // The badge names the agent (provider); a source other than hooks or inferred names it too, as before.
         var app = Text(p, "provider") ?? (Text(p, "source") is { } source && source is not ("hooks" or "inferred") ? source : null);
-        TerminalFor(workspace.Id, surface).ReportHookState(state == "clear" ? null : state, app, Text(p, "session_id"), Flag(p, "route_only"), Flag(p, "resumed"));
+        var terminal = TerminalFor(workspace.Id, surface);
+        var previous = terminal.RouteState;
+        terminal.ReportHookState(state == "clear" ? null : state, app, Text(p, "session_id"), Flag(p, "route_only"), Flag(p, "resumed"));
+        GlobalAccess.Shared.NoteHookChange(this, workspace, terminal, previous, null);
     }
 
     private void NotifyFromControl(JsonElement p)
