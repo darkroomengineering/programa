@@ -28,11 +28,11 @@
             "type": "string"
           },
           "surface_id": {
-            "format": "surface:N",
+            "format": "uuid",
             "type": "string"
           },
           "workspace_id": {
-            "format": "workspace:N",
+            "format": "uuid",
             "type": "string"
           }
         },
@@ -68,11 +68,11 @@
             "type": "string"
           },
           "surface_id": {
-            "format": "surface:N",
+            "format": "uuid",
             "type": "string"
           },
           "workspace_id": {
-            "format": "workspace:N",
+            "format": "uuid",
             "type": "string"
           }
         },
