@@ -356,12 +356,17 @@ final class GlobalChatController {
                 }
                 guard self.isRunning(id) else { return }
                 let answer = Self.parseAnswer(reply.text)
-                // Checking a repository outside Task Access runs git and gh, so it stays off the main actor.
+                // Checking a repository outside Task Access runs git and gh, so it stays off the main actor. Stop
+                // cancels it, and it gives up at its deadline, so it never holds the turn open for long.
                 let proposed = answer?.task
                 let ownerWords = parts.map { "\($0.before)\n\($0.after)" } ?? text
-                let task = await Task.detached(priority: .userInitiated) {
-                    proposed.flatMap { Self.proposal($0, repositories: repositories, ownerWords: ownerWords) }
-                }.value
+                let discovery = Task.detached(priority: .userInitiated) {
+                    let deadline = GlobalChatTaskRepositories.Deadline.after(GlobalChatTaskRepositories.discoveryLimit)
+                    return proposed.flatMap {
+                        Self.proposal($0, repositories: repositories, ownerWords: ownerWords, deadline: deadline)
+                    }
+                }
+                let task = await withTaskCancellationHandler { await discovery.value } onCancel: { discovery.cancel() }
                 guard self.isRunning(id) else { return }
                 self.complete(
                     id, provider: used, reply: reply, answer: answer, task: task?.proposal, github: task?.github,
@@ -667,7 +672,8 @@ final class GlobalChatController {
     /// Runs git and gh for a repository outside Task Access, so callers keep it off the main actor.
     /// `ownerWords` is the owner's message for this turn without any attached terminal output.
     private nonisolated static func proposal(
-        _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String
+        _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String,
+        deadline: GlobalChatTaskRepositories.Deadline
     ) -> (proposal: GlobalChatTaskProposal, github: GlobalChatTaskRepositories.GitHubRepository?)? {
         guard let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty, title.utf8.count <= 240, title.unicodeScalars.first != "/",
@@ -676,7 +682,8 @@ final class GlobalChatController {
               !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, prompt.unicodeScalars.first != "/",
               !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
               showsWhole(prompt),
-              let repository = source(of: task, repositories: repositories, ownerWords: ownerWords) else { return nil }
+              let repository = source(of: task, repositories: repositories, ownerWords: ownerWords, deadline: deadline)
+        else { return nil }
         // The card shows the name and any path verbatim, so neither may hide part of itself either.
         let shownPath: String = switch repository.source {
         case let .checkout(path), let .grantedCheckout(_, path): path
@@ -692,7 +699,8 @@ final class GlobalChatController {
     /// A catalog id wins over `repository`. A path or slug that turns out to be a granted checkout becomes that grant;
     /// a slug with a checkout on the Mac becomes the checkout, so the card names the folder that will be used.
     private nonisolated static func source(
-        of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String
+        of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String,
+        deadline: GlobalChatTaskRepositories.Deadline
     ) -> (source: GlobalChatTaskProposal.Source, name: String, github: GlobalChatTaskRepositories.GitHubRepository?)? {
         if let id = task.repositoryID {
             return repositories.first { $0.id == id }.map { (grantedSource($0, among: repositories), $0.name, nil) }
@@ -701,14 +709,18 @@ final class GlobalChatController {
               !raw.isEmpty, raw.utf8.count <= 1_024, !raw.unicodeScalars.contains(where: hidesText) else { return nil }
         let checkout: URL
         if raw.hasPrefix("/") {
-            guard let found = GlobalChatTaskRepositories.checkout(atPath: raw) else { return nil }
+            guard let found = GlobalChatTaskRepositories.checkout(atPath: raw, deadline: deadline) else { return nil }
             checkout = found
         } else {
-            guard let github = GlobalChatTaskRepositories.githubRepository(raw) else { return nil }
+            guard let github = GlobalChatTaskRepositories.githubRepository(raw, deadline: deadline) else { return nil }
             let slug = github.nameWithOwner
-            if let found = GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout)) {
+            switch GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout), deadline: deadline) {
+            case let .found(found):
                 checkout = found
-            } else {
+            case .incomplete:
+                // The search stopped early, so a checkout may exist; proposing a clone could duplicate it.
+                return nil
+            case .notFound:
                 // A clone must be of a repository the owner named this turn, so text the provider read can't pick one.
                 guard ownerNamed(raw, in: ownerWords) || ownerNamed(slug, in: ownerWords),
                       let visibility = GlobalChatTaskProposal.Visibility(rawValue: github.visibility),
@@ -1025,6 +1037,25 @@ nonisolated enum GlobalChatTaskRepositories {
         let visibility: String
     }
 
+    /// When a search stops: at `date`, or once its task is cancelled (Stop).
+    struct Deadline: Sendable {
+        let date: Date
+        static let none = Deadline(date: .distantFuture)
+        static func after(_ seconds: TimeInterval) -> Deadline { Deadline(date: Date(timeIntervalSinceNow: seconds)) }
+        var passed: Bool { Task.isCancelled || Date() >= date }
+        /// `limit`, cut to the time left, so a process started near the deadline ends with it.
+        func timeout(_ limit: TimeInterval) -> TimeInterval { min(limit, max(0.1, date.timeIntervalSinceNow)) }
+    }
+
+    enum SearchResult {
+        case found(URL)
+        case notFound
+        /// The search hit its deadline, was cancelled or reached `searchLimit` before it finished.
+        case incomplete
+    }
+
+    /// The whole check before a card appears: gh, then the checkout search.
+    static let discoveryLimit: TimeInterval = 10
     private static let probeTimeout: TimeInterval = 20
     private static let cloneTimeout: TimeInterval = 15 * 60
     private static let outputLimit = 256 * 1024
@@ -1058,8 +1089,8 @@ nonisolated enum GlobalChatTaskRepositories {
     /// Like Settings' Use Open Workspaces, it leaves out Programa's worktrees: the configured worktrees folder and
     /// `programa-mobile/` branches. It also leaves out anything under a hidden folder, such as `~/.claude`,
     /// `~/.config` or an agent's `.claude/worktrees`.
-    static func checkout(atPath path: String) -> URL? {
-        guard path.hasPrefix("/") else { return nil }
+    static func checkout(atPath path: String, deadline: Deadline = .none) -> URL? {
+        guard path.hasPrefix("/"), !deadline.passed else { return nil }
         let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         var isDirectory: ObjCBool = false
         guard isCandidate(url),
@@ -1074,11 +1105,11 @@ nonisolated enum GlobalChatTaskRepositories {
 
     /// The repository github.com names `slug`, when the owner's gh login can see it. Its `nameWithOwner` is
     /// canonical. The host is explicit, so a gh default host or `GH_HOST` can't point it at another server.
-    static func githubRepository(_ slug: String) -> GitHubRepository? {
-        guard isSlug(slug) else { return nil }
+    static func githubRepository(_ slug: String, deadline: Deadline = .none) -> GitHubRepository? {
+        guard isSlug(slug), !deadline.passed else { return nil }
         let result = run(
             "gh", ["repo", "view", "github.com/\(slug)", "--json", "id,nameWithOwner,visibility,isFork"],
-            in: home, timeout: probeTimeout
+            in: home, timeout: deadline.timeout(probeTimeout)
         )
         guard result.outcome == .exited, result.exitStatus == 0, let stdout = result.stdout,
               let repository = try? JSONDecoder().decode(GitHubRepository.self, from: Data(stdout.utf8)),
@@ -1088,32 +1119,38 @@ nonisolated enum GlobalChatTaskRepositories {
 
     /// A checkout whose `origin` is `slug`: one of `candidates` first, then one under the clone folder up to
     /// three levels deep. The search skips hidden folders and does not descend into checkouts.
-    static func checkout(forSlug slug: String, candidates: [URL]) -> URL? {
-        if let granted = candidates.first(where: { originMatches($0, slug) }) { return granted }
-        guard let cloneFolder = cloneFolder() else { return nil }
+    static func checkout(forSlug slug: String, candidates: [URL], deadline: Deadline) -> SearchResult {
+        for candidate in candidates {
+            guard !deadline.passed else { return .incomplete }
+            if originMatches(candidate, slug, deadline: deadline) { return .found(candidate) }
+        }
+        guard let cloneFolder = cloneFolder() else { return .notFound }
         var level = [cloneFolder]
         var visited = 0
         for _ in 0..<3 {
             var next: [URL] = []
             for folder in level {
+                guard !deadline.passed else { return .incomplete }
                 let children = (try? FileManager.default.contentsOfDirectory(
                     at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]
                 )) ?? []
                 for child in children {
                     visited += 1
-                    guard visited <= searchLimit else { return nil }
+                    guard visited <= searchLimit, !deadline.passed else { return .incomplete }
                     let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                     guard values?.isDirectory == true, values?.isSymbolicLink != true else { continue }
                     guard FileManager.default.fileExists(atPath: child.appendingPathComponent(".git").path) else {
                         next.append(child)
                         continue
                     }
-                    if originMatches(child, slug), let checkout = checkout(atPath: child.path) { return checkout }
+                    if originMatches(child, slug, deadline: deadline), let checkout = checkout(atPath: child.path, deadline: deadline) {
+                        return .found(checkout)
+                    }
                 }
             }
             level = next
         }
-        return nil
+        return .notFound
     }
 
     /// `~/Developer/<name>`, or `~/Developer/<name>-<owner>` when that is taken; nil when both are.
@@ -1178,10 +1215,10 @@ nonisolated enum GlobalChatTaskRepositories {
     }
 
     /// `get-url` applies `url.<base>.insteadOf` rewrites, so a checkout cloned through one still matches.
-    private static func originMatches(_ checkout: URL, _ slug: String) -> Bool {
+    private static func originMatches(_ checkout: URL, _ slug: String, deadline: Deadline = .none) -> Bool {
         let result = run(
             "git", CanonicalSubprocessRunner.automaticGitArguments(["remote", "get-url", "origin"]),
-            in: checkout, timeout: probeTimeout
+            in: checkout, timeout: deadline.timeout(probeTimeout)
         )
         guard result.outcome == .exited, result.exitStatus == 0,
               let url = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty,
