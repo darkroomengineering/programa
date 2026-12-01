@@ -554,7 +554,7 @@ nonisolated private final class GlobalProviderProcess {
         } catch {
             throw GlobalProviderRunError.executableUnavailable
         }
-        GlobalProviderProcesses.track(process.processIdentifier)
+        guard GlobalProviderProcesses.track(process.processIdentifier) else { throw GlobalProviderRunError.failed }
         try? stdin.fileHandleForReading.close()
         try? stdout.fileHandleForWriting.close()
     }
@@ -665,27 +665,43 @@ nonisolated private enum GlobalProviderProcesses {
         let microseconds: UInt64
     }
 
-    /// Only processes still running: each one is forgotten as soon as its exit is observed.
-    private static let live = OSAllocatedUnfairLock(initialState: [pid_t: Identity]())
+    private struct Registry {
+        /// Only processes still running: each one is forgotten as soon as its exit is observed.
+        var live: [pid_t: Identity] = [:]
+        /// Set once Programa starts quitting; a process started after that is ended at once.
+        var quitting = false
+    }
+
+    private static let registry = OSAllocatedUnfairLock(initialState: Registry())
     private static let observesQuit: Void = {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            for identity in live.withLock({ Array($0.values) }) { terminate(identity) }
+            let running = registry.withLock { registry in
+                registry.quitting = true
+                return Array(registry.live.values)
+            }
+            for identity in running { terminate(identity) }
         }
     }()
 
-    static func track(_ pid: pid_t) {
+    /// Returns false when Programa is quitting; the process has then already been ended and must not be used.
+    static func track(_ pid: pid_t) -> Bool {
         _ = observesQuit
-        guard let identity = identity(of: pid) else { return }
-        live.withLock { $0[pid] = identity }
+        let identity = identity(of: pid)
+        let quitting = registry.withLock { registry in
+            if !registry.quitting, let identity { registry.live[pid] = identity }
+            return registry.quitting
+        }
+        if quitting, let identity { terminate(identity) }
+        return !quitting
     }
 
     static func forget(_ pid: pid_t) {
-        live.withLock { _ = $0.removeValue(forKey: pid) }
+        registry.withLock { _ = $0.live.removeValue(forKey: pid) }
     }
 
     /// Ends a tracked process that is still the one Programa started, with everything it started.
     static func terminate(_ pid: pid_t) {
-        guard let identity = live.withLock({ $0[pid] }) else { return }
+        guard let identity = registry.withLock({ $0.live[pid] }) else { return }
         terminate(identity)
     }
 
