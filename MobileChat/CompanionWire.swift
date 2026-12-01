@@ -180,7 +180,6 @@ nonisolated struct GlobalChatPullRequest: Codable, Sendable {
     let number: Int
     let label: String
     let surfaceID: UUID?
-    var headSHA: String? = nil
 }
 
 nonisolated struct GlobalChatSurface: Codable, Identifiable, Sendable {
@@ -279,6 +278,12 @@ nonisolated enum GlobalChatCardFailure: String, Codable, Sendable {
     case agentChanged
     /// The agent was busy or not at its prompt, so typing would not have reached it as a reply.
     case notWaiting
+    /// GitHub says the pull request is no longer open at the offered commit, or the checkout moved.
+    case pullRequestChanged
+    /// GitHub reports a check pending or failing.
+    case checksNotPassing
+    /// GitHub could not be asked, so nothing was typed.
+    case unverified
 }
 
 nonisolated struct GlobalChatCard: Codable, Identifiable, Sendable {
@@ -338,15 +343,16 @@ nonisolated struct GlobalChatCard: Codable, Identifiable, Sendable {
     }
 }
 
-/// A workspace's pull request is open and its checks passed. Ship types a fixed merge request into
-/// the agent's terminal; Hold settles the card.
+/// A workspace's pull request is open and its checks passed. Ship types a fixed merge request,
+/// pinned to `headSHA`, into the agent's terminal; Hold settles the card.
 nonisolated struct GlobalChatShip: Codable, Sendable {
     let workspaceID: UUID
     let surfaceID: UUID
     let workspaceTitle: String
     let number: Int
     let label: String
-    let headSHA: String?
+    /// The 40-digit commit the checks passed on.
+    let headSHA: String
 }
 
 /// A decision an agent asked the owner through `programa ask`. The chosen option is typed into the
@@ -357,6 +363,8 @@ nonisolated struct GlobalChatAsk: Codable, Sendable {
     let surfaceID: UUID
     let workspaceTitle: String
     let surfaceTitle: String
+    /// The agent that asked, shown beside the card so it never reads as Ultra's own question.
+    let provider: GlobalChatProvider?
     let question: String
     let options: [String]
 }

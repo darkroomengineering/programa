@@ -13,7 +13,7 @@ actor MobileChatHost {
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @Sendable (String?) -> Void
     private let openWorkspaces: @MainActor @Sendable () -> MobileChatOpenWorkspaces?
-    private let globalRequest: @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse
+    private let globalRequest: @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
@@ -25,7 +25,7 @@ actor MobileChatHost {
     static func start(
         jobs: MobileChatJobs?,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
-        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) async throws -> MobileChatHost {
         let storage = MobileChatIdentityStore()
@@ -55,7 +55,7 @@ actor MobileChatHost {
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
-        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) -> GlobalChatResponse,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) {
         self.endpoint = endpoint

@@ -47,7 +47,7 @@
       "result": {
         "type": "object"
       },
-      "threading": "off_main"
+      "threading": "main"
     },
     "agent.ask.close": {
       "auth_required": true,
@@ -86,7 +86,7 @@
       "result": {
         "type": "object"
       },
-      "threading": "off_main"
+      "threading": "main"
     },
     "agent.detection.classify": {
       "auth_required": true,

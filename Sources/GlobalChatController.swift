@@ -102,7 +102,8 @@ final class GlobalChatController {
         }
     }
 
-    func handle(_ request: GlobalChatRequest) -> GlobalChatResponse {
+    /// Async only for Ship, which asks GitHub before typing; every other request answers at once.
+    func handle(_ request: GlobalChatRequest) async -> GlobalChatResponse {
         if case .idle(.storage) = turn { return .failure(.storage) }
         switch request {
         case .snapshot:
@@ -146,12 +147,7 @@ final class GlobalChatController {
         case let .answer(promptID, allow):
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
         case let .choose(cardID, option):
-            switch cards.choose(cardID, option: option) {
-            case .stale: return .failure(.stale)
-            case .settled: break
-            case let .sent(text, workspaceID, surfaceID):
-                guard recordActivity(text, workspaceID: workspaceID, surfaceID: surfaceID) else { return .failure(.storage) }
-            }
+            return respond(to: cards.choose(cardID, option: option))
         case let .deliver(actionID):
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
@@ -160,7 +156,7 @@ final class GlobalChatController {
             guard let card = cards.card(actionID), card.state.isPending else { return .failure(.stale) }
             switch card.content {
             case let .task(task): return start(task)
-            case .ship: return cards.ship(actionID, current: workspaces.snapshot()) ? .snapshot(snapshot()) : .failure(.stale)
+            case .ship: return respond(to: await cards.ship(actionID))
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
             }
@@ -181,6 +177,15 @@ final class GlobalChatController {
         guard delivered else { return .failure(store(updated) ? .stale : .storage) }
         updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID))
         return store(updated) ? .snapshot(snapshot()) : .failure(.storage)
+    }
+
+    private func respond(to choice: GlobalChatCards.Choice) -> GlobalChatResponse {
+        switch choice {
+        case .stale: return .failure(.stale)
+        case .settled: return .snapshot(snapshot())
+        case let .sent(text, workspaceID, surfaceID):
+            return recordActivity(text, workspaceID: workspaceID, surfaceID: surfaceID) ? .snapshot(snapshot()) : .failure(.storage)
+        }
     }
 
     /// Records text Ultra typed into a terminal, so the transcript keeps it after the card is gone.

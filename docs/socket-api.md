@@ -1179,21 +1179,29 @@ focus.
 
 An agent asks its owner to decide through a card in Ultra (Global) on the Mac and the paired
 iPhone. `programa ask` and `programa close-ask` call these from inside the agent's terminal.
-Neither changes focus or selection.
+Both validate their params off the main thread, then bind and update the card in one short
+main-thread pass. Neither changes focus or selection.
+
+The binding is per terminal, not per process: the socket's peer process must be the terminal's
+own process or one of its descendants, checked by walking its parents and confirming afterwards
+that the pid still belongs to the same process. Anything running in that terminal can therefore
+ask, or close an ask, for it; nothing in another terminal can.
 
 | Param | Type | Required | Notes |
 |---|---|---|---|
-| `workspace_id` / `surface_id` | string (id or ref) | yes | The calling terminal. The socket's peer process must be that terminal's process or one of its descendants, else `permission_denied`. |
+| `workspace_id` / `surface_id` | string (UUID) | yes | The calling terminal, as UUIDs (refs are refused). A peer outside it gets `permission_denied`. |
 | `question` | string | `agent.ask` | At most 1024 bytes, not starting with `/`, no control or invisible characters other than newline and tab. |
-| `options` | array of strings | `agent.ask` | 2 to 5 distinct options, each one line of at most 200 bytes, not starting with `/` or `!`, with no control or invisible characters. |
+| `options` | array of strings | `agent.ask` | 2 to 5 distinct options, each one line of at most 200 bytes that starts with a letter or digit, has no run of more than 3 spaces, contains no control or invisible characters, and is not one of Ultra's own button labels in English or Japanese (Ship, Hold, Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send). |
 | `ask_id` | string | `agent.ask.close` | The id `agent.ask` returned. |
 
 `agent.ask` returns `{"ask_id", "workspace_id", "surface_id"}` at once; it does not wait for the
 answer. When the owner picks an option, Programa types it into that terminal as the agent's next
 message, but only if the terminal still runs the agent session that asked and the agent waits
 at its prompt. Otherwise the card settles with the reason and nothing is typed. A newer ask from
-the same terminal marks the open one replaced. At most 8 asks are open across terminals
-(`limit_reached`). `unavailable` means no hook-reported agent session runs in that terminal, so
+the same terminal marks the open one replaced, and a new turn from that terminal's agent (it was
+answered in the terminal) marks it superseded. A terminal may open one ask per second, and at
+most 8 asks are open across terminals; past either limit the call fails with `limit_reached`.
+`unavailable` means no hook-reported agent session runs in that terminal, so
 there is nothing to reply to.
 
 `agent.ask.close` settles an open ask as closed and returns `{"ask_id", "closed"}`; `closed` is

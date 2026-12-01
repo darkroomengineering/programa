@@ -664,28 +664,65 @@ struct GlobalChatScreen: View {
         }
     }
 
-    /// A decision an agent asked through `programa ask`. Its question and options are the agent's
-    /// own words, shown verbatim; the chosen option is typed into its terminal.
+    /// A decision an agent asked through `programa ask`, shown as the agent's message, not Ultra's:
+    /// its mark beside the card and its question verbatim in a code block. The chosen option is
+    /// typed into its terminal.
     private func askCard(_ ask: GlobalChatAsk, id: UUID, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
-        fromUltra(snapshot, attention: state.isPending) {
-            Text(String(localized: "global.ask.question", defaultValue: "\(ask.surfaceTitle) in \(ask.workspaceTitle) asked:"))
-                .foregroundStyle(.secondary)
-            Text(verbatim: ask.question)
-        } replies: {
-            if state.isPending {
-                ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
-                    Button(option) {
-                        Task { await mutate(.choose(cardID: id, option: index)) }
-                    }
+        let agent = ask.provider?.title ?? ask.surfaceTitle
+        return HStack(alignment: .top, spacing: 8) {
+            agentMark(ask.provider)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "global.ask.question", defaultValue: "\(agent) in \(ask.workspaceTitle) asked:"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                codeBlock(ask.question)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { askReplies(ask, id: id, state: state) }
+                    VStack(alignment: .leading, spacing: 6) { askReplies(ask, id: id, state: state) }
                 }
-                Button(String(localized: "global.agentAsk.dismiss", defaultValue: "Dismiss")) {
-                    Task { await mutate(.dismiss(actionID: id)) }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(requestState.isMutating)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(state.isPending ? Color.orange.opacity(0.5) : Color.primary.opacity(0.12))
+            }
+            Spacer(minLength: 40)
+        }
+    }
+
+    @ViewBuilder
+    private func askReplies(_ ask: GlobalChatAsk, id: UUID, state: GlobalChatCardState) -> some View {
+        if state.isPending {
+            ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+                Button(option) {
+                    Task { await mutate(.choose(cardID: id, option: index)) }
                 }
-                terminalReply(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID)
-            } else {
-                outcome(Self.askOutcome(state))
+            }
+            Button(String(localized: "global.agentAsk.dismiss", defaultValue: "Dismiss")) {
+                Task { await mutate(.dismiss(actionID: id)) }
+            }
+            terminalReply(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID)
+        } else {
+            outcome(Self.askOutcome(state))
+        }
+    }
+
+    /// The asking agent's logo, or a terminal symbol for an agent Programa has no logo for.
+    private func agentMark(_ provider: GlobalChatProvider?) -> some View {
+        Group {
+            switch provider {
+            case .codex: Image("AgentIconCodex").resizable().scaledToFit()
+            case .claude: Image("AgentIconClaudeCode").resizable().scaledToFit()
+            case nil: Image(systemName: "terminal").resizable().scaledToFit().padding(5).foregroundStyle(.secondary)
             }
         }
+        .frame(width: 28, height: 28)
+        .accessibilityLabel(provider?.title ?? String(localized: "global.ask.agent", defaultValue: "An agent"))
     }
 
     private func outcome(_ outcome: (text: String, symbol: String)) -> some View {
@@ -728,7 +765,7 @@ struct GlobalChatScreen: View {
         case let .answered(choice): (String(localized: "global.card.answered", defaultValue: "You answered “\(choice)”."), "checkmark")
         case .replaced: (String(localized: "global.card.replaced", defaultValue: "The agent asked again below."), "arrow.down")
         case .closed: (String(localized: "global.card.askClosed", defaultValue: "The agent closed this question."), "xmark.circle")
-        case .superseded: (String(localized: "global.card.terminalGone", defaultValue: "Its terminal is gone."), "clock.arrow.circlepath")
+        case .superseded: (String(localized: "global.card.askSuperseded", defaultValue: "This question no longer applies: the agent moved on or its terminal closed."), "clock.arrow.circlepath")
         case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
         case let .failed(reason): failedOutcome(reason)
         default: settledOutcome(state)
@@ -740,6 +777,9 @@ struct GlobalChatScreen: View {
         case .terminalClosed: String(localized: "global.card.failed.terminalClosed", defaultValue: "Not sent: the terminal closed.")
         case .agentChanged: String(localized: "global.card.failed.agentChanged", defaultValue: "Not sent: a different agent runs in that terminal now.")
         case .notWaiting: String(localized: "global.card.failed.notWaiting", defaultValue: "Not sent: the agent wasn’t waiting at its prompt.")
+        case .pullRequestChanged: String(localized: "global.card.failed.pullRequestChanged", defaultValue: "Not sent: GitHub shows the pull request changed since its checks passed.")
+        case .checksNotPassing: String(localized: "global.card.failed.checksNotPassing", defaultValue: "Not sent: GitHub shows a check pending or failing.")
+        case .unverified: String(localized: "global.card.failed.unverified", defaultValue: "Not sent: Programa couldn’t confirm the pull request with GitHub.")
         }
         return (text, "exclamationmark.triangle")
     }

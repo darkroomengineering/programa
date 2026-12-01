@@ -93,8 +93,7 @@ final class GlobalWorkspaceAccess {
                     readyPullRequest: ready.map { pullRequest in
                         GlobalChatPullRequest(
                             number: pullRequest.number, label: bounded(pullRequest.label, bytes: 64),
-                            surfaceID: surfaces.first { workspace.panelPullRequests[$0.id] == pullRequest }?.id,
-                            headSHA: pullRequest.headSHA
+                            surfaceID: surfaces.first { workspace.panelPullRequests[$0.id] == pullRequest }?.id
                         )
                     }
                 )
@@ -199,6 +198,7 @@ final class GlobalWorkspaceAccess {
         let workspaceTitle: String
         let surfaceTitle: String
         let session: AgentSessionKey?
+        let provider: GlobalChatProvider?
         let terminalChild: pid_t
     }
 
@@ -212,8 +212,41 @@ final class GlobalWorkspaceAccess {
         }
         return AskTarget(
             workspaceTitle: bounded(workspace.title, bytes: 256), surfaceTitle: title(panel, in: workspace),
-            session: session, terminalChild: child
+            session: session, provider: provider(for: session?.provider), terminalChild: child
         )
+    }
+
+    /// What Ship needs from the terminal that reported a pull request: the probe's word that it is
+    /// open and passing at a full head commit, where to ask GitHub again, and the agent to tell.
+    struct ShipBinding: Equatable {
+        let number: Int
+        let label: String
+        let headSHA: String
+        let isReady: Bool
+        let repoSlug: String
+        let directory: String
+        let session: AgentSessionKey
+    }
+
+    /// Nil unless the terminal is reachable, runs a hook-reported agent, and its pull request came
+    /// from the probe with a full head commit.
+    func shipBinding(workspaceID: UUID, surfaceID: UUID) -> ShipBinding? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target),
+              let pullRequest = workspace.panelPullRequests[panel.id],
+              case let .probe(repoSlug, directory) = pullRequest.source, let headSHA = pullRequest.headSHA,
+              let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
+              provider(for: session.provider) != nil, session.sessionId?.isEmpty == false else { return nil }
+        return ShipBinding(
+            number: pullRequest.number, label: bounded(pullRequest.label, bytes: 64), headSHA: headSHA,
+            isReady: pullRequest.status == .open && pullRequest.checks == .pass,
+            repoSlug: repoSlug, directory: directory, session: session
+        )
+    }
+
+    /// Whether the workspace still exists but its owner made it private.
+    func isPrivate(workspaceID: UUID) -> Bool {
+        AppDelegate.shared?.workspaceFor(tabId: workspaceID).map { isPrivate($0) } ?? false
     }
 
     /// The workspace's pull request with this number, whatever its state; nil once it is gone.
@@ -242,7 +275,7 @@ final class GlobalWorkspaceAccess {
               showing?.rawValue == kind,
               let currentSession = hookSession(for: target, presence: workspace.panelAgentPresence[surfaceID]),
               currentSession.provider == session.provider, currentSession.sessionId == session.sessionId else { return }
-        let normalized = bounded(text, bytes: 4096)
+        let normalized = bounded(text, bytes: 4096, keepingLines: true)
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
@@ -278,6 +311,10 @@ final class GlobalWorkspaceAccess {
         let presence = workspace.panelAgentPresence[surfaceID]
         if activePrompt(for: target, panel: panel, presence: presence) == nil {
             prompts.removeValue(forKey: target)
+        }
+        // A new turn means the agent got its next message some other way, so its open ask is moot.
+        if eventType == "turn.started" || (previous == .idle && (presence?.route?.state ?? presence?.state) == .working) {
+            GlobalChatCards.shared.supersedeAsk(workspaceID: workspace.id, surfaceID: surfaceID)
         }
         switch eventType {
         case "turn.completed": append(.completed, workspace: workspace, panel: panel)
@@ -404,7 +441,12 @@ final class GlobalWorkspaceAccess {
         bounded(workspace.panelTitle(panelId: panel.id) ?? panel.title, bytes: 256)
     }
 
-    private func bounded(_ text: String, bytes: Int) -> String {
-        String(decoding: text.utf8.prefix(bytes), as: UTF8.self)
+    /// Drops characters that could hide part of the text on a card, as task proposals do. Titles
+    /// lose line breaks too; agent prompt text keeps them.
+    private func bounded(_ text: String, bytes: Int, keepingLines: Bool = false) -> String {
+        let visible = text.unicodeScalars.filter { scalar in
+            !GlobalChatController.hidesText(scalar) || (keepingLines && (scalar == "\n" || scalar == "\t"))
+        }
+        return String(decoding: String(String.UnicodeScalarView(visible)).utf8.prefix(bytes), as: UTF8.self)
     }
 }

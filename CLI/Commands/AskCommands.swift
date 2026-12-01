@@ -15,9 +15,11 @@ extension ProgramaCLI {
                 picks an option, Programa types that option into this terminal as your next
                 message. A newer ask from this terminal replaces the open one.
 
-                The question is at most 1024 bytes. Give 2 to 5 distinct options, each one
-                line of at most 200 bytes. Neither may start with '/', and options may not
-                start with '!'.
+                The question is at most 1024 bytes and may not start with '/'. Give 2 to 5
+                distinct options, each one line of at most 200 bytes that starts with a
+                letter or digit and is not one of Ultra's own button labels (Ship, Hold,
+                Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send). A terminal can
+                ask once per second.
 
                 Example:
                   programa ask "Merge the migration now?" "Merge it" "Wait for review"

@@ -299,7 +299,7 @@ final class MobileChatCompanionModel {
                 self?.openWorkspaces()
             }, globalRequest: { [weak self] request in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
-                return GlobalChatController.shared.handle(request)
+                return await GlobalChatController.shared.handle(request)
             }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)

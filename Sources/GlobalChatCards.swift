@@ -16,10 +16,16 @@ final class GlobalChatCards {
         case stale
     }
 
+    enum AskResult {
+        case opened(UUID)
+        case tooManyOpen
+        case tooSoon
+    }
+
     private struct Entry {
         var card: GlobalChatCard
-        /// The agent session an ask was made from. Its answer goes only to that session.
-        var askedFrom: AgentSessionKey?
+        /// The agent session a Ship card or an ask is bound to. Nothing is typed to any other.
+        var boundSession: AgentSessionKey?
     }
 
     static let shipChoice = "ship"
@@ -29,11 +35,19 @@ final class GlobalChatCards {
     private static let maximumOpenAsks = 8
     /// Ask cards kept per terminal: the open one and the latest settled ones.
     private static let maximumAsksPerTerminal = 3
+    private static let askInterval: Duration = .seconds(1)
     private nonisolated static let maximumQuestionBytes = 1024
     private nonisolated static let maximumOptionBytes = 200
+    /// Labels of Ultra's own buttons, in English and Japanese. An agent's option may not mimic one.
+    private nonisolated static let reservedLabels: Set<String> = [
+        "ship", "hold", "allow", "deny", "send it", "start", "dismiss", "cancel", "don't send",
+        "シップ", "保留", "許可", "拒否", "送信", "開始", "閉じる", "キャンセル", "送信しない",
+    ]
 
     private let workspaces = GlobalWorkspaceAccess.shared
     private var entries: [Entry] = []
+    /// When each terminal last opened an ask, for the one-per-second limit.
+    private var lastAsks: [UUID: ContinuousClock.Instant] = [:]
 
     private init() {}
 
@@ -81,14 +95,25 @@ final class GlobalChatCards {
         }
     }
 
-    /// Brings the cards in line with what Ultra can see: settles cards whose terminal, workspace or
-    /// pull request moved on, and offers Ship for each pull request that became ready.
+    /// The agent started a new turn, so it got its next message some other way and its open ask
+    /// no longer applies.
+    func supersedeAsk(workspaceID: UUID, surfaceID: UUID) {
+        for entry in entries where entry.card.state.isPending {
+            guard case let .ask(ask) = entry.card.content, ask.workspaceID == workspaceID, ask.surfaceID == surfaceID else { continue }
+            settle(entry.card.id, as: .superseded)
+        }
+    }
+
+    /// Brings the cards in line with what Ultra can see: drops cards from workspaces made private,
+    /// settles cards whose terminal, workspace or pull request moved on, and offers Ship for each
+    /// pull request that became ready.
     func reconcile(_ current: [GlobalChatWorkspace]) {
+        entries.removeAll { entry in entry.card.target.map { workspaces.isPrivate(workspaceID: $0.workspaceID) } ?? false }
         let visible = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for entry in entries {
             let card = entry.card
             if case let .ship(ship) = card.content {
-                if let outcome = outcome(of: ship, state: card.state, visible: visible[ship.workspaceID] != nil) {
+                if let outcome = outcome(of: entry, ship: ship, visible: visible[ship.workspaceID] != nil) {
                     settle(card.id, as: outcome)
                 }
             } else if card.state.isPending, let target = card.target,
@@ -100,8 +125,10 @@ final class GlobalChatCards {
         trim()
     }
 
-    /// Settles a Ship card on its pull request's observed state. Ship pressed waits for the merge.
-    private func outcome(of ship: GlobalChatShip, state: GlobalChatCardState, visible: Bool) -> GlobalChatCardState? {
+    /// Settles a Ship card on its pull request's observed state. Ship pressed waits for the merge;
+    /// an open card stays only while its terminal still offers the same commit to the same agent.
+    private func outcome(of entry: Entry, ship: GlobalChatShip, visible: Bool) -> GlobalChatCardState? {
+        let state = entry.card.state
         switch state {
         case .pending, .answered: break
         default: return nil
@@ -114,45 +141,78 @@ final class GlobalChatCards {
         case .merged: return .shipped
         case .closed: return .closed
         case .open:
-            if let offered = ship.headSHA, let head = pullRequest.headSHA, offered != head { return .superseded }
-            return state.isPending && pullRequest.checks != .pass ? .superseded : nil
+            if pullRequest.headSHA != ship.headSHA { return .superseded }
+            return state.isPending && binding(for: entry, ship: ship) == nil ? .superseded : nil
         }
     }
 
+    /// The terminal's current Ship binding, while it still matches the card: open and passing,
+    /// the same pull request at the same commit, and the same agent session.
+    private func binding(for entry: Entry, ship: GlobalChatShip) -> GlobalWorkspaceAccess.ShipBinding? {
+        guard let binding = workspaces.shipBinding(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID),
+              binding.isReady, binding.number == ship.number, binding.headSHA == ship.headSHA,
+              let bound = entry.boundSession, Self.isSameAgent(binding.session, bound) else { return nil }
+        return binding
+    }
+
+    /// Offered only for the terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
-        guard let ready = workspace.readyPullRequest else { return }
-        let agents = workspace.surfaces.filter { $0.provider != nil }
-        guard let surfaceID = agents.first(where: { $0.id == ready.surfaceID })?.id ?? agents.first?.id else { return }
+        guard let ready = workspace.readyPullRequest, let surfaceID = ready.surfaceID,
+              let binding = workspaces.shipBinding(workspaceID: workspace.id, surfaceID: surfaceID),
+              binding.isReady, binding.number == ready.number else { return }
         let offered = entries.contains { entry in
             guard case let .ship(ship) = entry.card.content, entry.card.state != .superseded else { return false }
-            return ship.workspaceID == workspace.id && ship.number == ready.number && ship.headSHA == ready.headSHA
+            return ship.workspaceID == workspace.id && ship.number == binding.number && ship.headSHA == binding.headSHA
         }
         guard !offered else { return }
-        entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(GlobalChatShip(
+        let ship = GlobalChatShip(
             workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: workspace.title,
-            number: ready.number, label: ready.label, headSHA: ready.headSHA
-        )))))
+            number: binding.number, label: binding.label, headSHA: binding.headSHA
+        )
+        entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(ship)), boundSession: binding.session))
     }
 
-    /// The owner pressed Ship. Types the fixed merge request only while the pull request is still
-    /// open, passing and at the offered commit. False leaves the card for the owner to try again.
-    func ship(_ id: UUID, current: [GlobalChatWorkspace]) -> Bool {
-        guard let card = card(id), card.state.isPending, case let .ship(ship) = card.content else { return false }
-        guard let ready = current.first(where: { $0.id == ship.workspaceID })?.readyPullRequest,
-              ready.number == ship.number, ship.headSHA == nil || ready.headSHA == ship.headSHA else {
-            reconcile(current)
-            return false
+    /// The owner pressed Ship. Asks GitHub again off the main thread, then types the merge
+    /// request, pinned to the offered commit, only if the pull request is still open at that commit
+    /// with every check passed, and the terminal still runs the same agent.
+    func ship(_ id: UUID) async -> Choice {
+        guard let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
+              case let .ship(ship) = entry.card.content else { return .stale }
+        guard let binding = self.binding(for: entry, ship: ship) else {
+            settle(id, as: .superseded)
+            return .settled
         }
-        let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(ship.number) passed its checks. Merge it now.")
+        let number = ship.number, headSHA = ship.headSHA, repoSlug = binding.repoSlug, directory = binding.directory
+        let verdict = await Task.detached(priority: .userInitiated) {
+            GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
+        }.value
+        // The card or the terminal may have moved while GitHub answered.
+        guard let current = entries.first(where: { $0.card.id == id }), current.card.state.isPending else { return .stale }
+        guard self.binding(for: current, ship: ship) == binding else {
+            settle(id, as: .superseded)
+            return .settled
+        }
+        switch verdict {
+        case .ready: break
+        case .changed: settle(id, as: .failed(.pullRequestChanged)); return .settled
+        case .checksNotPassing: settle(id, as: .failed(.checksNotPassing)); return .settled
+        case .unverified: settle(id, as: .failed(.unverified)); return .settled
+        }
+        let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --match-head-commit \(headSHA)")
         guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply),
-              workspaces.deliver(prepared) else { return false }
+              workspaces.deliver(prepared) else { return .stale }
         settle(id, as: .answered(choice: Self.shipChoice))
-        return true
+        return .sent(text: reply, workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+    }
+
+    private static func isSameAgent(_ lhs: AgentSessionKey, _ rhs: AgentSessionKey) -> Bool {
+        lhs.provider == rhs.provider && lhs.sessionId == rhs.sessionId
     }
 
     /// Question and options as an ask card may show them, or nil when they break a rule: the same
-    /// invisible-character and leading-slash checks as task proposals, one line per option, and the
-    /// leading `!` and length limits `GlobalWorkspaceAccess.prepare` applies to the typed reply.
+    /// invisible-character, leading-slash and layout checks as task proposals; options that are one
+    /// line, start with a letter or digit (so never `/` or `!`, which `prepare` refuses to type),
+    /// have no long runs of spaces, and do not mimic one of Ultra's own buttons.
     nonisolated static func validatedAsk(question: String, options: [String]) -> (question: String, options: [String])? {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let options = options.map { $0.trimmingCharacters(in: .whitespaces) }
@@ -161,20 +221,40 @@ final class GlobalChatCards {
               GlobalChatController.showsWhole(question),
               (2...GlobalChatAsk.maximumOptions).contains(options.count), Set(options).count == options.count,
               options.allSatisfy({ option in
-                  !option.isEmpty && option.utf8.count <= maximumOptionBytes
-                      && option.unicodeScalars.first != "/" && option.unicodeScalars.first != "!"
+                  option.utf8.count <= maximumOptionBytes
+                      && option.unicodeScalars.first.map({ $0.properties.isAlphabetic || $0.properties.numericType != nil }) == true
                       && !option.contains(where: \.isNewline)
                       && !option.unicodeScalars.contains(where: GlobalChatController.hidesText)
+                      && !hasSpaceRun(option) && GlobalChatController.showsWhole(option)
+                      && !isReservedLabel(option)
               }) else { return nil }
         return (question, options)
     }
 
-    /// Opens an ask card for an agent's terminal, replacing that terminal's open ask. Nil when too
-    /// many asks are open elsewhere.
+    private nonisolated static func hasSpaceRun(_ text: String) -> Bool {
+        var run = 0
+        for character in text {
+            run = character.isWhitespace ? run + 1 : 0
+            if run > 3 { return true }
+        }
+        return false
+    }
+
+    private nonisolated static func isReservedLabel(_ option: String) -> Bool {
+        let key = option.replacingOccurrences(of: "’", with: "'").lowercased()
+            .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        return reservedLabels.contains(key)
+    }
+
+    /// Opens an ask card for an agent's terminal, replacing that terminal's open ask. Refused when
+    /// the terminal asked less than a second ago or too many asks are open elsewhere.
     func ask(
         question: String, options: [String], workspaceID: UUID, surfaceID: UUID,
         target: GlobalWorkspaceAccess.AskTarget, session: AgentSessionKey
-    ) -> UUID? {
+    ) -> AskResult {
+        let now = ContinuousClock.now
+        lastAsks = lastAsks.filter { now - $0.value < Self.askInterval }
+        guard lastAsks[surfaceID] == nil else { return .tooSoon }
         func fromTerminal(_ card: GlobalChatCard) -> Bool {
             guard case let .ask(ask) = card.content else { return false }
             return ask.workspaceID == workspaceID && ask.surfaceID == surfaceID
@@ -183,7 +263,8 @@ final class GlobalChatCards {
             guard case .ask = entry.card.content else { return false }
             return entry.card.state.isPending && !fromTerminal(entry.card)
         }
-        guard openElsewhere.count < Self.maximumOpenAsks else { return nil }
+        guard openElsewhere.count < Self.maximumOpenAsks else { return .tooManyOpen }
+        lastAsks[surfaceID] = now
         for entry in entries where entry.card.state.isPending && fromTerminal(entry.card) {
             settle(entry.card.id, as: .replaced)
         }
@@ -192,11 +273,11 @@ final class GlobalChatCards {
         let id = UUID()
         let ask = GlobalChatAsk(
             workspaceID: workspaceID, surfaceID: surfaceID, workspaceTitle: target.workspaceTitle,
-            surfaceTitle: target.surfaceTitle, question: question, options: options
+            surfaceTitle: target.surfaceTitle, provider: target.provider, question: question, options: options
         )
-        entries.append(Entry(card: GlobalChatCard(id: id, date: Date(), content: .ask(ask)), askedFrom: session))
+        entries.append(Entry(card: GlobalChatCard(id: id, date: Date(), content: .ask(ask)), boundSession: session))
         trim()
-        return id
+        return .opened(id)
     }
 
     /// The agent withdrew its question. Only the terminal that asked can close it. Returns the
@@ -218,8 +299,9 @@ final class GlobalChatCards {
             guard let target = workspaces.askTarget(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID) else {
                 return .terminalClosed
             }
-            guard let current = target.session, let asked = entry.askedFrom,
-                  current.provider == asked.provider, current.sessionId == asked.sessionId else { return .agentChanged }
+            guard let current = target.session, let asked = entry.boundSession, Self.isSameAgent(current, asked) else {
+                return .agentChanged
+            }
             guard let prepared = workspaces.prepare(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID, text: choice),
                   workspaces.deliver(prepared) else { return .notWaiting }
             return nil
@@ -241,7 +323,7 @@ final class GlobalChatCards {
         let text = switch card.content {
         case let .followUp(action): action.text.utf8.count + action.workspaceTitle.utf8.count + action.surfaceTitle.utf8.count
         case let .task(task): task.title.utf8.count + task.prompt.utf8.count + task.repositoryName.utf8.count
-        case let .ship(ship): ship.workspaceTitle.utf8.count + ship.label.utf8.count
+        case let .ship(ship): ship.workspaceTitle.utf8.count + ship.label.utf8.count + ship.headSHA.utf8.count
         case let .ask(ask):
             ask.question.utf8.count + ask.options.reduce(0) { $0 + $1.utf8.count }
                 + ask.workspaceTitle.utf8.count + ask.surfaceTitle.utf8.count
