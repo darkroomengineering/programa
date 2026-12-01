@@ -510,6 +510,9 @@ final class GlobalChatController {
             let limit = MobileChatJobs.maximumWorkspaceRepositories
             postTaskMessage(String(localized: "global.task.grantFull", defaultValue: "Task Access already has \(limit) repositories, so I couldn’t add \(name) and “\(title)” didn’t start. Remove repositories under Settings > Integrations > Task Access, then ask me again."), reference: nil)
             throw TaskError.reported
+        case .noPrimary:
+            postTaskMessage(String(localized: "global.task.grantNoPrimary", defaultValue: "I couldn’t add \(name) to Task Access because it has no primary repository yet, so “\(title)” didn’t start. Choose one under Settings > Integrations > Task Access, then ask me again."), reference: nil)
+            throw TaskError.reported
         case .failed:
             throw TaskError.unavailable
         }

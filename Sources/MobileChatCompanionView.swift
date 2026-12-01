@@ -85,8 +85,10 @@ final class MobileChatCompanionModel {
         var shareOpenWorkspaces: Bool?
         var shareGlobalChat: Bool?
 
-        /// Ultra grants only additional repositories, so these can exist without a primary.
-        var repositories: [Repository] { (repository.map { [$0] } ?? []) + (additionalRepositories ?? []) }
+        var repositories: [Repository] {
+            guard let repository else { return [] }
+            return [repository] + (additionalRepositories ?? [])
+        }
 
         mutating func grant(_ checkout: URL, byUltra: Bool = false) -> Repository {
             let id = repositoryIDs[checkout.path] ?? UUID()
@@ -247,7 +249,7 @@ final class MobileChatCompanionModel {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
-            if let primary = next.repositories.first, case .running(let connection) = service {
+            if let primary = next.repository, case .running(let connection) = service {
                 let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
                 await connection.host.setJobs(jobs)
             }
@@ -288,7 +290,7 @@ final class MobileChatCompanionModel {
         let id = UUID()
         do {
             let jobs: MobileChatJobs?
-            if let repository = configuration.repositories.first,
+            if let repository = configuration.repository,
                FileManager.default.isExecutableFile(atPath: executable.path),
                await Self.resolveRepository(repository.checkout) == repository.checkout {
                 jobs = try await legacyJobs(for: repository, repositories: configuration.repositories)
@@ -335,10 +337,9 @@ final class MobileChatCompanionModel {
     /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
     var taskRepositories: [MobileChatRepositoryConfiguration] { Self.jobConfigurations(configuration.repositories) }
 
-    /// The jobs runner for the granted repositories, opened even while the iPhone connection is off. Its storage is
-    /// keyed by the primary repository, or by the first additional one while there is no primary.
+    /// The jobs runner for the granted repositories, opened even while the iPhone connection is off.
     func taskJobs() async throws -> MobileChatJobs? {
-        guard let primary = configuration.repositories.first else { return nil }
+        guard let primary = configuration.repository else { return nil }
         return try await legacyJobs(for: primary, repositories: configuration.repositories)
     }
 
@@ -348,6 +349,9 @@ final class MobileChatCompanionModel {
         case busy
         /// Task Access already holds `MobileChatJobs.maximumWorkspaceRepositories` repositories.
         case full
+        /// Task Access has no primary repository. Job storage and the iPhone's jobs runner are keyed by the primary,
+        /// and Ultra never sets one.
+        case noPrimary
         case failed
     }
 
@@ -357,6 +361,7 @@ final class MobileChatCompanionModel {
     /// removed to make room.
     func grantTaskRepository(_ checkout: URL) async -> TaskGrant {
         if let existing = taskRepositories.first(where: { $0.checkout.path == checkout.path }) { return .granted(existing) }
+        guard configuration.repository != nil else { return .noPrimary }
         guard canChangeTaskAccess else { return .busy }
         guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
         var next = configuration
