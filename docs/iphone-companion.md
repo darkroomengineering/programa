@@ -38,9 +38,13 @@ terminal cannot report an exact question or approval action, answer it in Progra
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
 When a Claude Code or Codex agent stops at its usage limit, Global names the terminal and the
 reset time it read from the agent's notice. Choose **Resume at** and, a minute after the reset,
-Programa types `continue` into that terminal and says so in the chat. It skips the resume and
-says why if the terminal closed or the agent is already working. A pending resume lives only
-until Programa quits; choose **Don’t Resume** to cancel it.
+Programa types `continue` into that terminal and says so in the chat. It resumes only the same
+agent process, with its limit notice still the last thing on screen, and never while a menu or
+Claude Code's own automatic continue is up, where Enter would pick an option. Otherwise it
+skips the resume and says why. A pending resume lives only until Programa quits; choose
+**Don’t Resume** to cancel it. When Claude Code reports its own status (agent teams off, outside
+tmux), it marks the terminal blocked at the limit, so Programa skips the resume and you continue
+it yourself.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
 ## Start an isolated task from Inbox
