@@ -296,7 +296,9 @@ nonisolated enum GlobalChatProviderRunner {
     private struct CodexMessage: Decodable {
         let id: Int?
         let method: String?
-        /// Set when the server asks the client something; it then waits for a reply with this id.
+        /// The server asks the client something and waits for a reply carrying `requestID`.
+        let isRequest: Bool
+        /// Nil for a request whose id is neither a number nor a string; such a request fails the run.
         let requestID: CodexRequestID?
 
         private enum CodingKeys: String, CodingKey { case id, method }
@@ -305,7 +307,8 @@ nonisolated enum GlobalChatProviderRunner {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             id = try? fields.decode(Int.self, forKey: .id)
             method = try fields.decodeIfPresent(String.self, forKey: .method)
-            requestID = method == nil ? nil : try fields.decodeIfPresent(CodexRequestID.self, forKey: .id)
+            isRequest = fields.contains(.id) && method != nil
+            requestID = isRequest ? try? fields.decode(CodexRequestID.self, forKey: .id) : nil
         }
     }
 
@@ -419,7 +422,8 @@ nonisolated enum GlobalChatProviderRunner {
             try send(method, id: id, params: params)
             while let line = try worker.readLine() {
                 let message = try decoder.decode(CodexMessage.self, from: line)
-                if let request = message.requestID {
+                if message.isRequest {
+                    guard let request = message.requestID else { throw GlobalProviderRunError.policyConflict }
                     try answer(request, method: message.method ?? "")
                     continue
                 }
@@ -444,7 +448,8 @@ nonisolated enum GlobalChatProviderRunner {
             var completed: CodexTurn?
             while let line = try worker.readLine() {
                 let message = try decoder.decode(CodexMessage.self, from: line)
-                if let request = message.requestID {
+                if message.isRequest {
+                    guard let request = message.requestID else { throw GlobalProviderRunError.policyConflict }
                     try answer(request, method: message.method ?? "")
                     continue
                 }
