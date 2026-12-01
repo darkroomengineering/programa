@@ -565,7 +565,7 @@ struct GlobalChatScreen: View {
                 Task { await mutate(.deliver(actionID: task.id)) }
             }
             .buttonStyle(.borderedProminent)
-            .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
+            .accessibilityLabel(startLabel(task, spoken: true))
             Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
                 Task { await mutate(.dismiss(actionID: task.id)) }
             }
@@ -573,9 +573,11 @@ struct GlobalChatScreen: View {
         }
     }
 
-    private func startLabel(_ task: GlobalChatTaskProposal) -> String {
+    /// The spoken label names the task only for a granted repository; elsewhere it keeps what Start will do.
+    private func startLabel(_ task: GlobalChatTaskProposal, spoken: Bool = false) -> String {
         let name = task.repositoryName
         return switch task.source {
+        case .granted where spoken: String(localized: "global.task.start.label", defaultValue: "Start \(task.title)")
         case .granted: String(localized: "global.task.start", defaultValue: "Start")
         case .checkout: String(localized: "global.task.start.checkout", defaultValue: "Start in \(name)")
         case .clone: String(localized: "global.task.start.clone", defaultValue: "Clone \(name) and start")
