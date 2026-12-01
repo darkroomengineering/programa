@@ -274,6 +274,8 @@ final class GlobalChatController {
                 self.complete(
                     id, provider: used, reply: reply, current: current, selectedWorkspace: workspaceID, repositories: repositories
                 )
+            } catch GlobalProviderRunError.timedOut {
+                self.fail(id, issue: nil, notice: String(localized: "global.timedOut", defaultValue: "That took longer than 15 minutes, so I stopped it. Anything it already ran or changed stays as it is."))
             } catch {
                 self.fail(id, issue: (error as? GlobalProviderRunError) == .authenticationRequired ? .signInRequired : .providerUnavailable)
             }
@@ -460,10 +462,14 @@ final class GlobalChatController {
         )
     }
 
-    private func fail(_ id: UUID, issue: GlobalChatIssue) {
+    /// A notice is posted as Ultra's reply; a new issue case would break older iPhones decoding the snapshot.
+    private func fail(_ id: UUID, issue: GlobalChatIssue?, notice: String? = nil) {
         guard isRunning(id) else { return }
         var updated = history
         updated.interruptedTurn = nil
+        if let notice {
+            updated.messages.append(GlobalChatMessage(id: UUID(), role: .assistant, text: notice, date: Date(), provider: history.provider))
+        }
         turn = .idle(store(updated) ? issue : .storage)
     }
 
