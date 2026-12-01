@@ -275,7 +275,10 @@ final class GlobalWorkspaceAccess {
               showing?.rawValue == kind,
               let currentSession = hookSession(for: target, presence: workspace.panelAgentPresence[surfaceID]),
               currentSession.provider == session.provider, currentSession.sessionId == session.sessionId else { return }
-        let normalized = bounded(text, bytes: 4096, keepingLines: true)
+        // Autopilot judges the raw text, so its printable-ASCII check still sees hidden characters;
+        // the owner's card shows them as visible markers.
+        let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
+        let normalized = Self.revealed(raw)
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
@@ -288,7 +291,7 @@ final class GlobalWorkspaceAccess {
         // and the menu on screen out of step, so only a prompt that opened fresh is considered.
         if valueKind == .permission, !replacedOpenPrompt, let stored = prompts[target] {
             GlobalChatAutopilot.shared.consider(
-                promptID: stored.value.id, text: normalized, agent: currentSession.provider,
+                promptID: stored.value.id, text: raw, agent: currentSession.provider,
                 workspaceID: workspace.id, surfaceID: surfaceID
             )
         }
@@ -441,12 +444,25 @@ final class GlobalWorkspaceAccess {
         bounded(workspace.panelTitle(panelId: panel.id) ?? panel.title, bytes: 256)
     }
 
-    /// Drops characters that could hide part of the text on a card, as task proposals do. Titles
-    /// lose line breaks too; agent prompt text keeps them.
-    private func bounded(_ text: String, bytes: Int, keepingLines: Bool = false) -> String {
-        let visible = text.unicodeScalars.filter { scalar in
-            !GlobalChatController.hidesText(scalar) || (keepingLines && (scalar == "\n" || scalar == "\t"))
-        }
+    /// For titles, which are only shown: drops characters that could hide part of the text on a
+    /// card, line breaks included. Never use it for text that is judged or typed.
+    private func bounded(_ text: String, bytes: Int) -> String {
+        let visible = text.unicodeScalars.filter { !GlobalChatController.hidesText($0) }
         return String(decoding: String(String.UnicodeScalarView(visible)).utf8.prefix(bytes), as: UTF8.self)
+    }
+
+    /// Prompt text as the owner's card shows it: each hidden character becomes a visible marker
+    /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
+    /// the terminal holds. Line breaks and tabs stay as they are.
+    private static func revealed(_ text: String) -> String {
+        var shown = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            if GlobalChatController.hidesText(scalar), scalar != "\n", scalar != "\t" {
+                shown.append(contentsOf: String(format: "⟨U+%04X⟩", scalar.value).unicodeScalars)
+            } else {
+                shown.append(scalar)
+            }
+        }
+        return String(shown)
     }
 }
