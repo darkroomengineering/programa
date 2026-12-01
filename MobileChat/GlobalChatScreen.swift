@@ -699,7 +699,10 @@ struct GlobalChatScreen: View {
                     .lineLimit(1...6)
                     .accessibilityIdentifier("GlobalChatComposer")
                     .padding(.leading, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
+                    // One line is as tall as the send button, so the placeholder and the button
+                    // share a centre line; longer drafts grow upward with the button at the bottom.
+                    .frame(minHeight: 44)
                     #if os(macOS)
                     .onSubmit { send(using: snapshot.providerRevision) }
                     #endif
@@ -710,8 +713,8 @@ struct GlobalChatScreen: View {
                         .font(.body.weight(.bold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
-                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.35), in: Circle())
-                        .frame(minWidth: 44, minHeight: 44)
+                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.25), in: Circle())
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -719,9 +722,11 @@ struct GlobalChatScreen: View {
                 .disabled(!canSend)
                 .animation(.smooth(duration: 0.15), value: canSend)
             }
-            .padding(.trailing, 2)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
+            .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
         }
         .frame(maxWidth: 720)
         .padding(.horizontal)
@@ -940,12 +945,16 @@ struct GlobalChatScreen: View {
                 Group {
                     switch response {
                     case let .terminal(terminal):
-                        ScrollView([.horizontal, .vertical]) {
-                            Text(verbatim: terminal.text)
-                                .font(.system(.body, design: .monospaced))
+                        // Wrapped and pinned to the bottom, so the preview opens on what the agent
+                        // is showing now (an approval menu, the last output), not old scrollback.
+                        ScrollView(.vertical) {
+                            Text(verbatim: Self.recent(terminal.text))
+                                .font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding()
                         }
+                        .defaultScrollAnchor(.bottom)
                         .navigationTitle(terminal.title)
                     case let .failure(issue):
                         ContentUnavailableView(issue.globalLabel, systemImage: "terminal")
@@ -966,7 +975,7 @@ struct GlobalChatScreen: View {
                 }
             }
             #if os(macOS)
-            .frame(idealWidth: 640, idealHeight: 360)
+            .frame(minWidth: 560, idealWidth: 820, minHeight: 320, idealHeight: 540)
             #endif
             .task(id: isVisible) {
                 guard isVisible else { response = nil; return }
@@ -978,6 +987,14 @@ struct GlobalChatScreen: View {
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
             }
+        }
+
+        /// The last lines of the screen, without the blank rows a TUI pads below its prompt.
+        static func recent(_ text: String) -> String {
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+            return lines.suffix(120).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+                .joined(separator: "\n")
         }
     }
 }
@@ -1030,11 +1047,8 @@ struct GlobalChatAvatar: View {
     @State private var pulsing = false
 
     var body: some View {
-        Text(verbatim: emoji)
-            .font(.system(size: size * 0.55))
+        face
             .frame(width: size, height: size)
-            .background(Circle().fill(Color.red.opacity(0.1)))
-            .overlay(Circle().strokeBorder(Color.red.opacity(isActive ? 0.75 : 0.3), lineWidth: max(1, size / 28)))
             .background {
                 Circle()
                     .fill(Color.red.opacity(0.45))
@@ -1047,6 +1061,18 @@ struct GlobalChatAvatar: View {
             .onChange(of: isActive) { _, active in pulsing = active && !reduceMotion }
             .onChange(of: reduceMotion) { _, reduced in pulsing = isActive && !reduced }
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var face: some View {
+        if emoji.isEmpty {
+            UltraMark(isActive: isActive)
+        } else {
+            Text(verbatim: emoji)
+                .font(.system(size: size * 0.55))
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.red.opacity(0.1)))
+                .overlay(Circle().strokeBorder(Color.red.opacity(isActive ? 0.75 : 0.3), lineWidth: max(1, size / 28)))
+        }
     }
 }
 
@@ -1067,5 +1093,86 @@ struct MessageBubble: Shape {
         hook.addQuadCurve(to: CGPoint(x: edge - out * 16, y: rect.maxY - 2), control: CGPoint(x: edge - out * 5, y: rect.maxY + 1))
         hook.closeSubpath()
         return body.union(hook)
+    }
+}
+
+/// Ultra's built-in avatar: an angular machine face with glowing eyes, drawn as vectors so it
+/// stays sharp from the 16 pt sidebar slot to the 88 pt welcome screen.
+struct UltraMark: View {
+    var isActive: Bool = false
+
+    var body: some View {
+        Canvas { context, size in
+            let side = min(size.width, size.height)
+            let unit = side / 100
+            var face = context
+            face.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
+            face.scaleBy(x: unit, y: unit)
+
+            face.fill(
+                polygon([(24, 5), (76, 5), (97, 24), (94, 53), (87, 60),
+                         (83, 77), (65, 95), (35, 95), (17, 77), (13, 60), (6, 53), (3, 24)]),
+                with: steel(0.61, 0.28, from: 5, to: 95)
+            )
+            face.fill(
+                polygon([(26, 11), (74, 11), (91, 27), (87, 52), (81, 57),
+                         (77, 74), (63, 89), (37, 89), (23, 74), (19, 57), (13, 52), (9, 27)]),
+                with: steel(0.32, 0.11, from: 11, to: 89)
+            )
+            face.fill(
+                polygon([(27, 12), (73, 12), (88, 26), (85, 36),
+                         (62, 42), (50, 51), (38, 42), (15, 36), (12, 26)]),
+                with: steel(0.45, 0.22, from: 12, to: 51)
+            )
+
+            for reflected in [false, true] {
+                var half = face
+                if reflected {
+                    half.translateBy(x: 100, y: 0)
+                    half.scaleBy(x: -1, y: 1)
+                }
+                half.fill(
+                    polygon([(13, 44), (41, 53), (46, 61), (25, 73), (19, 56)]),
+                    with: steel(0.13, 0.42, from: 44, to: 73)
+                )
+                let eye = polygon([(14, 35), (41, 43), (45, 51), (22, 47)])
+                var glow = half
+                glow.addFilter(.blur(radius: 4))
+                glow.fill(eye, with: .color(.red.opacity(isActive ? 0.66 : 0.44)))
+                half.fill(
+                    eye,
+                    with: .color(Color(red: 1, green: isActive ? 0.43 : 0.27, blue: isActive ? 0.36 : 0.23))
+                )
+            }
+
+            face.fill(
+                polygon([(29, 70), (38, 65), (62, 65), (71, 70), (64, 80), (36, 80)]),
+                with: .color(Color(white: 0.09))
+            )
+            face.fill(
+                polygon([(35, 70), (65, 70), (65, 72), (61, 76), (39, 76), (35, 72)]),
+                with: steel(0.48, 0.26, from: 70, to: 76)
+            )
+            for x: CGFloat in [43, 54] {
+                face.fill(Path(CGRect(x: x, y: 70, width: 3, height: 6)), with: .color(Color(white: 0.09)))
+            }
+        }
+    }
+
+    private func polygon(_ vertices: [(CGFloat, CGFloat)]) -> Path {
+        Path { path in
+            path.addLines(vertices.map { CGPoint(x: $0.0, y: $0.1) })
+            path.closeSubpath()
+        }
+    }
+
+    private func steel(_ top: Double, _ bottom: Double, from start: CGFloat, to end: CGFloat)
+        -> GraphicsContext.Shading
+    {
+        .linearGradient(
+            Gradient(colors: [Color(white: top), Color(white: bottom)]),
+            startPoint: CGPoint(x: 50, y: start),
+            endPoint: CGPoint(x: 50, y: end)
+        )
     }
 }
