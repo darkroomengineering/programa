@@ -465,15 +465,20 @@ final class GlobalWorkspaceAccess {
 
     /// Prompt text as the owner's card shows it: each hidden character becomes a visible marker
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
-    /// the terminal holds. Line breaks and tabs stay as they are.
+    /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
+    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
     private static func revealed(_ text: String) -> String {
         var shown = String.UnicodeScalarView()
+        var bytes = 0
         for scalar in text.unicodeScalars {
-            if GlobalChatController.hidesText(scalar), scalar != "\n", scalar != "\t" {
-                shown.append(contentsOf: String(format: "⟨U+%04X⟩", scalar.value).unicodeScalars)
-            } else {
-                shown.append(scalar)
+            let piece = GlobalChatController.hidesText(scalar) && scalar != "\n" && scalar != "\t"
+                ? String(format: "⟨U+%04X⟩", scalar.value) : String(scalar)
+            bytes += piece.utf8.count
+            guard bytes <= 4096 else {
+                shown.append("…")
+                break
             }
+            shown.append(contentsOf: piece.unicodeScalars)
         }
         return String(shown)
     }
