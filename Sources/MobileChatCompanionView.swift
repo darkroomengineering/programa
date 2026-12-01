@@ -680,7 +680,7 @@ struct MobileChatCompanionSettings: View {
                     SettingsCardDivider()
                     SettingsCardRow(
                         String(localized: "global.remote.enable", defaultValue: "Share Global Chat"),
-                        subtitle: String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and confirm instructions to running agents.")
+                        subtitle: String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and have Global run commands on this Mac with full access, as you.")
                     ) {
                         Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
                             Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))

@@ -138,7 +138,8 @@ nonisolated struct GlobalChatIdentity: Codable, Equatable, Sendable {
 nonisolated enum GlobalChatRequest: Codable, Sendable {
     case snapshot
     case history(before: UUID)
-    case send(id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID)
+    /// `excerpt` marks the terminal output the owner added to the draft; a Mac without it ignores the field.
+    case send(id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID, excerpt: GlobalChatExcerpt? = nil)
     case switchProvider(id: UUID, provider: GlobalChatProvider, handoff: String, providerRevision: UUID)
     /// Marks every event up to `through` seen, plus each event in `ids`. A host that predates `ids` ignores them, so
     /// senders still advance `through` as far as the run of seen events allows.
@@ -147,8 +148,35 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case deliver(actionID: UUID)
     case dismiss(actionID: UUID)
     case answer(promptID: UUID, allow: Bool)
+    /// Sent only when the snapshot's `runningTurn` is set, so a Mac that cannot decode it is never asked.
+    case stop(turnID: UUID)
     /// Picks option `option` (an index, never text) on an agent's ask card.
     case choose(cardID: UUID, option: Int)
+}
+
+/// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
+/// untrusted data instead of as the owner's words.
+nonisolated struct GlobalChatExcerpt: Codable, Sendable, Equatable {
+    let offset: Int
+    let length: Int
+
+    init?(locating excerpt: String, in text: String) {
+        let needle = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty, let range = text.range(of: needle, options: .literal) else { return nil }
+        offset = text.utf8.distance(from: text.utf8.startIndex, to: range.lowerBound)
+        length = text.utf8.distance(from: range.lowerBound, to: range.upperBound)
+    }
+
+    /// The excerpt and the text before and after it, or nil when the range is not whole characters of `text`.
+    func split(_ text: String) -> (before: String, excerpt: String, after: String)? {
+        let utf8 = text.utf8
+        guard offset >= 0, length > 0, offset <= utf8.count - length else { return nil }
+        let start = utf8.index(utf8.startIndex, offsetBy: offset)
+        let end = utf8.index(start, offsetBy: length)
+        guard let before = String(utf8[..<start]), let excerpt = String(utf8[start..<end]),
+              let after = String(utf8[end...]) else { return nil }
+        return (before, excerpt, after)
+    }
 }
 
 nonisolated enum GlobalChatResponse: Codable, Sendable {
@@ -262,6 +290,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var usageLimits: [GlobalChatAction]? = nil
     /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
+    /// The owner message whose turn `.stop(turnID:)` can end. Nil while idle, during an import, and from older Macs.
+    var runningTurn: UUID? = nil
     /// Every card, live and settled. `pendingAction` and `pendingTask` repeat the live follow-up and
     /// task cards for companions that predate this field; a companion that reads `cards` ignores them.
     var cards: [GlobalChatCard]? = nil

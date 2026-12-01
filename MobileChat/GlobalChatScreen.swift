@@ -33,6 +33,8 @@ struct GlobalChatScreen: View {
     @State private var state: LoadState = .loading
     @State private var draft = ""
     @State private var workspaceID: UUID?
+    /// Terminal output added to the draft, sent with it as untrusted data.
+    @State private var draftExcerpt: String?
     @State private var sheet: Sheet?
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
@@ -80,6 +82,7 @@ struct GlobalChatScreen: View {
         let text: String
         let workspaceID: UUID?
         let providerRevision: UUID
+        let excerpt: GlobalChatExcerpt?
 
         func matches(_ text: String, workspaceID: UUID?, providerRevision: UUID) -> Bool {
             self.text == text && self.workspaceID == workspaceID && self.providerRevision == providerRevision
@@ -188,6 +191,7 @@ struct GlobalChatScreen: View {
                 revoked: clearSharedContent, addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
+                    draftExcerpt = terminal.text
                     sheet = nil
                 } : nil
             )
@@ -197,6 +201,7 @@ struct GlobalChatScreen: View {
         // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
         // retry reuses the id and the Mac does not store the message twice.
         .onChange(of: draft) { _, draft in
+            if draft.isEmpty { draftExcerpt = nil }
             if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
         }
         .onChange(of: workspaceID) { _, _ in if outgoing == nil { sendReceipt = nil } }
@@ -1212,12 +1217,18 @@ struct GlobalChatScreen: View {
                 #endif
             #if os(iOS)
             // As in Messages, the send arrow appears once there is something to send.
-            if hasText {
+            if let turnID = snapshot.runningTurn {
+                stopButton(turnID)
+            } else if hasText {
                 sendButton(canSend: canSend, revision: snapshot.providerRevision)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
             }
             #else
-            sendButton(canSend: canSend, revision: snapshot.providerRevision)
+            if let turnID = snapshot.runningTurn {
+                stopButton(turnID)
+            } else {
+                sendButton(canSend: canSend, revision: snapshot.providerRevision)
+            }
             #endif
         }
         .padding(.trailing, 4)
@@ -1255,6 +1266,24 @@ struct GlobalChatScreen: View {
         .animation(.smooth(duration: 0.15), value: canSend)
     }
 
+    private func stopButton(_ turnID: UUID) -> some View {
+        Button {
+            Task { await mutate(.stop(turnID: turnID)) }
+        } label: {
+            Image(systemName: "stop.fill")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color.accentColor, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "global.stop", defaultValue: "Stop Responding"))
+        .help(String(localized: "global.stop", defaultValue: "Stop Responding"))
+        .disabled(requestState.isMutating)
+    }
+
     private func send(using providerRevision: UUID) {
         submit(draft, fromDraft: true, using: providerRevision)
     }
@@ -1269,19 +1298,29 @@ struct GlobalChatScreen: View {
         if let current = sendReceipt, current.matches(text, workspaceID: workspaceID, providerRevision: providerRevision) {
             receipt = current
         } else {
-            receipt = SendReceipt(id: UUID(), text: text, workspaceID: workspaceID, providerRevision: providerRevision)
+            let excerpt = fromDraft ? draftExcerpt.flatMap { GlobalChatExcerpt(locating: $0, in: text) } : nil
+            receipt = SendReceipt(
+                id: UUID(), text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt
+            )
             sendReceipt = receipt
         }
         // Like Messages: the bubble leaves the composer at once instead of after the Mac answers.
         withAnimation(bubbleSpring) { outgoing = receipt }
         if fromDraft { draft = "" }
         Task {
-            let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
+            let command = GlobalChatRequest.send(
+                id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID,
+                providerRevision: receipt.providerRevision, excerpt: receipt.excerpt
+            )
             let sent = await mutate(command)
             if outgoing?.id == receipt.id { outgoing = nil }
             guard sent, sendReceipt?.id == receipt.id else {
-                // Put an unsent message back, unless the user has started a new one.
-                if fromDraft, draft.isEmpty { draft = receipt.text }
+                // Put an unsent message back, unless the user has started a new one. Its terminal output comes
+                // back marked too, so editing the draft before a retry still sends that output as untrusted data.
+                if fromDraft, draft.isEmpty {
+                    draft = receipt.text
+                    draftExcerpt = receipt.excerpt?.split(receipt.text)?.excerpt
+                }
                 return
             }
             sendReceipt = nil

@@ -17,8 +17,7 @@ the iPhone inbox needs a Mac for now. See [windows/README.md](../windows/README.
   `ios/Programa.xcodeproj` in Xcode, select a development signing team and a connected iPhone,
   then run the scheme. The iPhone requires iOS 26 or later.
 - Install Codex or Claude Code on the Mac and sign in with `codex login` or `claude auth login`.
-  Global uses the local CLI sign-in. Claude Code requires support for `--restricted` and
-  `--permission-prompts none`.
+  Global uses the local CLI sign-in.
 
 ## Use Global on both devices
 
@@ -30,7 +29,8 @@ New turns from either device use this selection.
 2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and
    generate a pairing code. The code expires after five minutes and enrolls one phone.
 3. Scan the QR code on the iPhone. On the Mac, enable **Share Global Chat** to give that phone
-   access to the conversation and terminals across your open workspaces. You can turn sharing
+   access to the conversation and terminals across your open workspaces. That phone can also have
+   Global run commands on this Mac with full access, as you. You can turn sharing
    off or revoke the phone in the same settings.
 4. Ask Global what is running or give it an instruction for a specific workspace. Review the
    terminal and text before confirming a suggested follow-up. Programa rechecks the live target
@@ -51,9 +51,38 @@ tmux), it marks the terminal blocked at the limit, so Programa skips the resume 
 it yourself.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
+## What Global can do
+
+On the Mac, Global acts for you with your own tools. Each message runs the selected CLI once with
+your tools, MCP servers, `gh` and settings, and nothing asks for permission: Claude Code runs
+with `--permission-mode bypassPermissions`, and Codex runs with the `danger-full-access` sandbox
+and the `never` approval policy. Ask it to check a pull request, run a command, or change a
+repository, and it does the work itself and reports what it ran. It starts in an empty folder in
+Programa's Application Support directory and reaches your repositories by absolute path.
+Messages from a paired iPhone run the same way, with full access on the Mac, so anyone using that
+phone while **Share Global Chat** is on can act as you on the Mac.
+
+Global can do anything you can do in a terminal, so text it reads from files, web pages or issues
+can try to steer it. Terminal output you add to a draft is sent to Global marked as untrusted
+data; if you edit inside it, the whole draft is sent as your words. Global is told to wait for **Send It** before messaging a running agent and
+for **Start** before starting a task. Those buttons are an instruction to Global, not a
+safeguard: with full access it can type into a terminal or start work itself if it decides to.
+
+A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
+**Stop** ends the turn early on either device. A turn that reaches the limit is stopped and Global
+says so. Stopping a turn, or quitting Programa while a turn is still running, also ends the
+commands that turn started and that are still attached to it. Quitting does not end background
+commands left by a turn that already finished. A process that detached itself (a daemon, or one
+started with `setsid`), and anything left running after Programa crashes or is force-quit, can
+keep running. Replies are capped at 16 KB.
+
+When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
+runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
+has no **Stop** button.
+
 ## Cards in Global
 
-Global asks before it acts, with a card on both devices:
+Global and your agents ask you to decide with cards on both devices:
 
 - **Send It** types a follow-up Global suggested into an agent's terminal.
 - **Start** runs a task Global proposed in a new worktree.

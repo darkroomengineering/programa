@@ -26,11 +26,12 @@ final class GlobalChatAutopilot {
         guard considered.insert(promptID).inserted else { return }
         let controller = GlobalChatController.shared
         let provider = controller.autopilotProvider
-        let directory = controller.autopilotDirectory
+        guard let directory = try? controller.freshJudgeDirectory() else { return }
         let prompt = Self.judgePrompt(command: command)
         Task { [weak self] in
+            defer { try? FileManager.default.removeItem(at: directory) }
             guard let reply = try? await GlobalChatProviderRunner.run(
-                provider: provider, prompt: prompt, sessionID: nil, directory: directory
+                provider: provider, access: .toolless, prompt: prompt, sessionID: nil, directory: directory
             ), let verdict = Self.verdict(reply.text), verdict.allow else { return }
             // The judge can take a while: re-check the setting and that the same prompt is still up,
             // and record the message before answering so the owner is always told.
