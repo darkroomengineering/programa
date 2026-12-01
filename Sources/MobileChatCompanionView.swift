@@ -332,13 +332,39 @@ final class MobileChatCompanionModel {
         return jobs
     }
 
-    /// The repositories the owner granted task access to; Ultra may only propose tasks in these.
+    /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
     var taskRepositories: [MobileChatRepositoryConfiguration] { Self.jobConfigurations(configuration.repositories) }
 
     /// The jobs runner for the granted repositories, opened even while the iPhone connection is off.
     func taskJobs() async throws -> MobileChatJobs? {
         guard let primary = configuration.repository else { return nil }
         return try await legacyJobs(for: primary, repositories: configuration.repositories)
+    }
+
+    enum TaskGrant {
+        case granted(MobileChatRepositoryConfiguration)
+        /// Task Access is being changed in Settings, or the iPhone connection is starting or stopping.
+        case busy
+        /// Task Access already holds `MobileChatJobs.maximumWorkspaceRepositories` repositories.
+        case full
+        case failed
+    }
+
+    /// Adds a canonical checkout to Task Access the way Settings does, so it shows there. A checkout
+    /// that is already granted keeps its id; nothing granted is ever removed to make room.
+    func grantTaskRepository(_ checkout: URL) async -> TaskGrant {
+        if let existing = taskRepositories.first(where: { $0.checkout.path == checkout.path }) { return .granted(existing) }
+        guard canChangeTaskAccess else { return .busy }
+        guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
+        var next = configuration
+        let repository = next.grant(checkout)
+        if next.repository == nil {
+            next.repository = repository
+        } else {
+            next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]
+        }
+        await applyTaskAccess(next)
+        return taskRepositories.first { $0.id == repository.id }.map(TaskGrant.granted) ?? .failed
     }
 
     func disable() async {
