@@ -189,7 +189,7 @@ public sealed class GlobalChatTests
         var workspaces = new FakeWorkspaces();
         var runner = new FakeRunner
         {
-            Answer = _ => Task.FromResult(new GlobalProviderReply($$"""{"reply":"Ready to send.","followUp":{"target":{"workspaceID":"{{FakeWorkspaces.Workspace}}","surfaceID":"{{FakeWorkspaces.Surface}}"},"text":"run the tests"}}""", null)),
+            Answer = _ => Task.FromResult(new GlobalProviderReply($$$"""{"reply":"Ready to send.","followUp":{"target":{"workspaceID":"{{{FakeWorkspaces.Workspace}}}","surfaceID":"{{{FakeWorkspaces.Surface}}}"},"text":"run the tests"}}""", null)),
         };
         var controller = Controller(workspaces, runner);
         controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "tell it to run the tests", null, Current(controller).ProviderRevision));
@@ -212,7 +212,7 @@ public sealed class GlobalChatTests
     {
         var runner = new FakeRunner
         {
-            Answer = _ => Task.FromResult(new GlobalProviderReply($$"""{"reply":"Sure.","followUp":{"target":{"workspaceID":"{{Guid.NewGuid()}}","surfaceID":"{{Guid.NewGuid()}}"},"text":"go"}}""", null)),
+            Answer = _ => Task.FromResult(new GlobalProviderReply($$$"""{"reply":"Sure.","followUp":{"target":{"workspaceID":"{{{Guid.NewGuid()}}}","surfaceID":"{{{Guid.NewGuid()}}}"},"text":"go"}}""", null)),
         };
         var controller = Controller(runner: runner);
         controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "go", null, Current(controller).ProviderRevision));
