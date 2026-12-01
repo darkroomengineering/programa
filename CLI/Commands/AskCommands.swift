@@ -28,11 +28,12 @@ extension ProgramaCLI {
                 grammar: CLIArgumentGrammar(minPositionals: 3, maxPositionals: 6),
                 execute: { ctx in
                     let terminal = try self.askingTerminal(command: "ask")
+                    let positional = self.parseFlagArgs(ctx.commandArgs).positional
                     let payload = try ctx.client.sendV2(method: V2MethodNames.agentAsk, params: [
                         "workspace_id": terminal.workspaceID,
                         "surface_id": terminal.surfaceID,
-                        "question": ctx.commandArgs[0],
-                        "options": Array(ctx.commandArgs.dropFirst()),
+                        "question": positional[0],
+                        "options": Array(positional.dropFirst()),
                     ])
                     self.printV2Payload(
                         payload, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat,
@@ -60,7 +61,7 @@ extension ProgramaCLI {
                     let payload = try ctx.client.sendV2(method: V2MethodNames.agentAskClose, params: [
                         "workspace_id": terminal.workspaceID,
                         "surface_id": terminal.surfaceID,
-                        "ask_id": ctx.commandArgs[0],
+                        "ask_id": self.parseFlagArgs(ctx.commandArgs).positional[0],
                     ])
                     self.printV2Payload(payload, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat, fallbackText: "OK")
                 }
