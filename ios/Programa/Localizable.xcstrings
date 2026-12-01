@@ -59,6 +59,7 @@
     "global.away.moreOne" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : " One more workspace had smaller updates."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : " ほかに1つのワークスペースに小さな更新がありました。"}}}},
     "global.away.more" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : " %lld more workspaces had smaller updates."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : " ほかに%lld個のワークスペースに小さな更新がありました。"}}}},
     "global.catchUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "While You Were Away" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "離席中の更新" } } } },
+    "global.caughtUp.dismiss" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Dismiss" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "閉じる" } } } },
     "global.caughtUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark as Seen" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "確認済みにする" } } } },
     "global.copy" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "コピー" } } } },
     "global.showTerminal" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Terminal in %@" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "%@ のターミナルを表示" } } } },

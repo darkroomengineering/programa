@@ -698,14 +698,25 @@ struct GlobalChatScreen: View {
 
     @ViewBuilder
     private func catchUp(_ snapshot: GlobalChatSnapshot) -> some View {
-        let cutoff = catchUpCutoff(after: snapshot.seenThrough)
-        let unseen = snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= (cutoff ?? .max) }
+        let unseen = catchUpEvents(snapshot)
         if let through = unseen.map(\.id).max() {
             fromUltra(snapshot) {
-                Text(cutoff != nil
-                    ? String(localized: "global.away.opening", defaultValue: "While you were away:")
-                    : String(localized: "global.activity.opening", defaultValue: "Since you last looked:"))
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(String(localized: "global.away.opening", defaultValue: "While you were away:"))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    Button {
+                        Task { await markCaughtUp(through: through) }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(requestState.isMutating)
+                    .accessibilityLabel(String(localized: "global.caughtUp.dismiss", defaultValue: "Dismiss"))
+                }
                 Text(awaySummary(unseen, snapshot: snapshot))
                     .lineSpacing(3)
                     .environment(\.openURL, OpenURLAction { url in
@@ -716,13 +727,20 @@ struct GlobalChatScreen: View {
                         return .handled
                     })
             } replies: {
-                Button(String(localized: "global.caughtUp.reply", defaultValue: "Got It")) {
-                    Task {
-                        if await mutate(.markSeen(through: through)) { activityContext = .current }
-                    }
-                }
+                EmptyView()
             }
         }
+    }
+
+    /// The events the catch-up card summarizes. Only a returning owner gets the card: events that arrive while the
+    /// chat is open are marked seen as they come in (see `refresh`), so the card never trails a live conversation.
+    private func catchUpEvents(_ snapshot: GlobalChatSnapshot) -> [GlobalChatEvent] {
+        guard let cutoff = catchUpCutoff(after: snapshot.seenThrough) else { return [] }
+        return snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= cutoff }
+    }
+
+    private func markCaughtUp(through: Int64) async {
+        if await mutate(.markSeen(through: through)) { activityContext = .current }
     }
 
     private static let workspaceLinkScheme = "programa-workspace"
@@ -996,6 +1014,10 @@ struct GlobalChatScreen: View {
             }
             sendReceipt = nil
             if fromDraft, draft.isEmpty { workspaceID = nil }
+            // Writing to Ultra means the owner is looking, so the card stops trailing the conversation.
+            if case let .ready(snapshot) = state, let through = catchUpEvents(snapshot).map(\.id).max() {
+                await markCaughtUp(through: through)
+            }
         }
     }
 
@@ -1100,12 +1122,15 @@ struct GlobalChatScreen: View {
         accept(response)
         if recordFocus, case let .snapshot(snapshot) = response {
             lastVisibleAt = Date.now.timeIntervalSince1970
-            if case .returning = activityContext {
-                if let latest = snapshot.events.map(\.id).max(), latest > snapshot.seenThrough {
-                    activityContext = .catchUp(through: latest)
-                } else {
-                    activityContext = .current
-                }
+            let latest = snapshot.events.map(\.id).max() ?? 0
+            switch activityContext {
+            case .returning:
+                activityContext = latest > snapshot.seenThrough ? .catchUp(through: latest) : .current
+            // An empty draft keeps the write from racing a send the owner is about to make.
+            case .current where latest > snapshot.seenThrough && draft.isEmpty:
+                _ = await mutate(.markSeen(through: latest))
+            case .current, .catchUp:
+                break
             }
         }
     }
