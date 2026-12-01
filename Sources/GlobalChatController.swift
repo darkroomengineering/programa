@@ -469,9 +469,10 @@ final class GlobalChatController {
             }
             return repository
         case let .checkout(path):
+            // The checkout must still resolve to the exact folder the card showed.
             guard let found = await Task.detached(priority: .userInitiated, operation: {
                 GlobalChatTaskRepositories.checkout(atPath: path)
-            }).value else {
+            }).value, found.path == path else {
                 postTaskMessage(String(localized: "global.task.checkoutMissing", defaultValue: "I couldn’t find a Git checkout at \(path), so “\(title)” didn’t start."), reference: nil)
                 throw TaskError.reported
             }
@@ -574,6 +575,14 @@ final class GlobalChatController {
               !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, prompt.unicodeScalars.first != "/",
               !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
               showsWhole(prompt), let repository = source(of: task, repositories: repositories) else { return nil }
+        // The card shows the name and any path verbatim, so neither may hide part of itself either.
+        let shownPath: String = switch repository.source {
+        case let .checkout(path): path
+        case let .clone(_, destination, _, _): destination
+        case .granted, .unsupported: ""
+        }
+        guard !repository.name.isEmpty, !repository.name.unicodeScalars.contains(where: hidesText),
+              !shownPath.unicodeScalars.contains(where: hidesText) else { return nil }
         return GlobalChatTaskProposal(id: UUID(), source: repository.source, repositoryName: repository.name, title: title, prompt: prompt)
     }
 
@@ -870,14 +879,23 @@ nonisolated enum GlobalChatTaskRepositories {
     }
 
     /// The checkout at `path` when it is a directory under the home folder and the top of its own Git work tree.
+    /// Like Settings' Use Open Workspaces, it leaves out Programa's worktrees: the configured worktrees folder and
+    /// `programa-mobile/` branches. It also leaves out anything under a hidden folder, such as `~/.claude`,
+    /// `~/.config` or an agent's `.claude/worktrees`.
     static func checkout(atPath path: String) -> URL? {
         guard path.hasPrefix("/") else { return nil }
         let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let worktrees = URL(fileURLWithPath: (StorageSettings.read().directory as NSString).expandingTildeInPath, isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL.path
         var isDirectory: ObjCBool = false
         guard url.path.hasPrefix(home.path + "/"),
+              !url.path.dropFirst(home.path.count + 1).split(separator: "/").contains(where: { $0.hasPrefix(".") }),
+              url.path != worktrees, !url.path.hasPrefix(worktrees + "/"),
               FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
               let top = GitWorktreeManager.resolveRepoRoot(from: url.path),
-              URL(fileURLWithPath: top, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path == url.path
+              URL(fileURLWithPath: top, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path == url.path,
+              let entry = GitWorktreeManager.worktreeEntry(atPath: url.path, repoRoot: url.path),
+              entry.branch?.hasPrefix("programa-mobile/") != true
         else { return nil }
         return url
     }
