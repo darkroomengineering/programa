@@ -8,6 +8,9 @@ final class GlobalChatController {
 
     private struct History: Codable {
         var provider: GlobalChatProvider = .codex
+        /// Nil until the user switches providers; until then a turn falls back to whichever
+        /// provider is installed and signed in.
+        var providerChosen: Bool?
         var providerRevision = UUID()
         var sessionID: String?
         var handoff = ""
@@ -110,6 +113,7 @@ final class GlobalChatController {
             guard provider != history.provider else { return .snapshot(snapshot()) }
             var updated = history
             updated.provider = provider
+            updated.providerChosen = true
             updated.providerRevision = UUID()
             updated.sessionID = nil
             updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -203,6 +207,7 @@ final class GlobalChatController {
         turn = .running(id)
         pendingAction = nil
         let provider = history.provider
+        let canFallBack = history.providerChosen != true
         let sessionID = history.sessionID
         let handoff = history.handoff
         let persona = self.persona
@@ -212,13 +217,18 @@ final class GlobalChatController {
             guard let self else { return }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let reply = try await GlobalChatProviderRunner.run(
-                    provider: provider,
-                    prompt: Self.providerPrompt(text: text, workspaceID: workspaceID, current: current, handoff: handoff, persona: persona, identity: identity),
-                    sessionID: sessionID, directory: directory
-                )
+                let prompt = Self.providerPrompt(text: text, workspaceID: workspaceID, current: current, handoff: handoff, persona: persona, identity: identity)
+                var used = provider
+                let reply: GlobalProviderReply
+                do {
+                    reply = try await GlobalChatProviderRunner.run(provider: provider, prompt: prompt, sessionID: sessionID, directory: directory)
+                } catch let error as GlobalProviderRunError
+                    where canFallBack && (error == .authenticationRequired || error == .executableUnavailable) {
+                    used = provider == .codex ? .claude : .codex
+                    reply = try await GlobalChatProviderRunner.run(provider: used, prompt: prompt, sessionID: nil, directory: directory)
+                }
                 guard self.isRunning(id) else { return }
-                self.complete(id, provider: provider, reply: reply, current: current, selectedWorkspace: workspaceID)
+                self.complete(id, provider: used, reply: reply, current: current, selectedWorkspace: workspaceID)
             } catch {
                 self.fail(id, issue: (error as? GlobalProviderRunError) == .authenticationRequired ? .signInRequired : .providerUnavailable)
             }
@@ -248,6 +258,7 @@ final class GlobalChatController {
         }
         var updated = history
         updated.interruptedTurn = nil
+        updated.provider = provider
         updated.sessionID = reply.sessionID
         updated.handoff = ""
         let preview = answer?.preview.flatMap { includes($0) ? $0 : nil }
