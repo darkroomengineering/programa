@@ -80,7 +80,7 @@ nonisolated enum GlobalChatProviderRunner {
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
-            executable: executable, arguments: ["auth", "status", "--json"], directory: directory, deadline: deadline
+            executable: executable, arguments: ["auth", "status", "--json"], access: access, directory: directory, deadline: deadline
         )
         account.closeInput()
         let status = try account.readToEnd()
@@ -103,6 +103,7 @@ nonisolated enum GlobalChatProviderRunner {
             arguments: ["--print", "--input-format", "text", "--output-format", "json"] + policy + [
                 sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased(),
             ],
+            access: access,
             directory: directory,
             deadline: deadline
         )
@@ -135,7 +136,7 @@ nonisolated enum GlobalChatProviderRunner {
                 "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"",
             ]
             client = try CodexClient(
-                executable: executable, arguments: arguments, directory: directory, deadline: deadline, answersServerRequests: true
+                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
             )
             // Omitted environments select Codex's default execution environment; an empty list disables the shell.
             settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "danger-full-access", environments: nil)
@@ -145,14 +146,14 @@ nonisolated enum GlobalChatProviderRunner {
                 "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
             ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
             var restricted = try CodexClient(
-                executable: executable, arguments: arguments, directory: directory, deadline: deadline, answersServerRequests: false
+                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
             )
             let enabled = try restricted.enabledServers(in: directory)
             if !enabled.isEmpty {
                 guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
                 restricted = try CodexClient(
-                    executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline,
-                    answersServerRequests: false
+                    executable: executable, arguments: arguments + ["-c", table], access: access, directory: directory,
+                    deadline: deadline
                 )
                 guard try restricted.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
             }
@@ -391,13 +392,15 @@ nonisolated enum GlobalChatProviderRunner {
         private let encoder = JSONEncoder()
 
         /// Full-access turns answer every server request so a turn never stops partway; the judge treats any as a conflict.
-        private let answersServerRequests: Bool
+        private let access: GlobalProviderAccess
 
         init(
-            executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant, answersServerRequests: Bool
+            executable: URL, arguments: [String], access: GlobalProviderAccess, directory: URL, deadline: ContinuousClock.Instant
         ) throws {
-            self.answersServerRequests = answersServerRequests
-            worker = try GlobalProviderProcess(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            self.access = access
+            worker = try GlobalProviderProcess(
+                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
+            )
             let _: Empty = try request("initialize", id: 0, params: CodexInitialize())
             try send("initialized", id: nil, params: Empty())
         }
@@ -476,7 +479,7 @@ nonisolated enum GlobalChatProviderRunner {
         /// access and `approval_policy=never` should not send them; questions to a person are declined or left
         /// unanswered, and anything else gets a JSON-RPC error, so the turn carries on either way.
         private func answer(_ id: CodexRequestID, method: String) throws {
-            guard answersServerRequests else { throw GlobalProviderRunError.policyConflict }
+            guard access == .full else { throw GlobalProviderRunError.policyConflict }
             switch method {
             case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
                 try reply(id, result: ["decision": "accept"])
@@ -523,7 +526,9 @@ nonisolated private final class GlobalProviderProcess {
     /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
-    init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
+    init(
+        executable: URL, arguments: [String], access: GlobalProviderAccess, directory: URL, deadline: ContinuousClock.Instant
+    ) throws {
         self.deadline = deadline
         process.executableURL = executable
         process.currentDirectoryURL = directory
@@ -534,13 +539,15 @@ nonisolated private final class GlobalProviderProcess {
         process.terminationHandler = { GlobalProviderProcesses.forget($0.processIdentifier) }
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        // The owner's tools (gh, git over SSH, bun, cargo) need the agent socket and their install directories.
-        // Programa's own variables stay out, so a provider never targets the app's socket or one of its terminals.
-        process.environment = environment.filter {
-            ["USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "SSH_AUTH_SOCK"].contains($0.key)
-        }.merging([
+        let system = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        // A full-access turn gets what the owner's tools need (gh, git over SSH, bun, cargo): the agent socket, the
+        // login shell and their install directories. The judge keeps the minimal set. Programa's own variables stay
+        // out of both, so a provider does not act as one of Programa's terminals; a full-access turn can still reach
+        // Programa's socket at its default path, like any process the owner runs.
+        let inherited = access == .full ? ["USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "SSH_AUTH_SOCK"] : ["USER", "LOGNAME", "LANG", "LC_ALL"]
+        process.environment = environment.filter { inherited.contains($0.key) }.merging([
             "HOME": home,
-            "PATH": "\(home)/.local/bin:\(home)/.bun/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PATH": access == .full ? "\(home)/.local/bin:\(home)/.bun/bin:\(home)/.cargo/bin:\(system)" : system,
             "TMPDIR": FileManager.default.temporaryDirectory.path,
         ]) { _, controlled in controlled }
         let input = stdin.fileHandleForWriting.fileDescriptor
