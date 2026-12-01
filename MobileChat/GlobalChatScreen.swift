@@ -1315,8 +1315,12 @@ struct GlobalChatScreen: View {
             let sent = await mutate(command)
             if outgoing?.id == receipt.id { outgoing = nil }
             guard sent, sendReceipt?.id == receipt.id else {
-                // Put an unsent message back, unless the user has started a new one.
-                if fromDraft, draft.isEmpty { draft = receipt.text }
+                // Put an unsent message back, unless the user has started a new one. Its terminal output comes
+                // back marked too, so editing the draft before a retry still sends that output as untrusted data.
+                if fromDraft, draft.isEmpty {
+                    draft = receipt.text
+                    draftExcerpt = receipt.excerpt?.split(receipt.text)?.excerpt
+                }
                 return
             }
             sendReceipt = nil
