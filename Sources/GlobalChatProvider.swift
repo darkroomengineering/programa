@@ -26,6 +26,11 @@ nonisolated enum GlobalProviderAccess: Sendable {
 }
 
 nonisolated enum GlobalChatProviderRunner {
+    /// Registers the quit handler that ends running providers. Call it before any provider can start.
+    static func endProvidersOnQuit() {
+        GlobalProviderProcesses.observeQuit()
+    }
+
     static func run(
         provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL
     ) async throws -> GlobalProviderReply {
@@ -700,7 +705,7 @@ nonisolated private enum GlobalProviderProcesses {
     }
 
     private static let registry = OSAllocatedUnfairLock(initialState: Registry())
-    private static let observesQuit: Void = {
+    private static let quitObserver: Void = {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             let running = registry.withLock { registry in
                 registry.quitting = true
@@ -711,6 +716,10 @@ nonisolated private enum GlobalProviderProcesses {
     }()
 
     /// False once Programa is quitting, so nothing new is spawned. `track` still ends a process that started anyway.
+    static func observeQuit() {
+        _ = quitObserver
+    }
+
     static var admitsNewProcesses: Bool {
         registry.withLock { !$0.quitting }
     }
@@ -718,7 +727,6 @@ nonisolated private enum GlobalProviderProcesses {
     /// Nil when the process must not be used: its start time could not be read, or Programa is quitting and the
     /// process has already been ended.
     static func track(_ pid: pid_t) -> Identity? {
-        _ = observesQuit
         guard let identity = identity(of: pid) else { return nil }
         let quitting = registry.withLock { registry in
             if !registry.quitting { registry.live[pid] = identity }

@@ -85,6 +85,8 @@ final class GlobalChatController {
     }
 
     private init() {
+        // Every provider run, chat or autopilot judge, goes through this controller first.
+        GlobalChatProviderRunner.endProvidersOnQuit()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         directory = support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.darkroom.programa")
             .appendingPathComponent("Global Chat", isDirectory: true)
