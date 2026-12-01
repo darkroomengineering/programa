@@ -513,21 +513,100 @@ struct GlobalChatScreen: View {
         ForEach(snapshot.workspaces) { workspace in
             ForEach(workspace.surfaces.filter { $0.prompt != nil }) { surface in
                 if let prompt = surface.prompt {
-                    card(prompt.kind == .permission
-                        ? String(localized: "global.approval", defaultValue: "Needs Approval")
-                        : String(localized: "global.question", defaultValue: "Needs Input"),
-                        systemImage: prompt.kind == .permission ? "hand.raised.fill" : "questionmark.bubble.fill",
-                        tint: .orange) {
-                        HStack(spacing: 8) {
-                            workspaceLink(workspace.title, id: workspace.id, surfaceID: surface.id)
-                            Spacer(minLength: 0)
-                            if let provider = surface.provider { statusPill(provider.title, tint: .secondary) }
-                        }
-                        Text(verbatim: prompt.text).textSelection(.enabled)
-                    }
+                    promptCard(prompt, workspace: workspace, surface: surface)
                 }
             }
         }
+    }
+
+    private func promptCard(_ prompt: GlobalChatPrompt, workspace: GlobalChatWorkspace, surface: GlobalChatSurface) -> some View {
+        let agent = surface.provider?.title ?? String(localized: "global.ask.agent", defaultValue: "An agent")
+        let place = workspace.title
+        let request = Self.permissionRequest(prompt.text)
+        let sentence: String
+        var detail: String?
+        var canAllow = true
+        switch (prompt.kind, request) {
+        case let (.permission, .run(command)) where command.hasSuffix("…"):
+            sentence = String(localized: "global.ask.runLong", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Read all of it in the terminal before you allow it.")
+            detail = command
+            canAllow = false
+        case let (.permission, .run(command)):
+            sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
+            detail = command
+        case let (.permission, .use(tool)):
+            sentence = String(localized: "global.ask.use", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Allow it?")
+        case (.permission, nil):
+            sentence = String(localized: "global.ask.approve", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then allow or deny it here.")
+        case (.question, _):
+            let generic = Self.isGenericPrompt(prompt.text)
+            sentence = generic
+                ? String(localized: "global.ask.waiting", defaultValue: "\(agent) in \(place) is waiting for your answer. Open the terminal to reply.")
+                : String(localized: "global.ask.question", defaultValue: "\(agent) in \(place) asked:")
+            detail = generic ? nil : prompt.text
+        }
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: prompt.kind == .permission ? "hand.raised.fill" : "questionmark.bubble.fill")
+                .font(.title3)
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: sentence).fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                HStack(spacing: 8) {
+                    if prompt.kind == .permission {
+                        if canAllow {
+                            Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
+                                Task { await mutate(.answer(promptID: prompt.id, allow: true)) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
+                            Task { await mutate(.answer(promptID: prompt.id, allow: false)) }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Button {
+                        sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id))
+                    } label: {
+                        Label(String(localized: "global.preview", defaultValue: "Terminal Preview"), systemImage: "terminal")
+                    }
+                    .buttonStyle(.bordered)
+                    if let openWorkspace {
+                        Button(String(localized: "global.ask.open", defaultValue: "Open Workspace")) { openWorkspace(workspace.id) }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                .disabled(requestState.isMutating)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.22)))
+    }
+
+    private enum PermissionRequest { case run(String), use(String) }
+
+    /// Reads the text `programa` hooks write for a PermissionRequest ("Permission to run: …",
+    /// "Permission to use …"); anything else is the generic notification.
+    private static func permissionRequest(_ text: String) -> PermissionRequest? {
+        if text.hasPrefix("Permission to run: ") { return .run(String(text.dropFirst("Permission to run: ".count))) }
+        if text.hasPrefix("Permission to use ") { return .use(String(text.dropFirst("Permission to use ".count))) }
+        return nil
+    }
+
+    private static func isGenericPrompt(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.hasSuffix("needs your input") || lower.hasSuffix("needs your attention")
+            || lower.hasSuffix("is waiting for your input") || lower == "waiting for input" || lower == "approval needed"
     }
 
     private func card<Content: View>(

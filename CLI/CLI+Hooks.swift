@@ -1213,7 +1213,7 @@ extension ProgramaCLI {
         }
     }
 
-    private func shortenPath(_ path: String) -> String {
+    func shortenPath(_ path: String) -> String {
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
         return name.isEmpty ? String(path.suffix(30)) : name
@@ -1647,7 +1647,9 @@ extension ProgramaCLI {
             firstString(in: object, keys: ["message", "body", "text", "prompt", "error", "description"]),
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
-        let message = messageCandidates.compactMap { $0 }.first ?? "\(agentName) needs your input"
+        let message = messageCandidates.compactMap { $0 }.first
+            ?? describePermissionRequest(object)
+            ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
         var classified = classifyAgentNotification(signal: signal, message: normalizedMessage, agentName: agentName)
@@ -1706,7 +1708,7 @@ extension ProgramaCLI {
         )).uuidString
     }
 
-    private func normalizedSingleLine(_ value: String) -> String {
+    func normalizedSingleLine(_ value: String) -> String {
         let collapsed = value.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }

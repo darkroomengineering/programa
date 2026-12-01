@@ -147,6 +147,35 @@ final class GlobalWorkspaceAccess {
         return submitted
     }
 
+    /// Answers an agent's approval prompt with the menu's own allow-once shortcut, so the answer
+    /// does not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape
+    /// declines in both. Other agents are answered in their terminal.
+    func answer(promptID: UUID, allow: Bool) -> Bool {
+        guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
+              let (workspace, panel) = resolve(target),
+              let prompt = activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
+              prompt.kind == .permission else { return false }
+        let sent: Bool
+        let keys: [String]
+        if allow {
+            let shortcut: String
+            switch stored.session.provider {
+            case "codex": shortcut = "y"
+            case "claude-code": shortcut = "1"
+            default: return false
+            }
+            sent = panel.surface.sendInput(shortcut)
+            keys = [shortcut]
+        } else {
+            sent = panel.surface.isKnownNamedKey("escape") && panel.surface.sendNamedKey("escape")
+            keys = ["escape"]
+        }
+        guard sent else { return false }
+        TerminalController.shared.v2NoteSocketSubmit(text: "", keys: keys, terminalPanel: panel)
+        panel.surface.forceRefresh(reason: "globalChat.answer")
+        return true
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }

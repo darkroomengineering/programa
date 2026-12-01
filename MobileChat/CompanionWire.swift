@@ -143,6 +143,7 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case terminal(workspaceID: UUID, surfaceID: UUID)
     case deliver(actionID: UUID)
     case dismiss(actionID: UUID)
+    case answer(promptID: UUID, allow: Bool)
 }
 
 nonisolated enum GlobalChatResponse: Codable, Sendable {

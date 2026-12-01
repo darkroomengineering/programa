@@ -4,6 +4,23 @@ import Foundation
 /// Provider adapters that translate Claude Code, Codex, and OpenCode hook events into
 /// normalized `agent.event` socket calls; call sites live in CLI+Hooks.swift.
 extension ProgramaCLI {
+    /// A PermissionRequest payload carries the pending tool call but no message; name what
+    /// the agent wants to do so Global chat can ask about it in a sentence.
+    func describePermissionRequest(_ object: [String: Any]) -> String? {
+        guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
+        let input = object["tool_input"] as? [String: Any]
+        let command = (input?["command"] as? String)
+            ?? (input?["command"] as? [String])?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
+            ?? (input?["cmd"] as? String)
+        if let command, !command.isEmpty {
+            return "Permission to run: \(normalizedSingleLine(command))"
+        }
+        if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
+            return "Permission to use \(tool) on \(shortenPath(path))"
+        }
+        return "Permission to use \(tool)"
+    }
+
     /// Reports a normalized `agent.event` (docs/plans/agent-events.md) alongside the
     /// existing three-state `surface.report_agent_state` calls in CLI+Hooks.swift.
     /// Best-effort like `reportAgentState`/`clearAgentState`: a hook must
