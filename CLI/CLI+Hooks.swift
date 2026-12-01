@@ -1213,7 +1213,7 @@ extension ProgramaCLI {
         }
     }
 
-    private func shortenPath(_ path: String) -> String {
+    func shortenPath(_ path: String) -> String {
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
         return name.isEmpty ? String(path.suffix(30)) : name
@@ -1658,23 +1658,6 @@ extension ProgramaCLI {
         return classified
     }
 
-    /// A PermissionRequest payload carries the pending tool call but no message; name what
-    /// the agent wants to do so Global chat can ask about it in a sentence.
-    private func describePermissionRequest(_ object: [String: Any]) -> String? {
-        guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
-        let input = object["tool_input"] as? [String: Any]
-        let command = (input?["command"] as? String)
-            ?? (input?["command"] as? [String])?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
-            ?? (input?["cmd"] as? String)
-        if let command, !command.isEmpty {
-            return "Permission to run: \(normalizedSingleLine(command))"
-        }
-        if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
-            return "Permission to use \(tool) on \(shortenPath(path))"
-        }
-        return "Permission to use \(tool)"
-    }
-
     private func classifyAgentNotification(signal: String, message: String, agentName: String) -> (subtitle: String, body: String) {
         let lower = "\(signal) \(message)".lowercased()
         if lower.contains("permission") || lower.contains("approve") || lower.contains("approval") || lower.contains("permission_prompt") {
@@ -1725,7 +1708,7 @@ extension ProgramaCLI {
         )).uuidString
     }
 
-    private func normalizedSingleLine(_ value: String) -> String {
+    func normalizedSingleLine(_ value: String) -> String {
         let collapsed = value.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
