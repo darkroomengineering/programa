@@ -5,8 +5,9 @@ nonisolated struct MobileChatRepositoryConfiguration: Sendable {
     let id: UUID
     let name: String
     let checkout: URL
-    /// False for a repository Ultra granted, which a workspace-wide task from the iPhone leaves out.
-    var inWorkspaceScope = true
+    /// A repository Ultra granted: a workspace-wide task from the iPhone leaves it out, and Ultra's task cards show
+    /// its path.
+    var grantedByUltra = false
 }
 
 actor MobileChatJobs {
@@ -152,7 +153,7 @@ actor MobileChatJobs {
             }
             return .job(record.job)
         }
-        let scope = repositoryID.map { id in repositories.filter { $0.id == id } } ?? repositories.filter(\.inWorkspaceScope)
+        let scope = repositoryID.map { id in repositories.filter { $0.id == id } } ?? repositories.filter { !$0.grantedByUltra }
         guard let repository = scope.first else {
             return .failure(.notFound)
         }

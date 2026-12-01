@@ -290,6 +290,9 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
     nonisolated enum Source: Codable, Equatable, Sendable {
         /// A repository the owner granted under Task Access.
         case granted(repositoryID: UUID)
+        /// A granted repository whose card shows its path: Ultra granted it, or another granted repository has the
+        /// same name.
+        case grantedCheckout(repositoryID: UUID, path: String)
         /// A Git checkout on the Mac; Start adds it to Task Access.
         case checkout(path: String)
         /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it into `destination`, which
@@ -300,6 +303,7 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
 
         private enum Known: Codable {
             case granted(repositoryID: UUID)
+            case grantedCheckout(repositoryID: UUID, path: String)
             case checkout(path: String)
             case clone(slug: String, destination: String, isFork: Bool, visibility: Visibility)
         }
@@ -307,6 +311,7 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
         init(from decoder: Decoder) throws {
             self = switch try? Known(from: decoder) {
             case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .grantedCheckout(repositoryID, path): .grantedCheckout(repositoryID: repositoryID, path: path)
             case let .checkout(path): .checkout(path: path)
             case let .clone(slug, destination, isFork, visibility):
                 .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)
@@ -317,6 +322,7 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
         func encode(to encoder: Encoder) throws {
             let known: Known? = switch self {
             case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .grantedCheckout(repositoryID, path): .grantedCheckout(repositoryID: repositoryID, path: path)
             case let .checkout(path): .checkout(path: path)
             case let .clone(slug, destination, isFork, visibility):
                 .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)

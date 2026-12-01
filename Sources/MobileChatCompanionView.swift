@@ -554,7 +554,7 @@ final class MobileChatCompanionModel {
     private static func jobConfigurations(_ repositories: [Repository]) -> [MobileChatRepositoryConfiguration] {
         repositories.map {
             MobileChatRepositoryConfiguration(
-                id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout, inWorkspaceScope: $0.grantedByUltra != true
+                id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout, grantedByUltra: $0.grantedByUltra == true
             )
         }
     }

@@ -403,8 +403,13 @@ final class GlobalChatController {
 
     /// The owner pressed Start. The job runs in the background; its progress arrives as messages.
     private func start(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
-        if case let .granted(repositoryID) = task.source,
-           !MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == repositoryID }) {
+        let granted = MobileChatCompanionModel.shared.taskRepositories
+        let missing = switch task.source {
+        case let .granted(repositoryID): !granted.contains { $0.id == repositoryID }
+        case let .grantedCheckout(repositoryID, path): !granted.contains { $0.id == repositoryID && $0.checkout.path == path }
+        case .checkout, .clone, .unsupported: false
+        }
+        if missing {
             pendingTask = nil
             return .failure(.stale)
         }
@@ -466,6 +471,11 @@ final class GlobalChatController {
         switch task.source {
         case let .granted(repositoryID):
             guard let repository = model.taskRepositories.first(where: { $0.id == repositoryID }) else {
+                throw TaskError.unavailable
+            }
+            return repository
+        case let .grantedCheckout(repositoryID, path):
+            guard let repository = model.taskRepositories.first(where: { $0.id == repositoryID && $0.checkout.path == path }) else {
                 throw TaskError.unavailable
             }
             return repository
@@ -583,7 +593,7 @@ final class GlobalChatController {
               let repository = source(of: task, repositories: repositories, ownerWords: ownerWords) else { return nil }
         // The card shows the name and any path verbatim, so neither may hide part of itself either.
         let shownPath: String = switch repository.source {
-        case let .checkout(path): path
+        case let .checkout(path), let .grantedCheckout(_, path): path
         case let .clone(_, destination, _, _): destination
         case .granted, .unsupported: ""
         }
@@ -598,7 +608,7 @@ final class GlobalChatController {
         of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String
     ) -> (source: GlobalChatTaskProposal.Source, name: String)? {
         if let id = task.repositoryID {
-            return repositories.first { $0.id == id }.map { (.granted(repositoryID: $0.id), $0.name) }
+            return repositories.first { $0.id == id }.map { (grantedSource($0, among: repositories), $0.name) }
         }
         guard let raw = task.repository?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty, raw.utf8.count <= 1_024, !raw.unicodeScalars.contains(where: hidesText) else { return nil }
@@ -620,9 +630,20 @@ final class GlobalChatController {
             }
         }
         if let granted = repositories.first(where: { $0.checkout.path == checkout.path }) {
-            return (.granted(repositoryID: granted.id), granted.name)
+            return (grantedSource(granted, among: repositories), granted.name)
         }
         return (.checkout(path: checkout.path), checkout.lastPathComponent)
+    }
+
+    /// The card shows a granted repository's path when its name alone could mislead: Ultra granted it rather than
+    /// the owner, or another granted repository has the same name.
+    private nonisolated static func grantedSource(
+        _ repository: MobileChatRepositoryConfiguration, among repositories: [MobileChatRepositoryConfiguration]
+    ) -> GlobalChatTaskProposal.Source {
+        let sharesName = repositories.contains { $0.id != repository.id && $0.name == repository.name }
+        return repository.grantedByUltra || sharesName
+            ? .grantedCheckout(repositoryID: repository.id, path: repository.checkout.path)
+            : .granted(repositoryID: repository.id)
     }
 
     /// Whether `words` contains `slug` as a whole `owner/name`, ignoring case. It may follow a `/`, be followed by

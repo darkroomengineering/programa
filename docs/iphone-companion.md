@@ -84,7 +84,8 @@ only by the `owner/name` you gave, and never searches GitHub for one. The Mac cl
 only when its `owner/name` (or its GitHub URL) is in the message you sent that turn. The card says what pressing
 it does:
 
-- A granted repository shows **Start**.
+- A granted repository shows **Start**. The card also shows its path when Global added it to
+  **Task Access** or another granted repository has the same name.
 - A checkout that isn't granted shows its path and **Start in** the folder name.
 - A GitHub repository with no checkout on the Mac shows the folder it will be cloned into, whether
   it is public or private and whether it is a fork, and **Clone** `owner/name` **and start**.

@@ -549,6 +549,12 @@ struct GlobalChatScreen: View {
             switch task.source {
             case .granted:
                 Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
+            case let .grantedCheckout(_, path):
+                Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
+                Text(verbatim: path)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             case let .checkout(path):
                 Text(String(localized: "global.task.ask.checkout", defaultValue: "I can start this task in \(name) on a new worktree. Starting also adds it to Task Access, where it stays after the task ends. Should I start it?"))
                 Text(verbatim: path)
@@ -607,8 +613,9 @@ struct GlobalChatScreen: View {
     private func startLabel(_ task: GlobalChatTaskProposal, spoken: Bool = false) -> String? {
         let name = task.repositoryName
         return switch task.source {
-        case .granted where spoken: String(localized: "global.task.start.label", defaultValue: "Start \(task.title)")
-        case .granted: String(localized: "global.task.start", defaultValue: "Start")
+        case .granted where spoken, .grantedCheckout where spoken:
+            String(localized: "global.task.start.label", defaultValue: "Start \(task.title)")
+        case .granted, .grantedCheckout: String(localized: "global.task.start", defaultValue: "Start")
         case .checkout: String(localized: "global.task.start.checkout", defaultValue: "Start in \(name)")
         case .clone: String(localized: "global.task.start.clone", defaultValue: "Clone \(name) and start")
         case .unsupported: nil
