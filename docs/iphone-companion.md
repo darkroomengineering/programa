@@ -55,7 +55,9 @@ can try to steer it. Follow-ups to running agents and new tasks still wait for *
 **Start**.
 
 A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
-**Stop** ends the turn early on either device. Replies are capped at 16 KB.
+**Stop** ends the turn early on either device. A turn that reaches the limit is stopped and Global
+says so. Stopping a turn, or quitting Programa, also ends the commands it started. Replies are
+capped at 16 KB.
 
 When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
 runs with no tools. On Windows, Global runs the provider with no tools and a 100-second limit, and
