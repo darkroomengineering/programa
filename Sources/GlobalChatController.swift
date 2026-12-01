@@ -249,14 +249,16 @@ final class GlobalChatController {
                 var used = provider
                 let reply: GlobalProviderReply
                 do {
-                    reply = try await GlobalChatProviderRunner.run(provider: provider, prompt: prompt, sessionID: sessionID, directory: directory)
+                    reply = try await GlobalChatProviderRunner.run(
+                        provider: provider, access: .full, prompt: prompt, sessionID: sessionID, directory: directory
+                    )
                 } catch let error as GlobalProviderRunError
                     where canFallBack && (error == .authenticationRequired || error == .executableUnavailable) {
                     used = provider == .codex ? .claude : .codex
                     // When the other provider can't run either, report the first failure, so a
                     // signed-out primary still offers its Sign In action.
                     guard let fallback = try? await GlobalChatProviderRunner.run(
-                        provider: used, prompt: prompt, sessionID: nil, directory: directory
+                        provider: used, access: .full, prompt: prompt, sessionID: nil, directory: directory
                     ) else { throw error }
                     reply = fallback
                 }

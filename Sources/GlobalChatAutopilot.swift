@@ -30,7 +30,7 @@ final class GlobalChatAutopilot {
         let prompt = Self.judgePrompt(command: command)
         Task { [weak self] in
             guard let reply = try? await GlobalChatProviderRunner.run(
-                provider: provider, prompt: prompt, sessionID: nil, directory: directory
+                provider: provider, access: .toolless, prompt: prompt, sessionID: nil, directory: directory
             ), let verdict = Self.verdict(reply.text), verdict.allow else { return }
             // The judge can take a while: re-check the setting and that the same prompt is still up,
             // and record the message before answering so the owner is always told.

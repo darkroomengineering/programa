@@ -10,19 +10,36 @@ nonisolated enum GlobalProviderRunError: Error, Equatable {
     case executableUnavailable, authenticationRequired, policyConflict, sessionUnavailable, failed, timedOut
 }
 
+/// Chat turns act for the owner with the owner's own tools, MCP servers and settings, without permission
+/// prompts. The autopilot judge reads an untrusted command and only returns a verdict, so it runs with no tools.
+nonisolated enum GlobalProviderAccess: Sendable {
+    case full, toolless
+
+    var timeLimit: Duration {
+        switch self {
+        case .full: .seconds(15 * 60)
+        case .toolless: .seconds(100)
+        }
+    }
+}
+
 nonisolated enum GlobalChatProviderRunner {
     static func run(
-        provider: GlobalChatProvider, prompt: String, sessionID: String?, directory: URL
+        provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL
     ) async throws -> GlobalProviderReply {
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             guard let executable = executable(for: provider) else { throw GlobalProviderRunError.executableUnavailable }
-            let deadline = ContinuousClock.now + .seconds(100)
+            let deadline = ContinuousClock.now + access.timeLimit
             switch provider {
             case .codex:
-                return try runCodex(executable: executable, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline)
+                return try runCodex(
+                    executable: executable, access: access, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline
+                )
             case .claude:
-                return try runClaude(executable: executable, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline)
+                return try runClaude(
+                    executable: executable, access: access, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline
+                )
             }
         }
         return try await withTaskCancellationHandler {
@@ -57,7 +74,7 @@ nonisolated enum GlobalChatProviderRunner {
     private struct ClaudeAccount: Decodable { let loggedIn: Bool }
 
     private static func runClaude(
-        executable: URL, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
+        executable: URL, access: GlobalProviderAccess, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
@@ -70,13 +87,19 @@ nonisolated enum GlobalChatProviderRunner {
             throw GlobalProviderRunError.failed
         }
         guard auth.loggedIn else { throw GlobalProviderRunError.authenticationRequired }
+        let policy: [String] = switch access {
+        case .full:
+            ["--permission-mode", "bypassPermissions"]
+        case .toolless:
+            [
+                "--safe-mode", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+                "--permission-prompts", "none",
+            ]
+        }
         let worker = try GlobalProviderProcess(
             executable: executable,
-            arguments: [
-                "--print", "--input-format", "text", "--output-format", "json", "--safe-mode", "--restricted",
-                "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
-                "--permission-prompts", "none", sessionID == nil ? "--session-id" : "--resume",
-                requestedID.uuidString.lowercased(),
+            arguments: ["--print", "--input-format", "text", "--output-format", "json"] + policy + [
+                sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased(),
             ],
             directory: directory,
             deadline: deadline
@@ -97,25 +120,40 @@ nonisolated enum GlobalChatProviderRunner {
     ]
 
     private static func runCodex(
-        executable: URL, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
+        executable: URL, access: GlobalProviderAccess, directory: URL, prompt: String, sessionID: String?,
+        deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID)
-        let arguments = [
-            "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
-            "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
-        ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
-        var client = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
-        let enabled = try client.enabledServers(in: directory)
-        if !enabled.isEmpty {
-            guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
-            client = try CodexClient(executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline)
-            guard try client.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+        let client: CodexClient
+        let settings: CodexThreadSettings
+        switch access {
+        case .full:
+            let arguments = [
+                "app-server", "--stdio", "-c", "model_provider=\"openai\"",
+                "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"",
+            ]
+            client = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            // Omitted environments select Codex's default execution environment; an empty list disables the shell.
+            settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "danger-full-access", environments: nil)
+        case .toolless:
+            let arguments = [
+                "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
+                "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
+            ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
+            var restricted = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            let enabled = try restricted.enabledServers(in: directory)
+            if !enabled.isEmpty {
+                guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
+                restricted = try CodexClient(executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline)
+                guard try restricted.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+            }
+            client = restricted
+            settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "read-only", environments: [])
         }
 
         let account: CodexAccount = try client.request("account/read", id: 2, params: ["refreshToken": false])
         if account.requiresOpenaiAuth && account.account == nil { throw GlobalProviderRunError.authenticationRequired }
 
-        let settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "read-only")
         let thread: CodexThreadEnvelope
         if let requestedID {
             do {
@@ -134,7 +172,7 @@ nonisolated enum GlobalChatProviderRunner {
             )
         }
         let threadID = thread.thread.id.uuidString.lowercased()
-        let answer = try client.turn(threadID: threadID, prompt: prompt)
+        let answer = try client.turn(threadID: threadID, prompt: prompt, environments: settings.environments)
         return try reply(answer, sessionID: threadID)
     }
 
@@ -164,19 +202,21 @@ nonisolated enum GlobalChatProviderRunner {
         let cwd: String
         let approvalPolicy: String
         let sandbox: String
+        let environments: [String]?
     }
 
     private struct CodexThreadStart: Encodable {
         let cwd: String
         let approvalPolicy: String
         let sandbox: String
-        let environments: [String] = []
+        let environments: [String]?
         let dynamicTools: [String] = []
 
         init(settings: CodexThreadSettings) {
             cwd = settings.cwd
             approvalPolicy = settings.approvalPolicy
             sandbox = settings.sandbox
+            environments = settings.environments
         }
     }
 
@@ -267,7 +307,7 @@ nonisolated enum GlobalChatProviderRunner {
         }
         let threadId: String
         let input: [Text]
-        let environments: [String] = []
+        let environments: [String]?
     }
 
     private struct CodexItem: Decodable {
@@ -334,9 +374,12 @@ nonisolated enum GlobalChatProviderRunner {
             throw GlobalProviderRunError.failed
         }
 
-        func turn(threadID: String, prompt: String) throws -> String {
+        func turn(threadID: String, prompt: String, environments: [String]?) throws -> String {
             let requestID = 4
-            try send("turn/start", id: requestID, params: CodexTurnStart(threadId: threadID, input: [.init(text: prompt)]))
+            try send(
+                "turn/start", id: requestID,
+                params: CodexTurnStart(threadId: threadID, input: [.init(text: prompt)], environments: environments)
+            )
             var id: String?
             var answers: [String: String] = [:]
             var completed: CodexTurn?
@@ -385,7 +428,7 @@ nonisolated private final class GlobalProviderProcess {
     private let stdout = Pipe()
     private let deadline: ContinuousClock.Instant
     private var buffer = Data()
-    private var receivedBytes = 0
+    /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
     init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
@@ -397,9 +440,14 @@ nonisolated private final class GlobalProviderProcess {
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
         let environment = ProcessInfo.processInfo.environment
-        process.environment = environment.filter { ["USER", "LOGNAME", "LANG", "LC_ALL"].contains($0.key) }.merging([
-            "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
-            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // The owner's tools (gh, git over SSH, bun, cargo) need the agent socket and their install directories.
+        // Programa's own variables stay out, so a provider never targets the app's socket or one of its terminals.
+        process.environment = environment.filter {
+            ["USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "SSH_AUTH_SOCK"].contains($0.key)
+        }.merging([
+            "HOME": home,
+            "PATH": "\(home)/.local/bin:\(home)/.bun/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "TMPDIR": FileManager.default.temporaryDirectory.path,
         ]) { _, controlled in controlled }
         let input = stdin.fileHandleForWriting.fileDescriptor
@@ -470,12 +518,16 @@ nonisolated private final class GlobalProviderProcess {
                 return buffer
             }
             buffer.append(chunk)
+            guard buffer.count <= outputLimit else { throw GlobalProviderRunError.failed }
         }
     }
 
     func readToEnd() throws -> Data {
         var data = Data()
-        while let chunk = try readChunk() { data.append(chunk) }
+        while let chunk = try readChunk() {
+            data.append(chunk)
+            guard data.count <= outputLimit else { throw GlobalProviderRunError.failed }
+        }
         return data
     }
 
@@ -486,11 +538,7 @@ nonisolated private final class GlobalProviderProcess {
             try wait(on: fd, event: Int16(POLLIN))
             let count = bytes.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
             if count == 0 { return nil }
-            if count > 0 {
-                receivedBytes += count
-                guard receivedBytes <= outputLimit else { throw GlobalProviderRunError.failed }
-                return Data(bytes.prefix(count))
-            }
+            if count > 0 { return Data(bytes.prefix(count)) }
             if errno != EINTR && errno != EAGAIN { throw GlobalProviderRunError.failed }
         }
     }
