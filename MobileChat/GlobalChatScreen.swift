@@ -402,27 +402,23 @@ struct GlobalChatScreen: View {
         let cutoff = catchUpCutoff(after: snapshot.seenThrough)
         let unseen = snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= (cutoff ?? .max) }
         if let through = unseen.map(\.id).max() {
-            let recent = unseen.sorted {
-                if ($0.kind == .needsInput) != ($1.kind == .needsInput) { return $0.kind == .needsInput }
-                return $0.id > $1.id
-            }
             card(cutoff != nil
                 ? String(localized: "global.catchUp", defaultValue: "While You Were Away")
                 : String(localized: "global.activity", defaultValue: "Workspace Activity"),
                 systemImage: cutoff != nil ? "clock.arrow.circlepath" : "waveform.path.ecg",
                 tint: .blue) {
-                ForEach(recent) { event in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            workspaceLink(event.workspaceTitle, id: event.workspaceID, surfaceID: event.surfaceID)
-                            Spacer(minLength: 0)
-                            let status = eventStatus(event, snapshot: snapshot)
-                            statusPill(status.label, tint: status.tint)
-                        }
-                        if let text = event.text { Text(verbatim: text).font(.callout).lineLimit(3) }
-                    }
-                    if event.id != recent.last?.id { Divider() }
-                }
+                Text(awaySummary(unseen, snapshot: snapshot))
+                    .font(.callout)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard url.scheme == Self.workspaceLinkScheme,
+                              let target = unseen.last(where: { $0.workspaceID.uuidString == url.host() }) else { return .systemAction }
+                        if let openWorkspace { openWorkspace(target.workspaceID) }
+                        else { sheet = .terminal(.init(workspaceID: target.workspaceID, id: target.surfaceID)) }
+                        return .handled
+                    })
                 Button(String(localized: "global.caughtUp", defaultValue: "Mark as Seen")) {
                     Task {
                         if await mutate(.markSeen(through: through)) { activityContext = .current }
@@ -435,17 +431,68 @@ struct GlobalChatScreen: View {
         }
     }
 
+    private static let workspaceLinkScheme = "programa-workspace"
+    private static let awaySummaryLimit = 6
+
+    /// One sentence per workspace, busiest and blocked first, so a night of events reads as a paragraph.
+    private func awaySummary(_ events: [GlobalChatEvent], snapshot: GlobalChatSnapshot) -> AttributedString {
+        struct Tally { var title = ""; var finished = 0; var failed = 0; var answered = 0; var waiting = false; var working = false; var lastID: Int64 = 0 }
+        var tallies: [UUID: Tally] = [:]
+        for event in events.sorted(by: { $0.id < $1.id }) {
+            var tally = tallies[event.workspaceID] ?? Tally()
+            tally.title = event.workspaceTitle
+            tally.lastID = event.id
+            switch event.kind {
+            case .completed: tally.finished += 1
+            case .failed: tally.failed += 1
+            case .needsInput:
+                if isResolved(event, snapshot: snapshot) { tally.answered += 1 } else { tally.waiting = true }
+            case .working, .idle: break
+            }
+            tally.working = event.kind == .working
+            tallies[event.workspaceID] = tally
+        }
+        let ranked = tallies.sorted { lhs, rhs in
+            let l = (lhs.value.waiting, lhs.value.failed > 0, lhs.value.finished + lhs.value.answered, lhs.value.lastID)
+            let r = (rhs.value.waiting, rhs.value.failed > 0, rhs.value.finished + rhs.value.answered, rhs.value.lastID)
+            if l.0 != r.0 { return l.0 }
+            if l.1 != r.1 { return l.1 }
+            if l.2 != r.2 { return l.2 > r.2 }
+            return l.3 > r.3
+        }
+        var result = AttributedString()
+        for (id, tally) in ranked.prefix(Self.awaySummaryLimit) {
+            var clauses: [String] = []
+            if tally.finished == 1 { clauses.append(String(localized: "global.away.finishedOne", defaultValue: "finished a run")) }
+            if tally.finished > 1 { clauses.append(String(localized: "global.away.finished", defaultValue: "finished \(tally.finished) runs")) }
+            if tally.failed == 1 { clauses.append(String(localized: "global.away.failedOne", defaultValue: "hit a failure")) }
+            if tally.failed > 1 { clauses.append(String(localized: "global.away.failed", defaultValue: "hit \(tally.failed) failures")) }
+            if tally.answered == 1 { clauses.append(String(localized: "global.away.answeredOne", defaultValue: "got past a question")) }
+            if tally.answered > 1 { clauses.append(String(localized: "global.away.answered", defaultValue: "got past \(tally.answered) questions")) }
+            if tally.waiting { clauses.append(String(localized: "global.away.waiting", defaultValue: "is waiting on you")) }
+            else if tally.working { clauses.append(String(localized: "global.away.working", defaultValue: "is working right now")) }
+            if clauses.isEmpty { clauses.append(String(localized: "global.away.quiet", defaultValue: "went quiet")) }
+            if !result.characters.isEmpty { result += AttributedString(" ") }
+            var name = AttributedString(tally.title)
+            name.link = URL(string: "\(Self.workspaceLinkScheme)://\(id.uuidString)")
+            name.inlinePresentationIntent = .stronglyEmphasized
+            result += name
+            result += AttributedString(String(localized: "global.away.sentence", defaultValue: " \(clauses.formatted(.list(type: .and)))."))
+        }
+        let hidden = ranked.count - Self.awaySummaryLimit
+        if hidden == 1 { result += AttributedString(String(localized: "global.away.moreOne", defaultValue: " One more workspace had smaller updates.")) }
+        if hidden > 1 { result += AttributedString(String(localized: "global.away.more", defaultValue: " \(hidden) more workspaces had smaller updates.")) }
+        return result
+    }
+
     private func catchUpCutoff(after seenThrough: Int64) -> Int64? {
         guard case let .catchUp(through) = activityContext, through > seenThrough else { return nil }
         return through
     }
 
-    private func eventStatus(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> (label: String, tint: Color) {
-        if event.kind == .needsInput,
-           snapshot.workspaces.first(where: { $0.id == event.workspaceID })?.surfaces.first(where: { $0.id == event.surfaceID })?.prompt == nil {
-            return (String(localized: "global.resolved", defaultValue: "Resolved"), .green)
-        }
-        return (event.kind.globalLabel, event.kind.tint)
+    private func isResolved(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> Bool {
+        event.kind == .needsInput
+            && snapshot.workspaces.first(where: { $0.id == event.workspaceID })?.surfaces.first(where: { $0.id == event.surfaceID })?.prompt == nil
     }
 
     private func statusPill(_ label: String, tint: Color) -> some View {
@@ -526,53 +573,11 @@ struct GlobalChatScreen: View {
     }
 
     private func composer(_ snapshot: GlobalChatSnapshot) -> some View {
-        let workspace = snapshot.workspaces.first { $0.id == workspaceID }
-        let targetAvailable = workspaceID == nil || workspace != nil
-        let canSend = targetAvailable && !snapshot.busy && !requestState.isMutating
+        let canSend = !snapshot.busy && !requestState.isMutating
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && draft.utf8.count <= MobileChatWire.maximumPromptBytes
         let name = identity(snapshot).name
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Menu {
-                    Button(String(localized: "global.all", defaultValue: "All Workspaces")) { workspaceID = nil }
-                    ForEach(snapshot.workspaces) { workspace in
-                        Button(workspace.title) { workspaceID = workspace.id }
-                    }
-                } label: {
-                    Label(workspace?.title ?? (targetAvailable
-                        ? String(localized: "global.all", defaultValue: "All Workspaces")
-                        : String(localized: "global.workspaceUnavailable", defaultValue: "Workspace Unavailable")), systemImage: "scope")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                }
-                .frame(maxWidth: 260, alignment: .leading)
-                Spacer()
-                Menu {
-                    ForEach(snapshot.workspaces) { workspace in
-                        Menu(workspace.title) {
-                            if let openWorkspace {
-                                Button(String(localized: "global.openMac", defaultValue: "Open Workspace")) { openWorkspace(workspace.id) }
-                            }
-                            ForEach(workspace.surfaces) { surface in
-                                Button {
-                                    sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id))
-                                } label: {
-                                    Label(surface.title, systemImage: "terminal")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label(String(localized: "global.workspaces", defaultValue: "Workspaces"), systemImage: "macwindow.on.rectangle")
-                }
-                .fixedSize()
-                .disabled(snapshot.workspaces.isEmpty)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .font(.callout)
-            .foregroundStyle(.secondary)
             HStack(alignment: .bottom, spacing: 6) {
                 TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -632,7 +637,10 @@ struct GlobalChatScreen: View {
             let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
             guard await mutate(command), sendReceipt?.id == receipt.id else { return }
             sendReceipt = nil
-            if fromDraft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+            if fromDraft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                draft = ""
+                workspaceID = nil
+            }
         }
     }
 
@@ -871,28 +879,6 @@ private extension GlobalChatIssue {
         case .providerUnavailable: String(localized: "global.providerUnavailable", defaultValue: "Check the selected provider’s installation and sign-in on your Mac.")
         case .signInRequired: String(localized: "global.signInRequired", defaultValue: "Sign in to the selected provider on your Mac.")
         case .storage: String(localized: "global.storage", defaultValue: "Programa couldn’t save the conversation.")
-        }
-    }
-}
-
-private extension GlobalChatEvent.Kind {
-    var globalLabel: String {
-        switch self {
-        case .needsInput: String(localized: "global.question", defaultValue: "Needs Input")
-        case .working: String(localized: "global.working", defaultValue: "Working")
-        case .idle: String(localized: "global.idle", defaultValue: "Idle")
-        case .completed: String(localized: "global.completed", defaultValue: "Finished")
-        case .failed: String(localized: "global.failed", defaultValue: "Failed")
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .needsInput: .orange
-        case .working: .blue
-        case .idle: .secondary
-        case .completed: .green
-        case .failed: .red
         }
     }
 }
