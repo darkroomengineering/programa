@@ -37,7 +37,7 @@ struct GlobalChatScreen: View {
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
     @State private var issue: GlobalChatIssue?
-    @State private var activityContext: ActivityContext = .current
+    @State private var activityContext: ActivityContext = .returning(away: false)
     @State private var history: HistoryPages = .available([])
     @State private var sendReceipt: SendReceipt?
     /// The message being sent, shown as a bubble right away and replaced in place by the
@@ -53,8 +53,11 @@ struct GlobalChatScreen: View {
         }
     }
 
+    /// `returning` waits for the first snapshot after focus comes back; `away` is an absence of an hour or more. `live`
+    /// marks new events seen as they arrive, but not while any event up to `after` (one that arrived while the chat was
+    /// hidden) is still unseen: `seenThrough` is a single cursor, so a newer receipt would mark that one seen too.
     private enum ActivityContext {
-        case current, returning, catchUp(through: Int64)
+        case returning(away: Bool), live(after: Int64), catchUp(through: Int64)
     }
 
     private enum RequestState {
@@ -151,7 +154,7 @@ struct GlobalChatScreen: View {
         .task(id: isVisible && isFocused && scenePhase == .active) {
             guard isVisible, isFocused, scenePhase == .active else { return }
             let now = Date.now.timeIntervalSince1970
-            activityContext = lastVisibleAt > 0 && now - lastVisibleAt >= 3600 ? .returning : .current
+            activityContext = .returning(away: lastVisibleAt > 0 && now - lastVisibleAt >= 3600)
             while !Task.isCancelled {
                 await refresh()
                 let interval: Duration
@@ -736,11 +739,15 @@ struct GlobalChatScreen: View {
     /// chat is open are marked seen as they come in (see `refresh`), so the card never trails a live conversation.
     private func catchUpEvents(_ snapshot: GlobalChatSnapshot) -> [GlobalChatEvent] {
         guard case let .catchUp(through) = activityContext else { return [] }
-        return snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= through }
+        return unseen(snapshot, through: through)
+    }
+
+    private func unseen(_ snapshot: GlobalChatSnapshot, through: Int64) -> [GlobalChatEvent] {
+        snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= through }
     }
 
     private func markCaughtUp(through: Int64) async {
-        if await mutate(.markSeen(through: through)) { activityContext = .current }
+        if await mutate(.markSeen(through: through)) { activityContext = .live(after: through) }
     }
 
     /// A read receipt stays off the user-action lock, so it never blocks or drops a send. Its snapshot is applied only
@@ -1022,7 +1029,7 @@ struct GlobalChatScreen: View {
             // Writing to Ultra means the owner is looking, so the card stops trailing the conversation.
             if case let .ready(snapshot) = state, let through = catchUpEvents(snapshot).map(\.id).max(),
                await acknowledge(through: through) {
-                activityContext = .current
+                activityContext = .live(after: through)
             }
         }
     }
@@ -1130,14 +1137,14 @@ struct GlobalChatScreen: View {
             lastVisibleAt = Date.now.timeIntervalSince1970
             let latest = snapshot.events.map(\.id).max() ?? 0
             switch activityContext {
-            case .returning:
-                activityContext = latest > snapshot.seenThrough ? .catchUp(through: latest) : .current
+            case let .returning(away):
+                activityContext = away && latest > snapshot.seenThrough ? .catchUp(through: latest) : .live(after: latest)
             // Another device dismissed the card, or newer events pushed its events out of the snapshot.
-            case .catchUp where catchUpEvents(snapshot).isEmpty:
-                activityContext = .current
-            case .current where latest > snapshot.seenThrough:
+            case let .catchUp(through) where catchUpEvents(snapshot).isEmpty:
+                activityContext = .live(after: through)
+            case let .live(after) where latest > snapshot.seenThrough && unseen(snapshot, through: after).isEmpty:
                 _ = await acknowledge(through: latest)
-            case .current, .catchUp:
+            case .live, .catchUp:
                 break
             }
         }
