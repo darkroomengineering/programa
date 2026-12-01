@@ -528,6 +528,8 @@ nonisolated private final class GlobalProviderProcess {
     private let stdout = Pipe()
     private let deadline: ContinuousClock.Instant
     private var buffer = Data()
+    /// Set once the process is tracked; read by the termination handler, so it lives behind a lock.
+    private let tracked = OSAllocatedUnfairLock<GlobalProviderProcesses.Identity?>(initialState: nil)
     /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
@@ -541,7 +543,9 @@ nonisolated private final class GlobalProviderProcess {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { GlobalProviderProcesses.forget($0.processIdentifier) }
+        process.terminationHandler = { [tracked] _ in
+            if let identity = tracked.withLock({ $0 }) { GlobalProviderProcesses.forget(identity) }
+        }
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let system = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -566,17 +570,26 @@ nonisolated private final class GlobalProviderProcess {
         } catch {
             throw GlobalProviderRunError.executableUnavailable
         }
-        guard GlobalProviderProcesses.track(process.processIdentifier) else { throw GlobalProviderRunError.failed }
+        guard let identity = GlobalProviderProcesses.track(process.processIdentifier) else {
+            // Untracked, it could outlive a quit, so it never runs.
+            if process.isRunning {
+                Darwin.kill(-process.processIdentifier, SIGKILL)
+                Darwin.kill(process.processIdentifier, SIGKILL)
+            }
+            throw GlobalProviderRunError.failed
+        }
+        tracked.withLock { $0 = identity }
         try? stdin.fileHandleForReading.close()
         try? stdout.fileHandleForWriting.close()
     }
 
     deinit {
+        let identity = tracked.withLock { $0 }
         if process.isRunning {
-            GlobalProviderProcesses.terminate(process.processIdentifier)
+            if let identity { GlobalProviderProcesses.terminate(identity) }
             process.waitUntilExit()
         }
-        GlobalProviderProcesses.forget(process.processIdentifier)
+        if let identity { GlobalProviderProcesses.forget(identity) }
         closeInput()
         try? stdout.fileHandleForReading.close()
     }
@@ -587,7 +600,7 @@ nonisolated private final class GlobalProviderProcess {
             usleep(10_000)
         }
         process.waitUntilExit()
-        GlobalProviderProcesses.forget(process.processIdentifier)
+        if let identity = tracked.withLock({ $0 }) { GlobalProviderProcesses.forget(identity) }
         return process.terminationStatus
     }
 
@@ -671,7 +684,7 @@ nonisolated private final class GlobalProviderProcess {
 /// or quitting Programa.
 nonisolated private enum GlobalProviderProcesses {
     /// A pid with its start time, so a pid the system reused for another process is never signaled.
-    private struct Identity: Equatable {
+    struct Identity: Equatable {
         let pid: pid_t
         let seconds: UInt64
         let microseconds: UInt64
@@ -695,32 +708,34 @@ nonisolated private enum GlobalProviderProcesses {
         }
     }()
 
-    /// Returns false when Programa is quitting; the process has then already been ended and must not be used.
-    static func track(_ pid: pid_t) -> Bool {
+    /// Nil when the process must not be used: its start time could not be read, or Programa is quitting and the
+    /// process has already been ended.
+    static func track(_ pid: pid_t) -> Identity? {
         _ = observesQuit
-        let identity = identity(of: pid)
+        guard let identity = identity(of: pid) else { return nil }
         let quitting = registry.withLock { registry in
-            if !registry.quitting, let identity { registry.live[pid] = identity }
+            if !registry.quitting { registry.live[pid] = identity }
             return registry.quitting
         }
-        if quitting, let identity { terminate(identity) }
-        return !quitting
+        if quitting {
+            terminate(identity)
+            return nil
+        }
+        return identity
     }
 
-    static func forget(_ pid: pid_t) {
-        registry.withLock { _ = $0.live.removeValue(forKey: pid) }
-    }
-
-    /// Ends a tracked process that is still the one Programa started, with everything it started.
-    static func terminate(_ pid: pid_t) {
-        guard let identity = registry.withLock({ $0.live[pid] }) else { return }
-        terminate(identity)
+    /// Removes only this process's entry, so a late call never drops a newer process that reused the pid.
+    static func forget(_ identity: Identity) {
+        registry.withLock { registry in
+            if registry.live[identity.pid] == identity { registry.live.removeValue(forKey: identity.pid) }
+        }
     }
 
     /// Foundation starts the CLI as the leader of its own process group, so killing the group reaches children
     /// whose parent already exited. Tools that start their own group or session (Codex runs commands in a PTY)
     /// are only reachable through the process tree, which is frozen with SIGSTOP first so nothing forks away.
-    private static func terminate(_ root: Identity) {
+    /// Nothing is signaled unless the root is still the process Programa started.
+    static func terminate(_ root: Identity) {
         guard root.pid > 1, identity(of: root.pid) == root else { return }
         var frozen: [pid_t] = []
         var pending = [root.pid]
