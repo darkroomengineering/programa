@@ -26,7 +26,7 @@ final class GlobalChatAutopilot {
         guard considered.insert(promptID).inserted else { return }
         let controller = GlobalChatController.shared
         let provider = controller.autopilotProvider
-        let directory = controller.autopilotDirectory
+        guard let directory = try? controller.freshJudgeDirectory() else { return }
         let prompt = Self.judgePrompt(command: command)
         Task { [weak self] in
             guard let reply = try? await GlobalChatProviderRunner.run(

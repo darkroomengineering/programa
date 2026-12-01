@@ -285,7 +285,18 @@ final class GlobalChatController {
     }
 
     var autopilotProvider: GlobalChatProvider { history.provider }
-    var autopilotDirectory: URL { directory.appendingPathComponent("Agent", isDirectory: true) }
+
+    /// The judge starts in an empty private folder every time, so nothing left there can configure its CLI. A judge
+    /// still running in the folder this replaces fails, which leaves its prompt for the owner.
+    func freshJudgeDirectory() throws -> URL {
+        let judge = directory.appendingPathComponent("Judge", isDirectory: true)
+        try Self.prepareStorage(directory)
+        if (try? FileManager.default.attributesOfItem(atPath: judge.path)) != nil {
+            try FileManager.default.removeItem(at: judge)
+        }
+        try Self.prepareStorage(judge)
+        return judge
+    }
 
     /// Records the decision before the key is sent, so a decision is never made silently.
     func recordAutopilotDecision(
