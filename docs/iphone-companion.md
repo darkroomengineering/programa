@@ -88,9 +88,9 @@ it does:
 - A GitHub repository with no checkout on the Mac shows the folder it will be cloned into, whether
   it is public or private and whether it is a fork, and **Clone** `owner/name` **and start**.
 
-Before the card appears, the Mac checks a path the way **Use Open Workspaces** does: it must be
-the top of a Git checkout under your home folder, outside hidden folders such as `~/.claude`, and
-not one of Programa's worktrees. For a GitHub repository it runs `gh repo view`, then looks for a
+Before the card appears, the Mac checks a path: it must be the top of a Git checkout under your
+home folder, outside hidden folders such as `~/.claude`, outside Programa's worktrees folder, and
+not on a `programa-mobile/` branch. For a GitHub repository it runs `gh repo view`, then looks for a
 checkout whose `origin` is that repository, first among the granted ones and then up to three
 folders deep in `~/Developer`, and shows a match as that checkout. Otherwise the card names
 `~/Developer/<name>`, or `~/Developer/<name>-<owner>` when that folder exists.
@@ -100,8 +100,10 @@ clone goes only into the folder the card named, which must still be free; the Ma
 before running `gh repo clone`. The Mac then adds the checkout to **Task Access** as an additional
 repository, where it shows in Settings and stays after the task ends, and starts the task. A
 repository added this way never becomes the primary repository, and workspace-wide tasks from the
-iPhone inbox leave it out. Global posts a message when the checkout moved, the folder is taken,
-the clone fails, or **Task Access** already holds 8 repositories.
+iPhone inbox leave it out. **Task Access** needs a primary repository first, chosen in Settings,
+because task storage belongs to it. Global posts a message when the checkout moved, the folder is
+taken, the clone fails, **Task Access** has no primary repository, or it already holds 8
+repositories.
 
 An iPhone running an older Programa build can start only tasks in granted repositories. For any
 other task, Global asks you to update the iPhone app or start the task on the Mac.
