@@ -17,6 +17,7 @@
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
 			AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000112 /* GlobalChatProvider.swift */; };
 			AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */; };
+			AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000195 /* UsageLimitNotice.swift */; };
 			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
 			AB1C00000000000000000005 /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = AB1C00000000000000000022 /* IrohLib */; };
 		NRPA00003 /* DebugWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRPA00004 /* DebugWindows.swift */; };
@@ -66,6 +67,7 @@
 			AMDT000007 /* AgentDetection in Resources */ = {isa = PBXBuildFile; fileRef = AMDT000008 /* AgentDetection */; };
 			AMDT000009 /* AgentManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AMDT000010 /* AgentManifestTests.swift */; };
 			CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */; };
+			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
 			NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */; };
 			NRSP0066A1B2C3D4E5F60719 /* WindowOverlayControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */; };
@@ -528,6 +530,7 @@
 		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000112 /* GlobalChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatProvider.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalWorkspaceAccess.swift; sourceTree = "<group>"; };
+			AB1C00000000000000000195 /* UsageLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNotice.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
 		NRPA00004 /* DebugWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugWindows.swift; sourceTree = "<group>"; };
 		NRPA00006 /* SettingsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModels.swift; sourceTree = "<group>"; };
@@ -574,6 +577,7 @@
 			AMDT000008 /* AgentDetection */ = {isa = PBXFileReference; lastKnownFileType = folder; path = AgentDetection; sourceTree = "<group>"; };
 			AMDT000010 /* AgentManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentManifestTests.swift; sourceTree = "<group>"; };
 			CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaSnapshotParserTests.swift; sourceTree = "<group>"; };
+			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
 			NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTerminalHostView.swift; sourceTree = "<group>"; };
 			NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowOverlayControllers.swift; sourceTree = "<group>"; };
@@ -1088,6 +1092,7 @@
 					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
+					AB1C00000000000000000195 /* UsageLimitNotice.swift */,
 					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
 					NRPA00004 /* DebugWindows.swift */,
 					NRPA00006 /* SettingsModels.swift */,
@@ -1533,6 +1538,7 @@
 					C7A3000004 /* AgentEventNormalizerTests.swift */,
 					AMDT000010 /* AgentManifestTests.swift */,
 					CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */,
+					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
 					EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */,
 					491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */,
@@ -1733,6 +1739,7 @@
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
+					AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */,
 					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
 					NRPA00005 /* SettingsModels.swift in Sources */,
@@ -2063,6 +2070,7 @@
 					C7A3000003 /* AgentEventNormalizerTests.swift in Sources */,
 					AMDT000009 /* AgentManifestTests.swift in Sources */,
 					CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */,
+					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,
 					8C4BBF2DEF6DF93F395A9EE7 /* TerminalControllerSocketSecurityTests.swift in Sources */,
