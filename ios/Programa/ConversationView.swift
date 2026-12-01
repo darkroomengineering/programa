@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct PromptDraft {
     enum Target: Equatable {
@@ -173,6 +174,7 @@ struct ConversationView: View {
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var history: History = .loading
     @State private var reply = ""
     @State private var submission: PromptSubmission = .editing
@@ -247,32 +249,58 @@ struct ConversationView: View {
            !messages.contains(where: { $0.id == lastAccepted.id }) {
             messages.append(lastAccepted)
         }
+        let active = job?.state.isActive == true
         return ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     earlierControl(page.earlier)
-                    ForEach(messages) { message in
-                        messageRow(message)
+                        .frame(maxWidth: .infinity)
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        let next = index + 1 < messages.count ? messages[index + 1] : nil
+                        let startsRun = index == 0 || messages[index - 1].role != message.role
+                        messageRow(message, endsRun: next.map { $0.role != message.role } ?? !(active && message.role != .user))
+                            .padding(.top, startsRun && index > 0 ? 10 : 0)
                             .id(message.id)
+                            .transition(arrival(outgoing: message.role == .user))
                     }
-                    if let job, job.state.isActive {
-                        HStack(spacing: 10) {
-                            ProgressView().accessibilityHidden(true)
-                            Text(job.state.label)
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    if active {
+                        TypingDots()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: true))
+                            .padding(.top, 10)
+                            .transition(arrival(outgoing: false))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(job?.state.label ?? "")
+                            .id("typing")
                     }
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await refresh() }
             .onChange(of: messages.last?.id) { oldID, newID in
-                if oldID != nil, let newID { reader.scrollTo(newID, anchor: .bottom) }
+                if oldID != nil, let newID {
+                    withAnimation(bubbleSpring) {
+                        if active { reader.scrollTo("typing", anchor: .bottom) } else { reader.scrollTo(newID, anchor: .bottom) }
+                    }
+                }
             }
         }
+    }
+
+    private var bubbleSpring: Animation { .spring(duration: 0.4, bounce: 0.22) }
+
+    private func arrival(outgoing: Bool) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: 16)),
+            removal: .opacity
+        )
     }
 
     @ViewBuilder private func earlierControl(_ state: EarlierHistory) -> some View {
@@ -292,29 +320,55 @@ struct ConversationView: View {
         }
     }
 
-    private func messageRow(_ message: MobileChatMessage) -> some View {
-        let outgoing = message.role == .user
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(message.role.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+    @ViewBuilder
+    private func messageRow(_ message: MobileChatMessage, endsRun: Bool) -> some View {
+        switch message.role {
+        case .user:
             Text(verbatim: message.text)
-                .foregroundStyle(message.role == .system ? .secondary : .primary)
-                .textSelection(.enabled)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
+                .contextMenu { copyButton(message.text) }
+                .padding(.leading, 56)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .assistant:
+            Text(verbatim: message.text)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: endsRun))
+                .contextMenu { copyButton(message.text) }
+                .padding(.trailing, 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .system:
+            Text(verbatim: message.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 6)
         }
-        .padding(outgoing ? 12 : 0)
-        .background {
-            if outgoing {
-                RoundedRectangle(cornerRadius: 16).fill(Color.accentColor.opacity(0.12))
-            }
-        }
-        .padding(.leading, outgoing ? 32 : 0)
-        .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
-        .accessibilityElement(children: .combine)
     }
 
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func copyButton(_ text: String) -> some View {
+        Button {
+            UIPasteboard.general.string = text
+        } label: {
+            Label(String(localized: "global.copy", defaultValue: "Copy"), systemImage: "doc.on.doc")
+        }
+    }
+
+    private var hasNotice: Bool {
+        if submission.issue != nil { return true }
+        if case .offline = store.connection, case .loaded = history { return true }
+        return reply.preparedPrompt.utf8.count > MobileChatWire.maximumPromptBytes
+    }
+
+    private var notices: some View {
+        VStack(alignment: .leading, spacing: 4) {
             if let issue = submission.issue {
                 Text(issue.label).font(.footnote).foregroundStyle(.secondary)
             } else if case let .offline(_, issue) = store.connection, case .loaded = history {
@@ -326,32 +380,54 @@ struct ConversationView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: 10) {
+        }
+    }
+
+    private var composer: some View {
+        let hasText = !reply.preparedPrompt.isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
+            if hasNotice {
+                notices
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            HStack(alignment: .bottom, spacing: 6) {
                 TextField(String(localized: "thread.reply", defaultValue: "Message"), text: $reply, axis: .vertical)
                     .lineLimit(1...5)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.leading, 16)
+                    .padding(.vertical, 10)
                     .frame(minHeight: 44, alignment: .leading)
-                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 18))
                     .disabled(submission.isSending)
                 if submission.isSending {
                     ProgressView()
                         .frame(width: 44, height: 44)
                         .accessibilityLabel(String(localized: "task.sending", defaultValue: "Sending"))
-                } else {
+                } else if hasText {
                     Button(action: send) {
-                        Label(String(localized: "thread.send", defaultValue: "Send Message"), systemImage: "arrow.up.circle.fill")
-                            .font(.title)
-                            .labelStyle(.iconOnly)
+                        Image(systemName: "arrow.up")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Color.accentColor, in: Circle())
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "thread.send", defaultValue: "Send Message"))
                     .disabled(job == nil || !reply.preparedPrompt.canSubmitPrompt)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                 }
             }
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: hasText)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24, style: .continuous))
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 
     private func watch() async {
@@ -368,14 +444,20 @@ struct ConversationView: View {
             let page = try await store.history(for: jobID)
             if case var .loaded(previous) = history, previous.includesEarlier {
                 let incoming = Set(page.messages.map(\.id))
+                let lastID = previous.messages.last?.id
                 previous.messages = previous.messages.filter { !incoming.contains($0.id) } + page.messages
-                history = .loaded(previous)
+                withAnimation(lastID == previous.messages.last?.id ? nil : bubbleSpring) { history = .loaded(previous) }
             } else {
-                history = .loaded(LoadedHistory(
+                let loaded = LoadedHistory(
                     messages: page.messages,
                     earlier: page.hasEarlier ? .available : .none,
                     includesEarlier: false
-                ))
+                )
+                if case let .loaded(previous) = history, previous.messages.last?.id != loaded.messages.last?.id {
+                    withAnimation(bubbleSpring) { history = .loaded(loaded) }
+                } else {
+                    history = .loaded(loaded)
+                }
             }
         } catch is CancellationError {
             return
