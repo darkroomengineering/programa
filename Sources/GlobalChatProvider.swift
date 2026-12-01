@@ -551,8 +551,9 @@ nonisolated private final class GlobalProviderProcess {
         let system = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         // A full-access turn gets what the owner's tools need (gh, git over SSH, bun, cargo): the agent socket, the
         // login shell and their install directories. The judge keeps the minimal set. Programa's own variables stay
-        // out of both, so a provider does not act as one of Programa's terminals; a full-access turn can still reach
-        // Programa's socket at its default path, like any process the owner runs.
+        // out of both, so a provider does not act as one of Programa's terminals. That does not keep it off the
+        // socket: the provider is a Programa descendant, so in programaOnly mode it passes `isDescendant` and a
+        // full-access turn can control Programa through the socket at its default path.
         let inherited = access == .full ? ["USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "SSH_AUTH_SOCK"] : ["USER", "LOGNAME", "LANG", "LC_ALL"]
         process.environment = environment.filter { inherited.contains($0.key) }.merging([
             "HOME": home,
