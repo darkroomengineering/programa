@@ -87,7 +87,16 @@ final class GlobalWorkspaceAccess {
                         prompt: prompt
                     )
                 }
-                return GlobalChatWorkspace(id: workspace.id, title: bounded(workspace.title, bytes: 256), surfaces: surfaces)
+                let ready = workspace.sidebarPullRequestsInDisplayOrder().first { $0.status == .open && $0.checks == .pass }
+                return GlobalChatWorkspace(
+                    id: workspace.id, title: bounded(workspace.title, bytes: 256), surfaces: surfaces,
+                    readyPullRequest: ready.map { pullRequest in
+                        GlobalChatPullRequest(
+                            number: pullRequest.number, label: bounded(pullRequest.label, bytes: 64),
+                            surfaceID: surfaces.first { workspace.panelPullRequests[$0.id] == pullRequest }?.id
+                        )
+                    }
+                )
             }
         prompts = prompts.filter { livePrompts.contains($0.key) }
         hookSessions = hookSessions.filter { liveTargets.contains($0.key) }

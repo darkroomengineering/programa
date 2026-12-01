@@ -169,6 +169,15 @@ nonisolated struct GlobalChatWorkspace: Codable, Identifiable, Sendable {
     let id: UUID
     let title: String
     let surfaces: [GlobalChatSurface]
+    var readyPullRequest: GlobalChatPullRequest? = nil
+}
+
+/// An open pull request whose checks passed. The Mac sends a verdict rather than the raw status,
+/// so a new status on the Mac never breaks an older companion's decoding.
+nonisolated struct GlobalChatPullRequest: Codable, Sendable {
+    let number: Int
+    let label: String
+    let surfaceID: UUID?
 }
 
 nonisolated struct GlobalChatSurface: Codable, Identifiable, Sendable {
