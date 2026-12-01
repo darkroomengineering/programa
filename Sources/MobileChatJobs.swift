@@ -34,6 +34,13 @@ actor MobileChatJobs {
     private let worktreesDirectory: String
     private var records: [UUID: Record] = [:]
     private var active: Set<UUID> = []
+    private var watchers: [UUID: AsyncStream<JobUpdate>.Continuation] = [:]
+
+    /// A job's latest state and its last reply, for a host-side caller that started it.
+    struct JobUpdate: Sendable {
+        let job: MobileChatJob
+        let reply: String?
+    }
 
     private static let simultaneousJobs = 4
     static let maximumWorkspaceRepositories = 8
@@ -162,6 +169,26 @@ actor MobileChatJobs {
         return accept(record)
     }
 
+    /// Streams each persisted state of a job until it settles. Subscribe before starting the job.
+    func updates(jobID: UUID) -> AsyncStream<JobUpdate> {
+        let (stream, continuation) = AsyncStream<JobUpdate>.makeStream()
+        watchers.removeValue(forKey: jobID)?.finish()
+        watchers[jobID] = continuation
+        return stream
+    }
+
+    private func publish(_ id: UUID) {
+        guard let record = records[id], let watcher = watchers[id] else { return }
+        let reply = record.messages.last.flatMap { $0.role == .assistant ? $0.text : nil }
+        watcher.yield(JobUpdate(job: record.job, reply: reply))
+        switch record.job.state {
+        case .queued, .running: break
+        case .ready, .failed, .interrupted:
+            watcher.finish()
+            watchers.removeValue(forKey: id)
+        }
+    }
+
     private func reply(jobID: UUID, messageID: UUID, prompt: String, peerID: String) -> MobileChatResponse {
         guard let text = Self.promptText(prompt) else { return .failure(.invalidRequest) }
         guard var record = records[jobID], record.peerID == peerID else { return .failure(.notFound) }
@@ -240,6 +267,7 @@ actor MobileChatJobs {
                 try persist(record)
             } catch {
                 records[id]?.job = Self.update(record.job, state: .failed)
+                publish(id)
                 continue
             }
             active.insert(id)
@@ -295,6 +323,7 @@ actor MobileChatJobs {
                 try persist(record)
             } catch {
                 records[jobID]?.job = Self.update(record.job, state: .interrupted)
+                publish(jobID)
             }
         }
     }
@@ -303,6 +332,7 @@ actor MobileChatJobs {
         let file = directory.appendingPathComponent(record.job.id.uuidString).appendingPathExtension("json")
         try Self.write(record, to: file)
         records[record.job.id] = record
+        publish(record.job.id)
     }
 
     private static func write(_ record: Record, to file: URL) throws {
