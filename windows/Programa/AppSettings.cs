@@ -7,7 +7,7 @@ namespace Programa;
 /// <summary>The app and notification settings in settings.json the Windows app honors, with the
 /// macOS keys and defaults (docs/settings-json.md): app.appearance, app.warnBeforeQuit,
 /// app.terminalTheme, app.terminalFont, notifications.sound, storage.autoCleanCaches,
-/// storage.lowDiskWarningGB, customCommands.trustedDirectories, sidebarAppearance.showClaudeQuota, and the
+/// storage.lowDiskWarningGB, customCommands.trustedDirectories, sidebarAppearance.showClaudeQuota, globalChat.*, and the
 /// app.* and automation.* switches below.</summary>
 internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, string Sound, string? ThemeLight, string? ThemeDark, string? FontFamily, double? FontSize,
     bool AutoCleanCaches = true, double LowDiskWarningGB = 20, IReadOnlyList<string>? TrustedDirectories = null, bool ShowProviderUsage = true)
@@ -44,6 +44,11 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
     internal bool AgentScreenDetection { get; init; } = true;
     /// <summary>browser.externalAppOpenAllowlist: `app|scheme` entries that open without asking.</summary>
     internal IReadOnlyList<string> ExternalAppOpenAllowlist { get; init; } = [];
+
+    /// <summary>globalChat.persona: the Global chat's voice.</summary>
+    internal GlobalChatPersona GlobalChatPersona { get; init; } = GlobalChatNames.DefaultPersona;
+    /// <summary>globalChat.name and globalChat.emoji, normalized.</summary>
+    internal GlobalChatIdentity GlobalChatIdentity { get; init; } = GlobalChatIdentity.Standard;
 
     internal ElementTheme Theme => Appearance switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
 
@@ -128,6 +133,8 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 SocketControlMode = NormalizeSocketMode(Text(root?["automation"]?["socketControlMode"])) ?? "programaOnly",
                 SocketPassword = Text(root?["automation"]?["socketPassword"]),
                 // Only `app|scheme` entries count, as on macOS: a bare app would allow every scheme.
+                GlobalChatPersona = GlobalChatNames.ParsePersona(Text(root?["globalChat"]?["persona"])) ?? GlobalChatNames.DefaultPersona,
+                GlobalChatIdentity = new GlobalChatIdentity(Text(root?["globalChat"]?["name"]), Text(root?["globalChat"]?["emoji"])),
                 ExternalAppOpenAllowlist = root?["browser"]?["externalAppOpenAllowlist"] is JsonArray allowed
                     ? allowed.Select(Text).OfType<string>().Where(entry => entry.IndexOf('|') is > 0 and var bar && bar < entry.Length - 1).ToList()
                     : [],

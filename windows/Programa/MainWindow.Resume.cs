@@ -61,7 +61,9 @@ public sealed partial class MainWindow
         // The state the event means (docs/plans/agent-events.md); session.exited clears it. The hooks'
         // provider "claude" is the badge's "claude-code", which their state reports name.
         var provider = Text(p, "provider") is "claude" ? "claude-code" : Text(p, "provider");
+        var previous = terminal.RouteState;
         terminal.ReportHookState(state, provider, Text(p, "session_id"), false, false);
+        GlobalAccess.Shared.NoteHookChange(this, workspace, terminal, previous, eventType);
         return state is null
             ? new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType }
             : new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType, state, source = "hooks" };

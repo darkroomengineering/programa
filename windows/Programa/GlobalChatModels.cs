@@ -1,0 +1,193 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Programa;
+
+/// <summary>The Global chat's records, as macOS's MobileChat/CompanionWire.swift: what the chat
+/// screen (and later the paired iPhone) asks the controller and what it answers.</summary>
+internal enum GlobalChatProvider { Codex, Claude }
+
+internal enum GlobalChatPersona { Neutral, Kawaii, Overseer }
+
+internal enum GlobalChatIssue { Disabled, Invalid, Busy, Stale, Unavailable, ProviderUnavailable, SignInRequired, Storage }
+
+internal enum GlobalChatPromptKind { Question, Permission }
+
+internal enum GlobalChatEventKind { NeedsInput, Working, Idle, Completed, Failed }
+
+internal enum GlobalChatRole { User, Assistant, Activity }
+
+internal enum GlobalChatActivity { Working, Blocked, Idle }
+
+internal static class GlobalChatNames
+{
+    internal const string SettingsPersona = "persona", SettingsName = "name", SettingsEmoji = "emoji";
+    internal const GlobalChatPersona DefaultPersona = GlobalChatPersona.Overseer;
+
+    internal static string Title(this GlobalChatProvider provider) => provider == GlobalChatProvider.Codex ? "Codex" : "Claude Code";
+
+    internal static string Raw(this GlobalChatProvider provider) => provider == GlobalChatProvider.Codex ? "codex" : "claude";
+
+    internal static GlobalChatPersona? ParsePersona(string? raw) => raw switch
+    {
+        "neutral" => GlobalChatPersona.Neutral,
+        "kawaii" => GlobalChatPersona.Kawaii,
+        "overseer" => GlobalChatPersona.Overseer,
+        _ => null,
+    };
+
+    internal static string Raw(this GlobalChatPersona persona) => persona switch
+    {
+        GlobalChatPersona.Neutral => "neutral",
+        GlobalChatPersona.Kawaii => "kawaii",
+        _ => "overseer",
+    };
+
+    /// <summary>The provider an agent hook or presence names: codex, or claude-code (claude).</summary>
+    internal static GlobalChatProvider? ProviderFor(string? name) => name switch
+    {
+        "codex" => GlobalChatProvider.Codex,
+        "claude-code" or "claude" => GlobalChatProvider.Claude,
+        _ => null,
+    };
+}
+
+/// <summary>The name and emoji the owner gives the Global chat (globalChat.name and globalChat.emoji):
+/// whitespace runs collapse, the name keeps 24 characters and the emoji its first character.</summary>
+internal sealed record GlobalChatIdentity
+{
+    internal const string DefaultName = "Ultra", DefaultEmoji = "🤖";
+    internal const int MaximumNameLength = 24;
+    internal static readonly GlobalChatIdentity Standard = new(null, null);
+
+    public string Name { get; }
+    public string Emoji { get; }
+
+    [JsonConstructor]
+    public GlobalChatIdentity(string? name, string? emoji)
+    {
+        var words = string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Name = words.Length == 0 ? DefaultName : Prefix(words, MaximumNameLength);
+        var trimmed = (emoji ?? "").Trim();
+        Emoji = trimmed.Length == 0 ? DefaultEmoji : Prefix(trimmed, 1);
+    }
+
+    /// <summary>The first <paramref name="count"/> user-perceived characters, as Swift counts them.</summary>
+    private static string Prefix(string text, int count)
+    {
+        var enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        var builder = new StringBuilder();
+        for (var taken = 0; taken < count && enumerator.MoveNext(); taken++) builder.Append(enumerator.GetTextElement());
+        return builder.ToString();
+    }
+}
+
+internal sealed record GlobalChatTerminal(Guid WorkspaceId, Guid SurfaceId, string Title, string Text);
+
+internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, string Text);
+
+internal sealed record GlobalChatSurface(Guid Id, string Title, GlobalChatProvider? Provider, GlobalChatActivity? Activity, GlobalChatPrompt? Prompt);
+
+internal sealed record GlobalChatWorkspace(Guid Id, string Title, IReadOnlyList<GlobalChatSurface> Surfaces);
+
+internal sealed record GlobalChatAction(Guid Id, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string Text);
+
+internal sealed record GlobalChatEvent(long Id, GlobalChatEventKind Kind, DateTimeOffset Date, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string? Text);
+
+internal sealed record GlobalChatMessage(Guid Id, GlobalChatRole Role, string Text, DateTimeOffset Date,
+    GlobalChatProvider? Provider = null, Guid? WorkspaceId = null, Guid? SurfaceId = null);
+
+internal sealed record GlobalChatSnapshot(
+    IReadOnlyList<GlobalChatMessage> Messages, bool HasEarlier, IReadOnlyList<GlobalChatWorkspace> Workspaces,
+    IReadOnlyList<GlobalChatEvent> Events, long SeenThrough, GlobalChatProvider Provider, Guid ProviderRevision,
+    GlobalChatPersona Persona, GlobalChatIdentity Identity, bool Busy, GlobalChatAction? PendingAction, GlobalChatIssue? Issue);
+
+/// <summary>What the chat screen asks the controller (macOS GlobalChatRequest).</summary>
+internal abstract record GlobalChatRequest
+{
+    internal sealed record Snapshot : GlobalChatRequest;
+    internal sealed record History(Guid Before) : GlobalChatRequest;
+    internal sealed record Send(Guid Id, string Text, Guid? WorkspaceId, Guid ProviderRevision) : GlobalChatRequest;
+    internal sealed record SwitchProvider(Guid Id, GlobalChatProvider Provider, string Handoff, Guid ProviderRevision) : GlobalChatRequest;
+    internal sealed record MarkSeen(long Through) : GlobalChatRequest;
+    internal sealed record Terminal(Guid WorkspaceId, Guid SurfaceId) : GlobalChatRequest;
+    internal sealed record Deliver(Guid ActionId) : GlobalChatRequest;
+    internal sealed record Dismiss(Guid ActionId) : GlobalChatRequest;
+    internal sealed record Answer(Guid PromptId, bool Allow) : GlobalChatRequest;
+}
+
+/// <summary>What the controller answers (macOS GlobalChatResponse).</summary>
+internal abstract record GlobalChatResponse
+{
+    internal sealed record Snapshot(GlobalChatSnapshot Value) : GlobalChatResponse;
+    internal sealed record Messages(IReadOnlyList<GlobalChatMessage> Value) : GlobalChatResponse;
+    internal sealed record Terminal(GlobalChatTerminal Value) : GlobalChatResponse;
+    internal sealed record Failure(GlobalChatIssue Issue) : GlobalChatResponse;
+}
+
+/// <summary>Workspace and surface ids as the Global chat names them. macOS ids are UUIDs; Windows ids
+/// are `workspace-&lt;32 hex&gt;`, so the hex is the UUID, and any other id gets a stable one from its hash.</summary>
+internal static class GlobalIds
+{
+    internal static Guid For(string id)
+    {
+        var dash = id.LastIndexOf('-');
+        if (dash >= 0 && Guid.TryParseExact(id[(dash + 1)..], "N", out var parsed)) return parsed;
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(id));
+        return new Guid(hash.AsSpan(0, 16));
+    }
+}
+
+/// <summary>Text bounded to a byte count without splitting a character.</summary>
+internal static class Utf8Text
+{
+    internal static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
+
+    /// <summary>The end of the text that fits in <paramref name="bytes"/>.</summary>
+    internal static string Suffix(string text, int bytes)
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= bytes) return text;
+        var runes = text.EnumerateRunes().ToList();
+        var used = 0;
+        var start = runes.Count;
+        while (start > 0 && used + runes[start - 1].Utf8SequenceLength <= bytes) used += runes[--start].Utf8SequenceLength;
+        return string.Concat(runes.Skip(start).Select(rune => rune.ToString()));
+    }
+
+    internal static string Bounded(string text, int bytes)
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= bytes) return text;
+        var used = 0;
+        var builder = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            used += rune.Utf8SequenceLength;
+            if (used > bytes) break;
+            builder.Append(rune.ToString());
+        }
+        return builder.ToString();
+    }
+}
+
+internal static class GlobalChatJson
+{
+    internal static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}
+
+/// <summary>A localized string with its English fallback, for code that also runs where the app's
+/// resources are not loaded (the unit tests).</summary>
+internal static class GlobalChatText
+{
+    internal static string Get(string key, string fallback)
+    {
+        try { return Localizer.Get(key) is { Length: > 0 } text ? text : fallback; }
+        catch (Exception) { return fallback; }
+    }
+}
