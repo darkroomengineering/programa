@@ -127,7 +127,9 @@ actor MobileChatJobs {
                 supportsWorkspaceTasks: true, supportsClosingWorkspaces: true
             ))
         case let .start(jobID, messageID, repositoryID, prompt):
-            return start(jobID: jobID, messageID: messageID, repositoryID: repositoryID, prompt: prompt, peerID: peerID)
+            let response = start(jobID: jobID, messageID: messageID, repositoryID: repositoryID, prompt: prompt, peerID: peerID)
+            if case .failure = response { watchers.removeValue(forKey: jobID)?.finish() }
+            return response
         case let .reply(jobID, messageID, prompt):
             return reply(jobID: jobID, messageID: messageID, prompt: prompt, peerID: peerID)
         case let .history(jobID, before):
