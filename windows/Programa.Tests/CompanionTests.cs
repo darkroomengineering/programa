@@ -1,0 +1,191 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Programa.Tests;
+
+/// <summary>The iPhone companion's wire format, against the JSON Swift's default coders write and
+/// read for MobileChat/CompanionWire.swift.</summary>
+[TestClass]
+public sealed class CompanionTests
+{
+    private static readonly Guid Workspace = Guid.Parse("6F9619FF-8B86-D011-B42D-00C04FC964FF");
+    private static readonly Guid Surface = Guid.Parse("0A1B2C3D-4E5F-4061-8273-8495A6B7C8D9");
+
+    private static CompanionWire.Request? Decode(string json) => CompanionWire.Decode(Encoding.UTF8.GetBytes(json));
+
+    private static JsonObject Parse(byte[] bytes) => (JsonObject)JsonNode.Parse(bytes)!;
+
+    [TestMethod]
+    public void DecodesThePhoneRequests()
+    {
+        var pair = Decode("""{"pair":{"code":"abc","deviceName":"Clément’s iPhone"}}""") as CompanionWire.Request.Pair;
+        Assert.AreEqual("abc", pair?.Code);
+        Assert.AreEqual("Clément’s iPhone", pair?.DeviceName);
+        Assert.IsInstanceOfType<CompanionWire.Request.List>(Decode("""{"list":{}}"""));
+        Assert.IsInstanceOfType<CompanionWire.Request.Unsupported>(Decode("""{"start":{"jobID":"6F9619FF-8B86-D011-B42D-00C04FC964FF","messageID":"6F9619FF-8B86-D011-B42D-00C04FC964FF","prompt":"x"}}"""));
+        Assert.IsNull(Decode("""{"list":{},"pair":{}}"""));
+        Assert.IsNull(Decode("""{"unknown":{}}"""));
+        Assert.IsNull(Decode("not json"));
+        Assert.IsNull(CompanionWire.Decode(new byte[CompanionWire.MaximumRequestBytes + 1]));
+    }
+
+    [TestMethod]
+    public void DecodesGlobalChatRequests()
+    {
+        var id = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var send = (Decode($$"""{"global":{"_0":{"send":{"id":"{{CompanionWire.Uuid(id)}}","text":"hi","providerRevision":"{{CompanionWire.Uuid(revision)}}"}}}}""") as CompanionWire.Request.Global)?.Value;
+        Assert.AreEqual(new GlobalChatRequest.Send(id, "hi", null, revision), send);
+        var scoped = (Decode($$"""{"global":{"_0":{"send":{"id":"{{id}}","text":"hi","workspaceID":"{{Workspace}}","providerRevision":"{{revision}}"}}}}""") as CompanionWire.Request.Global)?.Value;
+        Assert.AreEqual(new GlobalChatRequest.Send(id, "hi", Workspace, revision), scoped);
+        Assert.IsInstanceOfType<GlobalChatRequest.Snapshot>((Decode("""{"global":{"_0":{"snapshot":{}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.AreEqual(new GlobalChatRequest.SwitchProvider(id, GlobalChatProvider.Claude, "notes", revision),
+            (Decode($$"""{"global":{"_0":{"switchProvider":{"id":"{{id}}","provider":"claude","handoff":"notes","providerRevision":"{{revision}}"}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.AreEqual(new GlobalChatRequest.MarkSeen(1_733_000_000_000_000),
+            (Decode("""{"global":{"_0":{"markSeen":{"through":1733000000000000}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.AreEqual(new GlobalChatRequest.Terminal(Workspace, Surface),
+            (Decode($$"""{"global":{"_0":{"terminal":{"workspaceID":"{{Workspace}}","surfaceID":"{{Surface}}"}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.AreEqual(new GlobalChatRequest.Answer(id, true),
+            (Decode($$"""{"global":{"_0":{"answer":{"promptID":"{{id}}","allow":true}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.AreEqual(new GlobalChatRequest.Dismiss(id),
+            (Decode($$"""{"global":{"_0":{"dismiss":{"actionID":"{{id}}"}}}}""") as CompanionWire.Request.Global)?.Value);
+        // A Swift enum case with a value always wraps it in "_0"; a bare request is not one.
+        Assert.IsNull(Decode("""{"global":{"snapshot":{}}}"""));
+        Assert.IsNull(Decode($$"""{"global":{"_0":{"send":{"id":"{{id}}","text":"hi","workspaceID":"nope","providerRevision":"{{revision}}"}}}}"""));
+    }
+
+    [TestMethod]
+    public void EncodesAnswersInSwiftsShape()
+    {
+        Assert.AreEqual("""{"paired":{}}""", Encoding.UTF8.GetString(CompanionWire.Paired()));
+        Assert.AreEqual("""{"failure":{"_0":"unauthorized"}}""", Encoding.UTF8.GetString(CompanionWire.Failed(CompanionWire.Failure.Unauthorized)));
+        Assert.AreEqual("""{"failure":{"_0":"invalidRequest"}}""", Encoding.UTF8.GetString(CompanionWire.Failed(CompanionWire.Failure.InvalidRequest)));
+
+        var hidden = Parse(CompanionWire.Snapshot(null))["snapshot"]!["_0"]!.AsObject();
+        Assert.AreEqual(0, hidden["repositories"]!.AsArray().Count);
+        Assert.AreEqual(0, hidden["jobs"]!.AsArray().Count);
+        Assert.IsFalse(hidden.ContainsKey("openWorkspaces"));
+        Assert.IsTrue(hidden["supportsGlobalChat"]!.GetValue<bool>());
+
+        var shared = Parse(CompanionWire.Snapshot(new([new(Workspace, "api", GlobalChatActivity.Blocked), new(Surface, "web", null)], true)))["snapshot"]!["_0"]!["openWorkspaces"]!;
+        Assert.IsTrue(shared["hasMore"]!.GetValue<bool>());
+        Assert.AreEqual("6F9619FF-8B86-D011-B42D-00C04FC964FF", shared["items"]![0]!["id"]!.GetValue<string>());
+        Assert.AreEqual("blocked", shared["items"]![0]!["activity"]!.GetValue<string>());
+        Assert.IsFalse(shared["items"]![1]!.AsObject().ContainsKey("activity"));
+    }
+
+    [TestMethod]
+    public void EncodesTheGlobalSnapshot()
+    {
+        var date = new DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.Zero);
+        var prompt = new GlobalChatPrompt(Guid.NewGuid(), GlobalChatPromptKind.Permission, "Run tests?");
+        var snapshot = new GlobalChatSnapshot(
+            [new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, "All quiet.", date, GlobalChatProvider.Codex, Workspace)],
+            false,
+            [new GlobalChatWorkspace(Workspace, "api", [new GlobalChatSurface(Surface, "claude", GlobalChatProvider.Claude, GlobalChatActivity.Blocked, prompt)])],
+            [new GlobalChatEvent(42, GlobalChatEventKind.NeedsInput, date, Workspace, Surface, "api", "claude", null)],
+            41, GlobalChatProvider.Codex, Guid.NewGuid(), GlobalChatPersona.Overseer, new GlobalChatIdentity("Ultra", "🤖"), false, null,
+            GlobalChatIssue.SignInRequired);
+        var value = Parse(CompanionWire.Global(new GlobalChatResponse.Snapshot(snapshot)))["global"]!["_0"]!["snapshot"]!["_0"]!;
+        var message = value["messages"]![0]!;
+        Assert.AreEqual("assistant", message["role"]!.GetValue<string>());
+        Assert.AreEqual("codex", message["provider"]!.GetValue<string>());
+        Assert.AreEqual(CompanionWire.Uuid(Workspace), message["workspaceID"]!.GetValue<string>());
+        Assert.IsFalse(message.AsObject().ContainsKey("surfaceID"));
+        Assert.AreEqual(CompanionWire.Date(date), message["date"]!.GetValue<double>());
+        var surface = value["workspaces"]![0]!["surfaces"]![0]!;
+        Assert.AreEqual("permission", surface["prompt"]!["kind"]!.GetValue<string>());
+        Assert.AreEqual("blocked", surface["activity"]!.GetValue<string>());
+        Assert.AreEqual("needsInput", value["events"]![0]!["kind"]!.GetValue<string>());
+        Assert.AreEqual(42L, value["events"]![0]!["id"]!.GetValue<long>());
+        Assert.AreEqual("signInRequired", value["issue"]!.GetValue<string>());
+        Assert.AreEqual("overseer", value["persona"]!.GetValue<string>());
+        Assert.AreEqual("Ultra", value["identity"]!["name"]!.GetValue<string>());
+        Assert.IsFalse(value.AsObject().ContainsKey("pendingAction"));
+
+        Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"disabled"}}}}""",
+            Encoding.UTF8.GetString(CompanionWire.Global(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled))));
+        var terminal = Parse(CompanionWire.Global(new GlobalChatResponse.Terminal(new GlobalChatTerminal(Workspace, Surface, "claude", "$ ok"))))["global"]!["_0"]!["terminal"]!["_0"]!;
+        Assert.AreEqual(CompanionWire.Uuid(Surface), terminal["surfaceID"]!.GetValue<string>());
+        // An answer over the 256 KB limit becomes a failure the phone can read.
+        var huge = new GlobalChatTerminal(Workspace, Surface, "claude", new string('x', CompanionWire.MaximumResponseBytes));
+        Assert.AreEqual("""{"failure":{"_0":"unavailable"}}""", Encoding.UTF8.GetString(CompanionWire.Global(new GlobalChatResponse.Terminal(huge))));
+    }
+
+    [TestMethod]
+    public void DatesCountFromSwiftsReferenceDate()
+    {
+        Assert.AreEqual(0.0, CompanionWire.Date(new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        Assert.AreEqual(86_400.5, CompanionWire.Date(new DateTimeOffset(2001, 1, 2, 2, 0, 0, 500, TimeSpan.FromHours(2))));
+        var now = DateTimeOffset.UtcNow;
+        Assert.IsTrue((CompanionWire.Date(CompanionWire.Date(now)) - now).Duration() < TimeSpan.FromMilliseconds(1));
+    }
+
+    [TestMethod]
+    public void PairingUrlMatchesWhatThePhoneParses()
+    {
+        var token = new string('a', 64);
+        var url = new Uri(CompanionWire.PairingUrl("endpointabc123", token, "DESKTOP 1"));
+        Assert.AreEqual("programa-pair", url.Scheme);
+        Assert.AreEqual("pair", url.Host);
+        var items = url.Query.TrimStart('?').Split('&').Select(part => part.Split('=', 2)).ToDictionary(part => part[0], part => Uri.UnescapeDataString(part[1]));
+        CollectionAssert.AreEquivalent(new[] { "v", "t", "k", "n" }, items.Keys.ToArray());
+        Assert.AreEqual("1", items["v"]);
+        Assert.AreEqual("endpointabc123", items["t"]);
+        Assert.AreEqual(token, items["k"]);
+        Assert.AreEqual("DESKTOP 1", items["n"]);
+    }
+
+    [TestMethod]
+    public void PairingChecksTheNameAndToken()
+    {
+        Assert.AreEqual("Phone", CompanionWire.ValidDeviceName("  Phone \n"));
+        Assert.IsNull(CompanionWire.ValidDeviceName("   "));
+        Assert.IsNull(CompanionWire.ValidDeviceName("a\u0007b"));
+        Assert.IsNull(CompanionWire.ValidDeviceName(new string('é', 129)));
+        Assert.IsTrue(CompanionWire.SameToken("abcd", "abcd"));
+        Assert.IsFalse(CompanionWire.SameToken("abcd", "abce"));
+        Assert.IsFalse(CompanionWire.SameToken("abcd", "abc"));
+    }
+
+    [TestMethod]
+    public void WorkspaceActivityIsTheBusiestAgent()
+    {
+        Assert.AreEqual(GlobalChatActivity.Blocked, Companion.WorkspaceActivity([GlobalChatActivity.Idle, GlobalChatActivity.Blocked, GlobalChatActivity.Working]));
+        Assert.AreEqual(GlobalChatActivity.Working, Companion.WorkspaceActivity([null, GlobalChatActivity.Working, GlobalChatActivity.Idle]));
+        Assert.AreEqual(GlobalChatActivity.Idle, Companion.WorkspaceActivity([null, GlobalChatActivity.Idle]));
+        Assert.IsNull(Companion.WorkspaceActivity([null]));
+    }
+
+    [TestMethod]
+    public void IdentityKeepsTheKeyWhenThePhoneIsForgotten()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "programa-companion-" + Guid.NewGuid().ToString("N"), "identity.bin");
+        try
+        {
+            var created = Companion.IdentityStore.LoadOrCreate(path);
+            Assert.AreEqual(32, created.Secret.Length);
+            Companion.IdentityStore.Save(path, new Companion.Identity { Secret = created.Secret, Peer = new Companion.Peer { Id = "phone", Name = "Phone" } });
+            // Encrypted for this user: the key is not in the file as written.
+            CollectionAssert.AreNotEqual(created.Secret, File.ReadAllBytes(path).Take(32).ToArray());
+            Assert.AreEqual("phone", Companion.IdentityStore.LoadOrCreate(path).Peer?.Id);
+            Companion.IdentityStore.Forget(path);
+            var forgotten = Companion.IdentityStore.LoadOrCreate(path);
+            Assert.IsNull(forgotten.Peer);
+            CollectionAssert.AreEqual(created.Secret, forgotten.Secret);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    [TestMethod]
+    public void QrCodeHasSquareModules()
+    {
+        var (width, dark) = CompanionTransport.Qr(CompanionWire.PairingUrl("endpoint" + new string('a', 120), new string('b', 64), "PC"))
+            ?? throw new AssertFailedException("no QR code");
+        Assert.IsTrue(width >= 21);
+        Assert.AreEqual(width * width, dark.Length);
+        // The finder pattern's corner module is dark.
+        Assert.IsTrue(dark[0]);
+    }
+}

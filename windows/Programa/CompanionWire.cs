@@ -1,0 +1,242 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Programa;
+
+/// <summary>The iPhone companion's wire format, byte-compatible with macOS's
+/// MobileChat/CompanionWire.swift, which the iPhone app decodes with Swift's default
+/// JSONDecoder: an enum case is an object with one key, its labeled values in an object
+/// (<c>{"pair":{"code":…,"deviceName":…}}</c>), an unlabeled value under <c>_0</c>, a case with
+/// no values <c>{}</c>, absent optionals left out, ids as upper-case UUID strings, and dates as
+/// seconds since 2001-01-01 UTC.</summary>
+internal static class CompanionWire
+{
+    internal const int MaximumRequestBytes = 40 * 1024;
+    internal const int MaximumResponseBytes = 256 * 1024;
+
+    private static readonly DateTimeOffset ReferenceDate = new(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>What a phone asks (MobileChatRequest). Task requests (start, reply, history,
+    /// closeWorkspace) arrive as <see cref="Unsupported"/>: Windows has no task inbox yet.</summary>
+    internal abstract record Request
+    {
+        internal sealed record Pair(string Code, string DeviceName) : Request;
+        internal sealed record List : Request;
+        internal sealed record Global(GlobalChatRequest Value) : Request;
+        internal sealed record Unsupported : Request;
+    }
+
+    internal enum Failure { Unauthorized, InvalidRequest, NotFound, Busy, Unavailable, Storage }
+
+    internal sealed record OpenWorkspace(Guid Id, string Title, GlobalChatActivity? Activity);
+
+    internal sealed record OpenWorkspaces(IReadOnlyList<OpenWorkspace> Items, bool HasMore);
+
+    /// <summary>The request in <paramref name="bytes"/>, or null when it is not one.</summary>
+    internal static Request? Decode(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length == 0 || bytes.Length > MaximumRequestBytes) return null;
+        try
+        {
+            if (JsonNode.Parse(bytes) is not JsonObject root || Case(root) is not (var name, var body)) return null;
+            return name switch
+            {
+                "pair" => body is JsonObject pair && Text(pair, "code") is { } code && Text(pair, "deviceName") is { } device ? new Request.Pair(code, device) : null,
+                "list" => new Request.List(),
+                "global" => body is JsonObject wrapper && wrapper["_0"] is JsonObject inner && DecodeGlobal(inner) is { } global ? new Request.Global(global) : null,
+                "start" or "reply" or "history" or "closeWorkspace" => new Request.Unsupported(),
+                _ => null,
+            };
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or ArgumentException) { return null; }
+    }
+
+    private static GlobalChatRequest? DecodeGlobal(JsonObject root)
+    {
+        if (Case(root) is not (var name, var body) || body is not JsonObject value) return null;
+        return name switch
+        {
+            "snapshot" => new GlobalChatRequest.Snapshot(),
+            "history" => Id(value, "before") is { } before ? new GlobalChatRequest.History(before) : null,
+            "send" => Id(value, "id") is { } id && Text(value, "text") is { } text && Id(value, "providerRevision") is { } revision
+                && OptionalId(value, "workspaceID", out var workspace)
+                ? new GlobalChatRequest.Send(id, text, workspace, revision) : null,
+            "switchProvider" => Id(value, "id") is { } id && Provider(value["provider"]) is { } provider && Text(value, "handoff") is { } handoff
+                && Id(value, "providerRevision") is { } revision
+                ? new GlobalChatRequest.SwitchProvider(id, provider, handoff, revision) : null,
+            "markSeen" => value["through"] is JsonValue through && through.TryGetValue<long>(out var seen) ? new GlobalChatRequest.MarkSeen(seen) : null,
+            "terminal" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.Terminal(workspaceId, surfaceId) : null,
+            "deliver" => Id(value, "actionID") is { } action ? new GlobalChatRequest.Deliver(action) : null,
+            "dismiss" => Id(value, "actionID") is { } action ? new GlobalChatRequest.Dismiss(action) : null,
+            "answer" => Id(value, "promptID") is { } prompt && value["allow"] is JsonValue allow && allow.TryGetValue<bool>(out var allowed)
+                ? new GlobalChatRequest.Answer(prompt, allowed) : null,
+            _ => null,
+        };
+    }
+
+    private static (string Name, JsonNode? Body)? Case(JsonObject root) =>
+        root.Count == 1 ? (root.First().Key, root.First().Value) : null;
+
+    private static string? Text(JsonObject value, string key) =>
+        value[key] is JsonValue node && node.TryGetValue<string>(out var text) ? text : null;
+
+    private static Guid? Id(JsonObject value, string key) =>
+        Text(value, key) is { } text && Guid.TryParseExact(text, "D", out var id) ? id : null;
+
+    /// <summary>An optional id: absent (or null) is fine, anything else must be an id.</summary>
+    private static bool OptionalId(JsonObject value, string key, out Guid? id)
+    {
+        id = null;
+        if (value[key] is null) return true;
+        id = Id(value, key);
+        return id is not null;
+    }
+
+    private static GlobalChatProvider? Provider(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text switch
+        {
+            "codex" => GlobalChatProvider.Codex,
+            "claude" => GlobalChatProvider.Claude,
+            _ => null,
+        } : null;
+
+    internal static byte[] Paired() => Encode(Wrap("paired", new JsonObject()));
+
+    internal static byte[] Failed(Failure failure) => Encode(Wrap("failure", Unlabeled(Camel(failure.ToString()))));
+
+    /// <summary>The inbox snapshot (MobileChatSnapshot): no repositories or tasks, the shared
+    /// workspaces when the owner shares them, and the Global chat.</summary>
+    internal static byte[] Snapshot(OpenWorkspaces? workspaces)
+    {
+        var snapshot = new JsonObject { ["repositories"] = new JsonArray(), ["jobs"] = new JsonArray() };
+        if (workspaces is not null)
+        {
+            var items = new JsonArray();
+            foreach (var item in workspaces.Items)
+            {
+                var row = new JsonObject { ["id"] = Uuid(item.Id), ["title"] = item.Title };
+                if (item.Activity is { } activity) row["activity"] = Camel(activity.ToString());
+                items.Add(row);
+            }
+            snapshot["openWorkspaces"] = new JsonObject { ["items"] = items, ["hasMore"] = workspaces.HasMore };
+        }
+        snapshot["supportsGlobalChat"] = true;
+        return Encode(Wrap("snapshot", Unlabeled(snapshot)));
+    }
+
+    /// <summary>A Global chat answer, shrunk to a failure when it would not fit the response limit.</summary>
+    internal static byte[] Global(GlobalChatResponse response)
+    {
+        var encoded = Encode(Wrap("global", Unlabeled(GlobalResponse(response))));
+        return encoded.Length <= MaximumResponseBytes ? encoded : Failed(Failure.Unavailable);
+    }
+
+    internal static JsonObject GlobalResponse(GlobalChatResponse response) => response switch
+    {
+        GlobalChatResponse.Snapshot snapshot => Wrap("snapshot", Unlabeled(GlobalSnapshot(snapshot.Value))),
+        GlobalChatResponse.Messages messages => Wrap("messages", Unlabeled(new JsonArray(messages.Value.Select(Message).ToArray<JsonNode?>()))),
+        GlobalChatResponse.Terminal terminal => Wrap("terminal", Unlabeled(new JsonObject
+        {
+            ["workspaceID"] = Uuid(terminal.Value.WorkspaceId), ["surfaceID"] = Uuid(terminal.Value.SurfaceId),
+            ["title"] = terminal.Value.Title, ["text"] = terminal.Value.Text,
+        })),
+        GlobalChatResponse.Failure failure => Wrap("failure", Unlabeled(Camel(failure.Issue.ToString()))),
+        _ => Wrap("failure", Unlabeled("unavailable")),
+    };
+
+    private static JsonObject GlobalSnapshot(GlobalChatSnapshot value)
+    {
+        var snapshot = new JsonObject
+        {
+            ["messages"] = new JsonArray(value.Messages.Select(Message).ToArray<JsonNode?>()),
+            ["hasEarlier"] = value.HasEarlier,
+            ["workspaces"] = new JsonArray(value.Workspaces.Select(Workspace).ToArray<JsonNode?>()),
+            ["events"] = new JsonArray(value.Events.Select(Event).ToArray<JsonNode?>()),
+            ["seenThrough"] = value.SeenThrough,
+            ["provider"] = Camel(value.Provider.ToString()),
+            ["providerRevision"] = Uuid(value.ProviderRevision),
+            ["persona"] = Camel(value.Persona.ToString()),
+            ["identity"] = new JsonObject { ["name"] = value.Identity.Name, ["emoji"] = value.Identity.Emoji },
+            ["busy"] = value.Busy,
+        };
+        if (value.PendingAction is { } action)
+            snapshot["pendingAction"] = new JsonObject
+            {
+                ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
+                ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
+            };
+        if (value.Issue is { } issue) snapshot["issue"] = Camel(issue.ToString());
+        return snapshot;
+    }
+
+    private static JsonObject Message(GlobalChatMessage message)
+    {
+        var node = new JsonObject
+        {
+            ["id"] = Uuid(message.Id), ["role"] = Camel(message.Role.ToString()), ["text"] = message.Text, ["date"] = Date(message.Date),
+        };
+        if (message.Provider is { } provider) node["provider"] = Camel(provider.ToString());
+        if (message.WorkspaceId is { } workspace) node["workspaceID"] = Uuid(workspace);
+        if (message.SurfaceId is { } surface) node["surfaceID"] = Uuid(surface);
+        return node;
+    }
+
+    private static JsonObject Workspace(GlobalChatWorkspace workspace) => new()
+    {
+        ["id"] = Uuid(workspace.Id),
+        ["title"] = workspace.Title,
+        ["surfaces"] = new JsonArray(workspace.Surfaces.Select(surface =>
+        {
+            var node = new JsonObject { ["id"] = Uuid(surface.Id), ["title"] = surface.Title };
+            if (surface.Provider is { } provider) node["provider"] = Camel(provider.ToString());
+            if (surface.Activity is { } activity) node["activity"] = Camel(activity.ToString());
+            if (surface.Prompt is { } prompt)
+                node["prompt"] = new JsonObject { ["id"] = Uuid(prompt.Id), ["kind"] = Camel(prompt.Kind.ToString()), ["text"] = prompt.Text };
+            return (JsonNode?)node;
+        }).ToArray()),
+    };
+
+    private static JsonObject Event(GlobalChatEvent value)
+    {
+        var node = new JsonObject
+        {
+            ["id"] = value.Id, ["kind"] = Camel(value.Kind.ToString()), ["date"] = Date(value.Date),
+            ["workspaceID"] = Uuid(value.WorkspaceId), ["surfaceID"] = Uuid(value.SurfaceId),
+            ["workspaceTitle"] = value.WorkspaceTitle, ["surfaceTitle"] = value.SurfaceTitle,
+        };
+        if (value.Text is { } text) node["text"] = text;
+        return node;
+    }
+
+    /// <summary>Swift's default Date encoding: seconds since 2001-01-01 00:00 UTC.</summary>
+    internal static double Date(DateTimeOffset date) => (date - ReferenceDate).TotalSeconds;
+
+    internal static DateTimeOffset Date(double seconds) => ReferenceDate + TimeSpan.FromSeconds(seconds);
+
+    /// <summary>Swift's UUID encoding: upper-case, hyphenated.</summary>
+    internal static string Uuid(Guid id) => id.ToString("D").ToUpperInvariant();
+
+    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static JsonObject Wrap(string name, JsonNode body) => new() { [name] = body };
+
+    private static JsonObject Unlabeled(JsonNode value) => new() { ["_0"] = value };
+
+    private static byte[] Encode(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
+
+    /// <summary>The pairing link the QR code holds (MobileChatPairingCode.url).</summary>
+    internal static string PairingUrl(string ticket, string token, string hostName) =>
+        $"programa-pair://pair?v=1&t={Uri.EscapeDataString(ticket)}&k={Uri.EscapeDataString(token)}&n={Uri.EscapeDataString(hostName)}";
+
+    /// <summary>A phone's name as it may be kept: trimmed, at most 256 bytes, no control characters.</summary>
+    internal static string? ValidDeviceName(string value)
+    {
+        var name = value.Trim();
+        return name.Length == 0 || Encoding.UTF8.GetByteCount(name) > 256 || name.Any(char.IsControl) ? null : name;
+    }
+
+    /// <summary>Compares two pairing tokens in time that does not depend on where they differ.</summary>
+    internal static bool SameToken(string expected, string offered) =>
+        System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(offered));
+}

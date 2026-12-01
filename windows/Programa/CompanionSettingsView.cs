@@ -1,0 +1,185 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace Programa;
+
+/// <summary>Settings › iPhone Companion, as the macOS Settings › Integrations › iPhone Companion
+/// card: turn access on or off, pair a phone with a QR code, choose what the paired phone may see,
+/// and remove it. Its buttons act at once, not on Save, as on macOS.</summary>
+internal sealed class CompanionSettingsView : StackPanel
+{
+    private readonly StackPanel _body = new() { Spacing = 12 };
+    private DispatcherTimer? _countdown;
+
+    internal CompanionSettingsView()
+    {
+        Spacing = 12;
+        Children.Add(new TextBlock { Text = Localizer.Get("CompanionDetail"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+        Children.Add(_body);
+        Children.Add(new TextBlock { Text = Localizer.Get("CompanionTasksNote"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+        Children.Add(new TextBlock { Text = Localizer.Get("CompanionKeepOpen"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+        Loaded += (_, _) => { Companion.Changed += Render; Render(); };
+        Unloaded += (_, _) => { Companion.Changed -= Render; StopCountdown(); };
+    }
+
+    private void Render()
+    {
+        _body.Children.Clear();
+        StopCountdown();
+        switch (Companion.Current)
+        {
+            case Companion.State.Stopped:
+                _body.Children.Add(Act("CompanionEnable", () => _ = Companion.EnableAsync()));
+                if (Companion.IsOptedIn) _body.Children.Add(Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()));
+                break;
+            case Companion.State.Starting:
+                _body.Children.Add(Busy("CompanionStarting"));
+                break;
+            case Companion.State.Stopping:
+                _body.Children.Add(Busy("CompanionStopping"));
+                break;
+            case Companion.State.Unpaired:
+                _body.Children.Add(Act("CompanionPair", () => _ = Companion.PairAsync()));
+                _body.Children.Add(Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()));
+                break;
+            case Companion.State.Preparing:
+                _body.Children.Add(Busy("CompanionPreparing"));
+                break;
+            case Companion.State.Inviting when Companion.Code is { } code:
+                RenderInvitation(code);
+                break;
+            case Companion.State.Paired:
+                _body.Children.Add(new TextBlock { Text = string.Format(Localizer.Get("CompanionPairedDevice"), Companion.PairedName) });
+                _body.Children.Add(new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 8,
+                    Children =
+                    {
+                        Confirmed("CompanionRevoke", "CompanionRevokeConfirm", () => _ = Companion.RevokeAsync()),
+                        Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()),
+                    },
+                });
+                _body.Children.Add(Toggle("CompanionShareWorkspaces", "CompanionShareWorkspacesDetail", Companion.ShareOpenWorkspaces, on => Companion.ShareOpenWorkspaces = on));
+                _body.Children.Add(Toggle("CompanionShareGlobal", "CompanionShareGlobalDetail", Companion.ShareGlobalChat, on => Companion.ShareGlobalChat = on));
+                break;
+        }
+        if (Companion.Issue is { } issue)
+            _body.Children.Add(new InfoBar
+            {
+                Severity = InfoBarSeverity.Error, IsOpen = true, IsClosable = false,
+                Message = Localizer.Get(issue switch
+                {
+                    Companion.Problem.Start => "CompanionErrorStart",
+                    Companion.Problem.Invitation => "CompanionErrorInvitation",
+                    _ => "CompanionErrorRevoke",
+                }),
+            });
+    }
+
+    private void RenderInvitation(Companion.Invitation code)
+    {
+        _body.Children.Add(new TextBlock { Text = Localizer.Get("CompanionScan"), TextWrapping = TextWrapping.Wrap });
+        // Dark modules on white with a quiet zone, whatever the theme, so any camera reads it.
+        var qr = new Border
+        {
+            Background = new SolidColorBrush(Microsoft.UI.Colors.White), Padding = new Thickness(12), CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new Viewbox { Width = 184, Height = 184, Child = QrPath(code.Width, code.Dark) },
+        };
+        AutomationProperties.SetAccessibilityView(qr, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        _body.Children.Add(qr);
+        var remaining = new TextBlock();
+        void Tick()
+        {
+            var left = code.Expires - DateTimeOffset.Now;
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            remaining.Text = string.Format(Localizer.Get("CompanionExpires"), $"{(int)left.TotalMinutes}:{left.Seconds:00}");
+        }
+        Tick();
+        _countdown = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdown.Tick += (_, _) => Tick();
+        _countdown.Start();
+        _body.Children.Add(remaining);
+        _body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                Act("CompanionCopyCode", () =>
+                {
+                    if (code.Expires <= DateTimeOffset.Now) return;
+                    var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    package.SetText(code.Url);
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+                }),
+                Act("CompanionCancelPairing", Companion.CancelPairing),
+            },
+        });
+    }
+
+    /// <summary>The QR modules as one path: each row's runs of dark modules as rectangles.</summary>
+    internal static Microsoft.UI.Xaml.Shapes.Path QrPath(int width, bool[] dark)
+    {
+        var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+        for (var row = 0; row < width; row++)
+            for (var column = 0; column < width;)
+            {
+                if (!dark[row * width + column]) { column++; continue; }
+                var start = column;
+                while (column < width && dark[row * width + column]) column++;
+                geometry.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(start, row, column - start, 1) });
+            }
+        return new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = geometry, Fill = new SolidColorBrush(Microsoft.UI.Colors.Black), Width = width, Height = width, Stretch = Stretch.None,
+        };
+    }
+
+    private void StopCountdown()
+    {
+        _countdown?.Stop();
+        _countdown = null;
+    }
+
+    private static Button Act(string key, Action action)
+    {
+        var button = new Button { Content = Localizer.Get(key) };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    /// <summary>A destructive button that asks first, in a flyout (Settings is already the one dialog).</summary>
+    private static Button Confirmed(string key, string questionKey, Action action)
+    {
+        var confirm = new Button { Content = Localizer.Get(key) };
+        var flyout = new Flyout
+        {
+            Content = new StackPanel
+            {
+                Spacing = 12, MaxWidth = 320,
+                Children = { new TextBlock { Text = Localizer.Get(questionKey), TextWrapping = TextWrapping.Wrap }, confirm },
+            },
+        };
+        confirm.Click += (_, _) => { flyout.Hide(); action(); };
+        return new Button { Content = Localizer.Get(key), Flyout = flyout };
+    }
+
+    private static StackPanel Busy(string key) => new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = 8,
+        Children = { new ProgressRing { IsActive = true, Width = 16, Height = 16 }, new TextBlock { Text = Localizer.Get(key) } },
+    };
+
+    private static StackPanel Toggle(string key, string detailKey, bool on, Action<bool> changed)
+    {
+        var toggle = new ToggleSwitch { Header = Localizer.Get(key), IsOn = on };
+        toggle.Toggled += (_, _) => changed(toggle.IsOn);
+        return new StackPanel
+        {
+            Spacing = 2,
+            Children = { toggle, new TextBlock { Text = Localizer.Get(detailKey), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 } },
+        };
+    }
+}
