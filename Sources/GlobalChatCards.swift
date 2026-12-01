@@ -26,6 +26,14 @@ final class GlobalChatCards {
         case tooSoon
     }
 
+    /// A Ship card that GitHub failed on its checks, against the sidebar's probe. The press can
+    /// fail while the probe still shows the checks passing, so the commit is offered again only
+    /// after the probe has seen them not passing too, and then passing.
+    private enum ShipRecheck {
+        case awaitingProbe
+        case probeSawChecksFail
+    }
+
     private struct Entry {
         var card: GlobalChatCard
         /// The agent session a Ship card or an ask is bound to. Nothing is typed to any other.
@@ -33,6 +41,8 @@ final class GlobalChatCards {
         /// The `owner/name` a Ship card was offered for. Its pull request is checked, merged and
         /// looked up only there.
         var repoSlug: String?
+        /// Set when the card failed with `.checksNotPassing`.
+        var recheck: ShipRecheck?
     }
 
     static let shipChoice = "ship"
@@ -130,8 +140,18 @@ final class GlobalChatCards {
                 settle(card.id, as: .superseded)
             }
         }
+        noteProbedChecksFailing()
         for workspace in current { offerShip(in: workspace) }
         trim()
+    }
+
+    private func noteProbedChecksFailing() {
+        for index in entries.indices where entries[index].recheck == .awaitingProbe {
+            guard case let .ship(ship) = entries[index].card.content, let repoSlug = entries[index].repoSlug,
+                  let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number),
+                  pullRequest.status == .open, pullRequest.headSHA == ship.headSHA, pullRequest.checks != .pass else { continue }
+            entries[index].recheck = .probeSawChecksFail
+        }
     }
 
     /// Settles a Ship card on its pull request's observed state. Ship pressed waits for the merge;
@@ -167,11 +187,11 @@ final class GlobalChatCards {
     /// Offered only for a terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
         for (surfaceID, binding) in workspaces.shipCandidates(workspaceID: workspace.id) {
-            // A card that ended because the terminal moved on, or because GitHub could not be asked,
-            // does not keep the commit from being offered again.
+            // A card that ended because the terminal moved on, because GitHub could not be asked, or
+            // on checks the probe has since seen fail, does not keep the commit from being offered again.
             let offered = entries.contains { entry in
-                guard case let .ship(ship) = entry.card.content,
-                      entry.card.state != .superseded, entry.card.state != .failed(.unverified) else { return false }
+                guard case let .ship(ship) = entry.card.content, entry.card.state != .superseded,
+                      entry.card.state != .failed(.unverified), entry.recheck != .probeSawChecksFail else { return false }
                 return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
                     && ship.number == binding.number && ship.headSHA == binding.headSHA
             }
@@ -212,7 +232,10 @@ final class GlobalChatCards {
         switch verdict {
         case .ready: break
         case .changed: settle(id, as: .failed(.pullRequestChanged)); return .settled
-        case .checksNotPassing: settle(id, as: .failed(.checksNotPassing)); return .settled
+        case .checksNotPassing:
+            settle(id, as: .failed(.checksNotPassing))
+            if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .awaitingProbe }
+            return .settled
         case .unverified: settle(id, as: .failed(.unverified)); return .settled
         }
         let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
