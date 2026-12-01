@@ -143,6 +143,9 @@ final class UsageLimitNoticeTests: XCTestCase {
         XCTAssertTrue(UsageLimitNotice.blocksTyping("■ You’ve hit your usage limit.\n› 1. Switch model\n  2. Keep waiting"))
         XCTAssertTrue(UsageLimitNotice.blocksTyping("\(notice)\nUsage limit has reset · Press enter to continue"))
         XCTAssertTrue(UsageLimitNotice.blocksTyping("\(notice)\n1. Wait\n2. Upgrade"))
+        XCTAssertTrue(UsageLimitNotice.blocksTyping(
+            "\(notice)\nUsage limit reached · limit resets 3pm\nContinuing automatically at 3pm · Esc to cancel"
+        ))
     }
 
     func testDoesNotBlockTypingAtAPlainPrompt() {

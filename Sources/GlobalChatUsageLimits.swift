@@ -29,7 +29,8 @@ final class GlobalChatUsageLimits {
     private static let maximumSeen = 64
     private let workspaces = GlobalWorkspaceAccess.shared
     private var cards: [Card] = []
-    private var pendingScans: Set<Target> = []
+    /// Terminals waiting to be read, and whether a hook reported a usage-limit stop for each.
+    private var pendingScans: [Target: Bool] = [:]
     /// Notices already offered, by terminal and line, with when they stop counting: a stale
     /// notice still on screen after the resume must not come back as a new card.
     private var seen: [String: Date] = [:]
@@ -38,11 +39,9 @@ final class GlobalChatUsageLimits {
 
     var actions: [GlobalChatAction] { cards.map(\.action) }
 
-    /// Called for every hook report on a terminal. Claude Code reports a limit only through its
-    /// StopFailure hook with `error: rate_limit` (`turn.aborted` with a usage-limit stop reason),
-    /// so nothing else from it is checked. Codex has no such hook, so its turn ends are.
+    /// Called for every hook report on a terminal. A turn end schedules a read of its screen.
     func noteHook(
-        workspaceID: UUID, surfaceID: UUID, provider: String?, eventType: String?, stopReason: AgentStopReason?,
+        workspaceID: UUID, surfaceID: UUID, eventType: String?, stopReason: AgentStopReason?,
         state: AgentActivityState?, previous: AgentActivityState?
     ) {
         if state == .working {
@@ -50,17 +49,17 @@ final class GlobalChatUsageLimits {
                 cards[index].workedSince = true
             }
         }
-        let ended = if provider == "claude-code" {
-            eventType == "turn.aborted" && stopReason == .usageLimit
-        } else {
-            switch eventType {
-            case "turn.aborted", "turn.completed": true
-            case nil: state == .idle && previous == .working
-            default: false
-            }
+        let ended = switch eventType {
+        case "turn.aborted", "turn.completed": true
+        case nil: state == .idle && previous == .working
+        default: false
         }
+        guard ended else { return }
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
-        guard ended, pendingScans.insert(target).inserted else { return }
+        let usageLimit = eventType == "turn.aborted" && stopReason == .usageLimit
+        let pending = pendingScans[target]
+        pendingScans[target] = (pending ?? false) || usageLimit
+        guard pending == nil else { return }
         // The hook can run before the agent has drawn its notice.
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(1_500))
@@ -91,11 +90,14 @@ final class GlobalChatUsageLimits {
     }
 
     private func scan(_ target: Target) {
-        pendingScans.remove(target)
+        let reportedUsageLimit = pendingScans.removeValue(forKey: target) ?? false
         let now = Date()
         guard let place = workspaces.agentTerminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID), !place.working,
               let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
               let provider = agent.provider,
+              // Claude Code reports a limit through its StopFailure hook (`error: rate_limit`), so its
+              // screen counts only then; Codex has no such hook, so any of its turn ends does.
+              provider != .claude || reportedUsageLimit,
               let terminal = workspaces.terminal(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
               let notice = UsageLimitNotice.find(in: terminal.text, now: now, timeZone: .current) else { return }
         seen = seen.filter { $0.value > now }
@@ -108,6 +110,7 @@ final class GlobalChatUsageLimits {
             guard cards[existing].action.usageLimit?.resumeAt == nil else { return }
             cards.remove(at: existing)
         }
+        if cards.count >= Self.maximumCards { evictOne() }
         seen[key] = max(notice.resetsAt ?? now, now).addingTimeInterval(6 * 3_600)
         if seen.count > Self.maximumSeen, let oldest = seen.min(by: { $0.value < $1.value })?.key {
             seen.removeValue(forKey: oldest)
@@ -119,7 +122,6 @@ final class GlobalChatUsageLimits {
                 resetsAt: notice.resetsAt, provider: provider, notice: String(decoding: notice.line.utf8.prefix(300), as: UTF8.self)
             )
         ), agent: agent, notice: notice.line))
-        if cards.count > Self.maximumCards { evictOne() }
     }
 
     /// Drops the oldest offer; a scheduled resume goes only when every card is scheduled, and the

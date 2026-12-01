@@ -268,7 +268,7 @@ final class GlobalWorkspaceAccess {
             prompts.removeValue(forKey: target)
         }
         GlobalChatUsageLimits.shared.noteHook(
-            workspaceID: workspace.id, surfaceID: surfaceID, provider: session?.provider ?? hookSession(for: target, presence: presence)?.provider,
+            workspaceID: workspace.id, surfaceID: surfaceID,
             eventType: eventType, stopReason: stopReason, state: presence?.route?.state ?? presence?.state, previous: previous
         )
         switch eventType {

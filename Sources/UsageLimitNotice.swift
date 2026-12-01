@@ -71,7 +71,8 @@ struct UsageLimitNotice: Equatable {
     private static let menuMarkers = [
         "What do you want to do?", "Stop and wait for limit to reset", "Wait for limit to reset",
         "continue automatically", "Upgrade your plan", "Ask your admin for more usage", "Add funds to continue",
-        "Continuing shortly", "Press enter to continue", "continuing now", "is continuing your task",
+        "Continuing shortly", "Continuing automatically", "· limit resets", "Press enter to continue", "continuing now",
+        "is continuing your task",
     ]
 
     private static func unboundedParse(_ text: String, now: Date, timeZone: TimeZone) -> Date? {
