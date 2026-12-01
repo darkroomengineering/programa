@@ -902,10 +902,20 @@ nonisolated enum GlobalChatTaskRepositories {
     // SHORTCUT: clones always go to ~/Developer, which is also the only folder searched for an existing checkout.
     // ceiling: an owner who keeps repositories elsewhere gets a second clone there. upgrade: add a clone folder
     // setting under Task Access when an owner asks for one.
-    /// `~/Developer` with symlinks resolved, or nil when it resolves outside the home folder.
+    /// `~/Developer` with symlinks resolved, or nil when it resolves somewhere `isCandidate` rejects.
     private static func cloneFolder() -> URL? {
         let folder = home.appendingPathComponent("Developer", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        return folder.path.hasPrefix(home.path + "/") ? folder : nil
+        return isCandidate(folder) ? folder : nil
+    }
+
+    /// Under the home folder, outside any hidden folder (such as `~/.claude`, `~/.config` or an agent's
+    /// `.claude/worktrees`) and outside Programa's worktrees folder. `url` has its symlinks resolved.
+    private static func isCandidate(_ url: URL) -> Bool {
+        let worktrees = URL(fileURLWithPath: (StorageSettings.read().directory as NSString).expandingTildeInPath, isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL.path
+        return url.path.hasPrefix(home.path + "/")
+            && !url.path.dropFirst(home.path.count + 1).split(separator: "/").contains(where: { $0.hasPrefix(".") })
+            && url.path != worktrees && !url.path.hasPrefix(worktrees + "/")
     }
 
     /// The checkout at `path` when it is a directory under the home folder and the top of its own Git work tree.
@@ -915,12 +925,8 @@ nonisolated enum GlobalChatTaskRepositories {
     static func checkout(atPath path: String) -> URL? {
         guard path.hasPrefix("/") else { return nil }
         let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        let worktrees = URL(fileURLWithPath: (StorageSettings.read().directory as NSString).expandingTildeInPath, isDirectory: true)
-            .resolvingSymlinksInPath().standardizedFileURL.path
         var isDirectory: ObjCBool = false
-        guard url.path.hasPrefix(home.path + "/"),
-              !url.path.dropFirst(home.path.count + 1).split(separator: "/").contains(where: { $0.hasPrefix(".") }),
-              url.path != worktrees, !url.path.hasPrefix(worktrees + "/"),
+        guard isCandidate(url),
               FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
               let top = GitWorktreeManager.resolveRepoRoot(from: url.path),
               URL(fileURLWithPath: top, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path == url.path,
@@ -992,14 +998,20 @@ nonisolated enum GlobalChatTaskRepositories {
             }
         }
         guard cloneFolder()?.path == parent.path else { return .failure(.destinationTaken) }
+        var created = stat()
         guard mkdir(destination.path, 0o700) == 0 else {
             return .failure(errno == EEXIST ? .destinationTaken : .failed(detail: String(cString: strerror(errno))))
         }
+        guard lstat(destination.path, &created) == 0 else { return .failure(.failed(detail: String(cString: strerror(errno)))) }
         let result = run("gh", ["repo", "clone", slug, destination.path], in: parent, timeout: cloneTimeout)
         guard !result.timedOut, result.exitStatus == 0, let checkout = checkout(atPath: destination.path),
               checkout.path == destination.path else {
-            // Removes the folder only when it is still empty: git removes a failed clone's files.
-            rmdir(destination.path)
+            // Removes the whole clone, but only while the destination is still the directory this run created.
+            var current = stat()
+            if lstat(destination.path, &current) == 0, current.st_mode & S_IFMT == S_IFDIR,
+               current.st_dev == created.st_dev, current.st_ino == created.st_ino {
+                try? FileManager.default.removeItem(at: destination)
+            }
             let output = (result.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let detail = output.isEmpty ? (result.executionError ?? "") : output
             return .failure(.failed(detail: String(decoding: detail.utf8.suffix(600), as: UTF8.self)))
