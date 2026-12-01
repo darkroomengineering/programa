@@ -46,6 +46,8 @@
     "global.away.more" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : " %lld more workspaces had smaller updates."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : " ほかに%lld個のワークスペースに小さな更新がありました。"}}}},
     "global.catchUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "While You Were Away" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "離席中の更新" } } } },
     "global.caughtUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark as Seen" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "確認済みにする" } } } },
+    "global.copy" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "コピー" } } } },
+    "global.showTerminal" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Terminal in %@" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "%@ のターミナルを表示" } } } },
     "global.closePreview" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Preview" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "プレビューを閉じる" } } } },
     "global.completed" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Finished" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } } } },
     "global.disabled" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enable Global Chat access in Programa on your Mac." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "MacのProgramaでグローバルチャットへのアクセスを有効にしてください。" } } } },

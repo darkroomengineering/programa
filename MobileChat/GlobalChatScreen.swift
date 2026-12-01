@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct GlobalChatScreen: View {
     let isVisible: Bool
@@ -25,6 +28,7 @@ struct GlobalChatScreen: View {
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("globalChat.lastVisibleAt") private var lastVisibleAt: Double = 0
     @State private var state: LoadState = .loading
     @State private var draft = ""
@@ -36,6 +40,9 @@ struct GlobalChatScreen: View {
     @State private var activityContext: ActivityContext = .current
     @State private var history: HistoryPages = .available([])
     @State private var sendReceipt: SendReceipt?
+    /// The message being sent, shown as a bubble right away and replaced in place by the
+    /// stored message, which the Mac saves under the same id.
+    @State private var outgoing: SendReceipt?
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -121,12 +128,22 @@ struct GlobalChatScreen: View {
                     }
                 }
             case let .ready(snapshot):
+                #if os(macOS)
                 header(snapshot)
                 Divider()
+                #endif
                 transcript(snapshot)
-                composer(snapshot)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { composer(snapshot) }
             }
         }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case let .ready(snapshot) = state {
+                ToolbarItem(placement: .principal) { titleMenu(snapshot) }
+            }
+        }
+        #endif
         .task(id: isVisible && isFocused && scenePhase == .active) {
             guard isVisible, isFocused, scenePhase == .active else { return }
             let now = Date.now.timeIntervalSince1970
@@ -163,8 +180,12 @@ struct GlobalChatScreen: View {
             case let .provider(provider, revision): handoffView(provider, revision: revision)
             }
         }
-        .onChange(of: draft) { _, _ in sendReceipt = nil }
-        .onChange(of: workspaceID) { _, _ in sendReceipt = nil }
+        // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
+        // retry reuses the id and the Mac does not store the message twice.
+        .onChange(of: draft) { _, draft in
+            if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
+        }
+        .onChange(of: workspaceID) { _, _ in if outgoing == nil { sendReceipt = nil } }
     }
 
     private func identity(_ snapshot: GlobalChatSnapshot) -> GlobalChatIdentity {
@@ -220,9 +241,71 @@ struct GlobalChatScreen: View {
         .padding(.vertical, 10)
     }
 
+    #if os(iOS)
+    /// Ultra's face and name in the navigation bar, like a contact in Messages. Tapping it
+    /// switches the provider.
+    private func titleMenu(_ snapshot: GlobalChatSnapshot) -> some View {
+        let identity = identity(snapshot)
+        return Menu {
+            Picker(
+                String(localized: "global.provider", defaultValue: "Chat Provider"),
+                selection: Binding(
+                    get: { snapshot.provider },
+                    set: { if $0 != snapshot.provider { beginHandoff(to: $0, snapshot: snapshot) } }
+                )
+            ) {
+                ForEach(GlobalChatProvider.allCases, id: \.self) { Text(verbatim: $0.title).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                GlobalChatAvatar(emoji: identity.emoji, size: 28, isActive: snapshot.busy)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: identity.name).font(.subheadline.weight(.semibold))
+                    Text(snapshot.busy
+                        ? String(localized: "global.status.thinking", defaultValue: "Thinking…")
+                        : snapshot.provider.title)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                        .animation(.smooth, value: snapshot.busy)
+                }
+            }
+            .foregroundStyle(.primary)
+        }
+        .disabled(snapshot.busy || requestState.isMutating)
+        .accessibilityLabel(String(localized: "global.provider", defaultValue: "Chat Provider"))
+        .accessibilityValue(snapshot.provider.title)
+    }
+    #endif
+
+    /// Ultra's messages sit on the left with no avatar on iPhone, like a one-to-one thread in
+    /// Messages; the Mac keeps the avatar beside each run.
+    #if os(iOS)
+    private static let showsAvatars = false
+    #else
+    private static let showsAvatars = true
+    #endif
+
+    private var bubbleSpring: Animation { .spring(duration: 0.4, bounce: 0.22) }
+
+    /// New bubbles grow out of the corner nearest their sender, as in Messages. With Reduce
+    /// Motion they fade in.
+    private func arrival(outgoing: Bool) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: 16)),
+            removal: .opacity
+        )
+    }
+
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
         let earlierIDs = Set(history.messages.map(\.id))
-        let messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
+        var messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
+        if let outgoing, !messages.contains(where: { $0.id == outgoing.id }) {
+            messages.append(GlobalChatMessage(id: outgoing.id, role: .user, text: outgoing.text, date: .now, workspaceID: outgoing.workspaceID))
+        }
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
@@ -246,6 +329,7 @@ struct GlobalChatScreen: View {
                         messageRow(message, snapshot: snapshot, endsRun: endsRun)
                             .padding(.top, startsRun ? 8 : 0)
                             .id(message.id)
+                            .transition(arrival(outgoing: message.role == .user))
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
@@ -254,6 +338,7 @@ struct GlobalChatScreen: View {
                         if snapshot.busy { typingIndicator(snapshot) }
                     }
                     .padding(.top, 8)
+                    .transition(arrival(outgoing: false))
                     if let issue = issue ?? snapshot.issue {
                         fromUltra(snapshot, attention: true) {
                             Text(issue.globalLabel)
@@ -274,11 +359,21 @@ struct GlobalChatScreen: View {
             // Messages-style: the newest message sits just above the composer and older ones
             // move up; a short conversation hugs the bottom instead of the top.
             .defaultScrollAnchor(.bottom)
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
             .onAppear { scroll.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: snapshot.messages.last?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: snapshot.pendingAction?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: messages.last?.id) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: snapshot.busy) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: snapshot.pendingAction?.id) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { scroll.scrollTo("bottom", anchor: .bottom) }
+                if cutoff != nil { withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
@@ -357,14 +452,18 @@ struct GlobalChatScreen: View {
         @ViewBuilder replies: () -> Replies
     ) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            if endsRun {
-                GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28)
-            } else {
-                Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+            if Self.showsAvatars {
+                if endsRun {
+                    GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28)
+                } else {
+                    Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 8, content: content)
+                    #if os(macOS)
                     .textSelection(.enabled)
+                    #endif
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -388,6 +487,7 @@ struct GlobalChatScreen: View {
     private func codeBlock(_ text: String) -> some View {
         Text(verbatim: text)
             .font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -395,7 +495,7 @@ struct GlobalChatScreen: View {
 
     private func typingIndicator(_ snapshot: GlobalChatSnapshot) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28, isActive: true)
+            if Self.showsAvatars { GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28, isActive: true) }
             TypingDots()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -442,12 +542,19 @@ struct GlobalChatScreen: View {
                 Spacer(minLength: 56)
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(verbatim: message.text)
+                        #if os(macOS)
                         .textSelection(.enabled)
+                        #endif
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                         .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
+                        #if os(iOS)
+                        .contextMenu { messageMenu(message, snapshot: snapshot) }
+                        #endif
+                    #if os(macOS)
                     if endsRun { messageWorkspace(message, snapshot: snapshot) }
+                    #endif
                 }
             }
         case .activity:
@@ -462,6 +569,14 @@ struct GlobalChatScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
         case .assistant:
+            #if os(iOS)
+            fromUltra(snapshot, endsRun: endsRun) {
+                Text(verbatim: message.text)
+            } replies: {
+                EmptyView()
+            }
+            .contextMenu { messageMenu(message, snapshot: snapshot) }
+            #else
             fromUltra(snapshot, endsRun: endsRun) {
                 Text(verbatim: message.text)
             } replies: {
@@ -469,8 +584,29 @@ struct GlobalChatScreen: View {
                     terminalReply(workspaceID: id, surfaceID: message.surfaceID)
                 }
             }
+            #endif
         }
     }
+
+    #if os(iOS)
+    /// Long-press actions on a bubble: copy it, or open the terminal it is about.
+    @ViewBuilder
+    private func messageMenu(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
+        Button {
+            UIPasteboard.general.string = message.text
+        } label: {
+            Label(String(localized: "global.copy", defaultValue: "Copy"), systemImage: "doc.on.doc")
+        }
+        if let id = message.workspaceID, let surfaceID = message.surfaceID,
+           let workspace = snapshot.workspaces.first(where: { $0.id == id }) {
+            Button {
+                sheet = .terminal(.init(workspaceID: id, id: surfaceID))
+            } label: {
+                Label(String(localized: "global.showTerminal", defaultValue: "Show Terminal in \(workspace.title)"), systemImage: "terminal")
+            }
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func messageWorkspace(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
@@ -687,52 +823,67 @@ struct GlobalChatScreen: View {
     }
 
     private func composer(_ snapshot: GlobalChatSnapshot) -> some View {
+        let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let canSend = !snapshot.busy && !requestState.isMutating
-            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && draft.utf8.count <= MobileChatWire.maximumPromptBytes
+            && hasText && draft.utf8.count <= MobileChatWire.maximumPromptBytes
         let name = identity(snapshot).name
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
-                    .lineLimit(1...6)
-                    .accessibilityIdentifier("GlobalChatComposer")
-                    .padding(.leading, 16)
-                    .padding(.vertical, 10)
-                    // One line is as tall as the send button, so the placeholder and the button
-                    // share a centre line; longer drafts grow upward with the button at the bottom.
-                    .frame(minHeight: 44)
-                    #if os(macOS)
-                    .onSubmit { send(using: snapshot.providerRevision) }
-                    #endif
-                Button {
-                    send(using: snapshot.providerRevision)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.25), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "global.send", defaultValue: "Send Message"))
-                .disabled(!canSend)
-                .animation(.smooth(duration: 0.15), value: canSend)
+        return HStack(alignment: .bottom, spacing: 6) {
+            TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
+                .lineLimit(1...6)
+                .accessibilityIdentifier("GlobalChatComposer")
+                .padding(.leading, 16)
+                .padding(.vertical, 10)
+                // One line is as tall as the send button, so the placeholder and the button
+                // share a centre line; longer drafts grow upward with the button at the bottom.
+                .frame(minHeight: 44)
+                #if os(macOS)
+                .onSubmit { send(using: snapshot.providerRevision) }
+                #endif
+            #if os(iOS)
+            // As in Messages, the send arrow appears once there is something to send.
+            if hasText {
+                sendButton(canSend: canSend, revision: snapshot.providerRevision)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
             }
-            .padding(.trailing, 4)
-            .padding(.vertical, 2)
-            .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
+            #else
+            sendButton(canSend: canSend, revision: snapshot.providerRevision)
+            #endif
         }
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
+        .animation(.spring(duration: 0.3, bounce: 0.3), value: hasText)
+        #if os(iOS)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24, style: .continuous))
+        #else
+        .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
+        #endif
         .frame(maxWidth: 720)
         .padding(.horizontal)
         .padding(.top, 4)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
+    }
+
+    private func sendButton(canSend: Bool, revision: UUID) -> some View {
+        Button {
+            send(using: revision)
+        } label: {
+            Image(systemName: "arrow.up")
+                .font(.body.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(canSend ? Color.accentColor : Color.secondary.opacity(0.25), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "global.send", defaultValue: "Send Message"))
+        .disabled(!canSend)
+        .animation(.smooth(duration: 0.15), value: canSend)
     }
 
     private func send(using providerRevision: UUID) {
@@ -752,14 +903,20 @@ struct GlobalChatScreen: View {
             receipt = SendReceipt(id: UUID(), text: text, workspaceID: workspaceID, providerRevision: providerRevision)
             sendReceipt = receipt
         }
+        // Like Messages: the bubble leaves the composer at once instead of after the Mac answers.
+        withAnimation(bubbleSpring) { outgoing = receipt }
+        if fromDraft { draft = "" }
         Task {
             let command = GlobalChatRequest.send(id: receipt.id, text: receipt.text, workspaceID: receipt.workspaceID, providerRevision: receipt.providerRevision)
-            guard await mutate(command), sendReceipt?.id == receipt.id else { return }
-            sendReceipt = nil
-            if fromDraft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                draft = ""
-                workspaceID = nil
+            let sent = await mutate(command)
+            if outgoing?.id == receipt.id { outgoing = nil }
+            guard sent, sendReceipt?.id == receipt.id else {
+                // Put an unsent message back, unless the user has started a new one.
+                if fromDraft, draft.isEmpty { draft = receipt.text }
+                return
             }
+            sendReceipt = nil
+            if fromDraft, draft.isEmpty { workspaceID = nil }
         }
     }
 
@@ -909,7 +1066,14 @@ struct GlobalChatScreen: View {
                let boundary = previous.messages.firstIndex(where: { $0.id == first.id }) {
                 history = history.keeping(Array(previous.messages.prefix(upTo: boundary)))
             }
-            state = .ready(snapshot)
+            if case let .ready(previous) = state,
+               previous.messages.last?.id != snapshot.messages.last?.id
+                || previous.busy != snapshot.busy
+                || previous.pendingAction?.id != snapshot.pendingAction?.id {
+                withAnimation(bubbleSpring) { state = .ready(snapshot) }
+            } else {
+                state = .ready(snapshot)
+            }
         case .failure(.disabled): clearSharedContent()
         case let .failure(issue):
             if case .ready = state { self.issue = issue }
@@ -928,6 +1092,7 @@ struct GlobalChatScreen: View {
         handoff = ""
         history = .available([])
         sendReceipt = nil
+        outgoing = nil
         state = .failed(.disabled)
     }
 
@@ -1015,7 +1180,7 @@ private extension GlobalChatIssue {
 }
 
 /// Three dots that rise in turn, like a Messages typing bubble; still under Reduce Motion.
-private struct TypingDots: View {
+struct TypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
