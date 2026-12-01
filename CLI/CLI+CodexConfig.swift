@@ -565,8 +565,8 @@ extension ProgramaCLI {
         var blockKeys = Set<String>()
         if let block {
             // Codex and other tools append their own tables at the end of the file, which can
-            // land inside this block. Only Programa's trust tables belong here; the rest moves
-            // out unchanged, after the block.
+            // land inside this block. Trust tables belong to the block (stale ones are dropped on
+            // rewrite); any other table moves out unchanged, after the block.
             var interior = ""
             var foreign = ""
             var ownsTable = true
@@ -574,9 +574,7 @@ extension ProgramaCLI {
                 let raw = String(working.unicodeScalars[line.range])
                 let trimmed = line.text.trimmingCharacters(in: .whitespaces)
                 if !line.startsInString, trimmed.hasPrefix("[") {
-                    let key = trimmed.hasPrefix("[hooks.state.\"") && trimmed.hasSuffix("\"]")
-                        ? String(trimmed.dropFirst("[hooks.state.\"".count).dropLast(2)) : nil
-                    ownsTable = key?.hasPrefix(edit.hooksKeyPrefix) == true
+                    ownsTable = trimmed.hasPrefix("[hooks.state.\"") && trimmed.hasSuffix("\"]")
                 }
                 if ownsTable { interior += raw } else { foreign += raw }
             }
