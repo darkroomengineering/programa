@@ -77,6 +77,12 @@
     "global.working" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Working" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "処理中" } } } },
     "global.workspaceUnavailable" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace Unavailable" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを利用できません" } } } },
     "global.workspaces" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspaces" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペース" } } } },
+    "global.limit.hit" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ hit its usage limit. It resets at %3$@."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が使用量の上限に達しました。%3$@ にリセットされます。"}}}},
+    "global.limit.hit.unknown" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ hit its usage limit. I couldn’t tell when it resets."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が使用量の上限に達しました。リセット時刻はわかりませんでした。"}}}},
+    "global.limit.scheduled" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I’ll tell %1$@ in %2$@ to continue at %3$@."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%3$@ に %2$@ の %1$@ へ続行を伝えます。"}}}},
+    "global.limit.resume" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Resume at %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ に再開"}}}},
+    "global.limit.dismiss" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Dismiss"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "閉じる"}}}},
+    "global.limit.cancel" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Don’t Resume"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "再開しない"}}}},
     "workspaces.title" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Workspaces" } },

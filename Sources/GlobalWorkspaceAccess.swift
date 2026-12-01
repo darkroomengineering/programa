@@ -106,6 +106,13 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// A terminal Ultra may act on, named, and whether its agent is working; nil once it is gone.
+    func agentTerminal(workspaceID: UUID, surfaceID: UUID) -> (workspaceTitle: String, surfaceTitle: String, working: Bool)? {
+        guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return nil }
+        let presence = workspace.panelAgentPresence[panel.id]
+        return (bounded(workspace.title, bytes: 256), title(panel, in: workspace), (presence?.route?.state ?? presence?.state) == .working)
+    }
+
     func prepare(workspaceID: UUID, surfaceID: UUID, text: String) -> GlobalChatAction? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -239,6 +246,10 @@ final class GlobalWorkspaceAccess {
         if activePrompt(for: target, panel: panel, presence: presence) == nil {
             prompts.removeValue(forKey: target)
         }
+        GlobalChatUsageLimits.shared.noteHook(
+            workspaceID: workspace.id, surfaceID: surfaceID, provider: session?.provider ?? hookSession(for: target, presence: presence)?.provider,
+            eventType: eventType, state: presence?.route?.state ?? presence?.state, previous: previous
+        )
         switch eventType {
         case "turn.completed": append(.completed, workspace: workspace, panel: panel)
         case "turn.aborted": append(.failed, workspace: workspace, panel: panel)

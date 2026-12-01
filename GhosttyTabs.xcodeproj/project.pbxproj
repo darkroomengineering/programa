@@ -17,6 +17,7 @@
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
 			AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000112 /* GlobalChatProvider.swift */; };
 			AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */; };
+			AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */; };
 			AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000195 /* UsageLimitNotice.swift */; };
 			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
 			AB1C00000000000000000005 /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = AB1C00000000000000000022 /* IrohLib */; };
@@ -530,6 +531,7 @@
 		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000112 /* GlobalChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatProvider.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalWorkspaceAccess.swift; sourceTree = "<group>"; };
+			AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatUsageLimits.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000195 /* UsageLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNotice.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
 		NRPA00004 /* DebugWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugWindows.swift; sourceTree = "<group>"; };
@@ -1092,6 +1094,7 @@
 					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
+					AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */,
 					AB1C00000000000000000195 /* UsageLimitNotice.swift */,
 					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -1739,6 +1742,7 @@
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
+					AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */,
 					AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */,
 					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,

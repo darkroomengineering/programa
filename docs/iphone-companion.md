@@ -36,6 +36,11 @@ The workspace list shows which agents need input. Open a terminal preview for th
 Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
 terminal cannot report an exact question or approval action, answer it in Programa on the Mac.
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
+When a Claude Code or Codex agent stops at its usage limit, Global names the terminal and the
+reset time it read from the agent's notice. Choose **Resume at** and, a minute after the reset,
+Programa types `continue` into that terminal and says so in the chat. It skips the resume and
+says why if the terminal closed or the agent is already working. A pending resume lives only
+until Programa quits; choose **Don’t Resume** to cancel it.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
 ## Start an isolated task from Inbox

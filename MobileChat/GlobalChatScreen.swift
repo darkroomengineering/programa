@@ -333,6 +333,7 @@ struct GlobalChatScreen: View {
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
+                        ForEach(snapshot.usageLimits ?? []) { usageLimit($0, snapshot: snapshot) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -370,6 +371,9 @@ struct GlobalChatScreen: View {
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: snapshot.usageLimits?.count) { _, _ in
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
@@ -428,7 +432,7 @@ struct GlobalChatScreen: View {
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.pendingAction != nil || snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
             || snapshot.events.contains { $0.id > snapshot.seenThrough }
     }
@@ -520,6 +524,39 @@ struct GlobalChatScreen: View {
             }
             terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
         }
+    }
+
+    /// An agent stopped at its usage limit: offer to resume it a minute after the reset, or,
+    /// once scheduled, to cancel. Without a known reset time only Dismiss is offered.
+    private func usageLimit(_ action: GlobalChatAction, snapshot: GlobalChatSnapshot) -> some View {
+        let resetsAt = action.usageLimit?.resetsAt
+        let resumeAt = action.usageLimit?.resumeAt
+        return fromUltra(snapshot, attention: resumeAt == nil) {
+            if let resumeAt {
+                Text(String(localized: "global.limit.scheduled", defaultValue: "I’ll tell \(action.surfaceTitle) in \(action.workspaceTitle) to continue at \(Self.limitTime(resumeAt))."))
+            } else if let resetsAt {
+                Text(String(localized: "global.limit.hit", defaultValue: "\(action.surfaceTitle) in \(action.workspaceTitle) hit its usage limit. It resets at \(Self.limitTime(resetsAt))."))
+            } else {
+                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(action.surfaceTitle) in \(action.workspaceTitle) hit its usage limit. I couldn’t tell when it resets."))
+            }
+        } replies: {
+            if resumeAt == nil, let resetsAt {
+                Button(String(localized: "global.limit.resume", defaultValue: "Resume at \(Self.limitTime(max(resetsAt.addingTimeInterval(60), .now)))")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(resumeAt == nil
+                ? String(localized: "global.limit.dismiss", defaultValue: "Dismiss")
+                : String(localized: "global.limit.cancel", defaultValue: "Don’t Resume")) {
+                Task { await mutate(.dismiss(actionID: action.id)) }
+            }
+            terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+        }
+    }
+
+    private static func limitTime(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 
     @ViewBuilder
