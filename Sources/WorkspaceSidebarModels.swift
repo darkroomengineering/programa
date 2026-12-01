@@ -188,6 +188,8 @@ struct SidebarPullRequestState: Equatable {
     let status: SidebarPullRequestStatus
     let branch: String?
     let checks: SidebarPullRequestChecksStatus?
+    /// The commit the pull request's head points at, when the probe reported one.
+    let headSHA: String?
 
     init(
         number: Int,
@@ -195,7 +197,8 @@ struct SidebarPullRequestState: Equatable {
         url: URL,
         status: SidebarPullRequestStatus,
         branch: String? = nil,
-        checks: SidebarPullRequestChecksStatus? = nil
+        checks: SidebarPullRequestChecksStatus? = nil,
+        headSHA: String? = nil
     ) {
         self.number = number
         self.label = label
@@ -203,6 +206,8 @@ struct SidebarPullRequestState: Equatable {
         self.status = status
         self.branch = normalizedSidebarBranchName(branch)
         self.checks = checks
+        let sha = headSHA?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.headSHA = sha.isEmpty || sha.utf8.count > 64 ? nil : sha
     }
 }
 

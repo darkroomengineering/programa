@@ -188,7 +188,8 @@ extension Workspace {
         url: URL,
         status: SidebarPullRequestStatus,
         branch: String? = nil,
-        checks: SidebarPullRequestChecksStatus? = nil
+        checks: SidebarPullRequestChecksStatus? = nil,
+        headSHA: String? = nil
     ) {
         let normalizedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedLabel.isEmpty,
@@ -236,13 +237,16 @@ extension Workspace {
             }
             return existing.checks
         }()
+        // Shell reports carry no head commit, so they keep the one the probe last saw.
+        let isSameRequest = existing?.number == number && existing?.url == url && existing?.status == status
         let state = SidebarPullRequestState(
             number: number,
             label: normalizedLabel,
             url: url,
             status: status,
             branch: resolvedBranch,
-            checks: resolvedChecks
+            checks: resolvedChecks,
+            headSHA: headSHA ?? (isSameRequest ? existing?.headSHA : nil)
         )
         if existing != state {
             panelPullRequests[panelId] = state

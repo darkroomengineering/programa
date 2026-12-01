@@ -714,6 +714,7 @@ struct GitMetadataProber {
         let state: String
         let url: String
         let updatedAt: String?
+        var headRefOid: String? = nil
     }
 
     private struct GitHubPullRequestCheckItem: Decodable {
@@ -903,7 +904,7 @@ struct GitMetadataProber {
                 "--repo", repoSlug,
                 "--state", "all",
                 "--head", branch,
-                "--json", "number,state,url,updatedAt",
+                "--json", "number,state,url,updatedAt,headRefOid",
             ],
             timeout: workspacePullRequestProbeTimeout
         )
@@ -988,7 +989,8 @@ struct GitMetadataProber {
                 url: url,
                 status: status,
                 branch: branch,
-                checks: checks
+                checks: checks,
+                headSHA: pullRequest.headRefOid
             )
         )
     }
