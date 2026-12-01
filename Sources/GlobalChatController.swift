@@ -931,9 +931,10 @@ nonisolated enum GlobalChatTaskRepositories {
         return true
     }
 
+    /// `get-url` applies `url.<base>.insteadOf` rewrites, so a checkout cloned through one still matches.
     private static func originMatches(_ checkout: URL, _ slug: String) -> Bool {
         let result = run(
-            "git", CanonicalSubprocessRunner.automaticGitArguments(["config", "--get", "remote.origin.url"]),
+            "git", CanonicalSubprocessRunner.automaticGitArguments(["remote", "get-url", "origin"]),
             in: checkout, timeout: probeTimeout
         )
         guard result.outcome == .exited, result.exitStatus == 0,
