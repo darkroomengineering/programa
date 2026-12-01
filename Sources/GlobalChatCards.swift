@@ -114,13 +114,36 @@ final class GlobalChatCards {
         }
     }
 
-    /// The agent started a new turn, so it got its next message some other way and its open ask
-    /// no longer applies.
-    func supersedeAsk(workspaceID: UUID, surfaceID: UUID) {
+    /// Settles the terminal's open ask once it no longer applies: the agent started a new turn, so
+    /// it got its next message some other way, or `endedSession` exited. An ended session without
+    /// an id covers every ask from the terminal.
+    func supersedeAsk(workspaceID: UUID, surfaceID: UUID, endedSession: AgentSessionKey? = nil) {
         for entry in entries where entry.card.state.isPending {
             guard case let .ask(ask) = entry.card.content, ask.workspaceID == workspaceID, ask.surfaceID == surfaceID else { continue }
+            if let ended = endedSession, ended.sessionId != nil, let bound = entry.boundSession, !Self.isSameAgent(bound, ended) {
+                continue
+            }
             settle(entry.card.id, as: .superseded)
         }
+    }
+
+    /// Settles open asks whose agent is gone: the terminal closed or turned private, another
+    /// session runs there now, or the asking agent's process exited. `reconcile` runs only while
+    /// Ultra is open, so `ask` runs this too before it counts open asks.
+    private func supersedeOrphanedAsks() {
+        for entry in entries where entry.card.state.isPending {
+            guard case let .ask(ask) = entry.card.content else { continue }
+            if let current = workspaces.askTarget(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID)?.session,
+               let bound = entry.boundSession, Self.isSameAgent(current, bound), !Self.hasExited(current.pid ?? bound.pid) {
+                continue
+            }
+            settle(entry.card.id, as: .superseded)
+        }
+    }
+
+    private static func hasExited(_ pid: pid_t?) -> Bool {
+        guard let pid, pid > 0 else { return false }
+        return kill(pid, 0) != 0 && errno == ESRCH
     }
 
     /// Brings the cards in line with what Ultra can see: drops cards from workspaces made private,
@@ -140,6 +163,7 @@ final class GlobalChatCards {
                 settle(card.id, as: .superseded)
             }
         }
+        supersedeOrphanedAsks()
         noteProbedChecksFailing()
         for workspace in current { offerShip(in: workspace) }
         trim()
@@ -295,6 +319,7 @@ final class GlobalChatCards {
         let now = ContinuousClock.now
         lastAsks = lastAsks.filter { now - $0.value < Self.askInterval }
         guard lastAsks[surfaceID] == nil else { return .tooSoon }
+        supersedeOrphanedAsks()
         func fromTerminal(_ card: GlobalChatCard) -> Bool {
             guard case let .ask(ask) = card.content else { return false }
             return ask.workspaceID == workspaceID && ask.surfaceID == surfaceID

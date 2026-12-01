@@ -343,8 +343,12 @@ final class GlobalWorkspaceAccess {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
-        if eventType == "session.exited" { hookSessions.removeValue(forKey: target) }
-        else if let session { remember(session, for: target) }
+        if eventType == "session.exited" {
+            hookSessions.removeValue(forKey: target)
+            GlobalChatCards.shared.supersedeAsk(workspaceID: workspace.id, surfaceID: surfaceID, endedSession: session)
+        } else if let session {
+            remember(session, for: target)
+        }
         let presence = workspace.panelAgentPresence[surfaceID]
         if activePrompt(for: target, panel: panel, presence: presence) == nil {
             prompts.removeValue(forKey: target)
