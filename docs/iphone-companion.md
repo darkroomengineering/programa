@@ -49,9 +49,12 @@ with `--permission-mode bypassPermissions`, and Codex runs with the `danger-full
 and the `never` approval policy. Ask it to check a pull request, run a command, or change a
 repository, and it does the work itself and reports what it ran. It starts in an empty folder in
 Programa's Application Support directory and reaches your repositories by absolute path.
+Messages from a paired iPhone run the same way, with full access on the Mac, so anyone using that
+phone while **Share Global Chat** is on can act as you on the Mac.
 
 Global can do anything you can do in a terminal, so text it reads from files, web pages or issues
-can try to steer it. Global is told to wait for **Send It** before messaging a running agent and
+can try to steer it. Terminal output you add to a draft is sent to Global marked as untrusted
+data; if you edit inside it, the whole draft is sent as your words. Global is told to wait for **Send It** before messaging a running agent and
 for **Start** before starting a task. Those buttons are an instruction to Global, not a
 safeguard: with full access it can type into a terminal or start work itself if it decides to.
 
