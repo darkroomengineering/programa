@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "global.action.ask" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I can type this into %1$@ in %2$@. Should I send it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ にこれを入力できます。送信しますか？"}}}},
+    "global.action.send" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Send It"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "送信"}}}},
+    "global.action.skip" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Don’t Send"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "送信しない"}}}},
+    "global.reply.show" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Show Me"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "見せて"}}}},
+    "global.away.opening" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "While you were away:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "不在の間に："}}}},
+    "global.activity.opening" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Since you last looked:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "前回確認してから："}}}},
+    "global.caughtUp.reply" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Got It"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "了解"}}}},
     "global.ask.agent" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "An agent"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェント"}}}},
     "global.ask.run" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants to run this command. Allow it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ がこのコマンドを実行しようとしています。許可しますか？"}}}},
     "global.ask.runLong" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants to run a command too long to show here. Read all of it in the terminal before you allow it."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が、ここに表示しきれない長いコマンドを実行しようとしています。許可する前にターミナルで全体を確認してください。"}}}},
