@@ -1191,7 +1191,7 @@ ask, or close an ask, for it; nothing in another terminal can.
 |---|---|---|---|
 | `workspace_id` / `surface_id` | string (UUID) | yes | The calling terminal, as UUIDs (refs are refused). A peer outside it gets `permission_denied`. |
 | `question` | string | `agent.ask` | At most 1024 bytes, not starting with `/`, no control or invisible characters other than newline and tab. |
-| `options` | array of strings | `agent.ask` | 2 to 5 distinct options, each one line of at most 200 bytes that starts with a letter or digit, has no run of more than 3 spaces, contains no control or invisible characters, and is not one of Ultra's own button labels in English or Japanese (Ship, Hold, Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send). |
+| `options` | array of strings | `agent.ask` | 2 to 5 distinct options, each one line of at most 200 bytes that starts with a letter or digit, has no run of more than 3 spaces, contains no control or invisible characters, and is not one of Ultra's own button labels in English or Japanese (Ship, Hold, Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send, Show Me, Open Workspace). |
 | `ask_id` | string | `agent.ask.close` | The id `agent.ask` returned. |
 
 `agent.ask` returns `{"ask_id", "workspace_id", "surface_id"}` at once; it does not wait for the

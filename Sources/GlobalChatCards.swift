@@ -58,7 +58,9 @@ final class GlobalChatCards {
     /// Labels of Ultra's own buttons, in English and Japanese. An agent's option may not mimic one.
     private nonisolated static let reservedLabels: Set<String> = [
         "ship", "hold", "allow", "deny", "send it", "start", "dismiss", "cancel", "don't send",
+        "show me", "open workspace",
         "シップ", "保留", "許可", "拒否", "送信", "開始", "閉じる", "キャンセル", "送信しない",
+        "見せて", "ワークスペースを開く",
     ]
 
     private let workspaces = GlobalWorkspaceAccess.shared

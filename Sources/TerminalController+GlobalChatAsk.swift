@@ -69,7 +69,7 @@ extension TerminalController {
 
     private nonisolated static let askRules = "Ask a question of at most 1024 bytes and 2 to 5 distinct options of at most 200 bytes each. "
         + "The question may not start with '/'. Each option is one line that starts with a letter or digit, has no runs of "
-        + "more than 3 spaces, and is not one of Ultra's own button labels (Ship, Hold, Allow, Deny, Send It, Start). "
+        + "more than 3 spaces, and is not one of Ultra's own button labels (Ship, Hold, Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send, Show Me, Open Workspace). "
         + "Neither may contain control or invisible characters."
 
     /// A terminal's id as the CLI sends it from its environment: a UUID, never a ref, so no
