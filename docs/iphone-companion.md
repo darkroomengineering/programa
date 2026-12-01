@@ -80,7 +80,8 @@ and continue at the desk.
 The repository can be one granted under **Task Access**, a Git checkout under your home folder,
 or a GitHub repository your `gh` login can see, cloned or not. You don't need to grant it first.
 Global looks for a repository you name as a checkout on the Mac. It proposes a GitHub repository
-only by the `owner/name` you gave, and never searches GitHub for one. The card says what pressing
+only by the `owner/name` you gave, and never searches GitHub for one. The Mac clones a repository
+only when its `owner/name` (or its GitHub URL) is in the message you sent that turn. The card says what pressing
 it does:
 
 - A granted repository shows **Start**.

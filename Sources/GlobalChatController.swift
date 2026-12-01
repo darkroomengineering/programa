@@ -311,8 +311,9 @@ final class GlobalChatController {
                 let answer = Self.parseAnswer(reply.text)
                 // Checking a repository outside Task Access runs git and gh, so it stays off the main actor.
                 let proposed = answer?.task
+                let ownerWords = parts.map { "\($0.before)\n\($0.after)" } ?? text
                 let task = await Task.detached(priority: .userInitiated) {
-                    proposed.flatMap { Self.proposal($0, repositories: repositories) }
+                    proposed.flatMap { Self.proposal($0, repositories: repositories, ownerWords: ownerWords) }
                 }.value
                 guard self.isRunning(id) else { return }
                 self.complete(
@@ -568,8 +569,9 @@ final class GlobalChatController {
     }
 
     /// Runs git and gh for a repository outside Task Access, so callers keep it off the main actor.
+    /// `ownerWords` is the owner's message for this turn without any attached terminal output.
     private nonisolated static func proposal(
-        _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration]
+        _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String
     ) -> GlobalChatTaskProposal? {
         guard let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty, title.utf8.count <= 240, title.unicodeScalars.first != "/",
@@ -577,7 +579,8 @@ final class GlobalChatController {
               let prompt = task.prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, prompt.unicodeScalars.first != "/",
               !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
-              showsWhole(prompt), let repository = source(of: task, repositories: repositories) else { return nil }
+              showsWhole(prompt),
+              let repository = source(of: task, repositories: repositories, ownerWords: ownerWords) else { return nil }
         // The card shows the name and any path verbatim, so neither may hide part of itself either.
         let shownPath: String = switch repository.source {
         case let .checkout(path): path
@@ -592,7 +595,7 @@ final class GlobalChatController {
     /// A catalog id wins over `repository`. A path or slug that turns out to be a granted checkout becomes that grant;
     /// a slug with a checkout on the Mac becomes the checkout, so the card names the folder that will be used.
     private nonisolated static func source(
-        of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration]
+        of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration], ownerWords: String
     ) -> (source: GlobalChatTaskProposal.Source, name: String)? {
         if let id = task.repositoryID {
             return repositories.first { $0.id == id }.map { (.granted(repositoryID: $0.id), $0.name) }
@@ -609,7 +612,9 @@ final class GlobalChatController {
             if let found = GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout)) {
                 checkout = found
             } else {
-                guard let visibility = GlobalChatTaskProposal.Visibility(rawValue: github.visibility),
+                // A clone must be of a repository the owner named this turn, so text the provider read can't pick one.
+                guard ownerNamed(raw, in: ownerWords) || ownerNamed(slug, in: ownerWords),
+                      let visibility = GlobalChatTaskProposal.Visibility(rawValue: github.visibility),
                       let destination = GlobalChatTaskRepositories.cloneDestination(for: slug) else { return nil }
                 return (.clone(slug: slug, destination: destination.path, isFork: github.isFork, visibility: visibility), slug)
             }
@@ -618,6 +623,28 @@ final class GlobalChatController {
             return (.granted(repositoryID: granted.id), granted.name)
         }
         return (.checkout(path: checkout.path), checkout.lastPathComponent)
+    }
+
+    /// Whether `words` contains `slug` as a whole `owner/name`, ignoring case. It may follow a `/`, be followed by
+    /// `.git` or sentence-ending dots, and be followed by a `/` path only in a `github.com/` URL, but never by more of
+    /// a longer repository name.
+    private nonisolated static func ownerNamed(_ slug: String, in words: String) -> Bool {
+        let name = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-_.")
+        let text = words.lowercased()
+        let needle = slug.lowercased()
+        var searched = text.startIndex
+        while let range = text.range(of: needle, range: searched..<text.endIndex) {
+            searched = range.upperBound
+            var rest = text[range.upperBound...]
+            if rest.hasPrefix(".git") { rest = rest.dropFirst(4) }
+            rest = rest.drop { $0 == "." }
+            let before = text[..<range.lowerBound]
+            let path = before.hasSuffix("github.com/") && rest.first == "/"
+            let after = rest.unicodeScalars.first
+            if !(before.unicodeScalars.last.map(name.contains) ?? false),
+               path || !(after.map { name.contains($0) || $0 == "/" } ?? false) { return true }
+        }
+        return false
     }
 
     /// A notice is posted as Ultra's reply; a new issue case would break older iPhones decoding the snapshot.
@@ -767,7 +794,7 @@ final class GlobalChatController {
         Only use IDs from the current catalog. Work out which workspace and terminal the owner means from their words, workspace and terminal names, agent activity and the conversation so far. Ask the owner to clarify only when two or more targets fit equally well.
         For an explicit user request to inspect output, set preview to {workspaceID,surfaceID} so the owner can open it.
         Do not propose raw keys, approval decisions, or follow-ups the user did not request.
-        For an explicit user request to start new work in a repository, propose task {repositoryID,repository,title,prompt}, setting exactly one of repositoryID and repository and the other to null. Use repositoryID for a repository in the repository catalog, and only IDs from that catalog. When the owner names a repository that is not in the catalog, look for its Git checkout on this Mac (for example under ~/Developer) and set repository to the checkout's absolute path, which must be the top of its Git work tree. When it has no checkout on this Mac and the owner gave its GitHub owner/name, set repository to exactly that owner/name. Never search GitHub for a repository and never propose an owner/name the owner did not give; when the owner gave only a name and there is no checkout, set task to null and ask for the owner/name. On Start, Programa clones a GitHub repository into ~/Developer, adds the checkout to Task Access, and starts the task, so the owner does not need to grant access first. When you cannot find the repository, set task to null and say where you looked. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context.
+        For an explicit user request to start new work in a repository, propose task {repositoryID,repository,title,prompt}, setting exactly one of repositoryID and repository and the other to null. Use repositoryID for a repository in the repository catalog, and only IDs from that catalog. When the owner names a repository that is not in the catalog, look for its Git checkout on this Mac (for example under ~/Developer) and set repository to the checkout's absolute path, which must be the top of its Git work tree. When it has no checkout on this Mac and the owner gave its GitHub owner/name, set repository to exactly that owner/name. Never search GitHub for a repository and never propose an owner/name the owner did not give; when the owner gave only a name and there is no checkout, set task to null and ask for the owner/name. Programa accepts a repository to clone only when its owner/name appears in the owner's current message. On Start, Programa clones a GitHub repository into ~/Developer, adds the checkout to Task Access, and starts the task, so the owner does not need to grant access first. When you cannot find the repository, set task to null and say where you looked. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context.
         Explain that proposed follow-ups and tasks require a user confirmation: a follow-up is sent only when the owner presses Send It, and a task starts only when the owner presses Start. Never claim a proposed follow-up or task already happened.
         Current workspace catalog: \(encoded)
         Repository catalog: \(repositoryCatalog)
