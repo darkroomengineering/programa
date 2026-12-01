@@ -743,6 +743,16 @@ struct GlobalChatScreen: View {
         if await mutate(.markSeen(through: through)) { activityContext = .current }
     }
 
+    /// A read receipt stays off the user-action lock, so it never blocks or drops a send. Its snapshot is applied only
+    /// if no user action started or finished meanwhile; a failed receipt stays silent and the next poll retries it.
+    private func acknowledge(through: Int64) async -> Bool {
+        let revision: UUID? = if case let .ready(id) = requestState { id } else { nil }
+        let response = await request(.markSeen(through: through))
+        guard case .snapshot = response else { return false }
+        if let revision, !Task.isCancelled, case .ready(revision) = requestState { accept(response) }
+        return true
+    }
+
     private static let workspaceLinkScheme = "programa-workspace"
     private static let awaySummaryLimit = 6
 
@@ -1010,8 +1020,9 @@ struct GlobalChatScreen: View {
             sendReceipt = nil
             if fromDraft, draft.isEmpty { workspaceID = nil }
             // Writing to Ultra means the owner is looking, so the card stops trailing the conversation.
-            if case let .ready(snapshot) = state, let through = catchUpEvents(snapshot).map(\.id).max() {
-                await markCaughtUp(through: through)
+            if case let .ready(snapshot) = state, let through = catchUpEvents(snapshot).map(\.id).max(),
+               await acknowledge(through: through) {
+                activityContext = .current
             }
         }
     }
@@ -1121,9 +1132,8 @@ struct GlobalChatScreen: View {
             switch activityContext {
             case .returning:
                 activityContext = latest > snapshot.seenThrough ? .catchUp(through: latest) : .current
-            // An empty draft keeps the write from racing a send the owner is about to make.
-            case .current where latest > snapshot.seenThrough && draft.isEmpty:
-                _ = await mutate(.markSeen(through: latest))
+            case .current where latest > snapshot.seenThrough:
+                _ = await acknowledge(through: latest)
             case .current, .catchUp:
                 break
             }
