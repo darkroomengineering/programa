@@ -94,6 +94,8 @@ final class GlobalChatController {
         directory = support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.darkroom.programa")
             .appendingPathComponent("Global Chat", isDirectory: true)
         historyFile = directory.appendingPathComponent("history.json")
+        // Judge folders left by a check that never finished, such as before a crash; no check runs yet.
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("Judge", isDirectory: true))
         do {
             try Self.prepareStorage(directory)
             if FileManager.default.fileExists(atPath: historyFile.path) {
@@ -346,15 +348,14 @@ final class GlobalChatController {
 
     var autopilotProvider: GlobalChatProvider { history.provider }
 
-    /// The judge starts in an empty private folder every time, so nothing left there can configure its CLI. A judge
-    /// still running in the folder this replaces fails, which leaves its prompt for the owner.
+    /// Each judge check starts in its own new, empty private folder, so nothing left there can configure its CLI and
+    /// checks running at once never share one. The caller removes it when the check ends.
     func freshJudgeDirectory() throws -> URL {
-        let judge = directory.appendingPathComponent("Judge", isDirectory: true)
-        try Self.prepareStorage(directory)
-        if (try? FileManager.default.attributesOfItem(atPath: judge.path)) != nil {
-            try FileManager.default.removeItem(at: judge)
-        }
-        try Self.prepareStorage(judge)
+        let judges = directory.appendingPathComponent("Judge", isDirectory: true)
+        try Self.prepareStorage(judges)
+        let judge = judges.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: judge, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try Self.validateStorage(judge, type: .typeDirectory)
         return judge
     }
 
