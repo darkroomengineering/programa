@@ -703,24 +703,25 @@ final class GlobalChatController {
             : .granted(repositoryID: repository.id)
     }
 
-    /// Whether `words` contains `slug` as a whole `owner/name`, ignoring case. It may follow a `/`, be followed by
-    /// `.git` or sentence-ending dots, and be followed by a `/` path only in a `github.com/` URL, but never by more of
-    /// a longer repository name.
+    /// Whether `words` names `slug`, ignoring case: as a standalone `owner/name` token, or as a URL whose host is
+    /// exactly `github.com` or `www.github.com` and whose path starts with it. A path or a URL on another host never
+    /// counts.
     private nonisolated static func ownerNamed(_ slug: String, in words: String) -> Bool {
-        let name = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-_.")
-        let text = words.lowercased()
         let needle = slug.lowercased()
-        var searched = text.startIndex
-        while let range = text.range(of: needle, range: searched..<text.endIndex) {
-            searched = range.upperBound
-            var rest = text[range.upperBound...]
-            if rest.hasPrefix(".git") { rest = rest.dropFirst(4) }
-            rest = rest.drop { $0 == "." }
-            let before = text[..<range.lowerBound]
-            let path = before.hasSuffix("github.com/") && rest.first == "/"
-            let after = rest.unicodeScalars.first
-            if !(before.unicodeScalars.last.map(name.contains) ?? false),
-               path || !(after.map { name.contains($0) || $0 == "/" } ?? false) { return true }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;\"'`()[]{}<>"))
+        for raw in words.lowercased().components(separatedBy: separators) {
+            var token = Substring(raw)
+            while let last = token.last, ".:!?".contains(last) { token = token.dropLast() }
+            if token.hasSuffix(".git") { token = token.dropLast(4) }
+            if token == needle { return true }
+            let link = token.contains("://") ? String(token) : "https://\(token)"
+            guard let url = URL(string: link), url.scheme == "https" || url.scheme == "http",
+                  let host = url.host, host == "github.com" || host == "www.github.com" else { continue }
+            let path = url.path.split(separator: "/")
+            guard path.count >= 2 else { continue }
+            var name = path[1]
+            if name.hasSuffix(".git") { name = name.dropLast(4) }
+            if "\(path[0])/\(name)" == needle { return true }
         }
         return false
     }
