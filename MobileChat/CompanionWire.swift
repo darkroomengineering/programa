@@ -145,6 +145,8 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case deliver(actionID: UUID)
     case dismiss(actionID: UUID)
     case answer(promptID: UUID, allow: Bool)
+    /// Sent only when the snapshot's `runningTurn` is set, so a Mac that cannot decode it is never asked.
+    case stop(turnID: UUID)
 }
 
 nonisolated enum GlobalChatResponse: Codable, Sendable {
@@ -242,6 +244,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let issue: GlobalChatIssue?
     /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
+    /// The owner message whose turn `.stop(turnID:)` can end. Nil while idle, during an import, and from older Macs.
+    var runningTurn: UUID? = nil
 }
 
 /// A task Ultra proposes in a repository the owner granted task access to. Nothing runs until the owner starts it.

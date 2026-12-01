@@ -63,7 +63,8 @@ final class GlobalChatController {
 
     private enum Turn {
         case idle(GlobalChatIssue?)
-        case running(UUID)
+        /// `stop` is the provider turn the owner can end; an import has none.
+        case running(UUID, stop: Task<Void, Never>?)
     }
 
     private let directory: URL
@@ -148,6 +149,14 @@ final class GlobalChatController {
             if pendingTask?.id == actionID { pendingTask = nil }
         case let .answer(promptID, allow):
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
+        case let .stop(turnID):
+            // A turn that already ended needs nothing, so a retried Stop still gets a snapshot.
+            if case let .running(id, stop?) = turn, id == turnID {
+                stop.cancel()
+                var updated = history
+                updated.interruptedTurn = nil
+                turn = .idle(store(updated) ? nil : .storage)
+            }
         case let .deliver(actionID):
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
@@ -195,7 +204,7 @@ final class GlobalChatController {
     private func importFile(_ url: URL) {
         guard !history.imported, case .idle = turn else { return }
         let operation = UUID()
-        turn = .running(operation)
+        turn = .running(operation, stop: nil)
         Task { [weak self] in
             let imported = await Task.detached(priority: .utility) { Self.readImport(url) }.value
             guard let self, self.isRunning(operation) else { return }
@@ -226,7 +235,6 @@ final class GlobalChatController {
         updated.interruptedTurn = id
         remember(id, in: &updated)
         guard store(updated) else { return .failure(.storage) }
-        turn = .running(id)
         pendingAction = nil
         pendingTask = nil
         let repositories = MobileChatCompanionModel.shared.taskRepositories
@@ -238,7 +246,7 @@ final class GlobalChatController {
         let persona = self.persona
         let identity = GlobalChatIdentity.stored()
         let directory = self.directory.appendingPathComponent("Agent", isDirectory: true)
-        Task { [weak self] in
+        let worker = Task { [weak self] in
             guard let self else { return }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -270,6 +278,7 @@ final class GlobalChatController {
                 self.fail(id, issue: (error as? GlobalProviderRunError) == .authenticationRequired ? .signInRequired : .providerUnavailable)
             }
         }
+        turn = .running(id, stop: worker)
         return .snapshot(snapshot())
     }
 
@@ -299,7 +308,7 @@ final class GlobalChatController {
     }
 
     private func isRunning(_ id: UUID) -> Bool {
-        if case .running(id) = turn { return true }
+        if case .running(id, _) = turn { return true }
         return false
     }
 
@@ -477,9 +486,10 @@ final class GlobalChatController {
     private func snapshot() -> GlobalChatSnapshot {
         let busy: Bool
         let issue: GlobalChatIssue?
+        let runningTurn: UUID?
         switch turn {
-        case .idle(let current): busy = false; issue = current
-        case .running: busy = true; issue = nil
+        case .idle(let current): busy = false; issue = current; runningTurn = nil
+        case let .running(id, stop): busy = true; issue = nil; runningTurn = stop == nil ? nil : id
         }
         let current = workspaces.snapshot()
         let messages = Self.visibleMessages(history.messages[...])
@@ -488,7 +498,7 @@ final class GlobalChatController {
             workspaces: current, events: Array(history.events.suffix(50)),
             seenThrough: history.seenThrough, provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
-            busy: busy, pendingAction: pendingAction, issue: issue, pendingTask: pendingTask
+            busy: busy, pendingAction: pendingAction, issue: issue, pendingTask: pendingTask, runningTurn: runningTurn
         )
     }
 

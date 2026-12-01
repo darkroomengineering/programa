@@ -877,12 +877,18 @@ struct GlobalChatScreen: View {
                 #endif
             #if os(iOS)
             // As in Messages, the send arrow appears once there is something to send.
-            if hasText {
+            if let turnID = snapshot.runningTurn {
+                stopButton(turnID)
+            } else if hasText {
                 sendButton(canSend: canSend, revision: snapshot.providerRevision)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
             }
             #else
-            sendButton(canSend: canSend, revision: snapshot.providerRevision)
+            if let turnID = snapshot.runningTurn {
+                stopButton(turnID)
+            } else {
+                sendButton(canSend: canSend, revision: snapshot.providerRevision)
+            }
             #endif
         }
         .padding(.trailing, 4)
@@ -918,6 +924,24 @@ struct GlobalChatScreen: View {
         .accessibilityLabel(String(localized: "global.send", defaultValue: "Send Message"))
         .disabled(!canSend)
         .animation(.smooth(duration: 0.15), value: canSend)
+    }
+
+    private func stopButton(_ turnID: UUID) -> some View {
+        Button {
+            Task { await mutate(.stop(turnID: turnID)) }
+        } label: {
+            Image(systemName: "stop.fill")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color.accentColor, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "global.stop", defaultValue: "Stop Responding"))
+        .help(String(localized: "global.stop", defaultValue: "Stop Responding"))
+        .disabled(requestState.isMutating)
     }
 
     private func send(using providerRevision: UUID) {
