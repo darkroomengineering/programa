@@ -1,16 +1,32 @@
 # Programa shell integration for PowerShell (5.1 and 7). Programa starts PowerShell with
 # -NoExit -EncodedCommand holding this script, so it runs after your profile and is not subject
 # to the script execution policy. It wraps whatever prompt your profile set and, at each prompt,
-# reports the working directory (OSC 7), the prompt start and end (OSC 133;A and B) and a title
-# naming the directory (OSC 2), like Ghostty's zsh and bash integration.
+# reports the working directory (OSC 7), the prompt start and end (OSC 133;A and B), the last
+# command's exit status and duration (OSC 133;D) and a title naming the directory (OSC 2), like
+# Ghostty's zsh and bash integration.
 if ($global:__ProgramaIntegrated) { return }
 $global:__ProgramaIntegrated = $true
 $global:__ProgramaPrompt = $function:prompt
 
+$global:__ProgramaLastHistoryId = (Get-History -Count 1).Id
+
 function global:prompt {
+    # First, before any statement resets them: how the last command went.
+    $succeeded = $?
+    $nativeExit = $global:LASTEXITCODE
     $esc = [char]27
     $bel = [char]7
-    $report = "$esc]133;A$bel"
+    $report = ''
+    # The command that just finished (OSC 133;D), with its exit status and how long it ran, which
+    # PowerShell cannot mark as it starts, so the history entry's times stand in for OSC 133;C.
+    $last = Get-History -Count 1
+    if ($last -and $last.Id -ne $global:__ProgramaLastHistoryId) {
+        $global:__ProgramaLastHistoryId = $last.Id
+        $code = if ($succeeded) { 0 } elseif ($nativeExit -is [int] -and $nativeExit -ne 0) { $nativeExit } else { 1 }
+        $ms = [long]($last.EndExecutionTime - $last.StartExecutionTime).TotalMilliseconds
+        $report += "$esc]133;D;$code;programa_ms=$ms$bel"
+    }
+    $report += "$esc]133;A$bel"
     $location = $executionContext.SessionState.Path.CurrentLocation
     if ($location.Provider.Name -eq 'FileSystem') {
         $path = $location.ProviderPath

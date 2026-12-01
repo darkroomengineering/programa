@@ -15,7 +15,7 @@ namespace Programa;
 
 public sealed partial class MainWindow : Window
 {
-    private const string TabDragDataKey = "com.darkroom.programa.surface-drag";
+    internal const string TabDragDataKey = "com.darkroom.programa.surface-drag";
     private readonly CoreClient _core = new();
     private readonly Dictionary<string, TerminalView> _terminals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TabViewItem> _tabItems = new(StringComparer.Ordinal);

@@ -261,6 +261,8 @@ public sealed partial class MainWindow
         terminal.TitleChanged += OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged += OnTerminalHeaderChanged;
         terminal.NotificationRequested += OnTerminalNotification;
+        terminal.CommandFinished += OnTerminalCommandFinished;
+        terminal.AgentInterrupted += OnAgentInterrupted;
         terminal.RouteStateChanged += OnRouteTransition;
     }
 
@@ -271,6 +273,8 @@ public sealed partial class MainWindow
         terminal.TitleChanged -= OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged -= OnTerminalHeaderChanged;
         terminal.NotificationRequested -= OnTerminalNotification;
+        terminal.CommandFinished -= OnTerminalCommandFinished;
+        terminal.AgentInterrupted -= OnAgentInterrupted;
         terminal.RouteStateChanged -= OnRouteTransition;
     }
 

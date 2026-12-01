@@ -7,6 +7,7 @@
 //! scanner reads the raw PTY output alongside it.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use base64::Engine;
@@ -28,6 +29,8 @@ pub(crate) const CAPACITY: usize = 256;
 
 const REPORT_PREFIX: &[u8] = b"7501;";
 const PROMPT_PREFIX: &[u8] = b"133;A";
+/// Every OSC 133 semantic prompt mark: A (prompt), C (command output starts) and D (it finished).
+const SEMANTIC_PREFIX: &[u8] = b"133;";
 /// Desktop notifications: rxvt's `OSC 777;notify;title;body` (Claude Code's Ghostty channel) and
 /// iTerm2's `OSC 9;body`, as Ghostty accepts them.
 const NOTIFY_PREFIX: &[u8] = b"777;notify;";
@@ -37,7 +40,7 @@ const GROWL_PREFIX: &[u8] = b"9;";
 const CWD_PREFIX: &[u8] = b"7;";
 const SCANNED_PREFIXES: [&[u8]; 5] = [
     REPORT_PREFIX,
-    PROMPT_PREFIX,
+    SEMANTIC_PREFIX,
     NOTIFY_PREFIX,
     GROWL_PREFIX,
     CWD_PREFIX,
@@ -82,6 +85,39 @@ fn percent_decode(bytes: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 const MAX_NOTIFICATION_CHARS: usize = 256;
+
+/// A shell command that finished (OSC 133;D), for the macOS long-running command notification.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct CommandFinished {
+    /// The exit status the shell reported, or none.
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
+}
+
+/// `OSC 133;D[;exit[;key=value...]]`: the exit status, and a `programa_ms=` duration a shell that
+/// cannot mark the command's start (PowerShell has no preexec) measures itself. `None` when the
+/// payload is not a D mark.
+fn parse_command_end(payload: &[u8]) -> Option<(Option<i32>, Option<u64>)> {
+    let rest = payload.strip_prefix(b"133;D")?;
+    if !(rest.is_empty() || rest[0] == b';') {
+        return None;
+    }
+    let text = String::from_utf8_lossy(rest);
+    let mut fields = text.split(';').skip(1);
+    let exit_code = fields
+        .next()
+        .and_then(|code| code.trim().parse::<i32>().ok());
+    let duration = fields
+        .filter_map(|field| field.strip_prefix("programa_ms="))
+        .find_map(|ms| ms.trim().parse::<u64>().ok());
+    Some((exit_code, duration))
+}
+
+fn is_command_start(payload: &[u8]) -> bool {
+    payload
+        .strip_prefix(b"133;C")
+        .is_some_and(|rest| rest.is_empty() || rest[0] == b';')
+}
 
 /// A desktop notification a program asked for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -626,6 +662,8 @@ pub(crate) struct FeedResult {
     pub cwd: Option<String>,
     /// Where each shell prompt mark (OSC 133;A) ends in this chunk, in order.
     pub prompts: Vec<usize>,
+    /// Commands that finished in this chunk (OSC 133;D), in order.
+    pub finished: Vec<CommandFinished>,
 }
 
 /// The scanner and the store for one terminal.
@@ -633,12 +671,20 @@ pub(crate) struct FeedResult {
 pub(crate) struct ProgramStatus {
     scanner: Scanner,
     pub store: Store,
+    /// When the running command's output began (OSC 133;C), until its 133;D.
+    command_started: Option<Instant>,
 }
 
 impl ProgramStatus {
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> FeedResult {
+        self.feed_at(bytes, Instant::now())
+    }
+
+    /// `feed`, with `now` as the time the chunk arrived.
+    pub(crate) fn feed_at(&mut self, bytes: &[u8], now: Instant) -> FeedResult {
         let mut result = FeedResult::default();
         let store = &mut self.store;
+        let command_started = &mut self.command_started;
         self.scanner.feed(bytes, |sequence, end| match sequence {
             Sequence::Reset => result.changed |= store.reset_all(),
             Sequence::Osc(payload, terminator) => {
@@ -656,6 +702,19 @@ impl ProgramStatus {
                 } else if is_prompt(payload) {
                     result.changed |= store.drop_transient();
                     result.prompts.push(end);
+                } else if is_command_start(payload) {
+                    *command_started = Some(now);
+                } else if let Some((exit_code, reported)) = parse_command_end(payload) {
+                    let measured = command_started
+                        .take()
+                        .map(|start| now.saturating_duration_since(start));
+                    let duration = reported.map(Duration::from_millis).or(measured);
+                    if let Some(duration) = duration {
+                        result.finished.push(CommandFinished {
+                            exit_code,
+                            duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+                        });
+                    }
                 } else if let Some(cwd) = parse_cwd(payload) {
                     result.cwd = Some(cwd);
                 } else if let Some(notification) = parse_notification(payload) {
@@ -1151,7 +1210,7 @@ mod tests {
     #[test]
     fn scanner_ignores_other_oscs_and_normal_output() {
         assert_eq!(
-            scan(&[b"hello \x1b[31mred\x1b[0m \x1b]0;title\x07 \x1b]52;c;aGk=\x1b\\ \x1b]133;B\x07 \x1b]75010;x\x07"]),
+            scan(&[b"hello \x1b[31mred\x1b[0m \x1b]0;title\x07 \x1b]52;c;aGk=\x1b\\ \x1b]1337;B\x07 \x1b]75010;x\x07"]),
             []
         );
         assert_eq!(
@@ -1161,6 +1220,55 @@ mod tests {
                 (b"133;A;cl=m".to_vec(), Some(Terminator::St)),
             ]
         );
+    }
+
+    #[test]
+    fn a_finished_command_reports_its_exit_status_and_how_long_it_ran() {
+        let start = Instant::now();
+        let mut status = ProgramStatus::default();
+        assert!(status
+            .feed_at(b"$ make\r\n\x1b]133;C\x07building", start)
+            .finished
+            .is_empty());
+        let result = status.feed_at(
+            b"done\r\n\x1b]133;D;2\x07\x1b]133;A\x07$ ",
+            start + Duration::from_secs(42),
+        );
+        assert_eq!(
+            result.finished,
+            [CommandFinished {
+                exit_code: Some(2),
+                duration_ms: 42_000
+            }]
+        );
+        assert_eq!(result.prompts.len(), 1);
+    }
+
+    #[test]
+    fn a_shell_without_a_start_mark_reports_the_duration_itself() {
+        let mut status = ProgramStatus::default();
+        let result = status.feed(b"\x1b]133;D;0;programa_ms=31500\x1b\\");
+        assert_eq!(
+            result.finished,
+            [CommandFinished {
+                exit_code: Some(0),
+                duration_ms: 31_500
+            }]
+        );
+        // No exit status, no start and no duration: nothing to report.
+        assert!(status.feed(b"\x1b]133;D\x07").finished.is_empty());
+        assert_eq!(
+            status.feed(b"\x1b]133;D;;programa_ms=5\x07").finished,
+            [CommandFinished {
+                exit_code: None,
+                duration_ms: 5
+            }]
+        );
+        // Other 133 marks are not command ends.
+        assert!(status
+            .feed(b"\x1b]133;B\x07\x1b]133;Dx\x07")
+            .finished
+            .is_empty());
     }
 
     #[test]

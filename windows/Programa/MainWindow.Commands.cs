@@ -285,9 +285,23 @@ public sealed partial class MainWindow
         }
         if (!workspacesOnly) entries.AddRange(LayoutPaletteEntries());
         if (!workspacesOnly) entries.Add((Localizer.Get("OpenSettingsJson"), string.Empty, OpenSettingsFile));
+        if (!workspacesOnly)
+            foreach (var (label, hint, words, run) in ExtraPaletteEntries().ToList())
+            {
+                entries.Add((label, hint, run));
+                keywords[label] = words;
+            }
 
-        var query = new TextBox { PlaceholderText = Localizer.Get(workspacesOnly ? "GoToWorkspacePlaceholder" : "CommandPalettePlaceholder"), MinWidth = 480 };
-        AutomationProperties.SetName(query, Localizer.Get(workspacesOnly ? "Shortcut_go_to_workspace" : "Shortcut_command_palette"));
+        await ShowPickerAsync(entries, keywords, Localizer.Get(workspacesOnly ? "GoToWorkspacePlaceholder" : "CommandPalettePlaceholder"), Localizer.Get(workspacesOnly ? "Shortcut_go_to_workspace" : "Shortcut_command_palette"));
+    }
+
+    /// <summary>The palette's list: a query box over the entries, Enter or a click running one after
+    /// the list closes, so an entry can open another list (a pane or session to pick).</summary>
+    private async Task ShowPickerAsync(List<(string Label, string Hint, Action Run)> entries, Dictionary<string, string> keywords, string placeholder, string name)
+    {
+        if (_dialogOpen || Root.XamlRoot is null) return;
+        var query = new TextBox { PlaceholderText = placeholder, MinWidth = 480 };
+        AutomationProperties.SetName(query, name);
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, MaxHeight = 400 };
         Action? chosen = null;
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, CloseButtonText = Localizer.Get("Cancel") };

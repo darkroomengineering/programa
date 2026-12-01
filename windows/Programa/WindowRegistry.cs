@@ -518,11 +518,8 @@ internal static class WindowRegistry
             case "snapshot.list":
                 return Task.FromResult<object?>(SessionHistory.List());
             case "snapshot.restore":
-                // New windows only: an open window is never touched.
-                var (restoredWindows, restoredWorkspaces, restoredPanels) = SessionHistory.Restore(Text(p, "id"));
-                foreach (var restored in restoredWindows) OpenWindow(false, restored);
-                SaveAll();
-                return Task.FromResult<object?>(new { restored = new { windows = restoredWindows.Count, workspaces = restoredWorkspaces, panels = restoredPanels } });
+                var (restoredWindows, restoredWorkspaces, restoredPanels) = RestoreSnapshot(Text(p, "id"));
+                return Task.FromResult<object?>(new { restored = new { windows = restoredWindows, workspaces = restoredWorkspaces, panels = restoredPanels } });
             case "ports.list":
                 return Task.FromResult<object?>(PortsList());
             case "routes.list":
@@ -543,6 +540,16 @@ internal static class WindowRegistry
             ?? (Text(p, "pane_id") is { } routedPane ? Open.FirstOrDefault(window => window.PaneWorkspace(routedPane) is not null) : null)
             ?? Current ?? Open[0];
         return routed.HandleControlAsync(method, p);
+    }
+
+    /// <summary>Opens an archived session (snapshot.restore, the palette's Restore Previous Session…) as
+    /// new windows only: an open window is never touched.</summary>
+    internal static (int Windows, int Workspaces, int Panels) RestoreSnapshot(string? id)
+    {
+        var (windows, workspaces, panels) = SessionHistory.Restore(id);
+        foreach (var restored in windows) OpenWindow(false, restored);
+        SaveAll();
+        return (windows.Count, workspaces, panels);
     }
 
     /// <summary>system.tree, as on macOS: the focused window (every window with all_windows, or the one
