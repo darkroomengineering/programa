@@ -245,6 +245,24 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// Each open, passing pull request in sidebar order with the first terminal that could ship it.
+    /// One no terminal can ship, such as a fork's or one in a pane with no agent, is left out rather
+    /// than hiding the rest.
+    func shipCandidates(workspaceID: UUID) -> [(surfaceID: UUID, binding: ShipBinding)] {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
+              !workspace.isWorktreeFolder, !isPrivate(workspace) else { return [] }
+        let panels = TerminalController.shared.orderedPanels(in: workspace).map(\.id)
+        return workspace.sidebarPullRequestsInDisplayOrder().compactMap { pullRequest in
+            guard pullRequest.status == .open, pullRequest.checks == .pass else { return nil }
+            for surfaceID in panels where workspace.panelPullRequests[surfaceID] == pullRequest {
+                if let binding = shipBinding(workspaceID: workspaceID, surfaceID: surfaceID), binding.isReady {
+                    return (surfaceID, binding)
+                }
+            }
+            return nil
+        }
+    }
+
     /// `owner/name` as `^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`, since Ship types it after `--repo`.
     private static func isRepositorySlug(_ slug: String) -> Bool {
         let parts = slug.split(separator: "/", omittingEmptySubsequences: false)

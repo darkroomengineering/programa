@@ -164,25 +164,24 @@ final class GlobalChatCards {
         return binding
     }
 
-    /// Offered only for the terminal that reported the pull request, and only while an agent runs there.
+    /// Offered only for a terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
-        guard let ready = workspace.readyPullRequest, let surfaceID = ready.surfaceID,
-              let binding = workspaces.shipBinding(workspaceID: workspace.id, surfaceID: surfaceID),
-              binding.isReady, binding.number == ready.number else { return }
-        // A card that ended because the terminal moved on, or because GitHub could not be asked,
-        // does not keep the commit from being offered again.
-        let offered = entries.contains { entry in
-            guard case let .ship(ship) = entry.card.content,
-                  entry.card.state != .superseded, entry.card.state != .failed(.unverified) else { return false }
-            return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
-                && ship.number == binding.number && ship.headSHA == binding.headSHA
+        for (surfaceID, binding) in workspaces.shipCandidates(workspaceID: workspace.id) {
+            // A card that ended because the terminal moved on, or because GitHub could not be asked,
+            // does not keep the commit from being offered again.
+            let offered = entries.contains { entry in
+                guard case let .ship(ship) = entry.card.content,
+                      entry.card.state != .superseded, entry.card.state != .failed(.unverified) else { return false }
+                return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
+                    && ship.number == binding.number && ship.headSHA == binding.headSHA
+            }
+            if offered { continue }
+            let ship = GlobalChatShip(
+                workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: workspace.title,
+                number: binding.number, label: binding.label, headSHA: binding.headSHA
+            )
+            entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(ship)), boundSession: binding.session, repoSlug: binding.repoSlug))
         }
-        guard !offered else { return }
-        let ship = GlobalChatShip(
-            workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: workspace.title,
-            number: binding.number, label: binding.label, headSHA: binding.headSHA
-        )
-        entries.append(Entry(card: GlobalChatCard(id: UUID(), date: Date(), content: .ship(ship)), boundSession: binding.session, repoSlug: binding.repoSlug))
     }
 
     /// The owner pressed Ship. Asks GitHub again off the main thread, then types the merge
