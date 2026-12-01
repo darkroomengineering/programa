@@ -250,8 +250,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var cards: [GlobalChatCard]? = nil
 }
 
-/// What became of a card. Only `transition(to:)` moves a card from one state to another, so a
-/// settled card can never show live buttons again.
+/// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to
+/// another, so a settled card can never show live buttons again.
 nonisolated enum GlobalChatCardState: Codable, Equatable, Sendable {
     case pending
     /// The owner picked a reply; `choice` is the option, or the action taken (`send`, `start`, `ship`).
@@ -270,17 +270,6 @@ nonisolated enum GlobalChatCardState: Codable, Equatable, Sendable {
     case failed(GlobalChatCardFailure)
 
     var isPending: Bool { self == .pending }
-
-    /// The state after `next`, or nil when the move is not allowed. A pending card can settle any
-    /// way. A Ship answer is the one settled state that moves again, to the pull request's outcome.
-    func transition(to next: GlobalChatCardState) -> GlobalChatCardState? {
-        switch (self, next) {
-        case (.pending, .pending): nil
-        case (.pending, _): next
-        case (.answered, .shipped), (.answered, .closed), (.answered, .superseded): next
-        default: nil
-        }
-    }
 }
 
 nonisolated enum GlobalChatCardFailure: String, Codable, Sendable {
@@ -312,6 +301,18 @@ nonisolated struct GlobalChatCard: Codable, Identifiable, Sendable {
         self.date = date
         self.state = state
         self.content = content
+    }
+
+    /// The state after `next`, or nil when the move is not allowed. A pending card can settle any
+    /// way. A Ship card's answer is the one settled state that moves again, to the pull request's
+    /// outcome; every other settled card stays as it is.
+    func transition(to next: GlobalChatCardState) -> GlobalChatCardState? {
+        switch (state, next, content) {
+        case (.pending, .pending, _): nil
+        case (.pending, _, _): next
+        case (.answered, .shipped, .ship), (.answered, .closed, .ship), (.answered, .superseded, .ship): next
+        default: nil
+        }
     }
 
     /// A card kind or state added by a newer Mac decodes as an unsupported, settled card instead of

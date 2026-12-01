@@ -402,7 +402,7 @@ struct GlobalChatScreen: View {
                             }
                             messageRow(message, snapshot: snapshot, endsRun: endsRun)
                                 .padding(.top, startsRun ? 8 : 0)
-                                .id(message.id)
+                                .id(item.key)
                                 .transition(arrival(outgoing: message.role == .user))
                         case let .card(card):
                             cardView(card, snapshot: snapshot)
@@ -455,7 +455,7 @@ struct GlobalChatScreen: View {
                 if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
-                if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
+                if let newBoundary = history.messages.last?.id { scroll.scrollTo(TimelineKey.message(newBoundary), anchor: .top) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

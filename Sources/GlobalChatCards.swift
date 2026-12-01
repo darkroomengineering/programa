@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Every Ultra card and what became of it: follow-ups, tasks, Ship cards and agents' asks. A card's
-/// state changes only through `settle(_:as:)`, which applies `GlobalChatCardState.transition(to:)`.
+/// state changes only through `settle(_:as:)`, which applies `GlobalChatCard.transition(to:)`.
 /// Cards live in memory only, as the reply leases they depend on do, so a restart drops them.
 @MainActor
 final class GlobalChatCards {
@@ -65,7 +65,7 @@ final class GlobalChatCards {
     @discardableResult
     func settle(_ id: UUID, as next: GlobalChatCardState) -> Bool {
         guard let index = entries.firstIndex(where: { $0.card.id == id }),
-              let state = entries[index].card.state.transition(to: next) else { return false }
+              let state = entries[index].card.transition(to: next) else { return false }
         entries[index].card.state = state
         return true
     }
