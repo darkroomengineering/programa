@@ -225,7 +225,7 @@ struct GlobalChatScreen: View {
         let messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
                         Button(String(localized: "global.loadEarlier", defaultValue: "Load Earlier Messages")) {
@@ -238,15 +238,22 @@ struct GlobalChatScreen: View {
                         .disabled(requestState.isMutating)
                     }
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        let startsRun = index == 0 || Self.breaksRun(messages[index - 1], message)
+                        let endsRun = index == messages.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(message, messages[index + 1])
                         if index == 0 || message.date.timeIntervalSince(messages[index - 1].date) > Self.timestampGap {
                             timestamp(message.date)
                         }
-                        messageRow(message, snapshot: snapshot).id(message.id)
+                        messageRow(message, snapshot: snapshot, endsRun: endsRun)
+                            .padding(.top, startsRun ? 8 : 0)
+                            .id(message.id)
                     }
-                    if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
-                    catchUp(snapshot)
-                    pendingQuestions(snapshot)
-                    if snapshot.busy { typingIndicator(snapshot) }
+                    Group {
+                        if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
+                        catchUp(snapshot)
+                        pendingQuestions(snapshot)
+                        if snapshot.busy { typingIndicator(snapshot) }
+                    }
+                    .padding(.top, 8)
                     if let issue = issue ?? snapshot.issue {
                         fromUltra(snapshot, attention: true) {
                             Text(issue.globalLabel)
@@ -256,6 +263,7 @@ struct GlobalChatScreen: View {
                                     .buttonStyle(.borderedProminent)
                             }
                         }
+                        .padding(.top, 8)
                     }
                     Color.clear.frame(height: 1).id("bottom").accessibilityHidden(true)
                 }
@@ -263,6 +271,9 @@ struct GlobalChatScreen: View {
                 .padding()
                 .frame(maxWidth: .infinity)
             }
+            // Messages-style: the newest message sits just above the composer and older ones
+            // move up; a short conversation hugs the bottom instead of the top.
+            .defaultScrollAnchor(.bottom)
             .onAppear { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: snapshot.messages.last?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
@@ -312,7 +323,20 @@ struct GlobalChatScreen: View {
     }
 
     private static let timestampGap: TimeInterval = 15 * 60
-    private static let bubbleShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+    /// Consecutive messages from the same side group into one run, like Messages: only the
+    /// last bubble of a run gets a tail and Ultra's avatar.
+    private static func breaksRun(_ earlier: GlobalChatMessage, _ later: GlobalChatMessage) -> Bool {
+        let side = { (message: GlobalChatMessage) in message.role == .user ? 0 : message.role == .assistant ? 1 : 2 }
+        return side(earlier) != side(later) || side(later) == 2 || later.date.timeIntervalSince(earlier.date) > timestampGap
+    }
+
+    /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
+    private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
+        snapshot.pendingAction != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
+            || snapshot.events.contains { $0.id > snapshot.seenThrough }
+    }
 
     private func timestamp(_ date: Date) -> some View {
         Text(date, format: .dateTime.weekday(.abbreviated).hour().minute())
@@ -328,20 +352,25 @@ struct GlobalChatScreen: View {
     private func fromUltra<Content: View, Replies: View>(
         _ snapshot: GlobalChatSnapshot,
         attention: Bool = false,
+        endsRun: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder replies: () -> Replies
     ) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28)
+            if endsRun {
+                GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28)
+            } else {
+                Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 8, content: content)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.fill.tertiary, in: Self.bubbleShape)
+                    .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: endsRun))
                     .overlay {
-                        if attention { Self.bubbleShape.strokeBorder(Color.orange.opacity(0.5), lineWidth: 1) }
+                        if attention { MessageBubble(fromOwner: false, tail: endsRun).stroke(Color.orange.opacity(0.5), lineWidth: 1) }
                     }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) { replies() }
@@ -370,7 +399,7 @@ struct GlobalChatScreen: View {
             TypingDots()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(.fill.tertiary, in: Self.bubbleShape)
+                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: true))
             Spacer()
         }
         .accessibilityElement(children: .ignore)
@@ -406,7 +435,7 @@ struct GlobalChatScreen: View {
     }
 
     @ViewBuilder
-    private func messageRow(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
+    private func messageRow(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot, endsRun: Bool) -> some View {
         switch message.role {
         case .user:
             HStack {
@@ -417,8 +446,8 @@ struct GlobalChatScreen: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(Color.accentColor, in: Self.bubbleShape)
-                    messageWorkspace(message, snapshot: snapshot)
+                        .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
+                    if endsRun { messageWorkspace(message, snapshot: snapshot) }
                 }
             }
         case .activity:
@@ -433,7 +462,7 @@ struct GlobalChatScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
         case .assistant:
-            fromUltra(snapshot) {
+            fromUltra(snapshot, endsRun: endsRun) {
                 Text(verbatim: message.text)
             } replies: {
                 if let id = message.workspaceID, snapshot.workspaces.contains(where: { $0.id == id }) {
@@ -1018,5 +1047,25 @@ struct GlobalChatAvatar: View {
             .onChange(of: isActive) { _, active in pulsing = active && !reduceMotion }
             .onChange(of: reduceMotion) { _, reduced in pulsing = isActive && !reduced }
             .accessibilityHidden(true)
+    }
+}
+
+/// A Messages-style bubble: a continuous rounded rectangle with a small curled tail at the
+/// bottom corner nearest its sender.
+struct MessageBubble: Shape {
+    var fromOwner: Bool
+    var tail: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let body = Path(roundedRect: rect, cornerRadius: min(18, rect.height / 2), style: .continuous)
+        guard tail, rect.height >= 24 else { return body }
+        let edge = fromOwner ? rect.maxX : rect.minX
+        let out: CGFloat = fromOwner ? 1 : -1
+        var hook = Path()
+        hook.move(to: CGPoint(x: edge - out * 12, y: rect.maxY - 18))
+        hook.addQuadCurve(to: CGPoint(x: edge + out * 5, y: rect.maxY), control: CGPoint(x: edge, y: rect.maxY - 3))
+        hook.addQuadCurve(to: CGPoint(x: edge - out * 16, y: rect.maxY - 2), control: CGPoint(x: edge - out * 5, y: rect.maxY + 1))
+        hook.closeSubpath()
+        return body.union(hook)
     }
 }
