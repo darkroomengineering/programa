@@ -188,6 +188,7 @@ nonisolated enum GlobalChatProviderRunner {
         }
         let threadID = thread.thread.id.uuidString.lowercased()
         let answer = try client.turn(threadID: threadID, prompt: prompt, environments: settings.environments)
+        client.settle()
         return try reply(answer, sessionID: threadID)
     }
 
@@ -413,6 +414,10 @@ nonisolated enum GlobalChatProviderRunner {
             try send("initialized", id: nil, params: Empty())
         }
 
+        func settle() {
+            worker.settle()
+        }
+
         func enabledServers(in directory: URL) throws -> [String] {
             let response: CodexConfigEnvelope = try request("config/read", id: 1, params: ["cwd": directory.path])
             let config = response.config
@@ -533,8 +538,18 @@ nonisolated private final class GlobalProviderProcess {
     private let stdout = Pipe()
     private let deadline: ContinuousClock.Instant
     private var buffer = Data()
-    /// Set once the process is tracked; read by the termination handler, so it lives behind a lock.
-    private let tracked = OSAllocatedUnfairLock<GlobalProviderProcesses.Identity?>(initialState: nil)
+    private var root: GlobalProviderProcesses.Identity?
+    private var phase = Phase.working
+    private var lastScan = ContinuousClock.now
+
+    private enum Phase {
+        /// Descendants are recorded, and releasing the process ends them all, even ones the provider no longer parents.
+        case working
+        /// The work ended cleanly but the provider still runs (Codex's app-server): releasing it ends only its live tree.
+        case settled
+        /// The provider exited on its own; background commands it left keep running.
+        case finished
+    }
     /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
@@ -548,9 +563,6 @@ nonisolated private final class GlobalProviderProcess {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [tracked] _ in
-            if let identity = tracked.withLock({ $0 }) { GlobalProviderProcesses.forget(identity) }
-        }
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let system = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -585,18 +597,15 @@ nonisolated private final class GlobalProviderProcess {
             }
             throw GlobalProviderRunError.failed
         }
-        tracked.withLock { $0 = identity }
+        root = identity
         try? stdin.fileHandleForReading.close()
         try? stdout.fileHandleForWriting.close()
     }
 
     deinit {
-        let identity = tracked.withLock { $0 }
-        if process.isRunning {
-            if let identity { GlobalProviderProcesses.terminate(identity) }
-            process.waitUntilExit()
-        }
-        if let identity { GlobalProviderProcesses.forget(identity) }
+        // Stop, the time limit or a failure: end every tool the provider started, even after the provider itself exited.
+        if let root, phase != .finished { GlobalProviderProcesses.tearDown(root) }
+        if process.isRunning { process.waitUntilExit() }
         closeInput()
         try? stdout.fileHandleForReading.close()
     }
@@ -607,12 +616,20 @@ nonisolated private final class GlobalProviderProcess {
             usleep(10_000)
         }
         process.waitUntilExit()
-        if let identity = tracked.withLock({ $0 }) { GlobalProviderProcesses.forget(identity) }
+        phase = .finished
+        if let root { GlobalProviderProcesses.release(root) }
         return process.terminationStatus
     }
 
     func closeInput() {
         try? stdin.fileHandleForWriting.close()
+    }
+
+    /// Call once the provider's turn ended cleanly while the provider itself keeps running.
+    func settle() {
+        guard let root, phase == .working else { return }
+        phase = .settled
+        GlobalProviderProcesses.forgetDescendants(of: root)
     }
 
     func write(_ bytes: Data) throws {
@@ -684,22 +701,27 @@ nonisolated private final class GlobalProviderProcess {
     private func checkDeadline() throws {
         try Task.checkCancellation()
         guard .now < deadline else { throw GlobalProviderRunError.timedOut }
+        if let root, phase == .working, lastScan.duration(to: .now) >= .milliseconds(100) {
+            lastScan = .now
+            GlobalProviderProcesses.observe(root)
+        }
     }
 }
 
 /// Ending a provider ends the tools it started too (builds, gh, shells), on Stop, timeout, a finished Codex turn,
-/// or quitting Programa.
+/// or quitting Programa, including tools still running after the provider itself exited.
 nonisolated private enum GlobalProviderProcesses {
     /// A pid with its start time, so a pid the system reused for another process is never signaled.
-    struct Identity: Equatable {
+    struct Identity: Hashable {
         let pid: pid_t
         let seconds: UInt64
         let microseconds: UInt64
     }
 
     private struct Registry {
-        /// Only processes still running: each one is forgotten as soon as its exit is observed.
-        var live: [pid_t: Identity] = [:]
+        /// Each provider a turn still owns, with the descendants seen while it ran. An entry leaves exactly once:
+        /// on a clean finish, on teardown, or when Programa quits; only the caller that removes it ends the tools.
+        var owned: [Identity: [Identity]] = [:]
         /// Set once Programa starts quitting; a process started after that is ended at once.
         var quitting = false
     }
@@ -707,11 +729,12 @@ nonisolated private enum GlobalProviderProcesses {
     private static let registry = OSAllocatedUnfairLock(initialState: Registry())
     private static let quitObserver: Void = {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            let running = registry.withLock { registry in
+            let owned = registry.withLock { registry in
                 registry.quitting = true
-                return Array(registry.live.values)
+                defer { registry.owned.removeAll() }
+                return registry.owned
             }
-            for identity in running { terminate(identity) }
+            for (root, descendants) in owned { terminate(root, descendants: descendants) }
         }
     }()
 
@@ -729,46 +752,105 @@ nonisolated private enum GlobalProviderProcesses {
     static func track(_ pid: pid_t) -> Identity? {
         guard let identity = identity(of: pid) else { return nil }
         let quitting = registry.withLock { registry in
-            if !registry.quitting { registry.live[pid] = identity }
+            if !registry.quitting { registry.owned[identity] = [] }
             return registry.quitting
         }
         if quitting {
-            terminate(identity)
+            terminate(identity, descendants: [])
             return nil
         }
         return identity
     }
 
-    /// Removes only this process's entry, so a late call never drops a newer process that reused the pid.
-    static func forget(_ identity: Identity) {
+    /// The provider finished on its own: background commands it left keep running, as they would in a terminal.
+    static func release(_ root: Identity) {
+        registry.withLock { _ = $0.owned.removeValue(forKey: root) }
+    }
+
+    /// A clean turn's commands that already left the provider's tree keep running, as after a finished Claude turn.
+    static func forgetDescendants(of root: Identity) {
         registry.withLock { registry in
-            if registry.live[identity.pid] == identity { registry.live.removeValue(forKey: identity.pid) }
+            if registry.owned[root] != nil { registry.owned[root] = [] }
         }
+    }
+
+    /// Ends the provider and everything it started, unless a quit already did.
+    static func tearDown(_ root: Identity) {
+        guard let descendants = registry.withLock({ $0.owned.removeValue(forKey: root) }) else { return }
+        terminate(root, descendants: descendants)
+    }
+
+    /// Records the provider's current descendants, so tools reparented after the provider exits can still be ended.
+    static func observe(_ root: Identity) {
+        guard let known = registry.withLock({ $0.owned[root] }) else { return }
+        let current = descendants(of: root, known: known)
+        registry.withLock { registry in
+            if registry.owned[root] != nil { registry.owned[root] = current }
+        }
+    }
+
+    private static func descendants(of root: Identity, known: [Identity]) -> [Identity] {
+        var found: [Identity] = []
+        var seen: Set<pid_t> = [root.pid]
+        var pending = identity(of: root.pid) == root ? [root.pid] : []
+        for member in known where seen.insert(member.pid).inserted && identity(of: member.pid) == member {
+            found.append(member)
+            pending.append(member.pid)
+        }
+        while let pid = pending.popLast() {
+            for child in children(of: pid) where seen.insert(child).inserted {
+                guard let identity = identity(of: child) else { continue }
+                found.append(identity)
+                pending.append(child)
+            }
+        }
+        return found
     }
 
     /// Foundation starts the CLI as the leader of its own process group, so killing the group reaches children
     /// whose parent already exited. Tools that start their own group or session (Codex runs commands in a PTY)
     /// are only reachable through the process tree, which is frozen with SIGSTOP first so nothing forks away.
-    /// Nothing is signaled unless the root is still the process Programa started.
-    static func terminate(_ root: Identity) {
-        guard root.pid > 1, identity(of: root.pid) == root else { return }
+    /// A recorded process is stopped only while its start time still matches, and a child only while its parent is
+    /// the stopped process it was found under, so no pid signaled here belongs to another program.
+    private static func terminate(_ root: Identity, descendants: [Identity]) {
         var frozen: [pid_t] = []
-        var pending = [root.pid]
-        while let pid = pending.popLast() {
-            guard pid > 1, Darwin.kill(pid, SIGSTOP) == 0 else { continue }
-            frozen.append(pid)
-            pending += children(of: pid)
+        var pending: [pid_t] = []
+        for expected in [root] + descendants
+        where !frozen.contains(expected.pid) && freeze(expected.pid, if: { identity(of: $0) == expected }) {
+            frozen.append(expected.pid)
+            pending.append(expected.pid)
         }
-        // A root that could not be stopped is gone or not ours, so its group id is not trusted either.
-        if frozen.first == root.pid { Darwin.kill(-root.pid, SIGKILL) }
+        while let pid = pending.popLast() {
+            for child in children(of: pid)
+            where !frozen.contains(child) && freeze(child, if: { info(of: $0).map { pid_t($0.pbi_ppid) } == pid }) {
+                frozen.append(child)
+                pending.append(child)
+            }
+        }
+        // A group id is reused only once the group is empty, so a stopped member proves the group is still the root's.
+        if frozen.contains(where: { info(of: $0).map { pid_t($0.pbi_pgid) } == root.pid }) { Darwin.kill(-root.pid, SIGKILL) }
         for pid in frozen { Darwin.kill(pid, SIGKILL) }
     }
 
+    /// Stops `pid` only while `isOurs` holds for it; a pid reused between the checks is resumed and left alone.
+    private static func freeze(_ pid: pid_t, if isOurs: (pid_t) -> Bool) -> Bool {
+        guard pid > 1, isOurs(pid), Darwin.kill(pid, SIGSTOP) == 0 else { return false }
+        guard isOurs(pid) else {
+            Darwin.kill(pid, SIGCONT)
+            return false
+        }
+        return true
+    }
+
     private static func identity(of pid: pid_t) -> Identity? {
+        info(of: pid).map { Identity(pid: pid, seconds: $0.pbi_start_tvsec, microseconds: $0.pbi_start_tvusec) }
+    }
+
+    private static func info(of pid: pid_t) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Identity(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec)
+        return info
     }
 
     private static func children(of pid: pid_t) -> [pid_t] {

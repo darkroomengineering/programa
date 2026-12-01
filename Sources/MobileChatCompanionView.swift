@@ -299,9 +299,14 @@ final class MobileChatCompanionModel {
             }
             let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
                 self?.openWorkspaces()
-            }, globalRequest: { [weak self] request in
+            }, globalRequest: { [weak self] request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
-                return GlobalChatController.shared.handle(request)
+                // Held only while this request runs. Sharing is read again after the host's check,
+                // since the owner can turn it off while that await is pending.
+                return await GlobalChatController.shared.handle(request, isAuthorized: {
+                    let shared = await MainActor.run { self.activeConnectionID == id && self.shareGlobalChat }
+                    return shared ? await hostAuthorizes() : false
+                }, allowsTyping: { self.activeConnectionID == id && self.shareGlobalChat })
             }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)
@@ -707,7 +712,7 @@ struct MobileChatCompanionSettings: View {
                     SettingsCardDivider()
                     SettingsCardRow(
                         String(localized: "global.remote.enable", defaultValue: "Share Global Chat"),
-                        subtitle: String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and confirm instructions to running agents.")
+                        subtitle: String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and have Global run commands on this Mac with full access, as you.")
                     ) {
                         Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
                             Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))

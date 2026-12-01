@@ -141,7 +141,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// `excerpt` marks the terminal output the owner added to the draft; a Mac without it ignores the field.
     case send(id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID, excerpt: GlobalChatExcerpt? = nil)
     case switchProvider(id: UUID, provider: GlobalChatProvider, handoff: String, providerRevision: UUID)
-    case markSeen(through: Int64)
+    /// Marks every event up to `through` seen, plus each event in `ids`. A host that predates `ids` ignores them, so
+    /// senders still advance `through` as far as the run of seen events allows.
+    case markSeen(through: Int64, ids: [Int64]? = nil)
     case terminal(workspaceID: UUID, surfaceID: UUID)
     /// Starts a granted task, or delivers a follow-up. An older companion sends it for every task, so the Mac
     /// starts only granted tasks this way.
@@ -153,6 +155,8 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case answer(promptID: UUID, allow: Bool)
     /// Sent only when the snapshot's `runningTurn` is set, so a Mac that cannot decode it is never asked.
     case stop(turnID: UUID)
+    /// Picks option `option` (an index, never text) on an agent's ask card.
+    case choose(cardID: UUID, option: Int)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -235,6 +239,18 @@ nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
     let workspaceTitle: String
     let surfaceTitle: String
     let text: String
+    /// Set on an offer to resume an agent that stopped at its usage limit.
+    var usageLimit: GlobalChatUsageLimit? = nil
+}
+
+nonisolated struct GlobalChatUsageLimit: Codable, Sendable {
+    /// Nil when the agent's notice gave no reset time Programa could read.
+    let resetsAt: Date?
+    let provider: GlobalChatProvider
+    /// The notice line as the agent printed it; untrusted terminal text.
+    let notice: String
+    /// Set once the owner chose to resume: when the continue message goes out.
+    var resumeAt: Date? = nil
 }
 
 nonisolated struct GlobalChatEvent: Codable, Identifiable, Sendable {
@@ -266,6 +282,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let workspaces: [GlobalChatWorkspace]
     let events: [GlobalChatEvent]
     let seenThrough: Int64
+    /// Events above `seenThrough` that are already seen. Nil from a host that only keeps the cursor.
+    var seenIDs: [Int64]? = nil
     let provider: GlobalChatProvider
     let providerRevision: UUID
     let persona: GlobalChatPersona?
@@ -273,10 +291,135 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?
+    /// Agents stopped at their usage limit, each offered or scheduled to resume.
+    var usageLimits: [GlobalChatAction]? = nil
     /// Answered with `.deliver(actionID:)` or `.startTask(actionID:source:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
     /// The owner message whose turn `.stop(turnID:)` can end. Nil while idle, during an import, and from older Macs.
     var runningTurn: UUID? = nil
+    /// Every card, live and settled. `pendingAction` and `pendingTask` repeat the live follow-up and
+    /// task cards for companions that predate this field; a companion that reads `cards` ignores them.
+    var cards: [GlobalChatCard]? = nil
+}
+
+/// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to
+/// another, so a settled card can never show live buttons again.
+nonisolated enum GlobalChatCardState: Codable, Equatable, Sendable {
+    case pending
+    /// The owner picked a reply; `choice` is the option, or the action taken (`send`, `start`, `ship`).
+    case answered(choice: String)
+    /// The same agent asked again; the newer card holds the question.
+    case replaced
+    /// What the card offered no longer holds: a new turn, a closed terminal, or a pull request that changed.
+    case superseded
+    /// Its source withdrew it: the agent closed its question, or the pull request closed unmerged.
+    case closed
+    /// The pull request merged.
+    case shipped
+    /// The owner declined: Don’t Send, Cancel, Hold or Dismiss.
+    case dismissed
+    /// The owner answered, but Programa did not type the reply.
+    case failed(GlobalChatCardFailure)
+
+    var isPending: Bool { self == .pending }
+}
+
+nonisolated enum GlobalChatCardFailure: String, Codable, Sendable {
+    /// The terminal closed, or moved somewhere Ultra cannot reach.
+    case terminalClosed
+    /// The agent that asked is no longer the one running in that terminal.
+    case agentChanged
+    /// The agent was busy or not at its prompt, so typing would not have reached it as a reply.
+    case notWaiting
+    /// GitHub says the pull request is no longer open at the offered commit, or the checkout moved.
+    case pullRequestChanged
+    /// GitHub reports a check pending or failing.
+    case checksNotPassing
+    /// GitHub could not be asked, so nothing was typed.
+    case unverified
+}
+
+nonisolated struct GlobalChatCard: Codable, Identifiable, Sendable {
+    nonisolated enum Content: Codable, Sendable {
+        case followUp(GlobalChatAction)
+        case task(GlobalChatTaskProposal)
+        case ship(GlobalChatShip)
+        case ask(GlobalChatAsk)
+        /// A card kind this build does not know. Never sent; the companion skips it.
+        case unsupported
+    }
+
+    let id: UUID
+    let date: Date
+    var state: GlobalChatCardState
+    let content: Content
+
+    init(id: UUID, date: Date, state: GlobalChatCardState = .pending, content: Content) {
+        self.id = id
+        self.date = date
+        self.state = state
+        self.content = content
+    }
+
+    /// The state after `next`, or nil when the move is not allowed. A pending card can settle any
+    /// way. A Ship card's answer is the one settled state that moves again, to the pull request's
+    /// outcome; every other settled card stays as it is.
+    func transition(to next: GlobalChatCardState) -> GlobalChatCardState? {
+        switch (state, next, content) {
+        case (.pending, .pending, _): nil
+        case (.pending, _, _): next
+        case (.answered, .shipped, .ship), (.answered, .closed, .ship), (.answered, .superseded, .ship): next
+        default: nil
+        }
+    }
+
+    /// A card kind or state added by a newer Mac decodes as an unsupported, settled card instead of
+    /// failing the whole snapshot.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        date = try container.decode(Date.self, forKey: .date)
+        let content = (try? container.decode(Content.self, forKey: .content)) ?? .unsupported
+        self.content = content
+        let state = try? container.decode(GlobalChatCardState.self, forKey: .state)
+        if case .unsupported = content { self.state = .superseded } else { self.state = state ?? .superseded }
+    }
+
+    /// The terminal the card is about, if any.
+    var target: (workspaceID: UUID, surfaceID: UUID)? {
+        switch content {
+        case let .followUp(action): (action.workspaceID, action.surfaceID)
+        case let .ship(ship): (ship.workspaceID, ship.surfaceID)
+        case let .ask(ask): (ask.workspaceID, ask.surfaceID)
+        case .task, .unsupported: nil
+        }
+    }
+}
+
+/// A workspace's pull request is open and its checks passed. Ship types a fixed merge request,
+/// pinned to `headSHA`, into the agent's terminal; Hold settles the card.
+nonisolated struct GlobalChatShip: Codable, Sendable {
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let workspaceTitle: String
+    let number: Int
+    let label: String
+    /// The 40-digit commit the checks passed on.
+    let headSHA: String
+}
+
+/// A decision an agent asked the owner through `programa ask`. The chosen option is typed into the
+/// agent's terminal as its reply.
+nonisolated struct GlobalChatAsk: Codable, Sendable {
+    static let maximumOptions = 5
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let workspaceTitle: String
+    let surfaceTitle: String
+    /// The agent that asked, shown beside the card so it never reads as Ultra's own question.
+    let provider: GlobalChatProvider?
+    let question: String
+    let options: [String]
 }
 
 /// A task Ultra proposes. Nothing runs until the owner starts it.

@@ -696,7 +696,7 @@ class TerminalController {
     // MARK: - Process Ancestry Check
 
     /// Get the peer PID of a connected Unix domain socket using LOCAL_PEERPID.
-    private nonisolated func getPeerPid(_ socket: Int32) -> pid_t? {
+    nonisolated func getPeerPid(_ socket: Int32) -> pid_t? {
         #if DEBUG
         if let provider = withListenerState({ socketPeerPIDProviderForTesting }) {
             return provider(socket)
@@ -758,7 +758,7 @@ class TerminalController {
             if current <= 1 {
                 return false
             }
-            let parent = parentPid(of: current)
+            let parent = Self.parentPid(of: current)
             if parent == current || parent < 0 {
                 return false
             }
@@ -768,7 +768,7 @@ class TerminalController {
     }
 
     /// Get the parent PID of a process using sysctl.
-    private func parentPid(of pid: pid_t) -> pid_t {
+    nonisolated static func parentPid(of pid: pid_t) -> pid_t {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.size
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
@@ -1968,6 +1968,10 @@ class TerminalController {
             return v2Result(id: id, self.v2AgentEvent(params: params))
         case "agent.needs_input":
             return v2Result(id: id, self.v2AgentNeedsInput(params: params))
+        case "agent.ask":
+            return v2Result(id: id, self.v2AgentAsk(params: params))
+        case "agent.ask.close":
+            return v2Result(id: id, self.v2AgentAskClose(params: params))
 
         // Agent detection (screen manifests)
         case "agent.detection.list":

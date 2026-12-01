@@ -39,7 +39,7 @@ struct GlobalChatScreen: View {
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
     @State private var issue: GlobalChatIssue?
-    @State private var activityContext: ActivityContext = .current
+    @State private var activityContext: ActivityContext = .returning(away: false, card: nil)
     @State private var history: HistoryPages = .available([])
     @State private var sendReceipt: SendReceipt?
     /// The message being sent, shown as a bubble right away and replaced in place by the
@@ -55,8 +55,17 @@ struct GlobalChatScreen: View {
         }
     }
 
+    /// `returning` waits for the first snapshot after focus comes back; `away` is an absence of an hour or more. `live`
+    /// marks seen each event newer than `after`, which arrived while the chat was in view; older unseen events arrived
+    /// while it was hidden and wait for a card. `card` is the newest event the catch-up card covers.
     private enum ActivityContext {
-        case current, returning, catchUp(through: Int64)
+        case returning(away: Bool, card: Int64?), live(after: Int64, card: Int64?)
+
+        var card: Int64? {
+            switch self {
+            case let .returning(_, card), let .live(_, card): card
+            }
+        }
     }
 
     private enum RequestState {
@@ -154,7 +163,8 @@ struct GlobalChatScreen: View {
         .task(id: isVisible && isFocused && scenePhase == .active) {
             guard isVisible, isFocused, scenePhase == .active else { return }
             let now = Date.now.timeIntervalSince1970
-            activityContext = lastVisibleAt > 0 && now - lastVisibleAt >= 3600 ? .returning : .current
+            // A card still up survives a short absence, such as opening a workspace from it.
+            activityContext = .returning(away: lastVisibleAt > 0 && now - lastVisibleAt >= 3600, card: activityContext.card)
             while !Task.isCancelled {
                 await refresh()
                 let interval: Duration
@@ -309,11 +319,68 @@ struct GlobalChatScreen: View {
         )
     }
 
-    /// Every auto-scroll goes through here so a bottom scroll cannot win over the task card in the
-    /// same update and hide its title and the start of its prompt.
-    private func scrollToLatest(_ snapshot: GlobalChatSnapshot, _ scroll: ScrollViewProxy) {
-        if let id = snapshot.pendingTask?.id { scroll.scrollTo(id, anchor: .top) }
+    /// Every auto-scroll goes through here so a bottom scroll cannot win over a waiting card in the
+    /// same update. Scrolling a card's top to the top of the view stops at the end of the
+    /// transcript, so when everything below the card fits, the newest items show too; when it does
+    /// not, the card's title and the start of its text stay in view rather than only its end beside
+    /// its buttons.
+    private func scrollToLatest(_ anchor: UUID?, _ scroll: ScrollViewProxy) {
+        if let anchor { scroll.scrollTo(TimelineKey.card(anchor), anchor: .top) }
         else { scroll.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    /// The oldest card still waiting on the owner that arrived after their latest message. Cards
+    /// from before it were already in front of them, so they no longer hold the view.
+    private static func anchorCard(_ cards: [GlobalChatCard], messages: [GlobalChatMessage]) -> UUID? {
+        let lastOwnerMessage = messages.last { $0.role == .user }?.date ?? .distantPast
+        return cards.filter { $0.state.isPending && $0.date > lastOwnerMessage }.min { $0.date < $1.date }?.id
+    }
+
+    private enum TimelineKey: Hashable {
+        case message(UUID), card(UUID)
+    }
+
+    private enum TimelineItem {
+        case message(GlobalChatMessage), card(GlobalChatCard)
+
+        var key: TimelineKey {
+            switch self {
+            case let .message(message): .message(message.id)
+            case let .card(card): .card(card.id)
+            }
+        }
+
+        var date: Date {
+            switch self {
+            case let .message(message): message.date
+            case let .card(card): card.date
+            }
+        }
+    }
+
+    /// Cards from the Mac, or, from a Mac that predates them, its open follow-up and task.
+    private static func cards(_ snapshot: GlobalChatSnapshot) -> [GlobalChatCard] {
+        if let cards = snapshot.cards {
+            return cards.filter { if case .unsupported = $0.content { false } else { true } }
+        }
+        var legacy: [GlobalChatCard] = []
+        if let action = snapshot.pendingAction { legacy.append(GlobalChatCard(id: action.id, date: .distantFuture, content: .followUp(action))) }
+        if let task = snapshot.pendingTask { legacy.append(GlobalChatCard(id: task.id, date: .distantFuture, content: .task(task))) }
+        return legacy
+    }
+
+    /// Messages and cards in the order they arrived, so a settled card scrolls up with its conversation.
+    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard]) -> [TimelineItem] {
+        var remaining = cards.sorted { $0.date < $1.date }[...]
+        var items: [TimelineItem] = []
+        for message in messages {
+            while let card = remaining.first, card.date < message.date {
+                items.append(.card(card))
+                remaining = remaining.dropFirst()
+            }
+            items.append(.message(message))
+        }
+        return items + remaining.map(TimelineItem.card)
     }
 
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
@@ -322,6 +389,10 @@ struct GlobalChatScreen: View {
         if let outgoing, !messages.contains(where: { $0.id == outgoing.id }) {
             messages.append(GlobalChatMessage(id: outgoing.id, role: .user, text: outgoing.text, date: .now, workspaceID: outgoing.workspaceID))
         }
+        let cards = Self.cards(snapshot)
+        let timeline = Self.timeline(messages, cards: cards)
+        let anchor = Self.anchorCard(cards, messages: messages)
+        let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
@@ -336,20 +407,29 @@ struct GlobalChatScreen: View {
                         .frame(maxWidth: .infinity)
                         .disabled(requestState.isMutating)
                     }
-                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        let startsRun = index == 0 || Self.breaksRun(messages[index - 1], message)
-                        let endsRun = index == messages.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(message, messages[index + 1])
-                        if index == 0 || message.date.timeIntervalSince(messages[index - 1].date) > Self.timestampGap {
-                            timestamp(message.date)
+                    ForEach(Array(timeline.enumerated()), id: \.element.key) { index, item in
+                        switch item {
+                        case let .message(message):
+                            let startsRun = index == 0 || Self.breaksRun(timeline[index - 1], item)
+                            let endsRun = index == timeline.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(item, timeline[index + 1])
+                            if index == 0 || message.date.timeIntervalSince(timeline[index - 1].date) > Self.timestampGap {
+                                timestamp(message.date)
+                            }
+                            messageRow(message, snapshot: snapshot, endsRun: endsRun)
+                                .padding(.top, startsRun ? 8 : 0)
+                                .id(item.key)
+                                .transition(arrival(outgoing: message.role == .user))
+                        case let .card(card):
+                            cardView(card, snapshot: snapshot)
+                                .padding(.top, 8)
+                                .id(item.key)
+                                .transition(arrival(outgoing: false))
                         }
-                        messageRow(message, snapshot: snapshot, endsRun: endsRun)
-                            .padding(.top, startsRun ? 8 : 0)
-                            .id(message.id)
-                            .transition(arrival(outgoing: message.role == .user))
                     }
                     Group {
-                        if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
-                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot).id(task.id) }
+                        ForEach(snapshot.usageLimits ?? []) { action in
+                            if let limit = action.usageLimit { usageLimit(action, limit: limit, snapshot: snapshot) }
+                        }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -379,24 +459,24 @@ struct GlobalChatScreen: View {
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
-            .onAppear { scrollToLatest(snapshot, scroll) }
+            .onAppear { scrollToLatest(anchor, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
-            .onChange(of: snapshot.pendingAction?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+            .onChange(of: pendingCards) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
-            .onChange(of: snapshot.pendingTask?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+            .onChange(of: snapshot.usageLimits?.count) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
-            .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
+            .onChange(of: catchUpEvents(snapshot).map(\.id).max()) { _, through in
+                if through != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
-                if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
+                if let newBoundary = history.messages.last?.id { scroll.scrollTo(TimelineKey.message(newBoundary), anchor: .top) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -441,16 +521,18 @@ struct GlobalChatScreen: View {
 
     /// Consecutive messages from the same side group into one run, like Messages: only the
     /// last bubble of a run gets a tail and Ultra's avatar.
-    private static func breaksRun(_ earlier: GlobalChatMessage, _ later: GlobalChatMessage) -> Bool {
+    /// A card stands on its own, so it ends the run before it and starts a new one after it.
+    private static func breaksRun(_ earlier: TimelineItem, _ later: TimelineItem) -> Bool {
+        guard case let .message(earlier) = earlier, case let .message(later) = later else { return true }
         let side = { (message: GlobalChatMessage) in message.role == .user ? 0 : message.role == .assistant ? 1 : 2 }
         return side(earlier) != side(later) || side(later) == 2 || later.date.timeIntervalSince(earlier.date) > timestampGap
     }
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
-            || snapshot.events.contains { $0.id > snapshot.seenThrough }
+            || !catchUpEvents(snapshot).isEmpty
     }
 
     private func timestamp(_ date: Date) -> some View {
@@ -526,24 +608,79 @@ struct GlobalChatScreen: View {
         .accessibilityLabel(String(localized: "global.thinking.named", defaultValue: "\(identity(snapshot).name) is thinking…"))
     }
 
-    private func pendingAction(_ action: GlobalChatAction, snapshot: GlobalChatSnapshot) -> some View {
+    /// A card keeps what it offered after it settles; only its buttons give way to the outcome.
+    @ViewBuilder
+    private func cardView(_ card: GlobalChatCard, snapshot: GlobalChatSnapshot) -> some View {
+        switch card.content {
+        case let .followUp(action): followUpCard(action, state: card.state, snapshot: snapshot)
+        case let .task(task): taskCard(task, state: card.state, snapshot: snapshot)
+        case let .ship(ship): shipCard(ship, id: card.id, state: card.state, snapshot: snapshot)
+        case let .ask(ask): askCard(ask, id: card.id, state: card.state, snapshot: snapshot)
+        case .unsupported: EmptyView()
+        }
+    }
+
+    private func followUpCard(_ action: GlobalChatAction, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
         fromUltra(snapshot) {
             Text(String(localized: "global.action.ask", defaultValue: "I can type this into \(action.surfaceTitle) in \(action.workspaceTitle). Should I send it?"))
             codeBlock(action.text)
         } replies: {
-            Button(String(localized: "global.action.send", defaultValue: "Send It")) {
-                Task { await mutate(.deliver(actionID: action.id)) }
+            if state.isPending {
+                Button(String(localized: "global.action.send", defaultValue: "Send It")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+                Button(String(localized: "global.action.skip", defaultValue: "Don’t Send")) {
+                    Task { await mutate(.dismiss(actionID: action.id)) }
+                }
+                terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+            } else {
+                outcome(Self.followUpOutcome(state))
             }
-            .buttonStyle(.borderedProminent)
-            Button(String(localized: "global.action.skip", defaultValue: "Don’t Send")) {
+        }
+    }
+
+    /// An agent stopped at its usage limit: offer to resume it a minute after the reset, or,
+    /// once scheduled, to cancel. Without a known reset time only Dismiss is offered.
+    private func usageLimit(_ action: GlobalChatAction, limit: GlobalChatUsageLimit, snapshot: GlobalChatSnapshot) -> some View {
+        let resetsAt = limit.resetsAt
+        let resumeAt = limit.resumeAt
+        return fromUltra(snapshot, attention: resumeAt == nil) {
+            if let resumeAt {
+                Text(String(localized: "global.limit.scheduled", defaultValue: "I’ll tell \(action.surfaceTitle) in \(action.workspaceTitle) to continue at \(Self.limitTime(resumeAt))."))
+            } else if let resetsAt {
+                Text(String(localized: "global.limit.hit", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). It resets at \(Self.limitTime(resetsAt))."))
+            } else {
+                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). I couldn’t tell when it resets."))
+            }
+            // The agent's own words, so the owner can judge the notice; never rendered as markup.
+            Text(verbatim: limit.notice)
+                .font(.callout.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+        } replies: {
+            if resumeAt == nil, let resetsAt {
+                Button(String(localized: "global.limit.resume", defaultValue: "Resume at \(Self.limitTime(max(resetsAt.addingTimeInterval(60), .now)))")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(resumeAt == nil
+                ? String(localized: "global.limit.dismiss", defaultValue: "Dismiss")
+                : String(localized: "global.limit.cancel", defaultValue: "Don’t Resume")) {
                 Task { await mutate(.dismiss(actionID: action.id)) }
             }
             terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
         }
     }
 
+    private static func limitTime(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
+
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
-    private func pendingTask(_ task: GlobalChatTaskProposal, snapshot: GlobalChatSnapshot) -> some View {
+    private func taskCard(_ task: GlobalChatTaskProposal, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
         let name = task.repositoryName
         return fromUltra(snapshot) {
             switch task.source {
@@ -576,24 +713,181 @@ struct GlobalChatScreen: View {
             Text(verbatim: task.title).font(.headline)
             codeBlock(task.prompt)
         } replies: {
-            if let label = startLabel(task) {
-                Button(label) {
-                    // A granted task starts the way older Macs expect; any other source is echoed so the Mac
-                    // starts only what this card showed.
-                    let request: GlobalChatRequest = if case .granted = task.source {
-                        .deliver(actionID: task.id)
-                    } else {
-                        .startTask(actionID: task.id, source: task.source)
+            if state.isPending {
+                if let label = startLabel(task) {
+                    Button(label) {
+                        // A granted task starts the way older Macs expect; any other source is echoed so the Mac
+                        // starts only what this card showed.
+                        let request: GlobalChatRequest = if case .granted = task.source {
+                            .deliver(actionID: task.id)
+                        } else {
+                            .startTask(actionID: task.id, source: task.source)
+                        }
+                        Task { await mutate(request) }
                     }
-                    Task { await mutate(request) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(startLabel(task, spoken: true) ?? label)
+                }
+                Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
+                    Task { await mutate(.dismiss(actionID: task.id)) }
+                }
+                .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+            } else {
+                outcome(Self.taskOutcome(state))
+            }
+        }
+    }
+
+    /// A workspace's pull request passed its checks. Ship types a fixed merge request into its agent.
+    private func shipCard(_ ship: GlobalChatShip, id: UUID, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot) {
+            Text(String(localized: "global.ship.ask", defaultValue: "\(ship.label) #\(ship.number) in \(ship.workspaceTitle) passed its checks. Should I tell its agent to merge it?"))
+        } replies: {
+            if state.isPending {
+                Button(String(localized: "global.ship.ship", defaultValue: "Ship")) {
+                    Task { await mutate(.deliver(actionID: id)) }
                 }
                 .buttonStyle(.borderedProminent)
-                .accessibilityLabel(startLabel(task, spoken: true) ?? label)
+                .accessibilityLabel(String(localized: "global.ship.ship.label", defaultValue: "Ship \(ship.label) #\(ship.number)"))
+                Button(String(localized: "global.ship.hold", defaultValue: "Hold")) {
+                    Task { await mutate(.dismiss(actionID: id)) }
+                }
+                .accessibilityLabel(String(localized: "global.ship.hold.label", defaultValue: "Hold \(ship.label) #\(ship.number)"))
+                terminalReply(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+            } else {
+                outcome(Self.shipOutcome(state))
             }
-            Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
-                Task { await mutate(.dismiss(actionID: task.id)) }
+        }
+    }
+
+    /// A decision an agent asked through `programa ask`, shown as the agent's message, not Ultra's:
+    /// its mark beside the card and its question verbatim in a code block. The chosen option is
+    /// typed into its terminal.
+    private func askCard(_ ask: GlobalChatAsk, id: UUID, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
+        let agent = ask.provider?.title ?? ask.surfaceTitle
+        return HStack(alignment: .top, spacing: 8) {
+            agentMark(ask.provider)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "global.ask.question", defaultValue: "\(agent) in \(ask.workspaceTitle) asked:"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                codeBlock(ask.question)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { askReplies(ask, id: id, state: state) }
+                    VStack(alignment: .leading, spacing: 6) { askReplies(ask, id: id, state: state) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(requestState.isMutating)
             }
-            .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(state.isPending ? Color.orange.opacity(0.5) : Color.primary.opacity(0.12))
+            }
+            Spacer(minLength: 40)
+        }
+    }
+
+    @ViewBuilder
+    private func askReplies(_ ask: GlobalChatAsk, id: UUID, state: GlobalChatCardState) -> some View {
+        if state.isPending {
+            ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+                Button(option) {
+                    Task { await mutate(.choose(cardID: id, option: index)) }
+                }
+            }
+            Button(String(localized: "global.agentAsk.dismiss", defaultValue: "Dismiss")) {
+                Task { await mutate(.dismiss(actionID: id)) }
+            }
+            terminalReply(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID)
+        } else {
+            outcome(Self.askOutcome(state))
+        }
+    }
+
+    /// The asking agent's logo, or a terminal symbol for an agent Programa has no logo for.
+    private func agentMark(_ provider: GlobalChatProvider?) -> some View {
+        Group {
+            switch provider {
+            case .codex: Image("AgentIconCodex").resizable().scaledToFit()
+            case .claude: Image("AgentIconClaudeCode").resizable().scaledToFit()
+            case nil: Image(systemName: "terminal").resizable().scaledToFit().padding(5).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .accessibilityLabel(provider?.title ?? String(localized: "global.ask.agent", defaultValue: "An agent"))
+    }
+
+    private func outcome(_ outcome: (text: String, symbol: String)) -> some View {
+        Label(outcome.text, systemImage: outcome.symbol)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static func followUpOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.sent", defaultValue: "Sent."), "paperplane")
+        case .dismissed: (String(localized: "global.card.notSent", defaultValue: "Not sent."), "xmark")
+        case let .failed(reason): failedOutcome(reason)
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func taskOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.started", defaultValue: "Started."), "play")
+        case .dismissed: (String(localized: "global.card.cancelled", defaultValue: "Cancelled."), "xmark")
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func shipOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.mergeRequested", defaultValue: "Asked its agent to merge. Waiting for the merge."), "arrow.triangle.merge")
+        case .shipped: (String(localized: "global.card.shipped", defaultValue: "Merged."), "checkmark.seal")
+        case .closed: (String(localized: "global.card.prClosed", defaultValue: "Closed without merging."), "xmark.circle")
+        case .superseded: (String(localized: "global.card.prChanged", defaultValue: "This pull request is no longer ready to ship."), "clock.arrow.circlepath")
+        case .dismissed: (String(localized: "global.card.held", defaultValue: "Held."), "pause")
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func askOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case let .answered(choice): (String(localized: "global.card.answered", defaultValue: "You answered “\(choice)”."), "checkmark")
+        case .replaced: (String(localized: "global.card.replaced", defaultValue: "The agent asked again below."), "arrow.down")
+        case .closed: (String(localized: "global.card.askClosed", defaultValue: "The agent closed this question."), "xmark.circle")
+        case .superseded: (String(localized: "global.card.askSuperseded", defaultValue: "This question no longer applies: the agent moved on or its terminal closed."), "clock.arrow.circlepath")
+        case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
+        case let .failed(reason): failedOutcome(reason)
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func failedOutcome(_ reason: GlobalChatCardFailure) -> (text: String, symbol: String) {
+        let text = switch reason {
+        case .terminalClosed: String(localized: "global.card.failed.terminalClosed", defaultValue: "Not sent: the terminal closed.")
+        case .agentChanged: String(localized: "global.card.failed.agentChanged", defaultValue: "Not sent: a different agent runs in that terminal now.")
+        case .notWaiting: String(localized: "global.card.failed.notWaiting", defaultValue: "Not sent: the agent wasn’t waiting at its prompt.")
+        case .pullRequestChanged: String(localized: "global.card.failed.pullRequestChanged", defaultValue: "Not sent: GitHub shows the pull request changed since its checks passed.")
+        case .checksNotPassing: String(localized: "global.card.failed.checksNotPassing", defaultValue: "Not sent: GitHub shows a check pending or failing.")
+        case .unverified: String(localized: "global.card.failed.unverified", defaultValue: "Not sent: Programa couldn’t confirm the pull request with GitHub.")
+        }
+        return (text, "exclamationmark.triangle")
+    }
+
+    /// Outcomes a card kind has no wording of its own for.
+    private static func settledOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case let .failed(reason): failedOutcome(reason)
+        case .shipped: (String(localized: "global.card.shipped", defaultValue: "Merged."), "checkmark.seal")
+        case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
+        case .pending, .answered, .replaced, .superseded, .closed:
+            (String(localized: "global.card.superseded", defaultValue: "No longer current."), "clock.arrow.circlepath")
         }
     }
 
@@ -719,14 +1013,25 @@ struct GlobalChatScreen: View {
 
     @ViewBuilder
     private func catchUp(_ snapshot: GlobalChatSnapshot) -> some View {
-        let cutoff = catchUpCutoff(after: snapshot.seenThrough)
-        let unseen = snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= (cutoff ?? .max) }
-        if let through = unseen.map(\.id).max() {
+        let unseen = catchUpEvents(snapshot)
+        if !unseen.isEmpty {
             fromUltra(snapshot) {
-                Text(cutoff != nil
-                    ? String(localized: "global.away.opening", defaultValue: "While you were away:")
-                    : String(localized: "global.activity.opening", defaultValue: "Since you last looked:"))
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(String(localized: "global.away.opening", defaultValue: "While you were away:"))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    Button {
+                        Task { await mutate(Self.receipt(for: unseen.map(\.id), in: snapshot)) }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(requestState.isMutating)
+                    .accessibilityLabel(String(localized: "global.caughtUp.dismiss", defaultValue: "Dismiss"))
+                }
                 Text(awaySummary(unseen, snapshot: snapshot))
                     .lineSpacing(3)
                     .environment(\.openURL, OpenURLAction { url in
@@ -737,13 +1042,48 @@ struct GlobalChatScreen: View {
                         return .handled
                     })
             } replies: {
-                Button(String(localized: "global.caughtUp.reply", defaultValue: "Got It")) {
-                    Task {
-                        if await mutate(.markSeen(through: through)) { activityContext = .current }
-                    }
-                }
+                EmptyView()
             }
         }
+    }
+
+    /// The events the catch-up card summarizes. Only a returning owner gets the card: events that arrive while the
+    /// chat is open are marked seen as they come in (see `refresh`), so the card never trails a live conversation.
+    private func catchUpEvents(_ snapshot: GlobalChatSnapshot) -> [GlobalChatEvent] {
+        guard let card = activityContext.card else { return [] }
+        return unseen(snapshot, through: card)
+    }
+
+    private func unseen(_ snapshot: GlobalChatSnapshot, through: Int64) -> [GlobalChatEvent] {
+        snapshot.events.filter { $0.id <= through && !Self.isSeen($0, in: snapshot) }
+    }
+
+    private static func isSeen(_ event: GlobalChatEvent, in snapshot: GlobalChatSnapshot) -> Bool {
+        event.id <= snapshot.seenThrough || snapshot.seenIDs?.contains(event.id) == true
+    }
+
+    /// Marks `ids` seen. `through` also advances over the oldest events in the snapshot that are seen or in `ids`, so a
+    /// host that only keeps the cursor records what it can; events older than the snapshot can no longer be shown.
+    private static func receipt(for ids: [Int64], in snapshot: GlobalChatSnapshot) -> GlobalChatRequest {
+        let acked = Set(ids)
+        var through = snapshot.seenThrough
+        for event in snapshot.events.sorted(by: { $0.id < $1.id }) {
+            guard acked.contains(event.id) || isSeen(event, in: snapshot) else { break }
+            through = max(through, event.id)
+        }
+        return .markSeen(through: through, ids: ids)
+    }
+
+    /// A read receipt stays off the user-action lock, so it never blocks or drops a send. Its snapshot is applied only
+    /// if no user action started or finished meanwhile; a failed receipt stays silent and the next poll retries it.
+    private func acknowledge(_ ids: [Int64], in snapshot: GlobalChatSnapshot) async {
+        let receipt = Self.receipt(for: ids, in: snapshot)
+        // A host without `seenIDs` drops the ids, so a receipt that cannot move its cursor would only repeat every poll.
+        if snapshot.seenIDs == nil, case .markSeen(snapshot.seenThrough, _) = receipt { return }
+        let revision: UUID? = if case let .ready(id) = requestState { id } else { nil }
+        let response = await request(receipt)
+        guard case .snapshot = response, let revision, !Task.isCancelled, case .ready(revision) = requestState else { return }
+        accept(response)
     }
 
     private static let workspaceLinkScheme = "programa-workspace"
@@ -798,11 +1138,6 @@ struct GlobalChatScreen: View {
         if hidden == 1 { result += AttributedString(String(localized: "global.away.moreOne", defaultValue: " One more workspace had smaller updates.")) }
         if hidden > 1 { result += AttributedString(String(localized: "global.away.more", defaultValue: " \(hidden) more workspaces had smaller updates.")) }
         return result
-    }
-
-    private func catchUpCutoff(after seenThrough: Int64) -> Int64? {
-        guard case let .catchUp(through) = activityContext, through > seenThrough else { return nil }
-        return through
     }
 
     private func isResolved(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> Bool {
@@ -1041,12 +1376,20 @@ struct GlobalChatScreen: View {
             let sent = await mutate(command)
             if outgoing?.id == receipt.id { outgoing = nil }
             guard sent, sendReceipt?.id == receipt.id else {
-                // Put an unsent message back, unless the user has started a new one.
-                if fromDraft, draft.isEmpty { draft = receipt.text }
+                // Put an unsent message back, unless the user has started a new one. Its terminal output comes
+                // back marked too, so editing the draft before a retry still sends that output as untrusted data.
+                if fromDraft, draft.isEmpty {
+                    draft = receipt.text
+                    draftExcerpt = receipt.excerpt?.split(receipt.text)?.excerpt
+                }
                 return
             }
             sendReceipt = nil
             if fromDraft, draft.isEmpty { workspaceID = nil }
+            // Writing to Ultra means the owner is looking, so the card stops trailing the conversation.
+            if case let .ready(snapshot) = state, case let card = catchUpEvents(snapshot).map(\.id), !card.isEmpty {
+                await acknowledge(card, in: snapshot)
+            }
         }
     }
 
@@ -1151,13 +1494,16 @@ struct GlobalChatScreen: View {
         accept(response)
         if recordFocus, case let .snapshot(snapshot) = response {
             lastVisibleAt = Date.now.timeIntervalSince1970
-            if case .returning = activityContext {
-                if let latest = snapshot.events.map(\.id).max(), latest > snapshot.seenThrough {
-                    activityContext = .catchUp(through: latest)
-                } else {
-                    activityContext = .current
-                }
+            let latest = snapshot.events.map(\.id).max() ?? 0
+            if case let .returning(away, card) = activityContext {
+                let missed = away && !unseen(snapshot, through: latest).isEmpty
+                activityContext = .live(after: latest, card: missed ? latest : card)
             }
+            guard case let .live(after, card) = activityContext else { return }
+            // Dismissed here or on another device, or newer events pushed its events out of the snapshot.
+            if card != nil, catchUpEvents(snapshot).isEmpty { activityContext = .live(after: after, card: nil) }
+            let arrived = snapshot.events.filter { $0.id > after && !Self.isSeen($0, in: snapshot) }.map(\.id)
+            if !arrived.isEmpty { await acknowledge(arrived, in: snapshot) }
         }
     }
 
@@ -1199,8 +1545,8 @@ struct GlobalChatScreen: View {
             if case let .ready(previous) = state,
                previous.messages.last?.id != snapshot.messages.last?.id
                 || previous.busy != snapshot.busy
-                || previous.pendingAction?.id != snapshot.pendingAction?.id
-                || previous.pendingTask?.id != snapshot.pendingTask?.id {
+                || Self.cards(previous).map(\.id) != Self.cards(snapshot).map(\.id)
+                || Self.cards(previous).map(\.state) != Self.cards(snapshot).map(\.state) {
                 withAnimation(bubbleSpring) { state = .ready(snapshot) }
             } else {
                 state = .ready(snapshot)

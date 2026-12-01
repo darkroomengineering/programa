@@ -122,6 +122,14 @@ extension TerminalController {
         return recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0
     }
 
+    /// The process on the other end of the current request's socket; nil off a socket thread.
+    nonisolated func v2SocketPeerPid() -> pid_t? {
+        guard let fd = (Thread.current.threadDictionary[Self.socketClientFDThreadKey] as? NSNumber)?.int32Value else {
+            return nil
+        }
+        return getPeerPid(fd)
+    }
+
     /// The workspace that currently holds `surfaceId`, looked up by id in every window (not via
     /// the request's selectors, which may now point elsewhere), then in the controller's own
     /// TabManager (covers a manager handed to `start(tabManager:)` that no window registered).

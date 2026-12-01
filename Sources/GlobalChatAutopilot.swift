@@ -29,6 +29,7 @@ final class GlobalChatAutopilot {
         guard let directory = try? controller.freshJudgeDirectory() else { return }
         let prompt = Self.judgePrompt(command: command)
         Task { [weak self] in
+            defer { try? FileManager.default.removeItem(at: directory) }
             guard let reply = try? await GlobalChatProviderRunner.run(
                 provider: provider, access: .toolless, prompt: prompt, sessionID: nil, directory: directory
             ), let verdict = Self.verdict(reply.text), verdict.allow else { return }

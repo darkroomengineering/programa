@@ -188,6 +188,9 @@ struct SidebarPullRequestState: Equatable {
     let status: SidebarPullRequestStatus
     let branch: String?
     let checks: SidebarPullRequestChecksStatus?
+    /// The full commit the pull request's head points at; nil unless it is 40 lowercase hex digits.
+    let headSHA: String?
+    let source: SidebarPullRequestSource
 
     init(
         number: Int,
@@ -195,7 +198,9 @@ struct SidebarPullRequestState: Equatable {
         url: URL,
         status: SidebarPullRequestStatus,
         branch: String? = nil,
-        checks: SidebarPullRequestChecksStatus? = nil
+        checks: SidebarPullRequestChecksStatus? = nil,
+        headSHA: String? = nil,
+        source: SidebarPullRequestSource = .report
     ) {
         self.number = number
         self.label = label
@@ -203,7 +208,19 @@ struct SidebarPullRequestState: Equatable {
         self.status = status
         self.branch = normalizedSidebarBranchName(branch)
         self.checks = checks
+        self.headSHA = headSHA.flatMap { sha in
+            sha.utf8.count == 40 && sha.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } ? sha : nil
+        }
+        self.source = source
     }
+}
+
+/// Who supplied a pull request's state. Anything in a Programa terminal can send a socket report,
+/// so only the app's own `gh` probe is trusted to say a pull request is ready to ship.
+enum SidebarPullRequestSource: Equatable, Sendable {
+    case report
+    /// The probe that queried `repoSlug` for the checkout at `directory`.
+    case probe(repoSlug: String, directory: String)
 }
 
 enum SidebarBranchOrdering {
