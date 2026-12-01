@@ -274,13 +274,62 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var runningTurn: UUID? = nil
 }
 
-/// A task Ultra proposes in a repository the owner granted task access to. Nothing runs until the owner starts it.
+/// A task Ultra proposes. Nothing runs until the owner starts it.
 nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
+    /// Where the task runs. The Mac checks the source before showing the card and again on Start.
+    nonisolated enum Source: Codable, Equatable, Sendable {
+        /// A repository the owner granted under Task Access.
+        case granted(repositoryID: UUID)
+        /// A Git checkout on the Mac; Start adds it to Task Access.
+        case checkout(path: String)
+        /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it and adds it to Task Access.
+        case clone(slug: String)
+    }
+
     let id: UUID
-    let repositoryID: UUID
+    let source: Source
+    /// The checkout's folder name, or the `owner/name` slug for a clone.
     let repositoryName: String
     let title: String
     let prompt: String
+
+    private enum CodingKeys: String, CodingKey { case id, source, repositoryID, repositoryName, title, prompt }
+
+    init(id: UUID, source: Source, repositoryName: String, title: String, prompt: String) {
+        self.id = id
+        self.source = source
+        self.repositoryName = repositoryName
+        self.title = title
+        self.prompt = prompt
+    }
+
+    /// An older Mac sends no `source`, and a newer one may send a source this build doesn't know;
+    /// both read as the granted repository in `repositoryID`, which the Mac rechecks on Start.
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        let repositoryID = try fields.decode(UUID.self, forKey: .repositoryID)
+        source = (try? fields.decode(Source.self, forKey: .source)) ?? .granted(repositoryID: repositoryID)
+        repositoryName = try fields.decode(String.self, forKey: .repositoryName)
+        title = try fields.decode(String.self, forKey: .title)
+        prompt = try fields.decode(String.self, forKey: .prompt)
+    }
+
+    /// Older companions require `repositoryID` and show `repositoryName` on the card, so both are always sent.
+    /// An ungranted source has no repository id yet; the proposal's own id stands in and is never looked up.
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(source, forKey: .source)
+        if case let .granted(repositoryID) = source {
+            try fields.encode(repositoryID, forKey: .repositoryID)
+        } else {
+            try fields.encode(id, forKey: .repositoryID)
+        }
+        try fields.encode(repositoryName, forKey: .repositoryName)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(prompt, forKey: .prompt)
+    }
 }
 
 nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {

@@ -544,12 +544,24 @@ struct GlobalChatScreen: View {
 
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
     private func pendingTask(_ task: GlobalChatTaskProposal, snapshot: GlobalChatSnapshot) -> some View {
-        fromUltra(snapshot) {
-            Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(task.repositoryName) on a new worktree. Should I start it?"))
+        let name = task.repositoryName
+        return fromUltra(snapshot) {
+            switch task.source {
+            case .granted:
+                Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
+            case let .checkout(path):
+                Text(String(localized: "global.task.ask.checkout", defaultValue: "I can start this task in \(name) on a new worktree. Starting also adds it to Task Access. Should I start it?"))
+                Text(verbatim: path)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            case .clone:
+                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into ~/Developer, adds it to Task Access and starts this task on a new worktree. Should I start it?"))
+            }
             Text(verbatim: task.title).font(.headline)
             codeBlock(task.prompt)
         } replies: {
-            Button(String(localized: "global.task.start", defaultValue: "Start")) {
+            Button(startLabel(task)) {
                 Task { await mutate(.deliver(actionID: task.id)) }
             }
             .buttonStyle(.borderedProminent)
@@ -558,6 +570,15 @@ struct GlobalChatScreen: View {
                 Task { await mutate(.dismiss(actionID: task.id)) }
             }
             .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+        }
+    }
+
+    private func startLabel(_ task: GlobalChatTaskProposal) -> String {
+        let name = task.repositoryName
+        return switch task.source {
+        case .granted: String(localized: "global.task.start", defaultValue: "Start")
+        case .checkout: String(localized: "global.task.start.checkout", defaultValue: "Start in \(name)")
+        case .clone: String(localized: "global.task.start.clone", defaultValue: "Clone \(name) and start")
         }
     }
 

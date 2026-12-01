@@ -25,7 +25,7 @@ final class GlobalChatController {
 
     private enum Delivery: String, Codable { case started, sent, stale }
     private enum StorageError: Error { case unsafe, archiveRequired }
-    private enum TaskError: Error { case unavailable }
+    private enum TaskError: Error { case unavailable, reported }
     // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
     private static let maximumHistoryBytes = 32 * 1024 * 1024
 
@@ -42,14 +42,17 @@ final class GlobalChatController {
 
         /// Decoding never throws, so a malformed task cannot discard the rest of the answer.
         struct ProposedTask: Decodable {
-            private enum CodingKeys: String, CodingKey { case repositoryID, title, prompt }
+            private enum CodingKeys: String, CodingKey { case repositoryID, repository, title, prompt }
             let repositoryID: UUID?
+            /// An absolute checkout path or a GitHub `owner/name`, for a repository outside the catalog.
+            let repository: String?
             let title: String?
             let prompt: String?
 
             init(from decoder: Decoder) {
                 let fields = try? decoder.container(keyedBy: CodingKeys.self)
                 repositoryID = try? fields?.decode(UUID.self, forKey: .repositoryID)
+                repository = try? fields?.decode(String.self, forKey: .repository)
                 title = try? fields?.decode(String.self, forKey: .title)
                 prompt = try? fields?.decode(String.self, forKey: .prompt)
             }
@@ -288,8 +291,15 @@ final class GlobalChatController {
                     }
                 }
                 guard self.isRunning(id) else { return }
+                let answer = Self.parseAnswer(reply.text)
+                // Checking a repository outside Task Access runs git and gh, so it stays off the main actor.
+                let proposed = answer?.task
+                let task = await Task.detached(priority: .userInitiated) {
+                    proposed.flatMap { Self.proposal($0, repositories: repositories) }
+                }.value
+                guard self.isRunning(id) else { return }
                 self.complete(
-                    id, provider: used, reply: reply, current: current, selectedWorkspace: workspaceID, repositories: repositories
+                    id, provider: used, reply: reply, answer: answer, task: task, current: current, selectedWorkspace: workspaceID
                 )
             } catch GlobalProviderRunError.timedOut {
                 self.fail(id, issue: nil, notice: String(localized: "global.timedOut", defaultValue: "That took longer than 15 minutes, so I stopped it. Anything it already ran or changed stays as it is."))
@@ -343,12 +353,11 @@ final class GlobalChatController {
     }
 
     private func complete(
-        _ id: UUID, provider: GlobalChatProvider, reply: GlobalProviderReply,
-        current: [GlobalChatWorkspace], selectedWorkspace: UUID?, repositories: [MobileChatRepositoryConfiguration]
+        _ id: UUID, provider: GlobalChatProvider, reply: GlobalProviderReply, answer: ProviderAnswer?,
+        task: GlobalChatTaskProposal?, current: [GlobalChatWorkspace], selectedWorkspace: UUID?
     ) {
         guard isRunning(id) else { return }
-        let answer = Self.parseAnswer(reply.text)
-        pendingTask = answer?.task.flatMap { Self.proposal($0, repositories: repositories) }
+        pendingTask = task
         func includes(_ target: ProviderAnswer.Target) -> Bool {
             (selectedWorkspace == nil || selectedWorkspace == target.workspaceID) &&
                 current.contains { $0.id == target.workspaceID && $0.surfaces.contains { $0.id == target.surfaceID } }
@@ -376,7 +385,8 @@ final class GlobalChatController {
 
     /// The owner pressed Start. The job runs in the background; its progress arrives as messages.
     private func start(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
-        guard MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == task.repositoryID }) else {
+        if case let .granted(repositoryID) = task.source,
+           !MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == repositoryID }) {
             pendingTask = nil
             return .failure(.stale)
         }
@@ -393,14 +403,18 @@ final class GlobalChatController {
         let title = task.title
         let unavailable = String(localized: "global.task.unavailable", defaultValue: "I couldn’t start “\(title)”. Check Task Access and the Claude Code path in Settings > Integrations.")
         let updates: AsyncStream<MobileChatJobs.JobUpdate>
+        let repository: MobileChatRepositoryConfiguration
         do {
+            repository = try await grantedRepository(for: task)
             guard let jobs = try await MobileChatCompanionModel.shared.taskJobs() else { throw TaskError.unavailable }
             updates = await jobs.updates(jobID: task.id)
             // The title leads the prompt, so it also names the job's workspace.
             let request = MobileChatRequest.start(
-                jobID: task.id, messageID: UUID(), repositoryID: task.repositoryID, prompt: "\(title)\n\n\(task.prompt)"
+                jobID: task.id, messageID: UUID(), repositoryID: repository.id, prompt: "\(title)\n\n\(task.prompt)"
             )
             guard case .job = await jobs.handle(request, peerID: Self.taskPeerID) else { throw TaskError.unavailable }
+        } catch TaskError.reported {
+            return
         } catch {
             postTaskMessage(unavailable, reference: nil)
             return
@@ -410,7 +424,7 @@ final class GlobalChatController {
             let reference = update.job.workspaceReference
             if !announced, reference != nil {
                 announced = true
-                postTaskMessage(String(localized: "global.task.started", defaultValue: "Started “\(title)” in \(task.repositoryName) on a new worktree. I’ll post here when it finishes."), reference: reference)
+                postTaskMessage(String(localized: "global.task.started", defaultValue: "Started “\(title)” in \(repository.name) on a new worktree. I’ll post here when it finishes."), reference: reference)
             }
             switch update.job.state {
             case .queued, .running:
@@ -422,6 +436,68 @@ final class GlobalChatController {
                 let failed = String(localized: "global.task.failed", defaultValue: "“\(title)” stopped before it finished. Open its workspace to see where.")
                 postTaskMessage(reference == nil ? unavailable : failed, reference: reference)
             }
+        }
+    }
+
+    /// The Task Access grant the job starts in. An ungranted checkout is found or cloned first, then granted the way
+    /// Settings grants one. Throws `TaskError.reported` after posting why it couldn't.
+    private func grantedRepository(for task: GlobalChatTaskProposal) async throws -> MobileChatRepositoryConfiguration {
+        let model = MobileChatCompanionModel.shared
+        let title = task.title
+        let checkout: URL
+        switch task.source {
+        case let .granted(repositoryID):
+            guard let repository = model.taskRepositories.first(where: { $0.id == repositoryID }) else {
+                throw TaskError.unavailable
+            }
+            return repository
+        case let .checkout(path):
+            guard let found = await Task.detached(priority: .userInitiated, operation: {
+                GlobalChatTaskRepositories.checkout(atPath: path)
+            }).value else {
+                postTaskMessage(String(localized: "global.task.checkoutMissing", defaultValue: "I couldn’t find a Git checkout at \(path), so “\(title)” didn’t start."), reference: nil)
+                throw TaskError.reported
+            }
+            checkout = found
+        case let .clone(slug):
+            let granted = model.taskRepositories.map(\.checkout)
+            if let existing = await Task.detached(priority: .userInitiated, operation: {
+                GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: granted)
+            }).value {
+                checkout = existing
+                break
+            }
+            guard let destination = GlobalChatTaskRepositories.cloneDestination(for: slug) else {
+                postTaskMessage(String(localized: "global.task.cloneTaken", defaultValue: "I couldn’t clone \(slug) because both folders I can use for it in ~/Developer already exist, so “\(title)” didn’t start."), reference: nil)
+                throw TaskError.reported
+            }
+            let shown = (destination.path as NSString).abbreviatingWithTildeInPath
+            postTaskMessage(String(localized: "global.task.cloning", defaultValue: "Cloning \(slug) into \(shown) for “\(title)”…"), reference: nil)
+            let cloned = await Task.detached(priority: .userInitiated, operation: {
+                GlobalChatTaskRepositories.clone(slug, to: destination)
+            }).value
+            switch cloned {
+            case let .success(url):
+                checkout = url
+            case let .failure(error):
+                let lead = String(localized: "global.task.cloneFailed", defaultValue: "I couldn’t clone \(slug) into \(shown), so “\(title)” didn’t start.")
+                postTaskMessage(error.detail.isEmpty ? lead : "\(lead)\n\n\(error.detail)", reference: nil)
+                throw TaskError.reported
+            }
+        }
+        let name = checkout.lastPathComponent
+        switch await model.grantTaskRepository(checkout) {
+        case let .granted(repository):
+            return repository
+        case .busy:
+            postTaskMessage(String(localized: "global.task.grantBusy", defaultValue: "I couldn’t add \(name) to Task Access while it’s being changed, so “\(title)” didn’t start. Ask me again in a moment."), reference: nil)
+            throw TaskError.reported
+        case .full:
+            let limit = MobileChatJobs.maximumWorkspaceRepositories
+            postTaskMessage(String(localized: "global.task.grantFull", defaultValue: "Task Access already has \(limit) repositories, so I couldn’t add \(name) and “\(title)” didn’t start. Remove repositories under Settings > Integrations > Task Access, then ask me again."), reference: nil)
+            throw TaskError.reported
+        case .failed:
+            throw TaskError.unavailable
         }
     }
 
@@ -450,7 +526,7 @@ final class GlobalChatController {
     /// The task card is the owner's only view of what will run, so provider text must not be able to
     /// hide part of itself: control, format and other invisible characters (variation selectors,
     /// fillers), and line or paragraph separators.
-    private static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
+    private nonisolated static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
         CharacterSet.controlCharacters.contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
             || scalar == "\u{2028}" || scalar == "\u{2029}" || scalar == "\u{2800}"
             || scalar == "\u{1D159}" || scalar == "\u{FFFC}"
@@ -458,7 +534,7 @@ final class GlobalChatController {
 
     /// Rejects padding that would push part of the prompt out of view on the card: more than 80 lines,
     /// more than two blank lines in a row, or long runs of horizontal whitespace.
-    private static func showsWhole(_ prompt: String) -> Bool {
+    private nonisolated static func showsWhole(_ prompt: String) -> Bool {
         let lines = prompt.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.count <= 80 else { return false }
         var blanks = 0
@@ -474,20 +550,45 @@ final class GlobalChatController {
         return true
     }
 
-    private static func proposal(
+    /// Runs git and gh for a repository outside Task Access, so callers keep it off the main actor.
+    private nonisolated static func proposal(
         _ task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration]
     ) -> GlobalChatTaskProposal? {
-        guard let id = task.repositoryID, let repository = repositories.first(where: { $0.id == id }),
-              let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty, title.utf8.count <= 240, title.unicodeScalars.first != "/",
               !title.unicodeScalars.contains(where: hidesText), !title.contains("\n"),
               let prompt = task.prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, prompt.unicodeScalars.first != "/",
               !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
-              showsWhole(prompt) else { return nil }
-        return GlobalChatTaskProposal(
-            id: UUID(), repositoryID: repository.id, repositoryName: repository.name, title: title, prompt: prompt
-        )
+              showsWhole(prompt), let repository = source(of: task, repositories: repositories) else { return nil }
+        return GlobalChatTaskProposal(id: UUID(), source: repository.source, repositoryName: repository.name, title: title, prompt: prompt)
+    }
+
+    /// A catalog id wins over `repository`. A path or slug that turns out to be a granted checkout becomes that grant;
+    /// a slug with a checkout on the Mac becomes the checkout, so the card names the folder that will be used.
+    private nonisolated static func source(
+        of task: ProviderAnswer.ProposedTask, repositories: [MobileChatRepositoryConfiguration]
+    ) -> (source: GlobalChatTaskProposal.Source, name: String)? {
+        if let id = task.repositoryID {
+            return repositories.first { $0.id == id }.map { (.granted(repositoryID: $0.id), $0.name) }
+        }
+        guard let raw = task.repository?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty, raw.utf8.count <= 1_024, !raw.unicodeScalars.contains(where: hidesText) else { return nil }
+        let checkout: URL
+        if raw.hasPrefix("/") {
+            guard let found = GlobalChatTaskRepositories.checkout(atPath: raw) else { return nil }
+            checkout = found
+        } else {
+            guard let slug = GlobalChatTaskRepositories.githubSlug(raw) else { return nil }
+            guard let found = GlobalChatTaskRepositories.checkout(forSlug: slug, candidates: repositories.map(\.checkout)) else {
+                return (.clone(slug: slug), slug)
+            }
+            checkout = found
+        }
+        if let granted = repositories.first(where: { $0.checkout.path == checkout.path }) {
+            return (.granted(repositoryID: granted.id), granted.name)
+        }
+        return (.checkout(path: checkout.path), checkout.lastPathComponent)
     }
 
     /// A notice is posted as Ultra's reply; a new issue case would break older iPhones decoding the snapshot.
@@ -637,7 +738,7 @@ final class GlobalChatController {
         Only use IDs from the current catalog. Work out which workspace and terminal the owner means from their words, workspace and terminal names, agent activity and the conversation so far. Ask the owner to clarify only when two or more targets fit equally well.
         For an explicit user request to inspect output, set preview to {workspaceID,surfaceID} so the owner can open it.
         Do not propose raw keys, approval decisions, or follow-ups the user did not request.
-        For an explicit user request to start new work in a repository, propose task {repositoryID,title,prompt}. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context. Only use IDs from the repository catalog. When no repository fits or the catalog is empty, set task to null and tell the owner to grant the repository under Settings > Integrations > Task Access.
+        For an explicit user request to start new work in a repository, propose task {repositoryID,repository,title,prompt}, setting exactly one of repositoryID and repository and the other to null. Use repositoryID for a repository in the repository catalog, and only IDs from that catalog. When the owner names a repository that is not in the catalog, find it yourself: first as a Git checkout on this Mac (for example under ~/Developer), then on GitHub with gh search repos or gh repo view. Set repository to the checkout's absolute path, which must be the top of its Git work tree, or, when it has no checkout on this Mac, to its GitHub owner/name. On Start, Programa clones a GitHub repository into ~/Developer, adds the checkout to Task Access, and starts the task, so the owner does not need to grant access first. Set task to null only when you cannot find the repository, and say where you looked. The title names the work in a few words. The prompt is complete, self-contained instructions for a coding agent that starts in a new worktree of that repository with no other context.
         Explain that proposed follow-ups and tasks require a user confirmation: a follow-up is sent only when the owner presses Send It, and a task starts only when the owner presses Start. Never claim a proposed follow-up or task already happened.
         Current workspace catalog: \(encoded)
         Repository catalog: \(repositoryCatalog)
@@ -713,5 +814,140 @@ final class GlobalChatController {
 
     private nonisolated static func bounded(_ text: String, bytes: Int) -> String {
         String(decoding: text.utf8.prefix(bytes), as: UTF8.self)
+    }
+}
+
+/// Finds, checks and clones repositories Ultra proposes outside Task Access. Every call runs git or gh
+/// with a timeout, so callers stay off the main actor.
+nonisolated enum GlobalChatTaskRepositories {
+    struct CloneFailure: Error {
+        /// The end of gh's error output, so the owner sees why (a missing login, a network error).
+        let detail: String
+    }
+
+    private static let probeTimeout: TimeInterval = 20
+    private static let cloneTimeout: TimeInterval = 15 * 60
+    private static let outputLimit = 256 * 1024
+    /// Bounds the search under the clone folder; each checkout it reaches costs one git process.
+    private static let searchLimit = 2_000
+
+    private static var home: URL {
+        FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().standardizedFileURL
+    }
+
+    // SHORTCUT: clones always go to ~/Developer, which is also the only folder searched for an existing checkout.
+    // ceiling: an owner who keeps repositories elsewhere gets a second clone there. upgrade: add a clone folder
+    // setting under Task Access when an owner asks for one.
+    private static var cloneFolder: URL { home.appendingPathComponent("Developer", isDirectory: true) }
+
+    /// The checkout at `path` when it is a directory under the home folder and the top of its own Git work tree.
+    static func checkout(atPath path: String) -> URL? {
+        guard path.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard url.path.hasPrefix(home.path + "/"),
+              FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              let top = GitWorktreeManager.resolveRepoRoot(from: url.path),
+              URL(fileURLWithPath: top, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path == url.path
+        else { return nil }
+        return url
+    }
+
+    /// GitHub's `owner/name` for `slug` when the owner's gh login can see the repository.
+    static func githubSlug(_ slug: String) -> String? {
+        guard isSlug(slug) else { return nil }
+        let result = run("gh", ["repo", "view", slug, "--json", "nameWithOwner"], in: home, timeout: probeTimeout)
+        guard result.outcome == .exited, result.exitStatus == 0, let stdout = result.stdout,
+              let fields = try? JSONDecoder().decode([String: String].self, from: Data(stdout.utf8)),
+              let name = fields["nameWithOwner"], isSlug(name) else { return nil }
+        return name
+    }
+
+    /// A checkout whose `origin` is `slug`: one of `candidates` first, then one under the clone folder up to
+    /// three levels deep. The search skips hidden folders and does not descend into checkouts.
+    static func checkout(forSlug slug: String, candidates: [URL]) -> URL? {
+        if let granted = candidates.first(where: { originMatches($0, slug) }) { return granted }
+        var level = [cloneFolder]
+        var visited = 0
+        for _ in 0..<3 {
+            var next: [URL] = []
+            for folder in level {
+                let children = (try? FileManager.default.contentsOfDirectory(
+                    at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]
+                )) ?? []
+                for child in children {
+                    visited += 1
+                    guard visited <= searchLimit else { return nil }
+                    let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    guard values?.isDirectory == true, values?.isSymbolicLink != true else { continue }
+                    guard FileManager.default.fileExists(atPath: child.appendingPathComponent(".git").path) else {
+                        next.append(child)
+                        continue
+                    }
+                    if originMatches(child, slug), let checkout = checkout(atPath: child.path) { return checkout }
+                }
+            }
+            level = next
+        }
+        return nil
+    }
+
+    /// `~/Developer/<name>`, or `~/Developer/<name>-<owner>` when that is taken; nil when both are.
+    static func cloneDestination(for slug: String) -> URL? {
+        guard isSlug(slug) else { return nil }
+        let parts = slug.split(separator: "/").map(String.init)
+        return [parts[1], "\(parts[1])-\(parts[0])"]
+            .map { cloneFolder.appendingPathComponent($0, isDirectory: true) }
+            .first { (try? FileManager.default.attributesOfItem(atPath: $0.path)) == nil }
+    }
+
+    static func clone(_ slug: String, to destination: URL) -> Result<URL, CloneFailure> {
+        guard isSlug(slug) else { return .failure(CloneFailure(detail: "")) }
+        do {
+            try FileManager.default.createDirectory(at: cloneFolder, withIntermediateDirectories: true)
+        } catch {
+            return .failure(CloneFailure(detail: error.localizedDescription))
+        }
+        let result = run("gh", ["repo", "clone", slug, destination.path], in: cloneFolder, timeout: cloneTimeout)
+        guard !result.timedOut, result.exitStatus == 0, let checkout = checkout(atPath: destination.path) else {
+            let output = (result.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = output.isEmpty ? (result.executionError ?? "") : output
+            return .failure(CloneFailure(detail: String(decoding: detail.utf8.suffix(600), as: UTF8.self)))
+        }
+        return .success(checkout)
+    }
+
+    /// `owner/name` with GitHub's characters. A leading `-` would read as a gh flag, and a name of `.` or `..`
+    /// would escape the clone folder.
+    private static func isSlug(_ slug: String) -> Bool {
+        let parts = slug.split(separator: "/", omittingEmptySubsequences: false)
+        let owner = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")
+        let name = owner.union(CharacterSet(charactersIn: "._"))
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty, !slug.hasPrefix("-"),
+              parts[1] != ".", parts[1] != "..",
+              parts[0].unicodeScalars.allSatisfy(owner.contains), parts[1].unicodeScalars.allSatisfy(name.contains) else {
+            return false
+        }
+        return true
+    }
+
+    private static func originMatches(_ checkout: URL, _ slug: String) -> Bool {
+        let result = run(
+            "git", CanonicalSubprocessRunner.automaticGitArguments(["config", "--get", "remote.origin.url"]),
+            in: checkout, timeout: probeTimeout
+        )
+        guard result.outcome == .exited, result.exitStatus == 0,
+              let url = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty,
+              let origin = GitMetadataProber.githubRepositorySlugs(fromGitRemoteVOutput: "origin \(url) (fetch)").first
+        else { return false }
+        return origin.caseInsensitiveCompare(slug) == .orderedSame
+    }
+
+    private static func run(_ executable: String, _ arguments: [String], in directory: URL, timeout: TimeInterval) -> CanonicalSubprocessResult {
+        CanonicalSubprocessRunner.run(
+            executable: executable, arguments: arguments, currentDirectory: directory.path, timeout: timeout,
+            stdoutLimit: outputLimit, stderrLimit: outputLimit,
+            environmentOverrides: CanonicalSubprocessRunner.automaticGitEnvironment
+        )
     }
 }
