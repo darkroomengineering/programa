@@ -23,6 +23,8 @@
     "global.busy" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Still working on the last request."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "前のリクエストを処理中です。"}}}},
     "global.unavailable" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The global chat is unavailable. Try again."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "グローバルチャットを利用できません。もう一度お試しください。"}}}},
     "global.task.ask" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I can start this task in %@ on a new worktree. Should I start it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ の新しいワークツリーでこのタスクを開始できます。開始しますか？"}}}},
+    "global.reply.show" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Show Me"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "見せて"}}}},
+    "global.ask.open" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Open Workspace"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ワークスペースを開く"}}}},
     "global.task.start" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Start"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "開始"}}}},
     "global.task.start.label" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Start %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ を開始"}}}},
     "global.task.cancel" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Cancel"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "キャンセル"}}}},
