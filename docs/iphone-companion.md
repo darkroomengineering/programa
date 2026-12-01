@@ -57,10 +57,11 @@ safeguard: with full access it can type into a terminal or start work itself if 
 
 A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
 **Stop** ends the turn early on either device. A turn that reaches the limit is stopped and Global
-says so. Stopping a turn, or quitting Programa, also ends the commands it started that are still
-attached to it. A process that detached itself (a daemon, or one started with `setsid`), and
-anything left running after Programa crashes or is force-quit, can keep running. Replies are
-capped at 16 KB.
+says so. Stopping a turn, or quitting Programa while a turn is still running, also ends the
+commands that turn started and that are still attached to it. Quitting does not end background
+commands left by a turn that already finished. A process that detached itself (a daemon, or one
+started with `setsid`), and anything left running after Programa crashes or is force-quit, can
+keep running. Replies are capped at 16 KB.
 
 When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
 runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
