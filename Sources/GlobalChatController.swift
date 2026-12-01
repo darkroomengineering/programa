@@ -18,6 +18,8 @@ final class GlobalChatController {
         var operations: [UUID] = []
         var events: [GlobalChatEvent] = []
         var seenThrough: Int64 = 0
+        /// Seen events above `seenThrough`, kept only while they are in the snapshot's event window.
+        var seenIDs: [Int64]?
         var imported = false
         var interruptedTurn: UUID?
         var deliveries: [UUID: Delivery] = [:]
@@ -28,6 +30,8 @@ final class GlobalChatController {
     private enum TaskError: Error { case unavailable }
     // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
     private static let maximumHistoryBytes = 32 * 1024 * 1024
+    /// The events a snapshot carries, and so the only ones a client can mark seen one by one.
+    private static let eventWindow = 50
 
     private struct ProviderAnswer: Decodable {
         struct Target: Codable {
@@ -117,11 +121,18 @@ final class GlobalChatController {
                 return .failure(.unavailable)
             }
             return .terminal(terminal)
-        case let .markSeen(through):
-            guard through >= 0, through <= (history.events.last?.id ?? 0) else { return .failure(.invalid) }
-            if through > history.seenThrough {
-                var updated = history
-                updated.seenThrough = through
+        case let .markSeen(through, ids):
+            let last = history.events.last?.id ?? 0
+            guard through >= 0, through <= last,
+                  ids.map({ $0.count <= Self.eventWindow && $0.allSatisfy { $0 > 0 && $0 <= last } }) ?? true
+            else { return .failure(.invalid) }
+            var updated = history
+            updated.seenThrough = max(history.seenThrough, through)
+            let seen = Set(history.seenIDs ?? []).union(ids ?? [])
+            while seen.contains(updated.seenThrough + 1) { updated.seenThrough += 1 }
+            let window = Set(history.events.suffix(Self.eventWindow).map(\.id))
+            updated.seenIDs = seen.filter { $0 > updated.seenThrough && window.contains($0) }.sorted()
+            if updated.seenThrough != history.seenThrough || updated.seenIDs != (history.seenIDs ?? []) {
                 guard store(updated) else { return .failure(.storage) }
             }
         case let .switchProvider(id, provider, handoff, providerRevision):
@@ -494,8 +505,8 @@ final class GlobalChatController {
         let messages = Self.visibleMessages(history.messages[...])
         return GlobalChatSnapshot(
             messages: messages, hasEarlier: messages.count < history.messages.count,
-            workspaces: current, events: Array(history.events.suffix(50)),
-            seenThrough: history.seenThrough, provider: history.provider, providerRevision: history.providerRevision,
+            workspaces: current, events: Array(history.events.suffix(Self.eventWindow)),
+            seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: pendingAction, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions, pendingTask: pendingTask
         )
