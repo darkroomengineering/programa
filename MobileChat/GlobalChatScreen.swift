@@ -37,7 +37,7 @@ struct GlobalChatScreen: View {
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
     @State private var issue: GlobalChatIssue?
-    @State private var activityContext: ActivityContext = .current
+    @State private var activityContext: ActivityContext = .returning(away: false, card: nil)
     @State private var history: HistoryPages = .available([])
     @State private var sendReceipt: SendReceipt?
     /// The message being sent, shown as a bubble right away and replaced in place by the
@@ -53,8 +53,17 @@ struct GlobalChatScreen: View {
         }
     }
 
+    /// `returning` waits for the first snapshot after focus comes back; `away` is an absence of an hour or more. `live`
+    /// marks seen each event newer than `after`, which arrived while the chat was in view; older unseen events arrived
+    /// while it was hidden and wait for a card. `card` is the newest event the catch-up card covers.
     private enum ActivityContext {
-        case current, returning, catchUp(through: Int64)
+        case returning(away: Bool, card: Int64?), live(after: Int64, card: Int64?)
+
+        var card: Int64? {
+            switch self {
+            case let .returning(_, card), let .live(_, card): card
+            }
+        }
     }
 
     private enum RequestState {
@@ -151,7 +160,8 @@ struct GlobalChatScreen: View {
         .task(id: isVisible && isFocused && scenePhase == .active) {
             guard isVisible, isFocused, scenePhase == .active else { return }
             let now = Date.now.timeIntervalSince1970
-            activityContext = lastVisibleAt > 0 && now - lastVisibleAt >= 3600 ? .returning : .current
+            // A card still up survives a short absence, such as opening a workspace from it.
+            activityContext = .returning(away: lastVisibleAt > 0 && now - lastVisibleAt >= 3600, card: activityContext.card)
             while !Task.isCancelled {
                 await refresh()
                 let interval: Duration
@@ -412,6 +422,9 @@ struct GlobalChatScreen: View {
                         }
                     }
                     Group {
+                        ForEach(snapshot.usageLimits ?? []) { action in
+                            if let limit = action.usageLimit { usageLimit(action, limit: limit, snapshot: snapshot) }
+                        }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -451,8 +464,11 @@ struct GlobalChatScreen: View {
             .onChange(of: pendingCards) { _, _ in
                 withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
-            .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
+            .onChange(of: snapshot.usageLimits?.count) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+            }
+            .onChange(of: catchUpEvents(snapshot).map(\.id).max()) { _, through in
+                if through != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(TimelineKey.message(newBoundary), anchor: .top) }
@@ -509,9 +525,9 @@ struct GlobalChatScreen: View {
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
-            || snapshot.events.contains { $0.id > snapshot.seenThrough }
+            || !catchUpEvents(snapshot).isEmpty
     }
 
     private func timestamp(_ date: Date) -> some View {
@@ -617,6 +633,45 @@ struct GlobalChatScreen: View {
                 outcome(Self.followUpOutcome(state))
             }
         }
+    }
+
+    /// An agent stopped at its usage limit: offer to resume it a minute after the reset, or,
+    /// once scheduled, to cancel. Without a known reset time only Dismiss is offered.
+    private func usageLimit(_ action: GlobalChatAction, limit: GlobalChatUsageLimit, snapshot: GlobalChatSnapshot) -> some View {
+        let resetsAt = limit.resetsAt
+        let resumeAt = limit.resumeAt
+        return fromUltra(snapshot, attention: resumeAt == nil) {
+            if let resumeAt {
+                Text(String(localized: "global.limit.scheduled", defaultValue: "I’ll tell \(action.surfaceTitle) in \(action.workspaceTitle) to continue at \(Self.limitTime(resumeAt))."))
+            } else if let resetsAt {
+                Text(String(localized: "global.limit.hit", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). It resets at \(Self.limitTime(resetsAt))."))
+            } else {
+                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). I couldn’t tell when it resets."))
+            }
+            // The agent's own words, so the owner can judge the notice; never rendered as markup.
+            Text(verbatim: limit.notice)
+                .font(.callout.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+        } replies: {
+            if resumeAt == nil, let resetsAt {
+                Button(String(localized: "global.limit.resume", defaultValue: "Resume at \(Self.limitTime(max(resetsAt.addingTimeInterval(60), .now)))")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(resumeAt == nil
+                ? String(localized: "global.limit.dismiss", defaultValue: "Dismiss")
+                : String(localized: "global.limit.cancel", defaultValue: "Don’t Resume")) {
+                Task { await mutate(.dismiss(actionID: action.id)) }
+            }
+            terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+        }
+    }
+
+    private static func limitTime(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
@@ -892,14 +947,25 @@ struct GlobalChatScreen: View {
 
     @ViewBuilder
     private func catchUp(_ snapshot: GlobalChatSnapshot) -> some View {
-        let cutoff = catchUpCutoff(after: snapshot.seenThrough)
-        let unseen = snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= (cutoff ?? .max) }
-        if let through = unseen.map(\.id).max() {
+        let unseen = catchUpEvents(snapshot)
+        if !unseen.isEmpty {
             fromUltra(snapshot) {
-                Text(cutoff != nil
-                    ? String(localized: "global.away.opening", defaultValue: "While you were away:")
-                    : String(localized: "global.activity.opening", defaultValue: "Since you last looked:"))
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(String(localized: "global.away.opening", defaultValue: "While you were away:"))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    Button {
+                        Task { await mutate(Self.receipt(for: unseen.map(\.id), in: snapshot)) }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(requestState.isMutating)
+                    .accessibilityLabel(String(localized: "global.caughtUp.dismiss", defaultValue: "Dismiss"))
+                }
                 Text(awaySummary(unseen, snapshot: snapshot))
                     .lineSpacing(3)
                     .environment(\.openURL, OpenURLAction { url in
@@ -910,13 +976,48 @@ struct GlobalChatScreen: View {
                         return .handled
                     })
             } replies: {
-                Button(String(localized: "global.caughtUp.reply", defaultValue: "Got It")) {
-                    Task {
-                        if await mutate(.markSeen(through: through)) { activityContext = .current }
-                    }
-                }
+                EmptyView()
             }
         }
+    }
+
+    /// The events the catch-up card summarizes. Only a returning owner gets the card: events that arrive while the
+    /// chat is open are marked seen as they come in (see `refresh`), so the card never trails a live conversation.
+    private func catchUpEvents(_ snapshot: GlobalChatSnapshot) -> [GlobalChatEvent] {
+        guard let card = activityContext.card else { return [] }
+        return unseen(snapshot, through: card)
+    }
+
+    private func unseen(_ snapshot: GlobalChatSnapshot, through: Int64) -> [GlobalChatEvent] {
+        snapshot.events.filter { $0.id <= through && !Self.isSeen($0, in: snapshot) }
+    }
+
+    private static func isSeen(_ event: GlobalChatEvent, in snapshot: GlobalChatSnapshot) -> Bool {
+        event.id <= snapshot.seenThrough || snapshot.seenIDs?.contains(event.id) == true
+    }
+
+    /// Marks `ids` seen. `through` also advances over the oldest events in the snapshot that are seen or in `ids`, so a
+    /// host that only keeps the cursor records what it can; events older than the snapshot can no longer be shown.
+    private static func receipt(for ids: [Int64], in snapshot: GlobalChatSnapshot) -> GlobalChatRequest {
+        let acked = Set(ids)
+        var through = snapshot.seenThrough
+        for event in snapshot.events.sorted(by: { $0.id < $1.id }) {
+            guard acked.contains(event.id) || isSeen(event, in: snapshot) else { break }
+            through = max(through, event.id)
+        }
+        return .markSeen(through: through, ids: ids)
+    }
+
+    /// A read receipt stays off the user-action lock, so it never blocks or drops a send. Its snapshot is applied only
+    /// if no user action started or finished meanwhile; a failed receipt stays silent and the next poll retries it.
+    private func acknowledge(_ ids: [Int64], in snapshot: GlobalChatSnapshot) async {
+        let receipt = Self.receipt(for: ids, in: snapshot)
+        // A host without `seenIDs` drops the ids, so a receipt that cannot move its cursor would only repeat every poll.
+        if snapshot.seenIDs == nil, case .markSeen(snapshot.seenThrough, _) = receipt { return }
+        let revision: UUID? = if case let .ready(id) = requestState { id } else { nil }
+        let response = await request(receipt)
+        guard case .snapshot = response, let revision, !Task.isCancelled, case .ready(revision) = requestState else { return }
+        accept(response)
     }
 
     private static let workspaceLinkScheme = "programa-workspace"
@@ -971,11 +1072,6 @@ struct GlobalChatScreen: View {
         if hidden == 1 { result += AttributedString(String(localized: "global.away.moreOne", defaultValue: " One more workspace had smaller updates.")) }
         if hidden > 1 { result += AttributedString(String(localized: "global.away.more", defaultValue: " \(hidden) more workspaces had smaller updates.")) }
         return result
-    }
-
-    private func catchUpCutoff(after seenThrough: Int64) -> Int64? {
-        guard case let .catchUp(through) = activityContext, through > seenThrough else { return nil }
-        return through
     }
 
     private func isResolved(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> Bool {
@@ -1190,6 +1286,10 @@ struct GlobalChatScreen: View {
             }
             sendReceipt = nil
             if fromDraft, draft.isEmpty { workspaceID = nil }
+            // Writing to Ultra means the owner is looking, so the card stops trailing the conversation.
+            if case let .ready(snapshot) = state, case let card = catchUpEvents(snapshot).map(\.id), !card.isEmpty {
+                await acknowledge(card, in: snapshot)
+            }
         }
     }
 
@@ -1294,13 +1394,16 @@ struct GlobalChatScreen: View {
         accept(response)
         if recordFocus, case let .snapshot(snapshot) = response {
             lastVisibleAt = Date.now.timeIntervalSince1970
-            if case .returning = activityContext {
-                if let latest = snapshot.events.map(\.id).max(), latest > snapshot.seenThrough {
-                    activityContext = .catchUp(through: latest)
-                } else {
-                    activityContext = .current
-                }
+            let latest = snapshot.events.map(\.id).max() ?? 0
+            if case let .returning(away, card) = activityContext {
+                let missed = away && !unseen(snapshot, through: latest).isEmpty
+                activityContext = .live(after: latest, card: missed ? latest : card)
             }
+            guard case let .live(after, card) = activityContext else { return }
+            // Dismissed here or on another device, or newer events pushed its events out of the snapshot.
+            if card != nil, catchUpEvents(snapshot).isEmpty { activityContext = .live(after: after, card: nil) }
+            let arrived = snapshot.events.filter { $0.id > after && !Self.isSeen($0, in: snapshot) }.map(\.id)
+            if !arrived.isEmpty { await acknowledge(arrived, in: snapshot) }
         }
     }
 

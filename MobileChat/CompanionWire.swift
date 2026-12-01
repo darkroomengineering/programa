@@ -140,7 +140,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case history(before: UUID)
     case send(id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID)
     case switchProvider(id: UUID, provider: GlobalChatProvider, handoff: String, providerRevision: UUID)
-    case markSeen(through: Int64)
+    /// Marks every event up to `through` seen, plus each event in `ids`. A host that predates `ids` ignores them, so
+    /// senders still advance `through` as far as the run of seen events allows.
+    case markSeen(through: Int64, ids: [Int64]? = nil)
     case terminal(workspaceID: UUID, surfaceID: UUID)
     case deliver(actionID: UUID)
     case dismiss(actionID: UUID)
@@ -204,6 +206,18 @@ nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
     let workspaceTitle: String
     let surfaceTitle: String
     let text: String
+    /// Set on an offer to resume an agent that stopped at its usage limit.
+    var usageLimit: GlobalChatUsageLimit? = nil
+}
+
+nonisolated struct GlobalChatUsageLimit: Codable, Sendable {
+    /// Nil when the agent's notice gave no reset time Programa could read.
+    let resetsAt: Date?
+    let provider: GlobalChatProvider
+    /// The notice line as the agent printed it; untrusted terminal text.
+    let notice: String
+    /// Set once the owner chose to resume: when the continue message goes out.
+    var resumeAt: Date? = nil
 }
 
 nonisolated struct GlobalChatEvent: Codable, Identifiable, Sendable {
@@ -235,6 +249,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let workspaces: [GlobalChatWorkspace]
     let events: [GlobalChatEvent]
     let seenThrough: Int64
+    /// Events above `seenThrough` that are already seen. Nil from a host that only keeps the cursor.
+    var seenIDs: [Int64]? = nil
     let provider: GlobalChatProvider
     let providerRevision: UUID
     let persona: GlobalChatPersona?
@@ -242,6 +258,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?
+    /// Agents stopped at their usage limit, each offered or scheduled to resume.
+    var usageLimits: [GlobalChatAction]? = nil
     /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
     /// Every card, live and settled. `pendingAction` and `pendingTask` repeat the live follow-up and

@@ -16,12 +16,21 @@ final class GlobalWorkspaceAccess {
         let shownSince: TimeInterval
     }
 
-    private struct ProcessIdentity: Equatable {
+    fileprivate struct ProcessIdentity: Equatable {
         let pid: pid_t
         let group: UInt32
         let terminal: UInt32
         let startedSeconds: UInt64
         let startedMicroseconds: UInt64
+    }
+
+    /// The agent running in a terminal: its hook session and its foreground process, start time
+    /// included, so a restarted or different agent never matches.
+    struct AgentBinding: Equatable {
+        fileprivate let session: AgentSessionKey
+        fileprivate let process: ProcessIdentity
+
+        var provider: GlobalChatProvider? { session.provider == "codex" ? .codex : session.provider == "claude-code" ? .claude : nil }
     }
 
     private struct RunnableAgent: Equatable {
@@ -113,6 +122,24 @@ final class GlobalWorkspaceAccess {
             workspaceID: workspaceID, surfaceID: surfaceID,
             title: title(panel, in: workspace), text: String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self)
         )
+    }
+
+    /// A terminal Ultra may act on, named, and whether its agent is working; nil once it is gone.
+    func agentTerminal(workspaceID: UUID, surfaceID: UUID) -> (workspaceTitle: String, surfaceTitle: String, working: Bool)? {
+        guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return nil }
+        let presence = workspace.panelAgentPresence[panel.id]
+        return (bounded(workspace.title, bytes: 256), title(panel, in: workspace), (presence?.route?.state ?? presence?.state) == .working)
+    }
+
+    func agentBinding(workspaceID: UUID, surfaceID: UUID) -> AgentBinding? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target),
+              let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
+              let provider = provider(for: session.provider), session.sessionId?.isEmpty == false,
+              let pid = session.pid, pid > 1, let handle = panel.surface.surface,
+              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
+              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider) else { return nil }
+        return AgentBinding(session: session, process: process)
     }
 
     func prepare(workspaceID: UUID, surfaceID: UUID, text: String) -> GlobalChatAction? {
@@ -338,7 +365,8 @@ final class GlobalWorkspaceAccess {
     }
 
     func noteHookChange(
-        workspace: Workspace, surfaceID: UUID, previous: AgentActivityState?, session: AgentSessionKey?, eventType: String? = nil
+        workspace: Workspace, surfaceID: UUID, previous: AgentActivityState?, session: AgentSessionKey?, eventType: String? = nil,
+        stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
@@ -357,6 +385,10 @@ final class GlobalWorkspaceAccess {
         if eventType == "turn.started" || (previous == .idle && (presence?.route?.state ?? presence?.state) == .working) {
             GlobalChatCards.shared.supersedeAsk(workspaceID: workspace.id, surfaceID: surfaceID)
         }
+        GlobalChatUsageLimits.shared.noteHook(
+            workspaceID: workspace.id, surfaceID: surfaceID,
+            eventType: eventType, stopReason: stopReason, state: presence?.route?.state ?? presence?.state, previous: previous
+        )
         switch eventType {
         case "turn.completed": append(.completed, workspace: workspace, panel: panel)
         case "turn.aborted": append(.failed, workspace: workspace, panel: panel)

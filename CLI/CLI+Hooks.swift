@@ -366,7 +366,7 @@ extension ProgramaCLI {
             title: "Claude Code",
             statusKey: "claude_code",
             ack: "OK",
-            helpLine: "programa claude-hook <session-start|stop|session-end|notification|prompt-submit|pre-tool-use|post-tool-use|permission-request|subagent-start|subagent-stop> [--workspace <id|index>] [--surface <id|index>]",
+            helpLine: "programa claude-hook <session-start|stop|stop-failure|session-end|notification|prompt-submit|pre-tool-use|post-tool-use|permission-request|subagent-start|subagent-stop> [--workspace <id|index>] [--surface <id|index>]",
             requiresSurfaceEnv: false,
             stateFileName: nil,
             taskHost: "claude",
@@ -396,6 +396,7 @@ extension ProgramaCLI {
                 "permission-request": { self.runClaudePermissionRequest($0) },
                 "subagent-start": { self.runClaudeSubagentStart($0) },
                 "subagent-stop": { self.runClaudeSubagentStop($0) },
+                "stop-failure": { self.runClaudeStopFailure($0) },
             ]
         )
     }
@@ -426,9 +427,7 @@ extension ProgramaCLI {
             notification: { parsed, session in
                 self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Codex"), session: session)
             },
-            extraEvents: [
-                "post-tool-use": { self.runCodexPostToolUse($0) },
-            ]
+            extraEvents: ["post-tool-use": { self.runCodexPostToolUse($0) }]
         )
     }
 

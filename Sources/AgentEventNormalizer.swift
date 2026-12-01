@@ -5,6 +5,11 @@
 // in Sources/TerminalController+Telemetry.swift's `v2AgentEvent`.
 import Foundation
 
+/// Why an agent's turn stopped, as its hook reported it (`agent.event`'s `stop_reason`).
+enum AgentStopReason: String, Sendable {
+    case usageLimit = "usage_limit"
+}
+
 enum AgentEventNormalizer {
     enum Outcome: Equatable {
         case applyState(AgentActivityState)

@@ -38,7 +38,8 @@ extension ProgramaCLI {
         surfaceId: String,
         sessionId: String? = nil,
         pid: Int? = nil,
-        transcriptPath: String? = nil
+        transcriptPath: String? = nil,
+        stopReason: String? = nil
     ) {
         var params: [String: Any] = [
             "provider": provider,
@@ -54,6 +55,9 @@ extension ProgramaCLI {
         }
         if let transcriptPath, !transcriptPath.isEmpty {
             params["transcript_path"] = transcriptPath
+        }
+        if let stopReason {
+            params["stop_reason"] = stopReason
         }
         _ = try? client.sendV2(method: V2MethodNames.agentEvent, params: params)
     }
@@ -71,7 +75,8 @@ extension ProgramaCLI {
         state: CLIAgentActivityState,
         sessionId: String? = nil,
         pid: Int? = nil,
-        transcriptPath: String? = nil
+        transcriptPath: String? = nil,
+        stopReason: String? = nil
     ) {
         switch eventType {
         case "turn.started", "item.started", "item.completed": emitProgramStatus(state: "working", app: provider)
@@ -81,7 +86,7 @@ extension ProgramaCLI {
         reportAgentState(client: client, workspaceId: workspaceId, surfaceId: surfaceId, state: state, provider: provider, sessionId: sessionId, pid: pid)
         reportAgentEvent(
             client: client, provider: provider, eventType: eventType, workspaceId: workspaceId, surfaceId: surfaceId,
-            sessionId: sessionId, pid: pid, transcriptPath: transcriptPath
+            sessionId: sessionId, pid: pid, transcriptPath: transcriptPath, stopReason: stopReason
         )
     }
 
@@ -124,6 +129,29 @@ extension ProgramaCLI {
                 surfaceId: surfaceId, state: .working, sessionId: ctx.parsed.sessionId, pid: session?.pid
             )
         }
+    }
+
+    /// Claude Code's StopFailure: an API error, such as a usage limit, ended the turn. Claude fires
+    /// it instead of Stop, so without it the terminal would stay working until it went stale.
+    /// A usage limit arrives as `error: rate_limit`; only that is passed on, as the `usage_limit`
+    /// stop reason that lets Ultra read the notice off the screen and offer a resume.
+    func runClaudeStopFailure(_ ctx: AgentHookContext) {
+        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        clearClaudePendingQuestion(ctx)
+        let session = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
+            preferred: session?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
+        ), let surfaceId = try? resolvePreferredSurfaceIdForClaudeHook(
+            preferred: session?.surfaceId, fallback: ctx.surfaceArg, workspaceId: workspaceId, client: ctx.client
+        ) else { return }
+        _ = try? ctx.client.sendV2(method: V2MethodNames.workspaceSetStatus, params: [
+            "workspace_id": workspaceId, "key": "claude_code", "value": "Idle", "icon": "pause.circle.fill", "color": "#8E8E93",
+        ])
+        reportAgentStateAndEvent(
+            client: ctx.client, provider: "claude-code", eventType: "turn.aborted", workspaceId: workspaceId,
+            surfaceId: surfaceId, state: .idle, sessionId: ctx.parsed.sessionId, pid: session?.pid, transcriptPath: ctx.parsed.transcriptPath,
+            stopReason: ctx.parsed.object?["error"] as? String == "rate_limit" ? "usage_limit" : nil
+        )
     }
 
     /// Codex's PostToolUse: a tool finished, so a permission request Codex raised for it was

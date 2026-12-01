@@ -90,6 +90,7 @@
     "global.away.moreOne" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : " One more workspace had smaller updates."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : " ほかに1つのワークスペースに小さな更新がありました。"}}}},
     "global.away.more" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : " %lld more workspaces had smaller updates."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : " ほかに%lld個のワークスペースに小さな更新がありました。"}}}},
     "global.catchUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "While You Were Away" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "離席中の更新" } } } },
+    "global.caughtUp.dismiss" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Dismiss" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "閉じる" } } } },
     "global.caughtUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Mark as Seen" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "確認済みにする" } } } },
     "global.copy" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "コピー" } } } },
     "global.showTerminal" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Terminal in %@" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "%@ のターミナルを表示" } } } },
@@ -122,6 +123,12 @@
     "global.working" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Working" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "処理中" } } } },
     "global.workspaceUnavailable" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspace Unavailable" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを利用できません" } } } },
     "global.workspaces" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Workspaces" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペース" } } } },
+    "global.limit.hit" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ hit its usage limit in %2$@ in %3$@. It resets at %4$@."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%3$@ の %2$@ で %1$@ が使用量の上限に達しました。%4$@ にリセットされます。"}}}},
+    "global.limit.hit.unknown" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ hit its usage limit in %2$@ in %3$@. I couldn’t tell when it resets."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%3$@ の %2$@ で %1$@ が使用量の上限に達しました。リセット時刻はわかりませんでした。"}}}},
+    "global.limit.scheduled" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I’ll tell %1$@ in %2$@ to continue at %3$@."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%3$@ に %2$@ の %1$@ へ続行を伝えます。"}}}},
+    "global.limit.resume" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Resume at %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ に再開"}}}},
+    "global.limit.dismiss" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Dismiss"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "閉じる"}}}},
+    "global.limit.cancel" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Don’t Resume"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "再開しない"}}}},
     "workspaces.title" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Workspaces" } },
