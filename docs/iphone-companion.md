@@ -17,8 +17,7 @@ the iPhone inbox needs a Mac for now. See [windows/README.md](../windows/README.
   `ios/Programa.xcodeproj` in Xcode, select a development signing team and a connected iPhone,
   then run the scheme. The iPhone requires iOS 26 or later.
 - Install Codex or Claude Code on the Mac and sign in with `codex login` or `claude auth login`.
-  Global uses the local CLI sign-in. Claude Code requires support for `--restricted` and
-  `--permission-prompts none`.
+  Global uses the local CLI sign-in.
 
 ## Use Global on both devices
 
@@ -41,6 +40,25 @@ Add an excerpt to a draft to review it before sending it to the selected provide
 terminal cannot report an exact question or approval action, answer it in Programa on the Mac.
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
+
+## What Global can do
+
+Global acts for you with your own tools. Each message runs the selected CLI once on the Mac with
+your tools, MCP servers, `gh` and settings, and nothing asks for permission: Claude Code runs
+with `--permission-mode bypassPermissions`, and Codex runs with the `danger-full-access` sandbox
+and the `never` approval policy. Ask it to check a pull request, run a command, or change a
+repository, and it does the work itself and reports what it ran. It starts in an empty folder in
+Programa's Application Support directory and reaches your repositories by absolute path.
+
+Global can do anything you can do in a terminal, so text it reads from files, web pages or issues
+can try to steer it. Follow-ups to running agents and new tasks still wait for **Send It** or
+**Start**.
+
+A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
+**Stop** ends the turn early on either device. Replies are capped at 16 KB.
+
+When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
+runs with no tools.
 
 ## Start an isolated task from Inbox
 
