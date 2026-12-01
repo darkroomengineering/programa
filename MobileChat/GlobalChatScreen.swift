@@ -681,17 +681,53 @@ struct GlobalChatScreen: View {
 
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
     private func taskCard(_ task: GlobalChatTaskProposal, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
-        fromUltra(snapshot) {
-            Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(task.repositoryName) on a new worktree. Should I start it?"))
+        let name = task.repositoryName
+        return fromUltra(snapshot) {
+            switch task.source {
+            case .granted:
+                Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
+            case let .grantedCheckout(_, path):
+                Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(name) on a new worktree. Should I start it?"))
+                Text(verbatim: path)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            case let .checkout(path):
+                Text(String(localized: "global.task.ask.checkout", defaultValue: "I can start this task in \(name) on a new worktree. Starting also adds it to Task Access, where it stays after the task ends. Should I start it?"))
+                Text(verbatim: path)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            case let .clone(_, destination, isFork, visibility):
+                Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into the folder below, adds it to Task Access, where it stays after the task ends, and starts this task on a new worktree. Should I start it?"))
+                Text(verbatim: destination)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Text(Self.describe(visibility, isFork: isFork))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .unsupported:
+                Text(String(localized: "global.task.ask.unsupported", defaultValue: "Update Programa on this device to see where this task would run and to start it."))
+            }
             Text(verbatim: task.title).font(.headline)
             codeBlock(task.prompt)
         } replies: {
             if state.isPending {
-                Button(String(localized: "global.task.start", defaultValue: "Start")) {
-                    Task { await mutate(.deliver(actionID: task.id)) }
+                if let label = startLabel(task) {
+                    Button(label) {
+                        // A granted task starts the way older Macs expect; any other source is echoed so the Mac
+                        // starts only what this card showed.
+                        let request: GlobalChatRequest = if case .granted = task.source {
+                            .deliver(actionID: task.id)
+                        } else {
+                            .startTask(actionID: task.id, source: task.source)
+                        }
+                        Task { await mutate(request) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(startLabel(task, spoken: true) ?? label)
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
                 Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
                     Task { await mutate(.dismiss(actionID: task.id)) }
                 }
@@ -852,6 +888,31 @@ struct GlobalChatScreen: View {
         case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
         case .pending, .answered, .replaced, .superseded, .closed:
             (String(localized: "global.card.superseded", defaultValue: "No longer current."), "clock.arrow.circlepath")
+        }
+    }
+
+    private static func describe(_ visibility: GlobalChatTaskProposal.Visibility, isFork: Bool) -> String {
+        let kind = switch visibility {
+        case .public: String(localized: "global.task.repo.public", defaultValue: "Public GitHub repository.")
+        case .private: String(localized: "global.task.repo.private", defaultValue: "Private GitHub repository.")
+        case .internal: String(localized: "global.task.repo.internal", defaultValue: "Internal GitHub repository.")
+        }
+        let fork = isFork
+            ? String(localized: "global.task.repo.fork", defaultValue: "It is a fork of another repository.")
+            : String(localized: "global.task.repo.notFork", defaultValue: "It is not a fork.")
+        return "\(kind) \(fork)"
+    }
+
+    /// The spoken label names the task only for a granted repository; elsewhere it keeps what Start will do.
+    private func startLabel(_ task: GlobalChatTaskProposal, spoken: Bool = false) -> String? {
+        let name = task.repositoryName
+        return switch task.source {
+        case .granted where spoken, .grantedCheckout where spoken:
+            String(localized: "global.task.start.label", defaultValue: "Start \(task.title)")
+        case .granted, .grantedCheckout: String(localized: "global.task.start", defaultValue: "Start")
+        case .checkout: String(localized: "global.task.start.checkout", defaultValue: "Start in \(name)")
+        case .clone: String(localized: "global.task.start.clone", defaultValue: "Clone \(name) and start")
+        case .unsupported: nil
         }
     }
 

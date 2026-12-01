@@ -5,6 +5,9 @@ nonisolated struct MobileChatRepositoryConfiguration: Sendable {
     let id: UUID
     let name: String
     let checkout: URL
+    /// A repository Ultra granted: a workspace-wide task from the iPhone leaves it out, and Ultra's task cards show
+    /// its path.
+    var grantedByUltra = false
 }
 
 actor MobileChatJobs {
@@ -86,7 +89,9 @@ actor MobileChatJobs {
         self.repositories = try Self.validatedRepositories(repositories)
     }
 
-    private static func validatedRepositories(
+    /// The rules a repository list must meet for the runner. Task Access checks a list with this before saving it, so
+    /// a saved list never stops the runner from opening.
+    static func validatedRepositories(
         _ repositories: [MobileChatRepositoryConfiguration]
     ) throws -> [MobileChatRepositoryConfiguration] {
         guard !repositories.isEmpty, repositories.count <= maximumWorkspaceRepositories,
@@ -150,7 +155,7 @@ actor MobileChatJobs {
             }
             return .job(record.job)
         }
-        let scope = repositoryID.map { id in repositories.filter { $0.id == id } } ?? repositories
+        let scope = repositoryID.map { id in repositories.filter { $0.id == id } } ?? repositories.filter { !$0.grantedByUltra }
         guard let repository = scope.first else {
             return .failure(.notFound)
         }

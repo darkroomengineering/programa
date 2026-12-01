@@ -108,6 +108,46 @@ reply only into the same terminal, to the same agent, while it waits at its prom
 card says why nothing was sent. Cards live on the Mac in memory, so restarting Programa clears
 them.
 
+## Start a task from Global
+
+Ask Global, on the Mac or the iPhone, to start new work in a repository, and it proposes a task:
+a title and the full instructions a coding agent gets. Nothing runs until you press the card's
+start button. The task runs in a new worktree on the Mac, so you can start it from the phone
+and continue at the desk.
+
+The repository can be one granted under **Task Access**, a Git checkout under your home folder,
+or a GitHub repository your `gh` login can see, cloned or not. You don't need to grant it first.
+Global looks for a repository you name as a checkout on the Mac. It proposes a GitHub repository
+only by the `owner/name` you gave, and never searches GitHub for one. The Mac clones a repository
+only when its `owner/name` (or its GitHub URL) is in the message you sent that turn. The card says what pressing
+it does:
+
+- A granted repository shows **Start**. The card also shows its path when Global added it to
+  **Task Access** or another granted repository has the same name.
+- A checkout that isn't granted shows its path and **Start in** the folder name.
+- A GitHub repository with no checkout on the Mac shows the folder it will be cloned into, whether
+  it is public or private and whether it is a fork, and **Clone** `owner/name` **and start**.
+
+Before the card appears, the Mac checks a path: it must be the top of a Git checkout under your
+home folder, outside hidden folders such as `~/.claude`, outside Programa's worktrees folder, and
+not on a `programa-mobile/` branch. For a GitHub repository it runs `gh repo view`, then looks for a
+checkout whose `origin` is that repository, first among the granted ones and then up to three
+folders deep in `~/Developer`, and shows a match as that checkout. Otherwise the card names
+`~/Developer/<name>`, or `~/Developer/<name>-<owner>` when that folder exists.
+
+On start, the Mac uses only what the card showed. A checkout must still be at the same path. A
+clone goes only into the folder the card named, which must still be free; the Mac creates it
+before running `gh repo clone`. The Mac then adds the checkout to **Task Access** as an additional
+repository, where it shows in Settings and stays after the task ends, and starts the task. A
+repository added this way never becomes the primary repository, and workspace-wide tasks from the
+iPhone inbox leave it out. **Task Access** needs a primary repository first, chosen in Settings,
+because task storage belongs to it. Global posts a message when the checkout moved, the folder is
+taken, the clone fails, **Task Access** has no primary repository, or it already holds 8
+repositories.
+
+An iPhone running an older Programa build can start only tasks in granted repositories. For any
+other task, Global asks you to update the iPhone app or start the task on the Mac.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose

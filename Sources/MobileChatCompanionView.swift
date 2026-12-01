@@ -72,6 +72,8 @@ final class MobileChatCompanionModel {
     private struct Repository: Codable, Sendable {
         let id: UUID
         let checkout: URL
+        /// Set when Ultra granted it on Start. Missing in configurations saved before Ultra could grant.
+        var grantedByUltra: Bool? = nil
     }
 
     private struct Configuration: Codable {
@@ -88,10 +90,10 @@ final class MobileChatCompanionModel {
             return [repository] + (additionalRepositories ?? [])
         }
 
-        mutating func grant(_ checkout: URL) -> Repository {
+        mutating func grant(_ checkout: URL, byUltra: Bool = false) -> Repository {
             let id = repositoryIDs[checkout.path] ?? UUID()
             repositoryIDs[checkout.path] = id
-            return Repository(id: id, checkout: checkout)
+            return Repository(id: id, checkout: checkout, grantedByUltra: byUltra ? true : nil)
         }
     }
 
@@ -247,6 +249,9 @@ final class MobileChatCompanionModel {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
+            if next.repository != nil {
+                _ = try MobileChatJobs.validatedRepositories(Self.jobConfigurations(next.repositories))
+            }
             if let primary = next.repository, case .running(let connection) = service {
                 let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
                 await connection.host.setJobs(jobs)
@@ -337,13 +342,58 @@ final class MobileChatCompanionModel {
         return jobs
     }
 
-    /// The repositories the owner granted task access to; Ultra may only propose tasks in these.
+    /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
     var taskRepositories: [MobileChatRepositoryConfiguration] { Self.jobConfigurations(configuration.repositories) }
 
     /// The jobs runner for the granted repositories, opened even while the iPhone connection is off.
     func taskJobs() async throws -> MobileChatJobs? {
         guard let primary = configuration.repository else { return nil }
         return try await legacyJobs(for: primary, repositories: configuration.repositories)
+    }
+
+    enum TaskGrantRefusal {
+        /// Task Access is being changed in Settings, or the iPhone connection is starting or stopping.
+        case busy
+        /// Task Access already holds `MobileChatJobs.maximumWorkspaceRepositories` repositories.
+        case full
+        /// Task Access has no primary repository. Job storage and the iPhone's jobs runner are keyed by the primary,
+        /// and Ultra never sets one.
+        case noPrimary
+        /// The jobs runner would reject the checkout, for example a folder name over its length limit.
+        case invalid
+    }
+
+    enum TaskGrant {
+        case granted(MobileChatRepositoryConfiguration)
+        case refused(TaskGrantRefusal)
+        case failed
+    }
+
+    /// Why `checkout` can't be added to Task Access now, or nil when it can or is already granted. Checked before a
+    /// clone, so nothing is cloned that couldn't be granted, and again by `grantTaskRepository`.
+    func taskGrantRefusal(_ checkout: URL) -> TaskGrantRefusal? {
+        if taskRepositories.contains(where: { $0.checkout.path == checkout.path }) { return nil }
+        guard configuration.repository != nil else { return .noPrimary }
+        guard canChangeTaskAccess else { return .busy }
+        guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
+        var next = configuration
+        let repository = next.grant(checkout, byUltra: true)
+        let proposed = Self.jobConfigurations(next.repositories + [repository])
+        return (try? MobileChatJobs.validatedRepositories(proposed)) == nil ? .invalid : nil
+    }
+
+    /// Adds a canonical checkout Ultra started a task in to Task Access as an additional repository, so it shows in
+    /// Settings and stays after the task ends. It never becomes the primary repository and is left out of the
+    /// iPhone's workspace-wide tasks. A checkout that is already granted keeps its grant; nothing granted is ever
+    /// removed to make room.
+    func grantTaskRepository(_ checkout: URL) async -> TaskGrant {
+        if let existing = taskRepositories.first(where: { $0.checkout.path == checkout.path }) { return .granted(existing) }
+        if let refusal = taskGrantRefusal(checkout) { return .refused(refusal) }
+        var next = configuration
+        let repository = next.grant(checkout, byUltra: true)
+        next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]
+        await applyTaskAccess(next)
+        return taskRepositories.first { $0.id == repository.id }.map(TaskGrant.granted) ?? .failed
     }
 
     func disable() async {
@@ -528,7 +578,9 @@ final class MobileChatCompanionModel {
 
     private static func jobConfigurations(_ repositories: [Repository]) -> [MobileChatRepositoryConfiguration] {
         repositories.map {
-            MobileChatRepositoryConfiguration(id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout)
+            MobileChatRepositoryConfiguration(
+                id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout, grantedByUltra: $0.grantedByUltra == true
+            )
         }
     }
 

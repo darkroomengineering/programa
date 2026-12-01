@@ -145,7 +145,12 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// senders still advance `through` as far as the run of seen events allows.
     case markSeen(through: Int64, ids: [Int64]? = nil)
     case terminal(workspaceID: UUID, surfaceID: UUID)
+    /// Starts a granted task, or delivers a follow-up. An older companion sends it for every task, so the Mac
+    /// starts only granted tasks this way.
     case deliver(actionID: UUID)
+    /// Starts the pending task when `source` equals the source the Mac proposed. Sent only for a source an older
+    /// Mac never proposes, so such a Mac is never asked.
+    case startTask(actionID: UUID, source: GlobalChatTaskProposal.Source)
     case dismiss(actionID: UUID)
     case answer(promptID: UUID, allow: Bool)
     /// Sent only when the snapshot's `runningTurn` is set, so a Mac that cannot decode it is never asked.
@@ -288,7 +293,7 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let issue: GlobalChatIssue?
     /// Agents stopped at their usage limit, each offered or scheduled to resume.
     var usageLimits: [GlobalChatAction]? = nil
-    /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
+    /// Answered with `.deliver(actionID:)` or `.startTask(actionID:source:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
     /// The owner message whose turn `.stop(turnID:)` can end. Nil while idle, during an import, and from older Macs.
     var runningTurn: UUID? = nil
@@ -417,13 +422,114 @@ nonisolated struct GlobalChatAsk: Codable, Sendable {
     let options: [String]
 }
 
-/// A task Ultra proposes in a repository the owner granted task access to. Nothing runs until the owner starts it.
+/// A task Ultra proposes. Nothing runs until the owner starts it.
 nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
+    /// Where the task runs. The Mac checks the source before showing the card and again on Start, and starts
+    /// only when the Start request echoes the source the card showed.
+    ///
+    /// Put any new fact the owner must see before Start (a path, a warning) in a new case, never in a new field on
+    /// an existing case. An older build decodes a new case as `.unsupported` and offers no Start, but it would
+    /// silently drop a new field and show the card without it.
+    nonisolated enum Source: Codable, Equatable, Sendable {
+        /// A repository the owner granted under Task Access.
+        case granted(repositoryID: UUID)
+        /// A granted repository whose card shows its path: Ultra granted it, or another granted repository has the
+        /// same name.
+        case grantedCheckout(repositoryID: UUID, path: String)
+        /// A Git checkout on the Mac; Start adds it to Task Access.
+        case checkout(path: String)
+        /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it into `destination`, which
+        /// was free when the card was built, and adds it to Task Access. Fork and visibility come from GitHub.
+        case clone(slug: String, destination: String, isFork: Bool, visibility: Visibility)
+        /// A source this build can't read. Its card asks the owner to update the app and has no Start button.
+        case unsupported
+
+        private enum Known: Codable {
+            case granted(repositoryID: UUID)
+            case grantedCheckout(repositoryID: UUID, path: String)
+            case checkout(path: String)
+            case clone(slug: String, destination: String, isFork: Bool, visibility: Visibility)
+        }
+
+        init(from decoder: Decoder) throws {
+            self = switch try? Known(from: decoder) {
+            case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .grantedCheckout(repositoryID, path): .grantedCheckout(repositoryID: repositoryID, path: path)
+            case let .checkout(path): .checkout(path: path)
+            case let .clone(slug, destination, isFork, visibility):
+                .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)
+            case nil: .unsupported
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            let known: Known? = switch self {
+            case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .grantedCheckout(repositoryID, path): .grantedCheckout(repositoryID: repositoryID, path: path)
+            case let .checkout(path): .checkout(path: path)
+            case let .clone(slug, destination, isFork, visibility):
+                .clone(slug: slug, destination: destination, isFork: isFork, visibility: visibility)
+            case .unsupported: nil
+            }
+            if let known {
+                try known.encode(to: encoder)
+            } else {
+                var value = encoder.singleValueContainer()
+                try value.encode([String: String]())
+            }
+        }
+    }
+
+    /// GitHub's `visibility` values.
+    nonisolated enum Visibility: String, Codable, Sendable {
+        case `public` = "PUBLIC", `private` = "PRIVATE", `internal` = "INTERNAL"
+    }
+
     let id: UUID
-    let repositoryID: UUID
+    let source: Source
+    /// The checkout's folder name, or the `owner/name` slug for a clone.
     let repositoryName: String
     let title: String
     let prompt: String
+
+    private enum CodingKeys: String, CodingKey { case id, source, repositoryID, repositoryName, title, prompt }
+
+    init(id: UUID, source: Source, repositoryName: String, title: String, prompt: String) {
+        self.id = id
+        self.source = source
+        self.repositoryName = repositoryName
+        self.title = title
+        self.prompt = prompt
+    }
+
+    /// An older Mac sends no `source`; its tasks are always in the granted repository `repositoryID`.
+    /// A source this build doesn't know decodes as `.unsupported`, never as granted.
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        let repositoryID = try fields.decode(UUID.self, forKey: .repositoryID)
+        source = fields.contains(.source)
+            ? (try? fields.decode(Source.self, forKey: .source)) ?? .unsupported : .granted(repositoryID: repositoryID)
+        repositoryName = try fields.decode(String.self, forKey: .repositoryName)
+        title = try fields.decode(String.self, forKey: .title)
+        prompt = try fields.decode(String.self, forKey: .prompt)
+    }
+
+    /// Older companions require `repositoryID` and show `repositoryName` on the card, so both are always sent.
+    /// An ungranted source has no repository id yet; the proposal's own id stands in and is never looked up.
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(source, forKey: .source)
+        if case let .granted(repositoryID) = source {
+            try fields.encode(repositoryID, forKey: .repositoryID)
+        } else {
+            try fields.encode(id, forKey: .repositoryID)
+        }
+        try fields.encode(repositoryName, forKey: .repositoryName)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(prompt, forKey: .prompt)
+    }
 }
 
 nonisolated struct MobileChatOpenWorkspaces: Codable, Sendable {
