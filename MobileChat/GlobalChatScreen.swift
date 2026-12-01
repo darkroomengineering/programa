@@ -393,8 +393,8 @@ struct GlobalChatScreen: View {
             .onChange(of: snapshot.usageLimits?.count) { _, _ in
                 withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
+            .onChange(of: catchUpEvents(snapshot).map(\.id).max()) { _, through in
+                if through != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
@@ -451,7 +451,7 @@ struct GlobalChatScreen: View {
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
         snapshot.pendingAction != nil || snapshot.usageLimits?.isEmpty == false || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
-            || snapshot.events.contains { $0.id > snapshot.seenThrough }
+            || !catchUpEvents(snapshot).isEmpty
     }
 
     private func timestamp(_ date: Date) -> some View {
@@ -735,8 +735,8 @@ struct GlobalChatScreen: View {
     /// The events the catch-up card summarizes. Only a returning owner gets the card: events that arrive while the
     /// chat is open are marked seen as they come in (see `refresh`), so the card never trails a live conversation.
     private func catchUpEvents(_ snapshot: GlobalChatSnapshot) -> [GlobalChatEvent] {
-        guard let cutoff = catchUpCutoff(after: snapshot.seenThrough) else { return [] }
-        return snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= cutoff }
+        guard case let .catchUp(through) = activityContext else { return [] }
+        return snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= through }
     }
 
     private func markCaughtUp(through: Int64) async {
@@ -795,11 +795,6 @@ struct GlobalChatScreen: View {
         if hidden == 1 { result += AttributedString(String(localized: "global.away.moreOne", defaultValue: " One more workspace had smaller updates.")) }
         if hidden > 1 { result += AttributedString(String(localized: "global.away.more", defaultValue: " \(hidden) more workspaces had smaller updates.")) }
         return result
-    }
-
-    private func catchUpCutoff(after seenThrough: Int64) -> Int64? {
-        guard case let .catchUp(through) = activityContext, through > seenThrough else { return nil }
-        return through
     }
 
     private func isResolved(_ event: GlobalChatEvent, snapshot: GlobalChatSnapshot) -> Bool {
