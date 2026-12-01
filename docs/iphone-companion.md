@@ -39,6 +39,15 @@ The workspace list shows which agents need input. Open a terminal preview for th
 Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
 terminal cannot report an exact question or approval action, answer it in Programa on the Mac.
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
+When a Claude Code or Codex agent stops at its usage limit, Global names the terminal and the
+reset time it read from the agent's notice. Choose **Resume at** and, a minute after the reset,
+Programa types `continue` into that terminal and says so in the chat. It resumes only the same
+agent process, with its limit notice still the last thing on screen, and never while a menu or
+Claude Code's own automatic continue is up, where Enter would pick an option. Otherwise it
+skips the resume and says why. A pending resume lives only until Programa quits; choose
+**Don’t Resume** to cancel it. When Claude Code reports its own status (agent teams off, outside
+tmux), it marks the terminal blocked at the limit, so Programa skips the resume and you continue
+it yourself.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
 ## What Global can do
@@ -69,6 +78,34 @@ keep running. Replies are capped at 16 KB.
 When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
 runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
 has no **Stop** button.
+
+## Cards in Global
+
+Global and your agents ask you to decide with cards on both devices:
+
+- **Send It** types a follow-up Global suggested into an agent's terminal.
+- **Start** runs a task Global proposed in a new worktree.
+- **Ship** appears when Programa's own GitHub check finds a terminal's pull request open, passing
+  and at the commit that terminal has checked out, and an agent runs in that terminal. Pressing it
+  asks GitHub again. If the pull request is still open at that commit with every check passed,
+  Ship types this line, pinned to the repository and the commit, into the agent:
+  `Pull request #<number> passed its checks. Merge it now with: gh pr merge <number> --repo <owner/name> --match-head-commit <sha>`.
+  Otherwise the card says why and types nothing; if GitHub could not be reached, a new card is
+  offered for the same commit. **Hold** leaves it for later. Pull requests opened from a fork
+  appear in the sidebar but never get a Ship card.
+- An agent can ask you to decide with `programa ask "<question>" "<option>" "<option>"`. The card
+  shows the agent's logo and its question as it wrote it, never as Global's own words. The option
+  you pick is typed into its terminal as its reply. The agent can withdraw the question with
+  `programa close-ask <id>`.
+
+A card settles on its own once its answer no longer applies: a Ship card when the pull request
+merges, closes or gets a new commit, an agent's question when the agent asks again, closes it, or
+starts a new turn because you answered in the terminal. Cards from a workspace you make private
+disappear.
+A settled card keeps its text and shows what happened in place of its buttons. Programa types a
+reply only into the same terminal, to the same agent, while it waits at its prompt; otherwise the
+card says why nothing was sent. Cards live on the Mac in memory, so restarting Programa clears
+them.
 
 ## Start an isolated task from Inbox
 

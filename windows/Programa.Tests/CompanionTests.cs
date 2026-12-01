@@ -14,6 +14,9 @@ public sealed class CompanionTests
 
     private static CompanionWire.Request? Decode(string json) => CompanionWire.Decode(Encoding.UTF8.GetBytes(json));
 
+    /// <summary>A Global chat request as the phone wraps it: <c>{"global":{"_0":…}}</c>.</summary>
+    private static GlobalChatRequest? Global(string inner) => (Decode("{\"global\":{\"_0\":" + inner + "}}") as CompanionWire.Request.Global)?.Value;
+
     private static JsonObject Parse(byte[] bytes) => (JsonObject)JsonNode.Parse(bytes)!;
 
     [TestMethod]
@@ -35,24 +38,22 @@ public sealed class CompanionTests
     {
         var id = Guid.NewGuid();
         var revision = Guid.NewGuid();
-        var send = (Decode($$"""{"global":{"_0":{"send":{"id":"{{CompanionWire.Uuid(id)}}","text":"hi","providerRevision":"{{CompanionWire.Uuid(revision)}}"}}}}""") as CompanionWire.Request.Global)?.Value;
+        // $$$ raw strings: a JSON request ends in a run of closing braces, which a $$ string reads as a hole.
+        var send = Global($$$"""{"send":{"id":"{{{CompanionWire.Uuid(id)}}}","text":"hi","providerRevision":"{{{CompanionWire.Uuid(revision)}}}"}}""");
         Assert.AreEqual(new GlobalChatRequest.Send(id, "hi", null, revision), send);
-        var scoped = (Decode($$"""{"global":{"_0":{"send":{"id":"{{id}}","text":"hi","workspaceID":"{{Workspace}}","providerRevision":"{{revision}}"}}}}""") as CompanionWire.Request.Global)?.Value;
+        var scoped = Global($$$"""{"send":{"id":"{{{id}}}","text":"hi","workspaceID":"{{{Workspace}}}","providerRevision":"{{{revision}}}"}}""");
         Assert.AreEqual(new GlobalChatRequest.Send(id, "hi", Workspace, revision), scoped);
-        Assert.IsInstanceOfType<GlobalChatRequest.Snapshot>((Decode("""{"global":{"_0":{"snapshot":{}}}}""") as CompanionWire.Request.Global)?.Value);
+        Assert.IsInstanceOfType<GlobalChatRequest.Snapshot>(Global("""{"snapshot":{}}"""));
         Assert.AreEqual(new GlobalChatRequest.SwitchProvider(id, GlobalChatProvider.Claude, "notes", revision),
-            (Decode($$"""{"global":{"_0":{"switchProvider":{"id":"{{id}}","provider":"claude","handoff":"notes","providerRevision":"{{revision}}"}}}}""") as CompanionWire.Request.Global)?.Value);
-        Assert.AreEqual(new GlobalChatRequest.MarkSeen(1_733_000_000_000_000),
-            (Decode("""{"global":{"_0":{"markSeen":{"through":1733000000000000}}}}""") as CompanionWire.Request.Global)?.Value);
+            Global($$$"""{"switchProvider":{"id":"{{{id}}}","provider":"claude","handoff":"notes","providerRevision":"{{{revision}}}"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.MarkSeen(1_733_000_000_000_000), Global("""{"markSeen":{"through":1733000000000000}}"""));
         Assert.AreEqual(new GlobalChatRequest.Terminal(Workspace, Surface),
-            (Decode($$"""{"global":{"_0":{"terminal":{"workspaceID":"{{Workspace}}","surfaceID":"{{Surface}}"}}}}""") as CompanionWire.Request.Global)?.Value);
-        Assert.AreEqual(new GlobalChatRequest.Answer(id, true),
-            (Decode($$"""{"global":{"_0":{"answer":{"promptID":"{{id}}","allow":true}}}}""") as CompanionWire.Request.Global)?.Value);
-        Assert.AreEqual(new GlobalChatRequest.Dismiss(id),
-            (Decode($$"""{"global":{"_0":{"dismiss":{"actionID":"{{id}}"}}}}""") as CompanionWire.Request.Global)?.Value);
+            Global($$$"""{"terminal":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.Answer(id, true), Global($$$"""{"answer":{"promptID":"{{{id}}}","allow":true}}"""));
+        Assert.AreEqual(new GlobalChatRequest.Dismiss(id), Global($$$"""{"dismiss":{"actionID":"{{{id}}}"}}"""));
         // A Swift enum case with a value always wraps it in "_0"; a bare request is not one.
         Assert.IsNull(Decode("""{"global":{"snapshot":{}}}"""));
-        Assert.IsNull(Decode($$"""{"global":{"_0":{"send":{"id":"{{id}}","text":"hi","workspaceID":"nope","providerRevision":"{{revision}}"}}}}"""));
+        Assert.IsNull(Global($$$"""{"send":{"id":"{{{id}}}","text":"hi","workspaceID":"nope","providerRevision":"{{{revision}}}"}}"""));
     }
 
     [TestMethod]

@@ -18,6 +18,8 @@ final class GlobalChatController {
         var operations: [UUID] = []
         var events: [GlobalChatEvent] = []
         var seenThrough: Int64 = 0
+        /// Seen events above `seenThrough`, kept only while they are in the snapshot's event window.
+        var seenIDs: [Int64]?
         var imported = false
         var interruptedTurn: UUID?
         var deliveries: [UUID: Delivery] = [:]
@@ -28,6 +30,8 @@ final class GlobalChatController {
     private enum TaskError: Error { case unavailable }
     // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
     private static let maximumHistoryBytes = 32 * 1024 * 1024
+    /// The events a snapshot carries, and so the only ones a client can mark seen one by one.
+    private static let eventWindow = 50
 
     private struct ProviderAnswer: Decodable {
         struct Target: Codable {
@@ -75,8 +79,7 @@ final class GlobalChatController {
     private var history: History
     private var turn: Turn
     private var lastRuntimeEvent: Int64 = 0
-    private var pendingAction: GlobalChatAction?
-    private var pendingTask: GlobalChatTaskProposal?
+    private let cards = GlobalChatCards.shared
     private static let taskPeerID = "programa.global-chat"
 
     private var persona: GlobalChatPersona {
@@ -108,7 +111,13 @@ final class GlobalChatController {
         }
     }
 
-    func handle(_ request: GlobalChatRequest) -> GlobalChatResponse {
+    /// Async only for Ship, which asks GitHub before typing; every other request answers at once.
+    /// `isAuthorized` is asked again after Ship's GitHub check, and `allowsTyping` after that, on
+    /// the main actor with nothing awaited before the keystrokes.
+    func handle(
+        _ request: GlobalChatRequest, isAuthorized: @escaping GlobalChatAuthorization = { true },
+        allowsTyping: @MainActor () -> Bool = { true }
+    ) async -> GlobalChatResponse {
         if case .idle(.storage) = turn { return .failure(.storage) }
         switch request {
         case .snapshot:
@@ -122,11 +131,18 @@ final class GlobalChatController {
                 return .failure(.unavailable)
             }
             return .terminal(terminal)
-        case let .markSeen(through):
-            guard through >= 0, through <= (history.events.last?.id ?? 0) else { return .failure(.invalid) }
-            if through > history.seenThrough {
-                var updated = history
-                updated.seenThrough = through
+        case let .markSeen(through, ids):
+            let last = history.events.last?.id ?? 0
+            guard through >= 0, through <= last,
+                  ids.map({ $0.count <= Self.eventWindow && $0.allSatisfy { $0 > 0 && $0 <= last } }) ?? true
+            else { return .failure(.invalid) }
+            var updated = history
+            updated.seenThrough = max(history.seenThrough, through)
+            let seen = Set(history.seenIDs ?? []).union(ids ?? [])
+            while seen.contains(updated.seenThrough + 1) { updated.seenThrough += 1 }
+            let window = Set(history.events.suffix(Self.eventWindow).map(\.id))
+            updated.seenIDs = seen.filter { $0 > updated.seenThrough && window.contains($0) }.sorted()
+            if updated.seenThrough != history.seenThrough || updated.seenIDs != (history.seenIDs ?? []) {
                 guard store(updated) else { return .failure(.storage) }
             }
         case let .switchProvider(id, provider, handoff, providerRevision):
@@ -143,14 +159,13 @@ final class GlobalChatController {
             updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
             remember(id, in: &updated)
             guard store(updated) else { return .failure(.storage) }
-            pendingAction = nil
-            pendingTask = nil
+            cards.supersedeProposals()
             turn = .idle(nil)
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt)
         case let .dismiss(actionID):
-            if pendingAction?.id == actionID { pendingAction = nil }
-            if pendingTask?.id == actionID { pendingTask = nil }
+            cards.settle(actionID, as: .dismissed)
+            GlobalChatUsageLimits.shared.dismiss(actionID)
         case let .answer(promptID, allow):
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
         case let .stop(turnID):
@@ -161,29 +176,58 @@ final class GlobalChatController {
                 updated.interruptedTurn = nil
                 turn = .stopping(id, issue: store(updated) ? nil : .storage)
             }
+        case let .choose(cardID, option):
+            return respond(to: cards.choose(cardID, option: option))
         case let .deliver(actionID):
+            if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
             }
             if history.operations.contains(actionID) { return .failure(.stale) }
-            if let task = pendingTask, task.id == actionID { return start(task) }
-            guard let action = pendingAction, action.id == actionID else { return .failure(.stale) }
-            var updated = history
-            remember(actionID, in: &updated)
-            updated.deliveries[actionID] = .started
-            guard store(updated) else { return .failure(.storage) }
-            pendingAction = nil
-            let delivered = workspaces.deliver(action)
-            updated = history
-            updated.deliveries[actionID] = delivered ? .sent : .stale
-            guard delivered else { return .failure(store(updated) ? .stale : .storage) }
-            updated.messages.append(GlobalChatMessage(
-                id: actionID, role: .activity, text: action.text, date: Date(),
-                workspaceID: action.workspaceID, surfaceID: action.surfaceID
-            ))
-            guard store(updated) else { return .failure(.storage) }
+            guard let card = cards.card(actionID), card.state.isPending else { return .failure(.stale) }
+            switch card.content {
+            case let .task(task): return start(task)
+            case .ship: return respond(to: await cards.ship(actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping))
+            case let .followUp(action): return deliver(action)
+            case .ask, .unsupported: return .failure(.stale)
+            }
         }
         return .snapshot(snapshot())
+    }
+
+    /// The owner pressed Send It. The lease taken when the card was offered must still hold.
+    private func deliver(_ action: GlobalChatAction) -> GlobalChatResponse {
+        var updated = history
+        remember(action.id, in: &updated)
+        updated.deliveries[action.id] = .started
+        guard store(updated) else { return .failure(.storage) }
+        let delivered = workspaces.deliver(action)
+        cards.settle(action.id, as: delivered ? .answered(choice: "send") : .failed(.notWaiting))
+        updated = history
+        updated.deliveries[action.id] = delivered ? .sent : .stale
+        guard delivered else { return .failure(store(updated) ? .stale : .storage) }
+        updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID))
+        return store(updated) ? .snapshot(snapshot()) : .failure(.storage)
+    }
+
+    private func respond(to choice: GlobalChatCards.Choice) -> GlobalChatResponse {
+        switch choice {
+        case .stale: return .failure(.stale)
+        case .settled: return .snapshot(snapshot())
+        case let .sent(text, workspaceID, surfaceID):
+            return recordActivity(text, workspaceID: workspaceID, surfaceID: surfaceID) ? .snapshot(snapshot()) : .failure(.storage)
+        }
+    }
+
+    /// Records text Ultra typed into a terminal, so the transcript keeps it after the card is gone.
+    private func recordActivity(_ text: String, workspaceID: UUID, surfaceID: UUID) -> Bool {
+        var updated = history
+        updated.messages.append(Self.activity(text, workspaceID: workspaceID, surfaceID: surfaceID))
+        return store(updated)
+    }
+
+    private static func activity(_ text: String, workspaceID: UUID, surfaceID: UUID) -> GlobalChatMessage {
+        GlobalChatMessage(id: UUID(), role: .activity, text: text, date: Date(), workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
     func importHistory() {
@@ -243,8 +287,7 @@ final class GlobalChatController {
         updated.interruptedTurn = id
         remember(id, in: &updated)
         guard store(updated) else { return .failure(.storage) }
-        pendingAction = nil
-        pendingTask = nil
+        cards.supersedeProposals()
         let repositories = MobileChatCompanionModel.shared.taskRepositories
         let provider = history.provider
         // Codex is the default, so a history set to Claude without the flag was the user's choice.
@@ -330,6 +373,15 @@ final class GlobalChatController {
         return store(updated) ? id : nil
     }
 
+    /// Records what became of a scheduled resume after a usage limit.
+    func noteUsageLimitOutcome(_ text: String, workspaceID: UUID, surfaceID: UUID) {
+        var updated = history
+        updated.messages.append(GlobalChatMessage(
+            id: UUID(), role: .assistant, text: text, date: Date(), provider: history.provider, workspaceID: workspaceID, surfaceID: surfaceID
+        ))
+        _ = store(updated)
+    }
+
     /// Removes a recorded decision whose key could not be sent.
     func retractAutopilotDecision(_ id: UUID) {
         var updated = history
@@ -348,11 +400,12 @@ final class GlobalChatController {
     ) {
         guard isRunning(id) else { return }
         let answer = Self.parseAnswer(reply.text)
-        pendingTask = answer?.task.flatMap { Self.proposal($0, repositories: repositories) }
+        let pendingTask = answer?.task.flatMap { Self.proposal($0, repositories: repositories) }
         func includes(_ target: ProviderAnswer.Target) -> Bool {
             (selectedWorkspace == nil || selectedWorkspace == target.workspaceID) &&
                 current.contains { $0.id == target.workspaceID && $0.surfaces.contains { $0.id == target.surfaceID } }
         }
+        var pendingAction: GlobalChatAction?
         if let followUp = answer?.followUp, includes(followUp.target), followUp.text.utf8.count <= MobileChatWire.maximumPromptBytes {
             pendingAction = workspaces.prepare(
                 workspaceID: followUp.target.workspaceID, surfaceID: followUp.target.surfaceID, text: followUp.text
@@ -371,20 +424,24 @@ final class GlobalChatController {
         ))
         let issue: GlobalChatIssue? = answer?.followUp != nil && pendingAction == nil ? .stale
             : answer?.task != nil && pendingTask == nil ? .invalid : nil
-        turn = .idle(store(updated) ? issue : .storage)
+        let stored = store(updated)
+        // Added after the reply so the cards sort below the message that offers them.
+        if let pendingAction { cards.add(.followUp(pendingAction), id: pendingAction.id) }
+        if let pendingTask { cards.add(.task(pendingTask), id: pendingTask.id) }
+        turn = .idle(stored ? issue : .storage)
     }
 
     /// The owner pressed Start. The job runs in the background; its progress arrives as messages.
     private func start(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
         guard MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == task.repositoryID }) else {
-            pendingTask = nil
+            cards.settle(task.id, as: .superseded)
             return .failure(.stale)
         }
         var updated = history
         remember(task.id, in: &updated)
         updated.deliveries[task.id] = .sent
         guard store(updated) else { return .failure(.storage) }
-        pendingTask = nil
+        cards.settle(task.id, as: .answered(choice: "start"))
         Task { await self.run(task) }
         return .snapshot(snapshot())
     }
@@ -449,8 +506,8 @@ final class GlobalChatController {
 
     /// The task card is the owner's only view of what will run, so provider text must not be able to
     /// hide part of itself: control, format and other invisible characters (variation selectors,
-    /// fillers), and line or paragraph separators.
-    private static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
+    /// fillers), and line or paragraph separators. Agents' ask cards use the same check.
+    nonisolated static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
         CharacterSet.controlCharacters.contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
             || scalar == "\u{2028}" || scalar == "\u{2029}" || scalar == "\u{2800}"
             || scalar == "\u{1D159}" || scalar == "\u{FFFC}"
@@ -458,7 +515,7 @@ final class GlobalChatController {
 
     /// Rejects padding that would push part of the prompt out of view on the card: more than 80 lines,
     /// more than two blank lines in a row, or long runs of horizontal whitespace.
-    private static func showsWhole(_ prompt: String) -> Bool {
+    nonisolated static func showsWhole(_ prompt: String) -> Bool {
         let lines = prompt.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.count <= 80 else { return false }
         var blanks = 0
@@ -527,13 +584,15 @@ final class GlobalChatController {
         case .stopping: busy = true; issue = nil; runningTurn = nil
         }
         let current = workspaces.snapshot()
+        cards.reconcile(current)
         let messages = Self.visibleMessages(history.messages[...])
         return GlobalChatSnapshot(
             messages: messages, hasEarlier: messages.count < history.messages.count,
-            workspaces: current, events: Array(history.events.suffix(50)),
-            seenThrough: history.seenThrough, provider: history.provider, providerRevision: history.providerRevision,
+            workspaces: current, events: Array(history.events.suffix(Self.eventWindow)),
+            seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
-            busy: busy, pendingAction: pendingAction, issue: issue, pendingTask: pendingTask, runningTurn: runningTurn
+            busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
+            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all
         )
     }
 

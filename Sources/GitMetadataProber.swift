@@ -714,6 +714,8 @@ struct GitMetadataProber {
         let state: String
         let url: String
         let updatedAt: String?
+        var headRefOid: String? = nil
+        var isCrossRepository: Bool? = nil
     }
 
     private struct GitHubPullRequestCheckItem: Decodable {
@@ -903,7 +905,7 @@ struct GitMetadataProber {
                 "--repo", repoSlug,
                 "--state", "all",
                 "--head", branch,
-                "--json", "number,state,url,updatedAt",
+                "--json", "number,state,url,updatedAt,headRefOid,isCrossRepository",
             ],
             timeout: workspacePullRequestProbeTimeout
         )
@@ -988,9 +990,63 @@ struct GitMetadataProber {
                 url: url,
                 status: status,
                 branch: branch,
-                checks: checks
+                checks: checks,
+                headSHA: shippableHead(pullRequest, directory: directory),
+                source: .probe(repoSlug: repoSlug, directory: directory)
             )
         )
+    }
+
+    enum ShipVerdict: Sendable {
+        case ready
+        /// No longer open, or its head or the checkout moved off the commit.
+        case changed
+        case checksNotPassing
+        /// `gh` or `git` gave no usable answer.
+        case unverified
+    }
+
+    private struct ShipHeadPayload: Decodable {
+        let headRefOid: String?
+    }
+
+    /// Asks GitHub, right before Ship types anything, whether pull request `number` in `repoSlug`
+    /// is still open at `headSHA` with every check passed, neutral or skipped, and none pending or
+    /// failing; and whether `directory` still has that commit checked out. Blocks; call off-main.
+    nonisolated static func shipVerdict(number: Int, repoSlug: String, directory: String, headSHA: String) -> ShipVerdict {
+        guard let checkedOut = checkedOutCommit(directory: directory) else { return .unverified }
+        guard checkedOut == headSHA else { return .changed }
+        let result = runCommandResult(
+            directory: directory,
+            executable: "gh",
+            arguments: ["pr", "view", String(number), "--repo", repoSlug, "--json", "state,isDraft,headRefOid,statusCheckRollup"],
+            timeout: workspacePullRequestProbeTimeout
+        )
+        guard !result.timedOut, result.executionError == nil, result.exitStatus == 0, let output = result.stdout,
+              let head = decodeJSON(ShipHeadPayload.self, from: output),
+              let readiness = ReviewMergeReadinessProber.parse(pullRequestJSON: output, reviewThreadsJSON: nil) else {
+            return .unverified
+        }
+        guard readiness.state == .open, head.headRefOid == headSHA else { return .changed }
+        guard readiness.failingCheckNames.isEmpty, readiness.pendingCheckCount == 0, readiness.passingCheckCount > 0 else {
+            return .checksNotPassing
+        }
+        return .ready
+    }
+
+    /// The head commit Ship may pin, or nil. `--head` matches the branch name in every fork, so a
+    /// cross-repository pull request (or one whose origin `gh` did not report) is never shippable,
+    /// though the sidebar still shows it; nor is one whose head is not the checked-out commit.
+    private nonisolated static func shippableHead(_ pullRequest: GitHubPullRequestProbeItem, directory: String) -> String? {
+        guard pullRequest.isCrossRepository == false, let head = pullRequest.headRefOid,
+              head == checkedOutCommit(directory: directory) else { return nil }
+        return head
+    }
+
+    /// The commit checked out at `directory`, so a pull request counts as this checkout's only
+    /// while its head is the same commit.
+    private nonisolated static func checkedOutCommit(directory: String) -> String? {
+        runGitCommand(directory: directory, arguments: ["rev-parse", "HEAD"])?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     nonisolated static func preferredPullRequest(

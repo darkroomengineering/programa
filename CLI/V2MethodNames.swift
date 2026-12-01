@@ -10,6 +10,8 @@ import Foundation
 /// (rather than repeating string literals) so a contract rename shows up as a
 /// compile error at every call site instead of a silent runtime mismatch.
 enum V2MethodNames {
+    static let agentAsk = "agent.ask"
+    static let agentAskClose = "agent.ask.close"
     static let agentDetectionClassify = "agent.detection.classify"
     static let agentDetectionList = "agent.detection.list"
     static let agentEvent = "agent.event"

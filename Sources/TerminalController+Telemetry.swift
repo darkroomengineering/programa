@@ -456,6 +456,7 @@ extension TerminalController {
         }
         let rawTranscriptPath = v2RawString(params, "transcript_path")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let transcriptPath = rawTranscriptPath?.isEmpty == false ? rawTranscriptPath : nil
+        let stopReason = v2RawString(params, "stop_reason").flatMap(AgentStopReason.init(rawValue:))
 
         let provider: String?
         let reportedPid: pid_t?
@@ -484,7 +485,8 @@ extension TerminalController {
                     transcriptPath: transcriptPath, promptKind: promptKind
                 )
                 GlobalWorkspaceAccess.shared.noteHookChange(
-                    workspace: tab, surfaceID: sid, previous: previous, session: sessionKey, eventType: eventType
+                    workspace: tab, surfaceID: sid, previous: previous, session: sessionKey, eventType: eventType,
+                    stopReason: stopReason
                 )
                 _ = try? AgentSupervisionRegistry.shared.updateActiveSurface(
                     workspaceId: workspaceId,
