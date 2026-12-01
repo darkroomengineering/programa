@@ -1024,7 +1024,7 @@ extension ProgramaCLI {
 
     /// Maps a hook notification's classified subtitle (see classifyAgentNotification) to an
     /// agent activity state. Only "Permission" (approval prompt) and "Waiting"
-    /// (AskUserQuestion / idle-prompt) are genuine blocking signals.
+    /// (AskUserQuestion / MCP elicitation) are genuine blocking signals.
     func agentStateForClassifiedNotificationSubtitle(_ subtitle: String) -> CLIAgentActivityState {
         switch subtitle {
         case "Permission", "Waiting":
@@ -1659,9 +1659,11 @@ extension ProgramaCLI {
     }
 
     private func classifyAgentNotification(signal: String, message: String, agentName: String) -> (subtitle: String, body: String) {
-        let lower = "\(signal) \(message)".lowercased()
-        // Claude's idle reminder fires a minute after a finished turn; nothing is being asked.
-        if lower.contains("idle_prompt") || lower.hasSuffix("is waiting for your input") { return ("Idle", message) }
+        let lower = "\(signal) \(message)".lowercased(), kind = signal.lowercased()
+        // Structured hook types win over free text; Claude's idle reminder fires after a finished turn and asks nothing.
+        if kind.contains("permission_prompt") { return ("Permission", message.isEmpty ? "Approval needed" : message) }
+        if kind.contains("elicitation") { return ("Waiting", message.isEmpty ? "Waiting for input" : message) }
+        if kind.contains("idle_prompt") || (kind.isEmpty || kind.contains("notification")) && lower.hasSuffix("is waiting for your input") { return ("Idle", message) }
         if lower.contains("permission") || lower.contains("approve") || lower.contains("approval") || lower.contains("permission_prompt") {
             let body = message.isEmpty ? "Approval needed" : message
             return ("Permission", body)
@@ -1674,7 +1676,6 @@ extension ProgramaCLI {
             let body = message.isEmpty ? "Task completed" : message
             return ("Completed", body)
         }
-        if lower.contains("elicitation") { return ("Waiting", message.isEmpty ? "Waiting for input" : message) }
         // Use the message directly if it's meaningful (not a generic placeholder).
         if !message.isEmpty, message != "\(agentName) needs your input" {
             return ("Attention", message)

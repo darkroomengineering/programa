@@ -296,13 +296,14 @@ extension ProgramaCLI {
                 kind: classifiedSubtitle == "Permission" ? "permission" : "question"
             )
         } else {
-            _ = try? client.sendV2(method: V2MethodNames.notificationCreateForTarget, params: [
+            // Claude's idle reminder asks nothing; posting it would also replace the turn's completion notice.
+            if classifiedSubtitle != "Idle" { _ = try? client.sendV2(method: V2MethodNames.notificationCreateForTarget, params: [
                 "workspace_id": workspaceId,
                 "surface_id": surfaceId,
                 "title": title,
                 "subtitle": subtitle,
                 "body": body,
-            ])
+            ]) }
             reportAgentState(
                 client: client,
                 workspaceId: workspaceId,
