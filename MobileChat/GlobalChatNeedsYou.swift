@@ -90,6 +90,7 @@ struct GlobalChatNeedsYou: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isExpanded)
             .animation(reduceMotion ? nil : .snappy, value: groups)
+            .animation(reduceMotion ? nil : .snappy, value: listHeight)
             .frame(maxWidth: 720)
             .padding(.horizontal)
             .padding(.top, 8)
