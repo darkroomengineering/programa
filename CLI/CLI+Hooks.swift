@@ -1647,13 +1647,32 @@ extension ProgramaCLI {
             firstString(in: object, keys: ["message", "body", "text", "prompt", "error", "description"]),
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
-        let message = messageCandidates.compactMap { $0 }.first ?? "\(agentName) needs your input"
+        let message = messageCandidates.compactMap { $0 }.first
+            ?? describePermissionRequest(object)
+            ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
         var classified = classifyAgentNotification(signal: signal, message: normalizedMessage, agentName: agentName)
 
         classified.body = truncate(classified.body, maxLength: 180)
         return classified
+    }
+
+    /// A PermissionRequest payload carries the pending tool call but no message; name what
+    /// the agent wants to do so Global chat can ask about it in a sentence.
+    private func describePermissionRequest(_ object: [String: Any]) -> String? {
+        guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
+        let input = object["tool_input"] as? [String: Any]
+        let command = (input?["command"] as? String)
+            ?? (input?["command"] as? [String])?.joined(separator: " ")
+            ?? (input?["cmd"] as? String)
+        if let command, !command.isEmpty {
+            return "Permission to run: \(normalizedSingleLine(command))"
+        }
+        if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
+            return "Permission to use \(tool) on \(shortenPath(path))"
+        }
+        return "Permission to use \(tool)"
     }
 
     private func classifyAgentNotification(signal: String, message: String, agentName: String) -> (subtitle: String, body: String) {
