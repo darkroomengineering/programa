@@ -121,6 +121,8 @@ final class GlobalChatController {
             return send(id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision)
         case let .dismiss(actionID):
             if pendingAction?.id == actionID { pendingAction = nil }
+        case let .answer(promptID, allow):
+            guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
         case let .deliver(actionID):
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)

@@ -147,6 +147,20 @@ final class GlobalWorkspaceAccess {
         return submitted
     }
 
+    /// Answers an agent's approval prompt the way its own menu does: Return takes the
+    /// highlighted first option (allow once in both Codex and Claude Code), Escape declines.
+    func answer(promptID: UUID, allow: Bool) -> Bool {
+        guard let target = prompts.first(where: { $0.value.value.id == promptID })?.key,
+              let (workspace, panel) = resolve(target),
+              let prompt = activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
+              prompt.kind == .permission else { return false }
+        let key = allow ? "enter" : "escape"
+        guard panel.surface.isKnownNamedKey(key), panel.surface.sendNamedKey(key) else { return false }
+        TerminalController.shared.v2NoteSocketSubmit(text: "", keys: [key], terminalPanel: panel)
+        panel.surface.forceRefresh(reason: "globalChat.answer")
+        return true
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }
