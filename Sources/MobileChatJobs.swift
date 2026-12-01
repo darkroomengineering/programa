@@ -89,7 +89,9 @@ actor MobileChatJobs {
         self.repositories = try Self.validatedRepositories(repositories)
     }
 
-    private static func validatedRepositories(
+    /// The rules a repository list must meet for the runner. Task Access checks a list with this before saving it, so
+    /// a saved list never stops the runner from opening.
+    static func validatedRepositories(
         _ repositories: [MobileChatRepositoryConfiguration]
     ) throws -> [MobileChatRepositoryConfiguration] {
         guard !repositories.isEmpty, repositories.count <= maximumWorkspaceRepositories,

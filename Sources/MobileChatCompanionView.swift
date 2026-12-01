@@ -249,6 +249,9 @@ final class MobileChatCompanionModel {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
+            if next.repository != nil {
+                _ = try MobileChatJobs.validatedRepositories(Self.jobConfigurations(next.repositories))
+            }
             if let primary = next.repository, case .running(let connection) = service {
                 let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
                 await connection.host.setJobs(jobs)

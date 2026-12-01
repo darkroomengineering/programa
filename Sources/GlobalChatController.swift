@@ -682,14 +682,23 @@ final class GlobalChatController {
                 // A clone must be of a repository the owner named this turn, so text the provider read can't pick one.
                 guard ownerNamed(raw, in: ownerWords) || ownerNamed(slug, in: ownerWords),
                       let visibility = GlobalChatTaskProposal.Visibility(rawValue: github.visibility),
-                      let destination = GlobalChatTaskRepositories.cloneDestination(for: slug) else { return nil }
+                      let destination = GlobalChatTaskRepositories.cloneDestination(for: slug),
+                      runnerAccepts(destination) else { return nil }
                 return (.clone(slug: slug, destination: destination.path, isFork: github.isFork, visibility: visibility), slug)
             }
         }
         if let granted = repositories.first(where: { $0.checkout.path == checkout.path }) {
             return (grantedSource(granted, among: repositories), granted.name)
         }
+        guard runnerAccepts(checkout) else { return nil }
         return (.checkout(path: checkout.path), checkout.lastPathComponent)
+    }
+
+    /// Whether the jobs runner would accept `checkout` as a repository (its folder name, for one), so a card never
+    /// offers a checkout that Task Access would then refuse.
+    private nonisolated static func runnerAccepts(_ checkout: URL) -> Bool {
+        let repository = MobileChatRepositoryConfiguration(id: UUID(), name: checkout.lastPathComponent, checkout: checkout)
+        return (try? MobileChatJobs.validatedRepositories([repository])) != nil
     }
 
     /// The card shows a granted repository's path when its name alone could mislead: Ultra granted it rather than
