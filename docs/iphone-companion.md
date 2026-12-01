@@ -43,7 +43,7 @@ Refocusing Global after an hour shows workspace activity since the shared catch-
 
 ## What Global can do
 
-Global acts for you with your own tools. Each message runs the selected CLI once on the Mac with
+On the Mac, Global acts for you with your own tools. Each message runs the selected CLI once with
 your tools, MCP servers, `gh` and settings, and nothing asks for permission: Claude Code runs
 with `--permission-mode bypassPermissions`, and Codex runs with the `danger-full-access` sandbox
 and the `never` approval policy. Ask it to check a pull request, run a command, or change a
@@ -58,7 +58,8 @@ A turn can take up to 15 minutes. Global shows that it is thinking until the rep
 **Stop** ends the turn early on either device. Replies are capped at 16 KB.
 
 When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
-runs with no tools.
+runs with no tools. On Windows, Global runs the provider with no tools and a 100-second limit, and
+has no **Stop** button.
 
 ## Start an isolated task from Inbox
 
