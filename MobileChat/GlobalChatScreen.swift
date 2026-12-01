@@ -343,7 +343,10 @@ struct GlobalChatScreen: View {
                     .overlay {
                         if attention { Self.bubbleShape.strokeBorder(Color.orange.opacity(0.5), lineWidth: 1) }
                     }
-                HStack(spacing: 6) { replies() }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { replies() }
+                    VStack(alignment: .leading, spacing: 6) { replies() }
+                }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
