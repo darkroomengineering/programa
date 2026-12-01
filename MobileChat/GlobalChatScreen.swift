@@ -132,6 +132,10 @@ struct GlobalChatScreen: View {
                 header(snapshot)
                 Divider()
                 #endif
+                GlobalChatNeedsYou(workspaces: snapshot.workspaces) { workspaceID, surfaceID in
+                    if let openWorkspace { openWorkspace(workspaceID) }
+                    else if let surfaceID { sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID)) }
+                }
                 transcript(snapshot)
                     .safeAreaInset(edge: .bottom, spacing: 0) { composer(snapshot) }
             }
