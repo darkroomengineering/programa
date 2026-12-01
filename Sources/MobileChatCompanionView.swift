@@ -297,9 +297,13 @@ final class MobileChatCompanionModel {
             }
             let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
                 self?.openWorkspaces()
-            }, globalRequest: { [weak self] request in
+            }, globalRequest: { [weak self] request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
-                return await GlobalChatController.shared.handle(request)
+                // Held only while this request runs.
+                return await GlobalChatController.shared.handle(request) {
+                    let shared = await MainActor.run { self.activeConnectionID == id && self.shareGlobalChat }
+                    return shared ? await hostAuthorizes() : false
+                }
             }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)

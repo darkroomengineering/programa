@@ -1,6 +1,10 @@
 import Darwin
 import Foundation
 
+/// Asked again after an await, before anything is typed: whether the requester is still allowed,
+/// for example the same paired iPhone that is still accepted.
+typealias GlobalChatAuthorization = @Sendable () async -> Bool
+
 /// Every Ultra card and what became of it: follow-ups, tasks, Ship cards and agents' asks. A card's
 /// state changes only through `settle(_:as:)`, which applies `GlobalChatCard.transition(to:)`.
 /// Cards live in memory only, as the reply leases they depend on do, so a restart drops them.
@@ -48,6 +52,8 @@ final class GlobalChatCards {
     private var entries: [Entry] = []
     /// When each terminal last opened an ask, for the one-per-second limit.
     private var lastAsks: [UUID: ContinuousClock.Instant] = [:]
+    /// Ship cards whose GitHub check is running. A second press meanwhile is refused.
+    private var shipsInFlight: Set<UUID> = []
 
     private init() {}
 
@@ -160,8 +166,11 @@ final class GlobalChatCards {
         guard let ready = workspace.readyPullRequest, let surfaceID = ready.surfaceID,
               let binding = workspaces.shipBinding(workspaceID: workspace.id, surfaceID: surfaceID),
               binding.isReady, binding.number == ready.number else { return }
+        // A card that ended because the terminal moved on, or because GitHub could not be asked,
+        // does not keep the commit from being offered again.
         let offered = entries.contains { entry in
-            guard case let .ship(ship) = entry.card.content, entry.card.state != .superseded else { return false }
+            guard case let .ship(ship) = entry.card.content,
+                  entry.card.state != .superseded, entry.card.state != .failed(.unverified) else { return false }
             return ship.workspaceID == workspace.id && ship.number == binding.number && ship.headSHA == binding.headSHA
         }
         guard !offered else { return }
@@ -173,20 +182,25 @@ final class GlobalChatCards {
     }
 
     /// The owner pressed Ship. Asks GitHub again off the main thread, then types the merge
-    /// request, pinned to the offered commit, only if the pull request is still open at that commit
-    /// with every check passed, and the terminal still runs the same agent.
-    func ship(_ id: UUID) async -> Choice {
-        guard let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
+    /// request, pinned to the offered repository and commit, only if the pull request is still open
+    /// at that commit with every check passed, the terminal still runs the same agent, and
+    /// `isAuthorized` still holds for whoever pressed it.
+    func ship(_ id: UUID, isAuthorized: GlobalChatAuthorization) async -> Choice {
+        guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
         guard let binding = self.binding(for: entry, ship: ship) else {
             settle(id, as: .superseded)
             return .settled
         }
+        shipsInFlight.insert(id)
+        defer { shipsInFlight.remove(id) }
         let number = ship.number, headSHA = ship.headSHA, repoSlug = binding.repoSlug, directory = binding.directory
         let verdict = await Task.detached(priority: .userInitiated) {
             GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
         }.value
-        // The card or the terminal may have moved while GitHub answered.
+        guard await isAuthorized() else { return .stale }
+        // Nothing awaits from here to the keystrokes. The card or the terminal may have moved while
+        // GitHub answered.
         guard let current = entries.first(where: { $0.card.id == id }), current.card.state.isPending else { return .stale }
         guard self.binding(for: current, ship: ship) == binding else {
             settle(id, as: .superseded)
@@ -198,7 +212,7 @@ final class GlobalChatCards {
         case .checksNotPassing: settle(id, as: .failed(.checksNotPassing)); return .settled
         case .unverified: settle(id, as: .failed(.unverified)); return .settled
         }
-        let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --match-head-commit \(headSHA)")
+        let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
         guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply),
               workspaces.deliver(prepared) else { return .stale }
         settle(id, as: .answered(choice: Self.shipChoice))

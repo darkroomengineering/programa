@@ -234,7 +234,8 @@ final class GlobalWorkspaceAccess {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (workspace, panel) = resolve(target),
               let pullRequest = workspace.panelPullRequests[panel.id],
-              case let .probe(repoSlug, directory) = pullRequest.source, let headSHA = pullRequest.headSHA,
+              case let .probe(repoSlug, directory) = pullRequest.source, Self.isRepositorySlug(repoSlug),
+              let headSHA = pullRequest.headSHA,
               let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
               provider(for: session.provider) != nil, session.sessionId?.isEmpty == false else { return nil }
         return ShipBinding(
@@ -242,6 +243,17 @@ final class GlobalWorkspaceAccess {
             isReady: pullRequest.status == .open && pullRequest.checks == .pass,
             repoSlug: repoSlug, directory: directory, session: session
         )
+    }
+
+    /// `owner/name` as `^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`, since Ship types it after `--repo`.
+    private static func isRepositorySlug(_ slug: String) -> Bool {
+        let parts = slug.split(separator: "/", omittingEmptySubsequences: false)
+        func allowed(_ part: Substring, extra: String) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || extra.unicodeScalars.contains(scalar))
+            }
+        }
+        return parts.count == 2 && allowed(parts[0], extra: "-") && allowed(parts[1], extra: "._-")
     }
 
     /// Whether the workspace still exists but its owner made it private.

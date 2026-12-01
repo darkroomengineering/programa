@@ -51,10 +51,11 @@ Global asks before it acts, with a card on both devices:
 - **Ship** appears when Programa's own GitHub check finds a terminal's pull request open, passing
   and at the commit that terminal has checked out, and an agent runs in that terminal. Pressing it
   asks GitHub again. If the pull request is still open at that commit with every check passed,
-  Ship types this line, pinned to the commit, into the agent:
-  `Pull request #<number> passed its checks. Merge it now with: gh pr merge <number> --match-head-commit <sha>`.
-  Otherwise the card says why and types nothing. **Hold** leaves it for later. Pull requests from
-  forks never get a Ship card.
+  Ship types this line, pinned to the repository and the commit, into the agent:
+  `Pull request #<number> passed its checks. Merge it now with: gh pr merge <number> --repo <owner/name> --match-head-commit <sha>`.
+  Otherwise the card says why and types nothing; if GitHub could not be reached, a new card is
+  offered for the same commit. **Hold** leaves it for later. Pull requests opened from a fork
+  appear in the sidebar but never get a Ship card.
 - An agent can ask you to decide with `programa ask "<question>" "<option>" "<option>"`. The card
   shows the agent's logo and its question as it wrote it, never as Global's own words. The option
   you pick is typed into its terminal as its reply. The agent can withdraw the question with

@@ -13,7 +13,7 @@ actor MobileChatHost {
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @Sendable (String?) -> Void
     private let openWorkspaces: @MainActor @Sendable () -> MobileChatOpenWorkspaces?
-    private let globalRequest: @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse
+    private let globalRequest: @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
@@ -25,7 +25,7 @@ actor MobileChatHost {
     static func start(
         jobs: MobileChatJobs?,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
-        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) async throws -> MobileChatHost {
         let storage = MobileChatIdentityStore()
@@ -55,7 +55,7 @@ actor MobileChatHost {
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
-        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest) async -> GlobalChatResponse,
+        globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) {
         self.endpoint = endpoint
@@ -65,6 +65,11 @@ actor MobileChatHost {
         self.openWorkspaces = openWorkspaces
         self.globalRequest = globalRequest
         self.onDeviceChange = onDeviceChange
+    }
+
+    /// Whether `peerID` is still the paired phone and the host still accepts requests.
+    private func isAuthorized(_ peerID: String) -> Bool {
+        accepting && identity.peer?.id == peerID
     }
 
     func pairedDeviceName() -> String? {
@@ -211,7 +216,9 @@ actor MobileChatHost {
         }
         guard identity.peer?.id == peerID else { return .failure(.unauthorized) }
         if case let .global(request) = request {
-            let result = await globalRequest(request)
+            let result = await globalRequest(request) { [weak self] in
+                await self?.isAuthorized(peerID) ?? false
+            }
             guard accepting, identity.peer?.id == peerID else { return .failure(.unauthorized) }
             return .global(result)
         }
