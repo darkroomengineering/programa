@@ -1,5 +1,7 @@
+import AppKit
 import Darwin
 import Foundation
+import os
 
 nonisolated struct GlobalProviderReply: Sendable {
     let text: String
@@ -551,15 +553,17 @@ nonisolated private final class GlobalProviderProcess {
         } catch {
             throw GlobalProviderRunError.executableUnavailable
         }
+        GlobalProviderProcesses.track(process.processIdentifier)
         try? stdin.fileHandleForReading.close()
         try? stdout.fileHandleForWriting.close()
     }
 
     deinit {
         if process.isRunning {
-            Darwin.kill(process.processIdentifier, SIGKILL)
+            GlobalProviderProcesses.terminate(process.processIdentifier)
             process.waitUntilExit()
         }
+        GlobalProviderProcesses.forget(process.processIdentifier)
         closeInput()
         try? stdout.fileHandleForReading.close()
     }
@@ -646,5 +650,49 @@ nonisolated private final class GlobalProviderProcess {
     private func checkDeadline() throws {
         try Task.checkCancellation()
         guard .now < deadline else { throw GlobalProviderRunError.timedOut }
+    }
+}
+
+/// Ending a provider ends the tools it started too (builds, gh, shells), on Stop, timeout, a finished Codex turn,
+/// or quitting Programa.
+nonisolated private enum GlobalProviderProcesses {
+    private static let live = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+    private static let observesQuit: Void = {
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            for pid in live.withLock({ $0 }) { terminate(pid) }
+        }
+    }()
+
+    static func track(_ pid: pid_t) {
+        _ = observesQuit
+        live.withLock { _ = $0.insert(pid) }
+    }
+
+    static func forget(_ pid: pid_t) {
+        live.withLock { _ = $0.remove(pid) }
+    }
+
+    /// Foundation starts the CLI as the leader of its own process group, so killing the group reaches children
+    /// whose parent already exited. Tools that start their own group or session (Codex runs commands in a PTY)
+    /// are only reachable through the process tree, which is frozen with SIGSTOP first so nothing forks away.
+    static func terminate(_ root: pid_t) {
+        guard root > 0 else { return }
+        var frozen: [pid_t] = []
+        var pending = [root]
+        while let pid = pending.popLast() {
+            guard Darwin.kill(pid, SIGSTOP) == 0 else { continue }
+            frozen.append(pid)
+            pending += children(of: pid)
+        }
+        Darwin.kill(-root, SIGKILL)
+        for pid in frozen { Darwin.kill(pid, SIGKILL) }
+    }
+
+    private static func children(of pid: pid_t) -> [pid_t] {
+        let estimate = proc_listchildpids(pid, nil, 0)
+        guard estimate > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(estimate) + 16)
+        let found = pids.withUnsafeMutableBytes { proc_listchildpids(pid, $0.baseAddress, Int32($0.count)) }
+        return pids.prefix(max(0, Int(found))).filter { $0 > 0 }
     }
 }
