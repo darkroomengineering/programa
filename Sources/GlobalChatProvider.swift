@@ -132,7 +132,9 @@ nonisolated enum GlobalChatProviderRunner {
                 "app-server", "--stdio", "-c", "model_provider=\"openai\"",
                 "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"",
             ]
-            client = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            client = try CodexClient(
+                executable: executable, arguments: arguments, directory: directory, deadline: deadline, answersServerRequests: true
+            )
             // Omitted environments select Codex's default execution environment; an empty list disables the shell.
             settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "danger-full-access", environments: nil)
         case .toolless:
@@ -140,11 +142,16 @@ nonisolated enum GlobalChatProviderRunner {
                 "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
                 "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
             ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
-            var restricted = try CodexClient(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
+            var restricted = try CodexClient(
+                executable: executable, arguments: arguments, directory: directory, deadline: deadline, answersServerRequests: false
+            )
             let enabled = try restricted.enabledServers(in: directory)
             if !enabled.isEmpty {
                 guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
-                restricted = try CodexClient(executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline)
+                restricted = try CodexClient(
+                    executable: executable, arguments: arguments + ["-c", table], directory: directory, deadline: deadline,
+                    answersServerRequests: false
+                )
                 guard try restricted.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
             }
             client = restricted
@@ -265,10 +272,29 @@ nonisolated enum GlobalChatProviderRunner {
         let params: Params?
     }
 
+    /// JSON-RPC ids are numbers or strings; a reply must echo the server's id unchanged.
+    private enum CodexRequestID: Codable {
+        case number(Int), text(String)
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let number = try? value.decode(Int.self) { self = .number(number) } else { self = .text(try value.decode(String.self)) }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var value = encoder.singleValueContainer()
+            switch self {
+            case let .number(number): try value.encode(number)
+            case let .text(text): try value.encode(text)
+            }
+        }
+    }
+
     private struct CodexMessage: Decodable {
         let id: Int?
         let method: String?
-        let isRequest: Bool
+        /// Set when the server asks the client something; it then waits for a reply with this id.
+        let requestID: CodexRequestID?
 
         private enum CodingKeys: String, CodingKey { case id, method }
 
@@ -276,8 +302,27 @@ nonisolated enum GlobalChatProviderRunner {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             id = try? fields.decode(Int.self, forKey: .id)
             method = try fields.decodeIfPresent(String.self, forKey: .method)
-            isRequest = fields.contains(.id) && method != nil
+            requestID = method == nil ? nil : try fields.decodeIfPresent(CodexRequestID.self, forKey: .id)
         }
+    }
+
+    private struct CodexReply<Result: Encodable>: Encodable {
+        let id: CodexRequestID
+        let result: Result
+    }
+
+    private struct CodexReplyError: Encodable {
+        struct Body: Encodable {
+            let code: Int
+            let message: String
+        }
+        let id: CodexRequestID
+        let error: Body
+    }
+
+    private struct CodexToolCallFailure: Encodable {
+        let contentItems: [Empty] = []
+        let success = false
     }
 
     private struct CodexResult<Result: Decodable>: Decodable { let result: Result }
@@ -343,7 +388,13 @@ nonisolated enum GlobalChatProviderRunner {
         private let decoder = JSONDecoder()
         private let encoder = JSONEncoder()
 
-        init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
+        /// Full-access turns answer every server request so a turn never stops partway; the judge treats any as a conflict.
+        private let answersServerRequests: Bool
+
+        init(
+            executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant, answersServerRequests: Bool
+        ) throws {
+            self.answersServerRequests = answersServerRequests
             worker = try GlobalProviderProcess(executable: executable, arguments: arguments, directory: directory, deadline: deadline)
             let _: Empty = try request("initialize", id: 0, params: CodexInitialize())
             try send("initialized", id: nil, params: Empty())
@@ -363,7 +414,10 @@ nonisolated enum GlobalChatProviderRunner {
             try send(method, id: id, params: params)
             while let line = try worker.readLine() {
                 let message = try decoder.decode(CodexMessage.self, from: line)
-                if message.isRequest { throw GlobalProviderRunError.policyConflict }
+                if let request = message.requestID {
+                    try answer(request, method: message.method ?? "")
+                    continue
+                }
                 if message.id == id {
                     guard let response = try? decoder.decode(CodexResult<Result>.self, from: line) else {
                         throw GlobalProviderRunError.failed
@@ -385,7 +439,10 @@ nonisolated enum GlobalChatProviderRunner {
             var completed: CodexTurn?
             while let line = try worker.readLine() {
                 let message = try decoder.decode(CodexMessage.self, from: line)
-                if message.isRequest { throw GlobalProviderRunError.policyConflict }
+                if let request = message.requestID {
+                    try answer(request, method: message.method ?? "")
+                    continue
+                }
                 if message.id == requestID {
                     guard let response = try? decoder.decode(CodexResult<CodexTurnEnvelope>.self, from: line) else {
                         throw GlobalProviderRunError.failed
@@ -411,6 +468,39 @@ nonisolated enum GlobalChatProviderRunner {
                 }
             }
             throw GlobalProviderRunError.failed
+        }
+
+        /// Shapes follow the app-server schema for each request. Approvals are accepted, since the owner chose full
+        /// access and `approval_policy=never` should not send them; questions to a person are declined or left
+        /// unanswered, and anything else gets a JSON-RPC error, so the turn carries on either way.
+        private func answer(_ id: CodexRequestID, method: String) throws {
+            guard answersServerRequests else { throw GlobalProviderRunError.policyConflict }
+            switch method {
+            case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+                try reply(id, result: ["decision": "accept"])
+            case "execCommandApproval", "applyPatchApproval":
+                try reply(id, result: ["decision": "approved"])
+            case "mcpServer/elicitation/request":
+                try reply(id, result: ["action": "decline"])
+            case "item/permissions/requestApproval":
+                try reply(id, result: ["permissions": Empty()])
+            case "item/tool/requestUserInput":
+                try reply(id, result: ["answers": [String: Empty]()])
+            case "item/tool/call":
+                try reply(id, result: CodexToolCallFailure())
+            default:
+                var bytes = try encoder.encode(CodexReplyError(
+                    id: id, error: .init(code: -32601, message: "Programa cannot answer \(method) during a chat turn.")
+                ))
+                bytes.append(0x0A)
+                try worker.write(bytes)
+            }
+        }
+
+        private func reply<Result: Encodable>(_ id: CodexRequestID, result: Result) throws {
+            var bytes = try encoder.encode(CodexReply(id: id, result: result))
+            bytes.append(0x0A)
+            try worker.write(bytes)
         }
 
         private func send<Params: Encodable>(_ method: String, id: Int?, params: Params) throws {
