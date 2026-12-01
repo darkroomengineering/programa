@@ -29,7 +29,8 @@ New turns from either device use this selection.
 2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and
    generate a pairing code. The code expires after five minutes and enrolls one phone.
 3. Scan the QR code on the iPhone. On the Mac, enable **Share Global Chat** to give that phone
-   access to the conversation and terminals across your open workspaces. You can turn sharing
+   access to the conversation and terminals across your open workspaces. That phone can also have
+   Global run commands on this Mac with full access, as you. You can turn sharing
    off or revoke the phone in the same settings.
 4. Ask Global what is running or give it an instruction for a specific workspace. Review the
    terminal and text before confirming a suggested follow-up. Programa rechecks the live target

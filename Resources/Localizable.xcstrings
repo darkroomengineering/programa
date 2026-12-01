@@ -168,7 +168,7 @@
     "global.import.description": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Choose an exported Global conversation from your Mac. Programa keeps the original workspace."}},"ja":{"stringUnit":{"state":"translated","value":"Macからエクスポートしたグローバルチャットを選択してください。元のワークスペースは保持されます。"}}}},
     "global.import.button": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Import History"}},"ja":{"stringUnit":{"state":"translated","value":"履歴を読み込む"}}}},
     "global.remote.enable": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Share Global Chat"}},"ja":{"stringUnit":{"state":"translated","value":"グローバルチャットを共有"}}}},
-    "global.remote.detail": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your paired iPhone can read Global chat, view terminals in all open workspaces, and confirm instructions to running agents."}},"ja":{"stringUnit":{"state":"translated","value":"ペアリングしたiPhoneでグローバルチャットの閲覧、開いているすべてのワークスペースのターミナル表示、実行中のエージェントへの指示の確認ができます。"}}}},
+    "global.remote.detail": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your paired iPhone can read Global chat, view terminals in all open workspaces, and have Global run commands on this Mac with full access, as you."}},"ja":{"stringUnit":{"state":"translated","value":"ペアリングしたiPhoneで、グローバルチャットの閲覧と、開いているすべてのワークスペースのターミナル表示ができます。さらに、グローバルにこのMac上でフルアクセスのコマンドをあなたとして実行させることができます。"}}}},
     "mobileChat.keepOpen": {
       "extractionState": "manual",
       "localizations": {
