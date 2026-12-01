@@ -304,6 +304,13 @@ struct GlobalChatScreen: View {
         )
     }
 
+    /// Every auto-scroll goes through here so a bottom scroll cannot win over the task card in the
+    /// same update and hide its title and the start of its prompt.
+    private func scrollToLatest(_ snapshot: GlobalChatSnapshot, _ scroll: ScrollViewProxy) {
+        if let id = snapshot.pendingTask?.id { scroll.scrollTo(id, anchor: .top) }
+        else { scroll.scrollTo("bottom", anchor: .bottom) }
+    }
+
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
         let earlierIDs = Set(history.messages.map(\.id))
         var messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
@@ -367,23 +374,21 @@ struct GlobalChatScreen: View {
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
-            .onAppear { scroll.scrollTo("bottom", anchor: .bottom) }
+            .onAppear { scrollToLatest(snapshot, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in
-                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
-            .onChange(of: snapshot.pendingTask?.id) { _, id in
-                // Show the card from its top so the title and the start of the prompt are in view.
-                guard let id else { return }
-                withAnimation(bubbleSpring) { scroll.scrollTo(id, anchor: .top) }
+            .onChange(of: snapshot.pendingTask?.id) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) } }
+                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }

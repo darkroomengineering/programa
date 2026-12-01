@@ -412,6 +412,7 @@ final class GlobalChatController {
     private static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
         CharacterSet.controlCharacters.contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
             || scalar == "\u{2028}" || scalar == "\u{2029}" || scalar == "\u{2800}"
+            || scalar == "\u{1D159}" || scalar == "\u{FFFC}"
     }
 
     /// Rejects padding that would push part of the prompt out of view on the card: more than 80 lines,
@@ -437,10 +438,10 @@ final class GlobalChatController {
     ) -> GlobalChatTaskProposal? {
         guard let id = task.repositoryID, let repository = repositories.first(where: { $0.id == id }),
               let title = task.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty, title.utf8.count <= 240, !title.hasPrefix("/"),
+              !title.isEmpty, title.utf8.count <= 240, title.unicodeScalars.first != "/",
               !title.unicodeScalars.contains(where: hidesText), !title.contains("\n"),
               let prompt = task.prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, !prompt.hasPrefix("/"),
+              !prompt.isEmpty, prompt.utf8.count <= 4 * 1024, prompt.unicodeScalars.first != "/",
               !prompt.unicodeScalars.contains(where: { hidesText($0) && $0 != "\n" && $0 != "\t" }),
               showsWhole(prompt) else { return nil }
         return GlobalChatTaskProposal(
