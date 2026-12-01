@@ -58,6 +58,7 @@
   <ItemGroup Condition="'$(ProgramaNativeDirectory)' != ''">
     <Content Include="$(ProgramaNativeDirectory)\programa_core.dll" Link="programa_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ProgramaNativeDirectory)\programa_terminal.dll" Link="programa_terminal.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ProgramaNativeDirectory)\programa_companion.dll" Link="programa_companion.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The `programa` CLI (core/crates/programa-cli), on PATH inside Programa terminals. -->
     <Content Include="$(ProgramaNativeDirectory)\programa-cli.exe" Link="bin\programa.exe" Condition="Exists('$(ProgramaNativeDirectory)\programa-cli.exe')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ProgramaNativeDirectory)\programa-mcp.exe" Link="bin\programa-mcp.exe" Condition="Exists('$(ProgramaNativeDirectory)\programa-mcp.exe')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

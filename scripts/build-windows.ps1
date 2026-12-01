@@ -83,6 +83,7 @@ try {
     Invoke-Checked 'core formatting' { cargo fmt --manifest-path $CoreManifest --all -- --check }
     Invoke-Checked 'core tests' { cargo test --manifest-path $CoreManifest --workspace --locked --target x86_64-pc-windows-msvc --target-dir $CoreTarget }
     Invoke-Checked 'core release build' { cargo build --manifest-path $CoreManifest --package programa-ffi --release --locked --target x86_64-pc-windows-msvc --target-dir $CoreTarget }
+    Invoke-Checked 'companion release build' { cargo build --manifest-path $CoreManifest --package programa-companion --release --locked --target x86_64-pc-windows-msvc --target-dir $CoreTarget }
     Invoke-Checked 'CLI release build' { cargo build --manifest-path $CoreManifest --package programa-cli --release --locked --target x86_64-pc-windows-msvc --target-dir $CoreTarget }
 
     $TerminalManifest = Join-Path $RepositoryRoot 'core\crates\programa-terminal\Cargo.toml'
@@ -94,6 +95,8 @@ try {
 
     Copy-Item -LiteralPath (Join-Path $CoreTarget 'x86_64-pc-windows-msvc\release\programa_core.dll') -Destination $NativeRoot
     Copy-Item -LiteralPath (Join-Path $TerminalTarget 'x86_64-pc-windows-msvc\release\programa_terminal.dll') -Destination $NativeRoot
+    # The iPhone companion transport (core/crates/programa-companion).
+    Copy-Item -LiteralPath (Join-Path $CoreTarget 'x86_64-pc-windows-msvc\release\programa_companion.dll') -Destination $NativeRoot
     # The terminal host, which keeps shells running across a quit (src/host.rs).
     Copy-Item -LiteralPath (Join-Path $TerminalTarget 'x86_64-pc-windows-msvc\release\programa-host.exe') -Destination $NativeRoot
     # The `programa` CLI; the app ships it as bin\programa.exe and puts it on PATH in its terminals.
