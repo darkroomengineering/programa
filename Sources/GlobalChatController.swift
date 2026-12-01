@@ -169,7 +169,10 @@ final class GlobalChatController {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
             }
             if history.operations.contains(actionID) { return .failure(.stale) }
-            if let task = pendingTask, task.id == actionID { return start(task) }
+            if let task = pendingTask, task.id == actionID {
+                guard case .granted = task.source else { return updateRequired(task) }
+                return start(task)
+            }
             guard let action = pendingAction, action.id == actionID else { return .failure(.stale) }
             var updated = history
             remember(actionID, in: &updated)
@@ -185,7 +188,21 @@ final class GlobalChatController {
                 workspaceID: action.workspaceID, surfaceID: action.surfaceID
             ))
             guard store(updated) else { return .failure(.storage) }
+        case let .startTask(actionID, source):
+            if let delivery = history.deliveries[actionID] {
+                return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
+            }
+            guard let task = pendingTask, task.id == actionID, task.source == source,
+                  !history.operations.contains(actionID) else { return .failure(.stale) }
+            return start(task)
         }
+        return .snapshot(snapshot())
+    }
+
+    /// An older companion's Start can't say which repository its card showed, so it starts only granted tasks.
+    /// The card stays, so the owner can start the task from the Mac or an updated iPhone.
+    private func updateRequired(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
+        postTaskMessage(String(localized: "global.task.updateRequired", defaultValue: "To start “\(task.title)” from your iPhone, update Programa there first: this version can’t show which repository the task would use. You can also start it here on the Mac."), reference: nil)
         return .snapshot(snapshot())
     }
 
@@ -459,6 +476,8 @@ final class GlobalChatController {
                 throw TaskError.reported
             }
             checkout = found
+        case .unsupported:
+            throw TaskError.unavailable
         case let .clone(slug):
             let granted = model.taskRepositories.map(\.checkout)
             if let existing = await Task.detached(priority: .userInitiated, operation: {

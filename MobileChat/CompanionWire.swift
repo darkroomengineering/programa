@@ -143,7 +143,12 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case switchProvider(id: UUID, provider: GlobalChatProvider, handoff: String, providerRevision: UUID)
     case markSeen(through: Int64)
     case terminal(workspaceID: UUID, surfaceID: UUID)
+    /// Starts a granted task, or delivers a follow-up. An older companion sends it for every task, so the Mac
+    /// starts only granted tasks this way.
     case deliver(actionID: UUID)
+    /// Starts the pending task when `source` equals the source the Mac proposed. Sent only for a source an older
+    /// Mac never proposes, so such a Mac is never asked.
+    case startTask(actionID: UUID, source: GlobalChatTaskProposal.Source)
     case dismiss(actionID: UUID)
     case answer(promptID: UUID, allow: Bool)
     /// Sent only when the snapshot's `runningTurn` is set, so a Mac that cannot decode it is never asked.
@@ -268,7 +273,7 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?
-    /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
+    /// Answered with `.deliver(actionID:)` or `.startTask(actionID:source:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
     /// The owner message whose turn `.stop(turnID:)` can end. Nil while idle, during an import, and from older Macs.
     var runningTurn: UUID? = nil
@@ -276,7 +281,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
 
 /// A task Ultra proposes. Nothing runs until the owner starts it.
 nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
-    /// Where the task runs. The Mac checks the source before showing the card and again on Start.
+    /// Where the task runs. The Mac checks the source before showing the card and again on Start, and starts
+    /// only when the Start request echoes the source the card showed.
     nonisolated enum Source: Codable, Equatable, Sendable {
         /// A repository the owner granted under Task Access.
         case granted(repositoryID: UUID)
@@ -284,6 +290,38 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
         case checkout(path: String)
         /// A GitHub repository (`owner/name`) with no checkout on the Mac; Start clones it and adds it to Task Access.
         case clone(slug: String)
+        /// A source this build can't read. Its card asks the owner to update the app and has no Start button.
+        case unsupported
+
+        private enum Known: Codable {
+            case granted(repositoryID: UUID)
+            case checkout(path: String)
+            case clone(slug: String)
+        }
+
+        init(from decoder: Decoder) throws {
+            self = switch try? Known(from: decoder) {
+            case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .checkout(path): .checkout(path: path)
+            case let .clone(slug): .clone(slug: slug)
+            case nil: .unsupported
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            let known: Known? = switch self {
+            case let .granted(repositoryID): .granted(repositoryID: repositoryID)
+            case let .checkout(path): .checkout(path: path)
+            case let .clone(slug): .clone(slug: slug)
+            case .unsupported: nil
+            }
+            if let known {
+                try known.encode(to: encoder)
+            } else {
+                var value = encoder.singleValueContainer()
+                try value.encode([String: String]())
+            }
+        }
     }
 
     let id: UUID
@@ -303,13 +341,14 @@ nonisolated struct GlobalChatTaskProposal: Codable, Identifiable, Sendable {
         self.prompt = prompt
     }
 
-    /// An older Mac sends no `source`, and a newer one may send a source this build doesn't know;
-    /// both read as the granted repository in `repositoryID`, which the Mac rechecks on Start.
+    /// An older Mac sends no `source`; its tasks are always in the granted repository `repositoryID`.
+    /// A source this build doesn't know decodes as `.unsupported`, never as granted.
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(UUID.self, forKey: .id)
         let repositoryID = try fields.decode(UUID.self, forKey: .repositoryID)
-        source = (try? fields.decode(Source.self, forKey: .source)) ?? .granted(repositoryID: repositoryID)
+        source = fields.contains(.source)
+            ? (try? fields.decode(Source.self, forKey: .source)) ?? .unsupported : .granted(repositoryID: repositoryID)
         repositoryName = try fields.decode(String.self, forKey: .repositoryName)
         title = try fields.decode(String.self, forKey: .title)
         prompt = try fields.decode(String.self, forKey: .prompt)

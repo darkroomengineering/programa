@@ -557,15 +557,26 @@ struct GlobalChatScreen: View {
                     .textSelection(.enabled)
             case .clone:
                 Text(String(localized: "global.task.ask.clone", defaultValue: "\(name) isn’t on this Mac yet. Starting clones it into ~/Developer, adds it to Task Access and starts this task on a new worktree. Should I start it?"))
+            case .unsupported:
+                Text(String(localized: "global.task.ask.unsupported", defaultValue: "Update Programa on this device to see where this task would run and to start it."))
             }
             Text(verbatim: task.title).font(.headline)
             codeBlock(task.prompt)
         } replies: {
-            Button(startLabel(task)) {
-                Task { await mutate(.deliver(actionID: task.id)) }
+            if let label = startLabel(task) {
+                Button(label) {
+                    // A granted task starts the way older Macs expect; any other source is echoed so the Mac
+                    // starts only what this card showed.
+                    let request: GlobalChatRequest = if case .granted = task.source {
+                        .deliver(actionID: task.id)
+                    } else {
+                        .startTask(actionID: task.id, source: task.source)
+                    }
+                    Task { await mutate(request) }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(startLabel(task, spoken: true) ?? label)
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityLabel(startLabel(task, spoken: true))
             Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
                 Task { await mutate(.dismiss(actionID: task.id)) }
             }
@@ -574,13 +585,14 @@ struct GlobalChatScreen: View {
     }
 
     /// The spoken label names the task only for a granted repository; elsewhere it keeps what Start will do.
-    private func startLabel(_ task: GlobalChatTaskProposal, spoken: Bool = false) -> String {
+    private func startLabel(_ task: GlobalChatTaskProposal, spoken: Bool = false) -> String? {
         let name = task.repositoryName
         return switch task.source {
         case .granted where spoken: String(localized: "global.task.start.label", defaultValue: "Start \(task.title)")
         case .granted: String(localized: "global.task.start", defaultValue: "Start")
         case .checkout: String(localized: "global.task.start.checkout", defaultValue: "Start in \(name)")
         case .clone: String(localized: "global.task.start.clone", defaultValue: "Clone \(name) and start")
+        case .unsupported: nil
         }
     }
 
