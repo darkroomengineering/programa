@@ -202,6 +202,18 @@ nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
     let workspaceTitle: String
     let surfaceTitle: String
     let text: String
+    /// Set on an offer to resume an agent that stopped at its usage limit.
+    var usageLimit: GlobalChatUsageLimit? = nil
+}
+
+nonisolated struct GlobalChatUsageLimit: Codable, Sendable {
+    /// Nil when the agent's notice gave no reset time Programa could read.
+    let resetsAt: Date?
+    let provider: GlobalChatProvider
+    /// The notice line as the agent printed it; untrusted terminal text.
+    let notice: String
+    /// Set once the owner chose to resume: when the continue message goes out.
+    var resumeAt: Date? = nil
 }
 
 nonisolated struct GlobalChatEvent: Codable, Identifiable, Sendable {
@@ -240,6 +252,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let busy: Bool
     let pendingAction: GlobalChatAction?
     let issue: GlobalChatIssue?
+    /// Agents stopped at their usage limit, each offered or scheduled to resume.
+    var usageLimits: [GlobalChatAction]? = nil
     /// Answered with `.deliver(actionID:)` (Start) or `.dismiss(actionID:)` (Cancel), using its id.
     var pendingTask: GlobalChatTaskProposal? = nil
 }

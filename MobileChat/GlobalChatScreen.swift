@@ -344,6 +344,9 @@ struct GlobalChatScreen: View {
                     }
                     Group {
                         if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
+                        ForEach(snapshot.usageLimits ?? []) { action in
+                            if let limit = action.usageLimit { usageLimit(action, limit: limit, snapshot: snapshot) }
+                        }
                         if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot).id(task.id) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
@@ -386,6 +389,9 @@ struct GlobalChatScreen: View {
             }
             .onChange(of: snapshot.pendingTask?.id) { _, _ in
                 withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+            }
+            .onChange(of: snapshot.usageLimits?.count) { _, _ in
+                withAnimation(bubbleSpring) { scroll.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
                 if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
@@ -443,7 +449,7 @@ struct GlobalChatScreen: View {
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.pendingAction != nil || snapshot.usageLimits?.isEmpty == false || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
             || snapshot.events.contains { $0.id > snapshot.seenThrough }
     }
@@ -535,6 +541,45 @@ struct GlobalChatScreen: View {
             }
             terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
         }
+    }
+
+    /// An agent stopped at its usage limit: offer to resume it a minute after the reset, or,
+    /// once scheduled, to cancel. Without a known reset time only Dismiss is offered.
+    private func usageLimit(_ action: GlobalChatAction, limit: GlobalChatUsageLimit, snapshot: GlobalChatSnapshot) -> some View {
+        let resetsAt = limit.resetsAt
+        let resumeAt = limit.resumeAt
+        return fromUltra(snapshot, attention: resumeAt == nil) {
+            if let resumeAt {
+                Text(String(localized: "global.limit.scheduled", defaultValue: "I’ll tell \(action.surfaceTitle) in \(action.workspaceTitle) to continue at \(Self.limitTime(resumeAt))."))
+            } else if let resetsAt {
+                Text(String(localized: "global.limit.hit", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). It resets at \(Self.limitTime(resetsAt))."))
+            } else {
+                Text(String(localized: "global.limit.hit.unknown", defaultValue: "\(limit.provider.title) hit its usage limit in \(action.surfaceTitle) in \(action.workspaceTitle). I couldn’t tell when it resets."))
+            }
+            // The agent's own words, so the owner can judge the notice; never rendered as markup.
+            Text(verbatim: limit.notice)
+                .font(.callout.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+        } replies: {
+            if resumeAt == nil, let resetsAt {
+                Button(String(localized: "global.limit.resume", defaultValue: "Resume at \(Self.limitTime(max(resetsAt.addingTimeInterval(60), .now)))")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(resumeAt == nil
+                ? String(localized: "global.limit.dismiss", defaultValue: "Dismiss")
+                : String(localized: "global.limit.cancel", defaultValue: "Don’t Resume")) {
+                Task { await mutate(.dismiss(actionID: action.id)) }
+            }
+            terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+        }
+    }
+
+    private static func limitTime(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.

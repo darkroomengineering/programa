@@ -132,6 +132,12 @@
           },
           "resolution": {
             "type": "string"
+          },
+          "stop_reason": {
+            "type": "string",
+            "enum": [
+              "usage_limit"
+            ]
           }
         },
         "required": [

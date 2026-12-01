@@ -145,10 +145,12 @@ final class GlobalChatController {
             return send(id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision)
         case let .dismiss(actionID):
             if pendingAction?.id == actionID { pendingAction = nil }
+            GlobalChatUsageLimits.shared.dismiss(actionID)
             if pendingTask?.id == actionID { pendingTask = nil }
         case let .answer(promptID, allow):
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
         case let .deliver(actionID):
+            if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
             }
@@ -287,6 +289,15 @@ final class GlobalChatController {
             provider: provider, workspaceID: workspaceID, surfaceID: surfaceID
         ))
         return store(updated) ? id : nil
+    }
+
+    /// Records what became of a scheduled resume after a usage limit.
+    func noteUsageLimitOutcome(_ text: String, workspaceID: UUID, surfaceID: UUID) {
+        var updated = history
+        updated.messages.append(GlobalChatMessage(
+            id: UUID(), role: .assistant, text: text, date: Date(), provider: history.provider, workspaceID: workspaceID, surfaceID: surfaceID
+        ))
+        _ = store(updated)
     }
 
     /// Removes a recorded decision whose key could not be sent.
@@ -486,7 +497,7 @@ final class GlobalChatController {
             workspaces: current, events: Array(history.events.suffix(50)),
             seenThrough: history.seenThrough, provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
-            busy: busy, pendingAction: pendingAction, issue: issue, pendingTask: pendingTask
+            busy: busy, pendingAction: pendingAction, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions, pendingTask: pendingTask
         )
     }
 
