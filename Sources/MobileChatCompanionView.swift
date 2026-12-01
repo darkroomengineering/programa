@@ -351,8 +351,7 @@ final class MobileChatCompanionModel {
         return try await legacyJobs(for: primary, repositories: configuration.repositories)
     }
 
-    enum TaskGrant {
-        case granted(MobileChatRepositoryConfiguration)
+    enum TaskGrantRefusal {
         /// Task Access is being changed in Settings, or the iPhone connection is starting or stopping.
         case busy
         /// Task Access already holds `MobileChatJobs.maximumWorkspaceRepositories` repositories.
@@ -360,7 +359,27 @@ final class MobileChatCompanionModel {
         /// Task Access has no primary repository. Job storage and the iPhone's jobs runner are keyed by the primary,
         /// and Ultra never sets one.
         case noPrimary
+        /// The jobs runner would reject the checkout, for example a folder name over its length limit.
+        case invalid
+    }
+
+    enum TaskGrant {
+        case granted(MobileChatRepositoryConfiguration)
+        case refused(TaskGrantRefusal)
         case failed
+    }
+
+    /// Why `checkout` can't be added to Task Access now, or nil when it can or is already granted. Checked before a
+    /// clone, so nothing is cloned that couldn't be granted, and again by `grantTaskRepository`.
+    func taskGrantRefusal(_ checkout: URL) -> TaskGrantRefusal? {
+        if taskRepositories.contains(where: { $0.checkout.path == checkout.path }) { return nil }
+        guard configuration.repository != nil else { return .noPrimary }
+        guard canChangeTaskAccess else { return .busy }
+        guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
+        var next = configuration
+        let repository = next.grant(checkout, byUltra: true)
+        let proposed = Self.jobConfigurations(next.repositories + [repository])
+        return (try? MobileChatJobs.validatedRepositories(proposed)) == nil ? .invalid : nil
     }
 
     /// Adds a canonical checkout Ultra started a task in to Task Access as an additional repository, so it shows in
@@ -369,9 +388,7 @@ final class MobileChatCompanionModel {
     /// removed to make room.
     func grantTaskRepository(_ checkout: URL) async -> TaskGrant {
         if let existing = taskRepositories.first(where: { $0.checkout.path == checkout.path }) { return .granted(existing) }
-        guard configuration.repository != nil else { return .noPrimary }
-        guard canChangeTaskAccess else { return .busy }
-        guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
+        if let refusal = taskGrantRefusal(checkout) { return .refused(refusal) }
         var next = configuration
         let repository = next.grant(checkout, byUltra: true)
         next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]

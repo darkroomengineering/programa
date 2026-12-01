@@ -525,6 +525,7 @@ final class GlobalChatController {
         let model = MobileChatCompanionModel.shared
         let title = task.title
         let checkout: URL
+        var cloned: GlobalChatTaskRepositories.ClonedCheckout?
         switch task.source {
         case let .granted(repositoryID):
             guard let repository = model.taskRepositories.first(where: { $0.id == repositoryID }) else {
@@ -551,13 +552,18 @@ final class GlobalChatController {
             // Clones only into the folder the card showed; a checkout that appeared elsewhere since is not used.
             let target = URL(fileURLWithPath: destination, isDirectory: true)
             let shown = (destination as NSString).abbreviatingWithTildeInPath
+            if let refusal = model.taskGrantRefusal(target) {
+                reportGrantRefusal(refusal, name: target.lastPathComponent, title: title)
+                throw TaskError.reported
+            }
             postTaskMessage(String(localized: "global.task.cloning", defaultValue: "Cloning \(slug) into \(shown) for “\(title)”…"), reference: nil)
-            let cloned = await Task.detached(priority: .userInitiated, operation: {
+            let result = await Task.detached(priority: .userInitiated, operation: {
                 GlobalChatTaskRepositories.clone(slug, to: target)
             }).value
-            switch cloned {
-            case let .success(url):
-                checkout = url
+            switch result {
+            case let .success(clone):
+                checkout = clone.url
+                cloned = clone
             case .failure(.destinationTaken):
                 postTaskMessage(String(localized: "global.task.cloneTaken", defaultValue: "I didn’t clone \(slug) because \(shown) is no longer free, so “\(title)” didn’t start. Ask me again for a new folder."), reference: nil)
                 throw TaskError.reported
@@ -567,22 +573,26 @@ final class GlobalChatController {
                 throw TaskError.reported
             }
         }
-        let name = checkout.lastPathComponent
-        switch await model.grantTaskRepository(checkout) {
-        case let .granted(repository):
-            return repository
+        let grant = await model.grantTaskRepository(checkout)
+        if case let .granted(repository) = grant { return repository }
+        // A clone made for this task is removed when it can't be granted, so nothing is left behind.
+        if let cloned { await Task.detached(priority: .userInitiated) { cloned.remove() }.value }
+        guard case let .refused(refusal) = grant else { throw TaskError.unavailable }
+        reportGrantRefusal(refusal, name: checkout.lastPathComponent, title: title)
+        throw TaskError.reported
+    }
+
+    private func reportGrantRefusal(_ refusal: MobileChatCompanionModel.TaskGrantRefusal, name: String, title: String) {
+        switch refusal {
         case .busy:
             postTaskMessage(String(localized: "global.task.grantBusy", defaultValue: "I couldn’t add \(name) to Task Access while it’s being changed, so “\(title)” didn’t start. Ask me again in a moment."), reference: nil)
-            throw TaskError.reported
         case .full:
             let limit = MobileChatJobs.maximumWorkspaceRepositories
             postTaskMessage(String(localized: "global.task.grantFull", defaultValue: "Task Access already has \(limit) repositories, so I couldn’t add \(name) and “\(title)” didn’t start. Remove repositories under Settings > Integrations > Task Access, then ask me again."), reference: nil)
-            throw TaskError.reported
         case .noPrimary:
             postTaskMessage(String(localized: "global.task.grantNoPrimary", defaultValue: "I couldn’t add \(name) to Task Access because it has no primary repository yet, so “\(title)” didn’t start. Choose one under Settings > Integrations > Task Access, then ask me again."), reference: nil)
-            throw TaskError.reported
-        case .failed:
-            throw TaskError.unavailable
+        case .invalid:
+            postTaskMessage(String(localized: "global.task.unavailable", defaultValue: "I couldn’t start “\(title)”. Check Task Access and the Claude Code path in Settings > Integrations."), reference: nil)
         }
     }
 
@@ -973,6 +983,20 @@ nonisolated enum GlobalChatTaskRepositories {
         case failed(detail: String)
     }
 
+    /// A checkout `clone` created. `remove()` deletes it only while the path is still that same directory.
+    struct ClonedCheckout: Sendable {
+        let url: URL
+        fileprivate let device: dev_t
+        fileprivate let inode: ino_t
+
+        func remove() {
+            var current = stat()
+            guard lstat(url.path, &current) == 0, current.st_mode & S_IFMT == S_IFDIR,
+                  current.st_dev == device, current.st_ino == inode else { return }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     struct GitHubRepository: Decodable {
         let nameWithOwner: String
         let isFork: Bool
@@ -1077,7 +1101,7 @@ nonisolated enum GlobalChatTaskRepositories {
 
     /// Clones into `destination`, the folder the card showed. The folder is created exclusively first, so a
     /// folder or link that appeared since the card was built is never cloned into or replaced.
-    static func clone(_ slug: String, to destination: URL) -> Result<URL, CloneFailure> {
+    static func clone(_ slug: String, to destination: URL) -> Result<ClonedCheckout, CloneFailure> {
         let parent = destination.deletingLastPathComponent().standardizedFileURL
         guard isSlug(slug) else { return .failure(.failed(detail: "")) }
         if !FileManager.default.fileExists(atPath: parent.path) {
@@ -1093,20 +1117,16 @@ nonisolated enum GlobalChatTaskRepositories {
             return .failure(errno == EEXIST ? .destinationTaken : .failed(detail: String(cString: strerror(errno))))
         }
         guard lstat(destination.path, &created) == 0 else { return .failure(.failed(detail: String(cString: strerror(errno)))) }
+        let made = ClonedCheckout(url: destination, device: created.st_dev, inode: created.st_ino)
         let result = run("gh", ["repo", "clone", slug, destination.path], in: parent, timeout: cloneTimeout)
         guard !result.timedOut, result.exitStatus == 0, let checkout = checkout(atPath: destination.path),
               checkout.path == destination.path else {
-            // Removes the whole clone, but only while the destination is still the directory this run created.
-            var current = stat()
-            if lstat(destination.path, &current) == 0, current.st_mode & S_IFMT == S_IFDIR,
-               current.st_dev == created.st_dev, current.st_ino == created.st_ino {
-                try? FileManager.default.removeItem(at: destination)
-            }
+            made.remove()
             let output = (result.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let detail = output.isEmpty ? (result.executionError ?? "") : output
             return .failure(.failed(detail: String(decoding: detail.utf8.suffix(600), as: UTF8.self)))
         }
-        return .success(checkout)
+        return .success(made)
     }
 
     /// `owner/name` with GitHub's characters. A leading `-` would read as a gh flag, and a name starting with `.`
