@@ -42,6 +42,25 @@ terminal cannot report an exact question or approval action, answer it in Progra
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
+## Cards in Global
+
+Global asks before it acts, with a card on both devices:
+
+- **Send It** types a follow-up Global suggested into an agent's terminal.
+- **Start** runs a task Global proposed in a new worktree.
+- **Ship** appears when a workspace's pull request is open and its checks pass. It types a fixed
+  request to merge into that workspace's agent terminal. **Hold** leaves it for later.
+- An agent can ask you to decide with `programa ask "<question>" "<option>" "<option>"`. The
+  option you pick is typed into its terminal as its reply. The agent can withdraw the question
+  with `programa close-ask <id>`.
+
+A card settles on its own once its answer no longer applies: a Ship card when the pull request
+merges, closes or gets a new commit, an agent's question when the agent asks again or closes it.
+A settled card keeps its text and shows what happened in place of its buttons. Programa types a
+reply only into the same terminal, to the same agent, while it waits at its prompt; otherwise the
+card says why nothing was sent. Cards live on the Mac in memory, so restarting Programa clears
+them.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose

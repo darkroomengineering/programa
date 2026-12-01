@@ -93,7 +93,8 @@ final class GlobalWorkspaceAccess {
                     readyPullRequest: ready.map { pullRequest in
                         GlobalChatPullRequest(
                             number: pullRequest.number, label: bounded(pullRequest.label, bytes: 64),
-                            surfaceID: surfaces.first { workspace.panelPullRequests[$0.id] == pullRequest }?.id
+                            surfaceID: surfaces.first { workspace.panelPullRequests[$0.id] == pullRequest }?.id,
+                            headSHA: pullRequest.headSHA
                         )
                     }
                 )
@@ -190,6 +191,36 @@ final class GlobalWorkspaceAccess {
         guard let target = prompts.first(where: { $0.value.value.id == promptID })?.key,
               let (workspace, panel) = resolve(target) else { return false }
         return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
+    }
+
+    /// A terminal an agent's ask can bind to. `session` is the agent Ultra would reply to, nil when
+    /// no hook-reported agent runs there; `terminalChild` is the process the terminal started.
+    struct AskTarget {
+        let workspaceTitle: String
+        let surfaceTitle: String
+        let session: AgentSessionKey?
+        let terminalChild: pid_t
+    }
+
+    /// Nil when the terminal is gone, private, or has no process.
+    func askTarget(workspaceID: UUID, surfaceID: UUID) -> AskTarget? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target), let handle = panel.surface.surface,
+              let child = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID, child > 1 else { return nil }
+        let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]).flatMap {
+            provider(for: $0.provider) != nil && $0.sessionId?.isEmpty == false ? $0 : nil
+        }
+        return AskTarget(
+            workspaceTitle: bounded(workspace.title, bytes: 256), surfaceTitle: title(panel, in: workspace),
+            session: session, terminalChild: child
+        )
+    }
+
+    /// The workspace's pull request with this number, whatever its state; nil once it is gone.
+    func pullRequest(workspaceID: UUID, number: Int) -> SidebarPullRequestState? {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
+              !workspace.isWorktreeFolder, !isPrivate(workspace) else { return nil }
+        return workspace.sidebarPullRequestsInDisplayOrder().first { $0.number == number }
     }
 
     func events() -> [GlobalChatEvent] {

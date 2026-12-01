@@ -304,11 +304,68 @@ struct GlobalChatScreen: View {
         )
     }
 
-    /// Every auto-scroll goes through here so a bottom scroll cannot win over the task card in the
-    /// same update and hide its title and the start of its prompt.
-    private func scrollToLatest(_ snapshot: GlobalChatSnapshot, _ scroll: ScrollViewProxy) {
-        if let id = snapshot.pendingTask?.id { scroll.scrollTo(id, anchor: .top) }
+    /// Every auto-scroll goes through here so a bottom scroll cannot win over a waiting card in the
+    /// same update. Scrolling a card's top to the top of the view stops at the end of the
+    /// transcript, so when everything below the card fits, the newest items show too; when it does
+    /// not, the card's title and the start of its text stay in view rather than only its end beside
+    /// its buttons.
+    private func scrollToLatest(_ anchor: UUID?, _ scroll: ScrollViewProxy) {
+        if let anchor { scroll.scrollTo(TimelineKey.card(anchor), anchor: .top) }
         else { scroll.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    /// The oldest card still waiting on the owner that arrived after their latest message. Cards
+    /// from before it were already in front of them, so they no longer hold the view.
+    private static func anchorCard(_ cards: [GlobalChatCard], messages: [GlobalChatMessage]) -> UUID? {
+        let lastOwnerMessage = messages.last { $0.role == .user }?.date ?? .distantPast
+        return cards.filter { $0.state.isPending && $0.date > lastOwnerMessage }.min { $0.date < $1.date }?.id
+    }
+
+    private enum TimelineKey: Hashable {
+        case message(UUID), card(UUID)
+    }
+
+    private enum TimelineItem {
+        case message(GlobalChatMessage), card(GlobalChatCard)
+
+        var key: TimelineKey {
+            switch self {
+            case let .message(message): .message(message.id)
+            case let .card(card): .card(card.id)
+            }
+        }
+
+        var date: Date {
+            switch self {
+            case let .message(message): message.date
+            case let .card(card): card.date
+            }
+        }
+    }
+
+    /// Cards from the Mac, or, from a Mac that predates them, its open follow-up and task.
+    private static func cards(_ snapshot: GlobalChatSnapshot) -> [GlobalChatCard] {
+        if let cards = snapshot.cards {
+            return cards.filter { if case .unsupported = $0.content { false } else { true } }
+        }
+        var legacy: [GlobalChatCard] = []
+        if let action = snapshot.pendingAction { legacy.append(GlobalChatCard(id: action.id, date: .distantFuture, content: .followUp(action))) }
+        if let task = snapshot.pendingTask { legacy.append(GlobalChatCard(id: task.id, date: .distantFuture, content: .task(task))) }
+        return legacy
+    }
+
+    /// Messages and cards in the order they arrived, so a settled card scrolls up with its conversation.
+    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard]) -> [TimelineItem] {
+        var remaining = cards.sorted { $0.date < $1.date }[...]
+        var items: [TimelineItem] = []
+        for message in messages {
+            while let card = remaining.first, card.date < message.date {
+                items.append(.card(card))
+                remaining = remaining.dropFirst()
+            }
+            items.append(.message(message))
+        }
+        return items + remaining.map(TimelineItem.card)
     }
 
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
@@ -317,6 +374,10 @@ struct GlobalChatScreen: View {
         if let outgoing, !messages.contains(where: { $0.id == outgoing.id }) {
             messages.append(GlobalChatMessage(id: outgoing.id, role: .user, text: outgoing.text, date: .now, workspaceID: outgoing.workspaceID))
         }
+        let cards = Self.cards(snapshot)
+        let timeline = Self.timeline(messages, cards: cards)
+        let anchor = Self.anchorCard(cards, messages: messages)
+        let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
@@ -331,20 +392,26 @@ struct GlobalChatScreen: View {
                         .frame(maxWidth: .infinity)
                         .disabled(requestState.isMutating)
                     }
-                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        let startsRun = index == 0 || Self.breaksRun(messages[index - 1], message)
-                        let endsRun = index == messages.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(message, messages[index + 1])
-                        if index == 0 || message.date.timeIntervalSince(messages[index - 1].date) > Self.timestampGap {
-                            timestamp(message.date)
+                    ForEach(Array(timeline.enumerated()), id: \.element.key) { index, item in
+                        switch item {
+                        case let .message(message):
+                            let startsRun = index == 0 || Self.breaksRun(timeline[index - 1], item)
+                            let endsRun = index == timeline.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(item, timeline[index + 1])
+                            if index == 0 || message.date.timeIntervalSince(timeline[index - 1].date) > Self.timestampGap {
+                                timestamp(message.date)
+                            }
+                            messageRow(message, snapshot: snapshot, endsRun: endsRun)
+                                .padding(.top, startsRun ? 8 : 0)
+                                .id(message.id)
+                                .transition(arrival(outgoing: message.role == .user))
+                        case let .card(card):
+                            cardView(card, snapshot: snapshot)
+                                .padding(.top, 8)
+                                .id(item.key)
+                                .transition(arrival(outgoing: false))
                         }
-                        messageRow(message, snapshot: snapshot, endsRun: endsRun)
-                            .padding(.top, startsRun ? 8 : 0)
-                            .id(message.id)
-                            .transition(arrival(outgoing: message.role == .user))
                     }
                     Group {
-                        if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
-                        if let task = snapshot.pendingTask { pendingTask(task, snapshot: snapshot).id(task.id) }
                         catchUp(snapshot)
                         pendingQuestions(snapshot)
                         if snapshot.busy { typingIndicator(snapshot) }
@@ -374,21 +441,18 @@ struct GlobalChatScreen: View {
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
-            .onAppear { scrollToLatest(snapshot, scroll) }
+            .onAppear { scrollToLatest(anchor, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
-            .onChange(of: snapshot.pendingAction?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
-            }
-            .onChange(of: snapshot.pendingTask?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) }
+            .onChange(of: pendingCards) { _, _ in
+                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
             }
             .onChange(of: catchUpCutoff(after: snapshot.seenThrough)) { _, cutoff in
-                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(snapshot, scroll) } }
+                if cutoff != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(newBoundary, anchor: .top) }
@@ -436,14 +500,16 @@ struct GlobalChatScreen: View {
 
     /// Consecutive messages from the same side group into one run, like Messages: only the
     /// last bubble of a run gets a tail and Ultra's avatar.
-    private static func breaksRun(_ earlier: GlobalChatMessage, _ later: GlobalChatMessage) -> Bool {
+    /// A card stands on its own, so it ends the run before it and starts a new one after it.
+    private static func breaksRun(_ earlier: TimelineItem, _ later: TimelineItem) -> Bool {
+        guard case let .message(earlier) = earlier, case let .message(later) = later else { return true }
         let side = { (message: GlobalChatMessage) in message.role == .user ? 0 : message.role == .assistant ? 1 : 2 }
         return side(earlier) != side(later) || side(later) == 2 || later.date.timeIntervalSince(earlier.date) > timestampGap
     }
 
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
-        snapshot.pendingAction != nil || snapshot.pendingTask != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+        snapshot.busy || issue != nil || snapshot.issue != nil
             || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
             || snapshot.events.contains { $0.id > snapshot.seenThrough }
     }
@@ -521,38 +587,171 @@ struct GlobalChatScreen: View {
         .accessibilityLabel(String(localized: "global.thinking.named", defaultValue: "\(identity(snapshot).name) is thinking…"))
     }
 
-    private func pendingAction(_ action: GlobalChatAction, snapshot: GlobalChatSnapshot) -> some View {
+    /// A card keeps what it offered after it settles; only its buttons give way to the outcome.
+    @ViewBuilder
+    private func cardView(_ card: GlobalChatCard, snapshot: GlobalChatSnapshot) -> some View {
+        switch card.content {
+        case let .followUp(action): followUpCard(action, state: card.state, snapshot: snapshot)
+        case let .task(task): taskCard(task, state: card.state, snapshot: snapshot)
+        case let .ship(ship): shipCard(ship, id: card.id, state: card.state, snapshot: snapshot)
+        case let .ask(ask): askCard(ask, id: card.id, state: card.state, snapshot: snapshot)
+        case .unsupported: EmptyView()
+        }
+    }
+
+    private func followUpCard(_ action: GlobalChatAction, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
         fromUltra(snapshot) {
             Text(String(localized: "global.action.ask", defaultValue: "I can type this into \(action.surfaceTitle) in \(action.workspaceTitle). Should I send it?"))
             codeBlock(action.text)
         } replies: {
-            Button(String(localized: "global.action.send", defaultValue: "Send It")) {
-                Task { await mutate(.deliver(actionID: action.id)) }
+            if state.isPending {
+                Button(String(localized: "global.action.send", defaultValue: "Send It")) {
+                    Task { await mutate(.deliver(actionID: action.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+                Button(String(localized: "global.action.skip", defaultValue: "Don’t Send")) {
+                    Task { await mutate(.dismiss(actionID: action.id)) }
+                }
+                terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
+            } else {
+                outcome(Self.followUpOutcome(state))
             }
-            .buttonStyle(.borderedProminent)
-            Button(String(localized: "global.action.skip", defaultValue: "Don’t Send")) {
-                Task { await mutate(.dismiss(actionID: action.id)) }
-            }
-            terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
         }
     }
 
     /// Ultra's proposed task, shown exactly as the Mac stored it. Nothing runs until the owner taps Start.
-    private func pendingTask(_ task: GlobalChatTaskProposal, snapshot: GlobalChatSnapshot) -> some View {
+    private func taskCard(_ task: GlobalChatTaskProposal, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
         fromUltra(snapshot) {
             Text(String(localized: "global.task.ask", defaultValue: "I can start this task in \(task.repositoryName) on a new worktree. Should I start it?"))
             Text(verbatim: task.title).font(.headline)
             codeBlock(task.prompt)
         } replies: {
-            Button(String(localized: "global.task.start", defaultValue: "Start")) {
-                Task { await mutate(.deliver(actionID: task.id)) }
+            if state.isPending {
+                Button(String(localized: "global.task.start", defaultValue: "Start")) {
+                    Task { await mutate(.deliver(actionID: task.id)) }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
+                Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
+                    Task { await mutate(.dismiss(actionID: task.id)) }
+                }
+                .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+            } else {
+                outcome(Self.taskOutcome(state))
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityLabel(String(localized: "global.task.start.label", defaultValue: "Start \(task.title)"))
-            Button(String(localized: "global.task.cancel", defaultValue: "Cancel")) {
-                Task { await mutate(.dismiss(actionID: task.id)) }
+        }
+    }
+
+    /// A workspace's pull request passed its checks. Ship types a fixed merge request into its agent.
+    private func shipCard(_ ship: GlobalChatShip, id: UUID, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot) {
+            Text(String(localized: "global.ship.ask", defaultValue: "\(ship.label) #\(ship.number) in \(ship.workspaceTitle) passed its checks. Should I tell its agent to merge it?"))
+        } replies: {
+            if state.isPending {
+                Button(String(localized: "global.ship.ship", defaultValue: "Ship")) {
+                    Task { await mutate(.deliver(actionID: id)) }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(String(localized: "global.ship.ship.label", defaultValue: "Ship \(ship.label) #\(ship.number)"))
+                Button(String(localized: "global.ship.hold", defaultValue: "Hold")) {
+                    Task { await mutate(.dismiss(actionID: id)) }
+                }
+                .accessibilityLabel(String(localized: "global.ship.hold.label", defaultValue: "Hold \(ship.label) #\(ship.number)"))
+                terminalReply(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+            } else {
+                outcome(Self.shipOutcome(state))
             }
-            .accessibilityLabel(String(localized: "global.task.cancel.label", defaultValue: "Cancel \(task.title)"))
+        }
+    }
+
+    /// A decision an agent asked through `programa ask`. Its question and options are the agent's
+    /// own words, shown verbatim; the chosen option is typed into its terminal.
+    private func askCard(_ ask: GlobalChatAsk, id: UUID, state: GlobalChatCardState, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot, attention: state.isPending) {
+            Text(String(localized: "global.ask.question", defaultValue: "\(ask.surfaceTitle) in \(ask.workspaceTitle) asked:"))
+                .foregroundStyle(.secondary)
+            Text(verbatim: ask.question)
+        } replies: {
+            if state.isPending {
+                ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+                    Button(option) {
+                        Task { await mutate(.choose(cardID: id, option: index)) }
+                    }
+                }
+                Button(String(localized: "global.agentAsk.dismiss", defaultValue: "Dismiss")) {
+                    Task { await mutate(.dismiss(actionID: id)) }
+                }
+                terminalReply(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID)
+            } else {
+                outcome(Self.askOutcome(state))
+            }
+        }
+    }
+
+    private func outcome(_ outcome: (text: String, symbol: String)) -> some View {
+        Label(outcome.text, systemImage: outcome.symbol)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static func followUpOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.sent", defaultValue: "Sent."), "paperplane")
+        case .dismissed: (String(localized: "global.card.notSent", defaultValue: "Not sent."), "xmark")
+        case let .failed(reason): failedOutcome(reason)
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func taskOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.started", defaultValue: "Started."), "play")
+        case .dismissed: (String(localized: "global.card.cancelled", defaultValue: "Cancelled."), "xmark")
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func shipOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case .answered: (String(localized: "global.card.mergeRequested", defaultValue: "Asked its agent to merge. Waiting for the merge."), "arrow.triangle.merge")
+        case .shipped: (String(localized: "global.card.shipped", defaultValue: "Merged."), "checkmark.seal")
+        case .closed: (String(localized: "global.card.prClosed", defaultValue: "Closed without merging."), "xmark.circle")
+        case .superseded: (String(localized: "global.card.prChanged", defaultValue: "This pull request is no longer ready to ship."), "clock.arrow.circlepath")
+        case .dismissed: (String(localized: "global.card.held", defaultValue: "Held."), "pause")
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func askOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case let .answered(choice): (String(localized: "global.card.answered", defaultValue: "You answered “\(choice)”."), "checkmark")
+        case .replaced: (String(localized: "global.card.replaced", defaultValue: "The agent asked again below."), "arrow.down")
+        case .closed: (String(localized: "global.card.askClosed", defaultValue: "The agent closed this question."), "xmark.circle")
+        case .superseded: (String(localized: "global.card.terminalGone", defaultValue: "Its terminal is gone."), "clock.arrow.circlepath")
+        case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
+        case let .failed(reason): failedOutcome(reason)
+        default: settledOutcome(state)
+        }
+    }
+
+    private static func failedOutcome(_ reason: GlobalChatCardFailure) -> (text: String, symbol: String) {
+        let text = switch reason {
+        case .terminalClosed: String(localized: "global.card.failed.terminalClosed", defaultValue: "Not sent: the terminal closed.")
+        case .agentChanged: String(localized: "global.card.failed.agentChanged", defaultValue: "Not sent: a different agent runs in that terminal now.")
+        case .notWaiting: String(localized: "global.card.failed.notWaiting", defaultValue: "Not sent: the agent wasn’t waiting at its prompt.")
+        }
+        return (text, "exclamationmark.triangle")
+    }
+
+    /// Outcomes a card kind has no wording of its own for.
+    private static func settledOutcome(_ state: GlobalChatCardState) -> (text: String, symbol: String) {
+        switch state {
+        case let .failed(reason): failedOutcome(reason)
+        case .shipped: (String(localized: "global.card.shipped", defaultValue: "Merged."), "checkmark.seal")
+        case .dismissed: (String(localized: "global.card.dismissed", defaultValue: "Dismissed."), "xmark")
+        case .pending, .answered, .replaced, .superseded, .closed:
+            (String(localized: "global.card.superseded", defaultValue: "No longer current."), "clock.arrow.circlepath")
         }
     }
 
@@ -1103,8 +1302,8 @@ struct GlobalChatScreen: View {
             if case let .ready(previous) = state,
                previous.messages.last?.id != snapshot.messages.last?.id
                 || previous.busy != snapshot.busy
-                || previous.pendingAction?.id != snapshot.pendingAction?.id
-                || previous.pendingTask?.id != snapshot.pendingTask?.id {
+                || Self.cards(previous).map(\.id) != Self.cards(snapshot).map(\.id)
+                || Self.cards(previous).map(\.state) != Self.cards(snapshot).map(\.state) {
                 withAnimation(bubbleSpring) { state = .ready(snapshot) }
             } else {
                 state = .ready(snapshot)
