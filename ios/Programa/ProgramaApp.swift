@@ -140,14 +140,16 @@ private struct ProgramaHome: View {
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {
                                     Menu {
-                                        Button { path.append(.inbox) } label: {
-                                            Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
-                                        }
-                                        Button(role: .destructive) { showForget = true } label: {
-                                            Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
+                                        Section(mac.name) {
+                                            Button { path.append(.inbox) } label: {
+                                                Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
+                                            }
+                                            Button(role: .destructive) { showForget = true } label: {
+                                                Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
+                                            }
                                         }
                                     } label: {
-                                        Label(mac.name, systemImage: "desktopcomputer")
+                                        Label(mac.name, systemImage: "ellipsis")
                                     }
                                 }
                             }
