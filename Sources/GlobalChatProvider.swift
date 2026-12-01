@@ -531,6 +531,7 @@ nonisolated private final class GlobalProviderProcess {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { GlobalProviderProcesses.forget($0.processIdentifier) }
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         // The owner's tools (gh, git over SSH, bun, cargo) need the agent socket and their install directories.
@@ -574,6 +575,7 @@ nonisolated private final class GlobalProviderProcess {
             usleep(10_000)
         }
         process.waitUntilExit()
+        GlobalProviderProcesses.forget(process.processIdentifier)
         return process.terminationStatus
     }
 
@@ -656,36 +658,58 @@ nonisolated private final class GlobalProviderProcess {
 /// Ending a provider ends the tools it started too (builds, gh, shells), on Stop, timeout, a finished Codex turn,
 /// or quitting Programa.
 nonisolated private enum GlobalProviderProcesses {
-    private static let live = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+    /// A pid with its start time, so a pid the system reused for another process is never signaled.
+    private struct Identity: Equatable {
+        let pid: pid_t
+        let seconds: UInt64
+        let microseconds: UInt64
+    }
+
+    /// Only processes still running: each one is forgotten as soon as its exit is observed.
+    private static let live = OSAllocatedUnfairLock(initialState: [pid_t: Identity]())
     private static let observesQuit: Void = {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            for pid in live.withLock({ $0 }) { terminate(pid) }
+            for identity in live.withLock({ Array($0.values) }) { terminate(identity) }
         }
     }()
 
     static func track(_ pid: pid_t) {
         _ = observesQuit
-        live.withLock { _ = $0.insert(pid) }
+        guard let identity = identity(of: pid) else { return }
+        live.withLock { $0[pid] = identity }
     }
 
     static func forget(_ pid: pid_t) {
-        live.withLock { _ = $0.remove(pid) }
+        live.withLock { _ = $0.removeValue(forKey: pid) }
+    }
+
+    /// Ends a tracked process that is still the one Programa started, with everything it started.
+    static func terminate(_ pid: pid_t) {
+        guard let identity = live.withLock({ $0[pid] }) else { return }
+        terminate(identity)
     }
 
     /// Foundation starts the CLI as the leader of its own process group, so killing the group reaches children
     /// whose parent already exited. Tools that start their own group or session (Codex runs commands in a PTY)
     /// are only reachable through the process tree, which is frozen with SIGSTOP first so nothing forks away.
-    static func terminate(_ root: pid_t) {
-        guard root > 0 else { return }
+    private static func terminate(_ root: Identity) {
+        guard root.pid > 1, identity(of: root.pid) == root else { return }
         var frozen: [pid_t] = []
-        var pending = [root]
+        var pending = [root.pid]
         while let pid = pending.popLast() {
-            guard Darwin.kill(pid, SIGSTOP) == 0 else { continue }
+            guard pid > 1, Darwin.kill(pid, SIGSTOP) == 0 else { continue }
             frozen.append(pid)
             pending += children(of: pid)
         }
-        Darwin.kill(-root, SIGKILL)
+        Darwin.kill(-root.pid, SIGKILL)
         for pid in frozen { Darwin.kill(pid, SIGKILL) }
+    }
+
+    private static func identity(of pid: pid_t) -> Identity? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Identity(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec)
     }
 
     private static func children(of pid: pid_t) -> [pid_t] {
