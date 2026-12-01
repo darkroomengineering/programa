@@ -565,6 +565,7 @@ nonisolated private final class GlobalProviderProcess {
               fcntl(input, F_SETFL, O_NONBLOCK) >= 0, fcntl(output, F_SETFL, O_NONBLOCK) >= 0 else {
             throw GlobalProviderRunError.failed
         }
+        guard GlobalProviderProcesses.admitsNewProcesses else { throw GlobalProviderRunError.failed }
         do {
             try process.run()
         } catch {
@@ -707,6 +708,11 @@ nonisolated private enum GlobalProviderProcesses {
             for identity in running { terminate(identity) }
         }
     }()
+
+    /// False once Programa is quitting, so nothing new is spawned. `track` still ends a process that started anyway.
+    static var admitsNewProcesses: Bool {
+        registry.withLock { !$0.quitting }
+    }
 
     /// Nil when the process must not be used: its start time could not be read, or Programa is quitting and the
     /// process has already been ended.
