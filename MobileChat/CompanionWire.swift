@@ -108,7 +108,8 @@ nonisolated struct GlobalChatIdentity: Codable, Equatable, Sendable {
     static let nameKey = "globalChat.name"
     static let emojiKey = "globalChat.emoji"
     static let defaultName = "Ultra"
-    static let defaultEmoji = "🤖"
+    /// Empty: show Ultra's built-in mark instead of an emoji.
+    static let defaultEmoji = ""
     static let maximumNameLength = 24
     static let standard = GlobalChatIdentity(name: nil, emoji: nil)
 

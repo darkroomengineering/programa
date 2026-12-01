@@ -225,7 +225,7 @@ struct GlobalChatScreen: View {
         let messages = history.messages + snapshot.messages.filter { !earlierIDs.contains($0.id) }
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
                         Button(String(localized: "global.loadEarlier", defaultValue: "Load Earlier Messages")) {
@@ -237,19 +237,33 @@ struct GlobalChatScreen: View {
                         .frame(maxWidth: .infinity)
                         .disabled(requestState.isMutating)
                     }
-                    ForEach(messages) { message in messageRow(message, snapshot: snapshot).id(message.id) }
-                    if let action = snapshot.pendingAction { pendingAction(action) }
-                    catchUp(snapshot)
-                    pendingQuestions(snapshot)
-                    if snapshot.busy { thinking(snapshot) }
-                    if let issue = issue ?? snapshot.issue {
-                        Label(issue.globalLabel, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                        if issue == .signInRequired, let signIn {
-                            Button(String(localized: "global.signIn", defaultValue: "Sign In")) { signIn(snapshot.provider) }
-                                .buttonStyle(.borderedProminent)
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        let startsRun = index == 0 || Self.breaksRun(messages[index - 1], message)
+                        let endsRun = index == messages.count - 1 ? !trailsUltra(snapshot) : Self.breaksRun(message, messages[index + 1])
+                        if index == 0 || message.date.timeIntervalSince(messages[index - 1].date) > Self.timestampGap {
+                            timestamp(message.date)
                         }
+                        messageRow(message, snapshot: snapshot, endsRun: endsRun)
+                            .padding(.top, startsRun ? 8 : 0)
+                            .id(message.id)
+                    }
+                    Group {
+                        if let action = snapshot.pendingAction { pendingAction(action, snapshot: snapshot) }
+                        catchUp(snapshot)
+                        pendingQuestions(snapshot)
+                        if snapshot.busy { typingIndicator(snapshot) }
+                    }
+                    .padding(.top, 8)
+                    if let issue = issue ?? snapshot.issue {
+                        fromUltra(snapshot, attention: true) {
+                            Text(issue.globalLabel)
+                        } replies: {
+                            if issue == .signInRequired, let signIn {
+                                Button(String(localized: "global.signIn", defaultValue: "Sign In")) { signIn(snapshot.provider) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                        }
+                        .padding(.top, 8)
                     }
                     Color.clear.frame(height: 1).id("bottom").accessibilityHidden(true)
                 }
@@ -257,6 +271,9 @@ struct GlobalChatScreen: View {
                 .padding()
                 .frame(maxWidth: .infinity)
             }
+            // Messages-style: the newest message sits just above the composer and older ones
+            // move up; a short conversation hugs the bottom instead of the top.
+            .defaultScrollAnchor(.bottom)
             .onAppear { scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: snapshot.messages.last?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: snapshot.pendingAction?.id) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
@@ -305,85 +322,152 @@ struct GlobalChatScreen: View {
         .padding(.vertical, 48)
     }
 
-    private func thinking(_ snapshot: GlobalChatSnapshot) -> some View {
-        let identity = identity(snapshot)
-        return HStack(spacing: 10) {
-            GlobalChatAvatar(emoji: identity.emoji, size: 26, isActive: true)
-            Text(String(localized: "global.thinking.named", defaultValue: "\(identity.name) is thinking…"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(String(localized: "global.working", defaultValue: "Working"))
+    private static let timestampGap: TimeInterval = 15 * 60
+
+    /// Consecutive messages from the same side group into one run, like Messages: only the
+    /// last bubble of a run gets a tail and Ultra's avatar.
+    private static func breaksRun(_ earlier: GlobalChatMessage, _ later: GlobalChatMessage) -> Bool {
+        let side = { (message: GlobalChatMessage) in message.role == .user ? 0 : message.role == .assistant ? 1 : 2 }
+        return side(earlier) != side(later) || side(later) == 2 || later.date.timeIntervalSince(earlier.date) > timestampGap
     }
 
-    private func pendingAction(_ action: GlobalChatAction) -> some View {
-        card(String(localized: "global.reviewAction", defaultValue: "Review Terminal Action"), systemImage: "terminal.fill", tint: .accentColor) {
-            workspaceLink(action.workspaceTitle, id: action.workspaceID, surfaceID: action.surfaceID)
-            Text(verbatim: action.surfaceTitle).font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: action.text)
-                .font(.system(.callout, design: .monospaced))
-                .textSelection(.enabled)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            HStack {
-                Button(String(localized: "global.sendToTerminal", defaultValue: "Send to Terminal")) {
-                    Task { await mutate(.deliver(actionID: action.id)) }
-                }
-                .buttonStyle(.borderedProminent)
-                Button(String(localized: "global.cancel", defaultValue: "Cancel")) {
-                    Task { await mutate(.dismiss(actionID: action.id)) }
-                }
-                .buttonStyle(.bordered)
+    /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
+    private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
+        snapshot.pendingAction != nil || snapshot.busy || issue != nil || snapshot.issue != nil
+            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
+            || snapshot.events.contains { $0.id > snapshot.seenThrough }
+    }
+
+    private func timestamp(_ date: Date) -> some View {
+        Text(date, format: .dateTime.weekday(.abbreviated).hour().minute())
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+    }
+
+    /// A message from Ultra: its avatar beside a grey bubble, with reply options as capsule
+    /// buttons under the bubble. Status updates and questions all arrive through this, so
+    /// the transcript reads as one conversation instead of a dashboard.
+    private func fromUltra<Content: View, Replies: View>(
+        _ snapshot: GlobalChatSnapshot,
+        attention: Bool = false,
+        endsRun: Bool = true,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder replies: () -> Replies
+    ) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if endsRun {
+                GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28)
+            } else {
+                Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
             }
-            .disabled(requestState.isMutating)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8, content: content)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: endsRun))
+                    .overlay {
+                        if attention { MessageBubble(fromOwner: false, tail: endsRun).stroke(Color.orange.opacity(0.5), lineWidth: 1) }
+                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { replies() }
+                    VStack(alignment: .leading, spacing: 6) { replies() }
+                }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .disabled(requestState.isMutating)
+            }
+            Spacer(minLength: 40)
+        }
+    }
+
+    private func codeBlock(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(.callout, design: .monospaced))
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func typingIndicator(_ snapshot: GlobalChatSnapshot) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            GlobalChatAvatar(emoji: identity(snapshot).emoji, size: 28, isActive: true)
+            TypingDots()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: true))
+            Spacer()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "global.thinking.named", defaultValue: "\(identity(snapshot).name) is thinking…"))
+    }
+
+    private func pendingAction(_ action: GlobalChatAction, snapshot: GlobalChatSnapshot) -> some View {
+        fromUltra(snapshot) {
+            Text(String(localized: "global.action.ask", defaultValue: "I can type this into \(action.surfaceTitle) in \(action.workspaceTitle). Should I send it?"))
+            codeBlock(action.text)
+        } replies: {
+            Button(String(localized: "global.action.send", defaultValue: "Send It")) {
+                Task { await mutate(.deliver(actionID: action.id)) }
+            }
+            .buttonStyle(.borderedProminent)
+            Button(String(localized: "global.action.skip", defaultValue: "Don’t Send")) {
+                Task { await mutate(.dismiss(actionID: action.id)) }
+            }
+            terminalReply(workspaceID: action.workspaceID, surfaceID: action.surfaceID)
         }
     }
 
     @ViewBuilder
-    private func messageRow(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
-        if message.role == .user {
+    private func terminalReply(workspaceID: UUID, surfaceID: UUID?) -> some View {
+        if let surfaceID {
+            Button(String(localized: "global.reply.show", defaultValue: "Show Me")) {
+                sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID))
+            }
+        }
+        if let openWorkspace {
+            Button(String(localized: "global.ask.open", defaultValue: "Open Workspace")) { openWorkspace(workspaceID) }
+        }
+    }
+
+    @ViewBuilder
+    private func messageRow(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot, endsRun: Bool) -> some View {
+        switch message.role {
+        case .user:
             HStack {
-                Spacer(minLength: 48)
-                VStack(alignment: .trailing, spacing: 6) {
+                Spacer(minLength: 56)
+                VStack(alignment: .trailing, spacing: 4) {
                     Text(verbatim: message.text)
                         .textSelection(.enabled)
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    messageWorkspace(message, snapshot: snapshot)
+                        .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
+                    if endsRun { messageWorkspace(message, snapshot: snapshot) }
                 }
             }
-        } else if message.role == .activity {
+        case .activity:
             Label {
-                Text(verbatim: message.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: message.text).textSelection(.enabled)
             } icon: {
                 Image(systemName: "terminal")
             }
-            .font(.callout)
+            .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(.leading, 36)
-        } else {
-            let identity = identity(snapshot)
-            HStack(alignment: .top, spacing: 10) {
-                GlobalChatAvatar(emoji: identity.emoji, size: 26)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: identity.name).fontWeight(.semibold)
-                        if let provider = message.provider {
-                            Text(verbatim: "· \(provider.title)").foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(.caption)
-                    Text(verbatim: message.text)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    messageWorkspace(message, snapshot: snapshot)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 32)
+        case .assistant:
+            fromUltra(snapshot, endsRun: endsRun) {
+                Text(verbatim: message.text)
+            } replies: {
+                if let id = message.workspaceID, snapshot.workspaces.contains(where: { $0.id == id }) {
+                    terminalReply(workspaceID: id, surfaceID: message.surfaceID)
                 }
-                Spacer(minLength: 24)
             }
         }
     }
@@ -402,16 +486,13 @@ struct GlobalChatScreen: View {
         let cutoff = catchUpCutoff(after: snapshot.seenThrough)
         let unseen = snapshot.events.filter { $0.id > snapshot.seenThrough && $0.id <= (cutoff ?? .max) }
         if let through = unseen.map(\.id).max() {
-            card(cutoff != nil
-                ? String(localized: "global.catchUp", defaultValue: "While You Were Away")
-                : String(localized: "global.activity", defaultValue: "Workspace Activity"),
-                systemImage: cutoff != nil ? "clock.arrow.circlepath" : "waveform.path.ecg",
-                tint: .blue) {
+            fromUltra(snapshot) {
+                Text(cutoff != nil
+                    ? String(localized: "global.away.opening", defaultValue: "While you were away:")
+                    : String(localized: "global.activity.opening", defaultValue: "Since you last looked:"))
+                    .foregroundStyle(.secondary)
                 Text(awaySummary(unseen, snapshot: snapshot))
-                    .font(.callout)
                     .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == Self.workspaceLinkScheme,
                               let target = unseen.last(where: { $0.workspaceID.uuidString == url.host() }) else { return .systemAction }
@@ -419,14 +500,12 @@ struct GlobalChatScreen: View {
                         else { sheet = .terminal(.init(workspaceID: target.workspaceID, id: target.surfaceID)) }
                         return .handled
                     })
-                Button(String(localized: "global.caughtUp", defaultValue: "Mark as Seen")) {
+            } replies: {
+                Button(String(localized: "global.caughtUp.reply", defaultValue: "Got It")) {
                     Task {
                         if await mutate(.markSeen(through: through)) { activityContext = .current }
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(requestState.isMutating)
             }
         }
     }
@@ -513,13 +592,13 @@ struct GlobalChatScreen: View {
         ForEach(snapshot.workspaces) { workspace in
             ForEach(workspace.surfaces.filter { $0.prompt != nil }) { surface in
                 if let prompt = surface.prompt {
-                    promptCard(prompt, workspace: workspace, surface: surface)
+                    promptCard(prompt, workspace: workspace, surface: surface, snapshot: snapshot)
                 }
             }
         }
     }
 
-    private func promptCard(_ prompt: GlobalChatPrompt, workspace: GlobalChatWorkspace, surface: GlobalChatSurface) -> some View {
+    private func promptCard(_ prompt: GlobalChatPrompt, workspace: GlobalChatWorkspace, surface: GlobalChatSurface, snapshot: GlobalChatSnapshot) -> some View {
         let agent = surface.provider?.title ?? String(localized: "global.ask.agent", defaultValue: "An agent")
         let place = workspace.title
         let request = Self.permissionRequest(prompt.text)
@@ -545,52 +624,23 @@ struct GlobalChatScreen: View {
                 : String(localized: "global.ask.question", defaultValue: "\(agent) in \(place) asked:")
             detail = generic ? nil : prompt.text
         }
-        return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: prompt.kind == .permission ? "hand.raised.fill" : "questionmark.bubble.fill")
-                .font(.title3)
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(verbatim: sentence).fixedSize(horizontal: false, vertical: true)
-                if let detail {
-                    Text(verbatim: detail)
-                        .font(.system(.callout, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        return fromUltra(snapshot, attention: true) {
+            Text(verbatim: sentence)
+            if let detail { codeBlock(detail) }
+        } replies: {
+            if prompt.kind == .permission {
+                if canAllow {
+                    Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
+                        Task { await mutate(.answer(promptID: prompt.id, allow: true)) }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                HStack(spacing: 8) {
-                    if prompt.kind == .permission {
-                        if canAllow {
-                            Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
-                                Task { await mutate(.answer(promptID: prompt.id, allow: true)) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
-                            Task { await mutate(.answer(promptID: prompt.id, allow: false)) }
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    Button {
-                        sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id))
-                    } label: {
-                        Label(String(localized: "global.preview", defaultValue: "Terminal Preview"), systemImage: "terminal")
-                    }
-                    .buttonStyle(.bordered)
-                    if let openWorkspace {
-                        Button(String(localized: "global.ask.open", defaultValue: "Open Workspace")) { openWorkspace(workspace.id) }
-                            .buttonStyle(.borderless)
-                    }
+                Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
+                    Task { await mutate(.answer(promptID: prompt.id, allow: false)) }
                 }
-                .disabled(requestState.isMutating)
             }
+            terminalReply(workspaceID: workspace.id, surfaceID: surface.id)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.22)))
     }
 
     private enum PermissionRequest { case run(String), use(String) }
@@ -607,21 +657,6 @@ struct GlobalChatScreen: View {
         let lower = text.lowercased()
         return lower.hasSuffix("needs your input") || lower.hasSuffix("needs your attention")
             || lower.hasSuffix("is waiting for your input") || lower == "waiting for input" || lower == "approval needed"
-    }
-
-    private func card<Content: View>(
-        _ title: String, systemImage: String, tint: Color, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-            VStack(alignment: .leading, spacing: 8, content: content)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.22)))
     }
 
     @ViewBuilder
@@ -664,7 +699,10 @@ struct GlobalChatScreen: View {
                     .lineLimit(1...6)
                     .accessibilityIdentifier("GlobalChatComposer")
                     .padding(.leading, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
+                    // One line is as tall as the send button, so the placeholder and the button
+                    // share a centre line; longer drafts grow upward with the button at the bottom.
+                    .frame(minHeight: 44)
                     #if os(macOS)
                     .onSubmit { send(using: snapshot.providerRevision) }
                     #endif
@@ -675,8 +713,8 @@ struct GlobalChatScreen: View {
                         .font(.body.weight(.bold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
-                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.35), in: Circle())
-                        .frame(minWidth: 44, minHeight: 44)
+                        .background(canSend ? Color.accentColor : Color.secondary.opacity(0.25), in: Circle())
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -684,9 +722,11 @@ struct GlobalChatScreen: View {
                 .disabled(!canSend)
                 .animation(.smooth(duration: 0.15), value: canSend)
             }
-            .padding(.trailing, 2)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
+            .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
         }
         .frame(maxWidth: 720)
         .padding(.horizontal)
@@ -905,12 +945,16 @@ struct GlobalChatScreen: View {
                 Group {
                     switch response {
                     case let .terminal(terminal):
-                        ScrollView([.horizontal, .vertical]) {
-                            Text(verbatim: terminal.text)
-                                .font(.system(.body, design: .monospaced))
+                        // Wrapped and pinned to the bottom, so the preview opens on what the agent
+                        // is showing now (an approval menu, the last output), not old scrollback.
+                        ScrollView(.vertical) {
+                            Text(verbatim: Self.recent(terminal.text))
+                                .font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding()
                         }
+                        .defaultScrollAnchor(.bottom)
                         .navigationTitle(terminal.title)
                     case let .failure(issue):
                         ContentUnavailableView(issue.globalLabel, systemImage: "terminal")
@@ -931,7 +975,7 @@ struct GlobalChatScreen: View {
                 }
             }
             #if os(macOS)
-            .frame(idealWidth: 640, idealHeight: 360)
+            .frame(minWidth: 560, idealWidth: 820, minHeight: 320, idealHeight: 540)
             #endif
             .task(id: isVisible) {
                 guard isVisible else { response = nil; return }
@@ -943,6 +987,14 @@ struct GlobalChatScreen: View {
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
             }
+        }
+
+        /// The last lines of the screen, without the blank rows a TUI pads below its prompt.
+        static func recent(_ text: String) -> String {
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+            return lines.suffix(120).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+                .joined(separator: "\n")
         }
     }
 }
@@ -962,6 +1014,30 @@ private extension GlobalChatIssue {
     }
 }
 
+/// Three dots that rise in turn, like a Messages typing bubble; still under Reduce Motion.
+private struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { index in
+                if reduceMotion {
+                    Circle().fill(.secondary).frame(width: 7, height: 7)
+                } else {
+                    Circle()
+                        .fill(.secondary)
+                        .frame(width: 7, height: 7)
+                        .phaseAnimator([false, true]) { dot, raised in
+                            dot.offset(y: raised ? -3 : 0).opacity(raised ? 1 : 0.45)
+                        } animation: { _ in
+                            .easeInOut(duration: 0.45).delay(Double(index) * 0.15)
+                        }
+                }
+            }
+        }
+    }
+}
+
 /// The Global chat's face: the owner's emoji in a red-rimmed disc that glows while a turn runs.
 struct GlobalChatAvatar: View {
     let emoji: String
@@ -971,11 +1047,8 @@ struct GlobalChatAvatar: View {
     @State private var pulsing = false
 
     var body: some View {
-        Text(verbatim: emoji)
-            .font(.system(size: size * 0.55))
+        face
             .frame(width: size, height: size)
-            .background(Circle().fill(Color.red.opacity(0.1)))
-            .overlay(Circle().strokeBorder(Color.red.opacity(isActive ? 0.75 : 0.3), lineWidth: max(1, size / 28)))
             .background {
                 Circle()
                     .fill(Color.red.opacity(0.45))
@@ -988,5 +1061,118 @@ struct GlobalChatAvatar: View {
             .onChange(of: isActive) { _, active in pulsing = active && !reduceMotion }
             .onChange(of: reduceMotion) { _, reduced in pulsing = isActive && !reduced }
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var face: some View {
+        if emoji.isEmpty {
+            UltraMark(isActive: isActive)
+        } else {
+            Text(verbatim: emoji)
+                .font(.system(size: size * 0.55))
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.red.opacity(0.1)))
+                .overlay(Circle().strokeBorder(Color.red.opacity(isActive ? 0.75 : 0.3), lineWidth: max(1, size / 28)))
+        }
+    }
+}
+
+/// A Messages-style bubble: a continuous rounded rectangle with a small curled tail at the
+/// bottom corner nearest its sender.
+struct MessageBubble: Shape {
+    var fromOwner: Bool
+    var tail: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let body = Path(roundedRect: rect, cornerRadius: min(18, rect.height / 2), style: .continuous)
+        guard tail, rect.height >= 24 else { return body }
+        let edge = fromOwner ? rect.maxX : rect.minX
+        let out: CGFloat = fromOwner ? 1 : -1
+        var hook = Path()
+        hook.move(to: CGPoint(x: edge - out * 12, y: rect.maxY - 18))
+        hook.addQuadCurve(to: CGPoint(x: edge + out * 5, y: rect.maxY), control: CGPoint(x: edge, y: rect.maxY - 3))
+        hook.addQuadCurve(to: CGPoint(x: edge - out * 16, y: rect.maxY - 2), control: CGPoint(x: edge - out * 5, y: rect.maxY + 1))
+        hook.closeSubpath()
+        return body.union(hook)
+    }
+}
+
+/// Ultra's built-in avatar: an angular machine face with glowing eyes, drawn as vectors so it
+/// stays sharp from the 16 pt sidebar slot to the 88 pt welcome screen.
+struct UltraMark: View {
+    var isActive: Bool = false
+
+    var body: some View {
+        Canvas { context, size in
+            let side = min(size.width, size.height)
+            let unit = side / 100
+            var face = context
+            face.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
+            face.scaleBy(x: unit, y: unit)
+
+            face.fill(
+                polygon([(24, 5), (76, 5), (97, 24), (94, 53), (87, 60),
+                         (83, 77), (65, 95), (35, 95), (17, 77), (13, 60), (6, 53), (3, 24)]),
+                with: steel(0.61, 0.28, from: 5, to: 95)
+            )
+            face.fill(
+                polygon([(26, 11), (74, 11), (91, 27), (87, 52), (81, 57),
+                         (77, 74), (63, 89), (37, 89), (23, 74), (19, 57), (13, 52), (9, 27)]),
+                with: steel(0.32, 0.11, from: 11, to: 89)
+            )
+            face.fill(
+                polygon([(27, 12), (73, 12), (88, 26), (85, 36),
+                         (62, 42), (50, 51), (38, 42), (15, 36), (12, 26)]),
+                with: steel(0.45, 0.22, from: 12, to: 51)
+            )
+
+            for reflected in [false, true] {
+                var half = face
+                if reflected {
+                    half.translateBy(x: 100, y: 0)
+                    half.scaleBy(x: -1, y: 1)
+                }
+                half.fill(
+                    polygon([(13, 44), (41, 53), (46, 61), (25, 73), (19, 56)]),
+                    with: steel(0.13, 0.42, from: 44, to: 73)
+                )
+                let eye = polygon([(14, 35), (41, 43), (45, 51), (22, 47)])
+                var glow = half
+                glow.addFilter(.blur(radius: 4))
+                glow.fill(eye, with: .color(.red.opacity(isActive ? 0.66 : 0.44)))
+                half.fill(
+                    eye,
+                    with: .color(Color(red: 1, green: isActive ? 0.43 : 0.27, blue: isActive ? 0.36 : 0.23))
+                )
+            }
+
+            face.fill(
+                polygon([(29, 70), (38, 65), (62, 65), (71, 70), (64, 80), (36, 80)]),
+                with: .color(Color(white: 0.09))
+            )
+            face.fill(
+                polygon([(35, 70), (65, 70), (65, 72), (61, 76), (39, 76), (35, 72)]),
+                with: steel(0.48, 0.26, from: 70, to: 76)
+            )
+            for x: CGFloat in [43, 54] {
+                face.fill(Path(CGRect(x: x, y: 70, width: 3, height: 6)), with: .color(Color(white: 0.09)))
+            }
+        }
+    }
+
+    private func polygon(_ vertices: [(CGFloat, CGFloat)]) -> Path {
+        Path { path in
+            path.addLines(vertices.map { CGPoint(x: $0.0, y: $0.1) })
+            path.closeSubpath()
+        }
+    }
+
+    private func steel(_ top: Double, _ bottom: Double, from start: CGFloat, to end: CGFloat)
+        -> GraphicsContext.Shading
+    {
+        .linearGradient(
+            Gradient(colors: [Color(white: top), Color(white: bottom)]),
+            startPoint: CGPoint(x: 50, y: start),
+            endPoint: CGPoint(x: 50, y: end)
+        )
     }
 }

@@ -213,9 +213,8 @@ struct VerticalTabsSidebar: View {
                                 selection = .globalChat
                             } label: {
                                 GlobalChatSidebarLabel()
-                                    .fontWeight(.medium)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 10)
+                                    .padding(.horizontal, ChromeDensity.sidebarRowHorizontalPadding)
                                     .padding(.vertical, 7)
                                     .background {
                                         if selection == .globalChat {
@@ -439,10 +438,18 @@ private struct GlobalChatSidebarLabel: View {
 
     var body: some View {
         let identity = GlobalChatIdentity(name: name, emoji: emoji)
-        Label {
+        // Same icon slot, gap and title size as a workspace row, so the icons line up.
+        HStack(spacing: SidebarRowMetrics.leadingIconGap) {
+            Group {
+                if identity.emoji.isEmpty {
+                    UltraMark()
+                } else {
+                    Text(verbatim: identity.emoji).font(.system(size: 13))
+                }
+            }
+            .frame(width: SidebarRowMetrics.leadingIconSlotWidth, height: SidebarRowMetrics.leadingIconSlotWidth)
             Text(verbatim: identity.name)
-        } icon: {
-            Text(verbatim: identity.emoji)
+                .font(.system(size: ChromeDensity.sidebarTitleFontSize, weight: .semibold))
         }
     }
 }

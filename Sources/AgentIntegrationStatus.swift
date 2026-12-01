@@ -60,7 +60,10 @@ final class AgentIntegrationStatusStore: ObservableObject {
     func refresh() {
         probeGeneration += 1
         let generation = probeGeneration
+        let upgradeCodex = !didCheckCodexHooks
+        didCheckCodexHooks = true
         DispatchQueue.global(qos: .utility).async {
+            if upgradeCodex { Self.upgradeOutdatedCodexHooks() }
             let installed = Self.probeInstalled()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -69,6 +72,37 @@ final class AgentIntegrationStatusStore: ObservableObject {
                     store.apply(installed: installed)
                 }
             }
+        }
+    }
+
+    private var didCheckCodexHooks = false
+
+    /// An installed Codex integration from an older Programa lacks the `post-tool-use` hook, so
+    /// an approval answered in the terminal keeps showing as pending until Codex's turn ends.
+    /// Rerun the bundled installer once per launch to add it; it keeps the user's own hooks.
+    private nonisolated static func upgradeOutdatedCodexHooks(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        let home = environment["HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
+        let codexHome = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            .map { $0.hasPrefix("~/") ? (home as NSString).appendingPathComponent(String($0.dropFirst(2))) : $0 }
+            ?? (home as NSString).appendingPathComponent(".codex")
+        let hooks = (codexHome as NSString).appendingPathComponent("hooks.json")
+        guard fileContains(hooks, marker: "programa codex-hook"),
+              !fileContains(hooks, marker: "programa codex-hook post-tool-use"),
+              let cli = Bundle.main.resourceURL?.appendingPathComponent("bin/programa"),
+              FileManager.default.isExecutableFile(atPath: cli.path) else { return }
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = ["codex", "install-integration", "--yes"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return
         }
     }
 

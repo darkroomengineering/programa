@@ -564,12 +564,26 @@ extension ProgramaCLI {
         var tail = ""
         var blockKeys = Set<String>()
         if let block {
-            let interior = lines[(block.begin + 1)..<block.end].map { String(working.unicodeScalars[$0.range]) }.joined()
+            // Codex and other tools append their own tables at the end of the file, which can
+            // land inside this block. Trust tables belong to the block (stale ones are dropped on
+            // rewrite); any other table moves out unchanged, after the block.
+            var interior = ""
+            var foreign = ""
+            var ownsTable = true
+            for line in lines[(block.begin + 1)..<block.end] {
+                let raw = String(working.unicodeScalars[line.range])
+                let trimmed = line.text.trimmingCharacters(in: .whitespaces)
+                if !line.startsInString, trimmed.hasPrefix("[") {
+                    ownsTable = trimmed.hasPrefix("[hooks.state.\"") && trimmed.hasSuffix("\"]")
+                }
+                if ownsTable { interior += raw } else { foreign += raw }
+            }
+            if !foreign.isEmpty, !foreign.hasSuffix("\n") { foreign += newline }
             if let tree = try? codexParseTOML(interior, path: edit.configPath) {
                 blockKeys = Set(tree.tableValue?["hooks"]?.tableValue?["state"]?.tableValue?.keys.map { $0 } ?? [])
             }
             head = codexJoinLines(working, lines, removing: Set(block.first..<lines.count))
-            tail = codexJoinLines(working, lines, removing: Set(0...block.end))
+            tail = foreign + codexJoinLines(working, lines, removing: Set(0...block.end))
             working = head + tail
         }
 

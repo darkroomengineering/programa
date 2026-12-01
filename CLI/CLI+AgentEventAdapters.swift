@@ -9,11 +9,16 @@ extension ProgramaCLI {
     func describePermissionRequest(_ object: [String: Any]) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
+        let argv = input?["command"] as? [String]
         let command = (input?["command"] as? String)
-            ?? (input?["command"] as? [String])?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
+            ?? argv?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
             ?? (input?["cmd"] as? String)
-        if let command, !command.isEmpty {
-            return "Permission to run: \(normalizedSingleLine(command))"
+        let lowerTool = tool.lowercased()
+        if let command, !command.isEmpty, ["bash", "shell", "exec", "command", "terminal"].contains(where: lowerTool.contains) {
+            // The summary is one line. A multi-line script or an argument that can't be quoted
+            // faithfully would read as something else once flattened, so it is marked as cut off ("…").
+            let unfaithful = command.contains(where: \.isNewline) || argv?.contains(where: { $0.contains("'") }) == true
+            return "Permission to run: \(normalizedSingleLine(command))\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
             return "Permission to use \(tool) on \(shortenPath(path))"
@@ -296,13 +301,14 @@ extension ProgramaCLI {
                 kind: classifiedSubtitle == "Permission" ? "permission" : "question"
             )
         } else {
-            _ = try? client.sendV2(method: V2MethodNames.notificationCreateForTarget, params: [
+            // Claude's idle reminder asks nothing; posting it would also replace the turn's completion notice.
+            if classifiedSubtitle != "Idle" { _ = try? client.sendV2(method: V2MethodNames.notificationCreateForTarget, params: [
                 "workspace_id": workspaceId,
                 "surface_id": surfaceId,
                 "title": title,
                 "subtitle": subtitle,
                 "body": body,
-            ])
+            ]) }
             reportAgentState(
                 client: client,
                 workspaceId: workspaceId,

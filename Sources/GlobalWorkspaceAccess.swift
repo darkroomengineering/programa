@@ -83,7 +83,7 @@ final class GlobalWorkspaceAccess {
                         id: terminal.id,
                         title: title(terminal, in: workspace),
                         provider: provider(for: hookSession(for: target, presence: presence)?.provider ?? presence?.inferredAgent),
-                        activity: presence.flatMap { MobileChatWorkspace.Activity(rawValue: $0.state.rawValue) },
+                        activity: activity(presence, prompt: prompt),
                         prompt: prompt
                     )
                 }
@@ -176,6 +176,13 @@ final class GlobalWorkspaceAccess {
         return true
     }
 
+    /// Whether this exact prompt is still the one showing in its terminal.
+    func isLive(promptID: UUID) -> Bool {
+        guard let target = prompts.first(where: { $0.value.value.id == promptID })?.key,
+              let (workspace, panel) = resolve(target) else { return false }
+        return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }
@@ -195,14 +202,23 @@ final class GlobalWorkspaceAccess {
               showing?.rawValue == kind,
               let currentSession = hookSession(for: target, presence: workspace.panelAgentPresence[surfaceID]),
               currentSession.provider == session.provider, currentSession.sessionId == session.sessionId else { return }
-        let normalized = bounded(text, bytes: 1024)
+        let normalized = bounded(text, bytes: 4096)
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized { return }
+        let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
             value: GlobalChatPrompt(id: UUID(), kind: valueKind, text: normalized), session: currentSession, shownSince: since
         )
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
+        // A second permission report while the first menu is still up would leave the judged text
+        // and the menu on screen out of step, so only a prompt that opened fresh is considered.
+        if valueKind == .permission, !replacedOpenPrompt, let stored = prompts[target] {
+            GlobalChatAutopilot.shared.consider(
+                promptID: stored.value.id, text: normalized, agent: currentSession.provider,
+                workspaceID: workspace.id, surfaceID: surfaceID
+            )
+        }
         if prompts.count > Self.maximumEvents {
             let retained = Set(journal.lazy.filter { $0.kind == .needsInput }.map {
                 Target(workspaceID: $0.workspaceID, surfaceID: $0.surfaceID)
@@ -251,6 +267,18 @@ final class GlobalWorkspaceAccess {
               let panel = workspace.panels[target.surfaceID] as? TerminalPanel,
               panel.workspaceId == target.workspaceID else { return nil }
         return (workspace, panel)
+    }
+
+    /// What Ultra may say about a terminal. A hook's "blocked" alone can come from a background
+    /// subagent, an idle reminder or a run that already ended, so it counts only while a verified
+    /// prompt is up (or the program itself reports it). An agent whose process is gone, or a
+    /// non-idle report silent for ten minutes, says nothing rather than something stale.
+    private func activity(_ presence: AgentPresence?, prompt: GlobalChatPrompt?) -> MobileChatWorkspace.Activity? {
+        guard let presence else { return nil }
+        if let pid = presence.sessionKey?.pid, pid > 0, kill(pid, 0) != 0, errno == ESRCH { return nil }
+        if presence.isStale(now: .now) { return nil }
+        if presence.state == .blocked, prompt == nil, presence.source != .program { return nil }
+        return MobileChatWorkspace.Activity(rawValue: presence.state.rawValue)
     }
 
     private func activePrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {

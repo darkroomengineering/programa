@@ -53,6 +53,7 @@ struct SettingsView: View {
     @AppStorage(GlobalChatIdentity.emojiKey) private var globalChatEmoji = GlobalChatIdentity.defaultEmoji
     @AppStorage(DraftGuardSettings.enabledKey)
     private var holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
+    @AppStorage(GlobalChatAutopilot.enabledKey) private var globalChatAutoApprove = GlobalChatAutopilot.defaultEnabled
     @AppStorage(ApprovalGuardSettings.enabledKey)
     private var protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
     @AppStorage(NotificationSoundSettings.key) private var notificationSound = NotificationSoundSettings.defaultValue
@@ -722,13 +723,12 @@ struct SettingsView: View {
 
             SettingsCardRow(
                 String(localized: "settings.globalChat.identity", defaultValue: "Global Chat Name"),
-                subtitle: String(localized: "settings.globalChat.identity.subtitle", defaultValue: "The name and emoji shown in the sidebar, the chat, and on your iPhone.")
+                subtitle: String(localized: "settings.globalChat.identity.subtitle", defaultValue: "The name and avatar shown in the sidebar, the chat, and on your iPhone. Leave the emoji empty to keep Ultra's own icon.")
             ) {
                 HStack(spacing: 6) {
                     TextField(
                         String(localized: "settings.globalChat.emoji", defaultValue: "Emoji"),
-                        text: $globalChatEmoji,
-                        prompt: Text(verbatim: GlobalChatIdentity.defaultEmoji)
+                        text: $globalChatEmoji
                     )
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.center)
@@ -750,6 +750,21 @@ struct SettingsView: View {
                 settingsFileStatus.isManaged(.globalChatName) || settingsFileStatus.isManaged(.globalChatEmoji),
                 disablesRow: false
             )
+
+            SettingsCardDivider()
+
+            SettingsCardRow(
+                String(localized: "settings.globalChat.autoApprove", defaultValue: "Let Global Chat Approve Low-Risk Actions"),
+                subtitle: globalChatAutoApprove
+                    ? String(localized: "settings.globalChat.autoApprove.subtitleOn", defaultValue: "Allows plain reads, git status and commits, builds and tests once, and tells you in the chat. Builds and tests run your project's own scripts. Everything else waits for you.")
+                    : String(localized: "settings.globalChat.autoApprove.subtitleOff", defaultValue: "Every approval waits for you.")
+            ) {
+                Toggle("", isOn: $globalChatAutoApprove)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("SettingsGlobalChatAutoApproveToggle")
+            }
+            .managedBySettingsFile(settingsFileStatus.isManaged(.globalChatAutoApprove))
 
             SettingsCardDivider()
 
@@ -979,6 +994,7 @@ struct SettingsView: View {
         globalChatPersona = .defaultValue
         globalChatName = GlobalChatIdentity.defaultName
         globalChatEmoji = GlobalChatIdentity.defaultEmoji
+        globalChatAutoApprove = GlobalChatAutopilot.defaultEnabled
         holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
         protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
         notificationSound = NotificationSoundSettings.defaultValue

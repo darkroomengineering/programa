@@ -121,6 +121,29 @@ def test_idempotent_reinstall(cli: str) -> None:
         print("  PASS: reinstall is idempotent (byte-identical)")
 
 
+def test_reinstall_moves_foreign_tables_out_of_block(cli: str) -> None:
+    """Codex appends its own tables at the end of config.toml, which can land inside
+    Programa's block. A reinstall must keep them, move them out, and still succeed."""
+    with tempfile.TemporaryDirectory() as codex_home:
+        proc = _run(cli, ["codex", "install-integration", "--yes"], codex_home)
+        _must(proc.returncode == 0, f"first install should exit 0: {_merged(proc)}")
+        config_path = Path(codex_home) / "config.toml"
+        foreign = '[mcp_servers.other]\ncommand = "/usr/bin/true"\n'
+        text = config_path.read_text(encoding="utf-8")
+        _must("# END programa" in text, f"expected the Programa block: {text!r}")
+        config_path.write_text(text.replace("# END programa", f"\n{foreign}# END programa"), encoding="utf-8")
+
+        proc2 = _run(cli, ["codex", "install-integration", "--yes"], codex_home)
+        _must(proc2.returncode == 0, f"reinstall with a foreign table in the block should exit 0: {_merged(proc2)}")
+        after = config_path.read_text(encoding="utf-8")
+        _must(after.count("[mcp_servers.other]") == 1, f"the foreign table should survive once: {after!r}")
+        _must(
+            after.index("[mcp_servers.other]") > after.index("# END programa"),
+            f"the foreign table should move after the Programa block: {after!r}",
+        )
+        print("  PASS: reinstall keeps foreign tables and moves them out of the Programa block")
+
+
 def test_preserves_user_hooks_and_replaces_stale_entry(cli: str) -> None:
     with tempfile.TemporaryDirectory() as codex_home:
         hooks_path = Path(codex_home) / "hooks.json"
@@ -303,6 +326,7 @@ def main() -> int:
 
     test_fresh_install(cli)
     test_idempotent_reinstall(cli)
+    test_reinstall_moves_foreign_tables_out_of_block(cli)
     test_preserves_user_hooks_and_replaces_stale_entry(cli)
     test_decline_confirmation_leaves_file_untouched(cli)
 

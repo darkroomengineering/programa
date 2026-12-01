@@ -240,8 +240,13 @@
         },
         "emoji": {
           "type": "string",
-          "default": "🤖",
-          "description": "The Global chat's avatar emoji. Only the first character is used; empty uses the default."
+          "default": "",
+          "description": "An emoji to use as the Global chat's avatar instead of its built-in machine-face icon. Only the first character is used; empty keeps the built-in icon."
+        },
+        "autoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the Global chat allow an agent's low-risk approval prompt once by itself and tell you in the chat. Only plain read, git status and commit, build and test commands qualify; everything else waits for you."
         }
       }
     },

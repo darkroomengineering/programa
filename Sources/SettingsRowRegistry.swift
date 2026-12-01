@@ -56,6 +56,7 @@ enum SettingsRow: String, CaseIterable {
     case globalChatPersona = "globalChat.persona"
     case globalChatName = "globalChat.name"
     case globalChatEmoji = "globalChat.emoji"
+    case globalChatAutoApprove = "globalChat.autoApprove"
 
     // Automation > Custom Commands
     case trustedDirectories = "customCommands.trustedDirectories"
@@ -100,6 +101,7 @@ enum SettingsRow: String, CaseIterable {
         case .globalChatPersona: GlobalChatPersona.settingsKey
         case .globalChatName: GlobalChatIdentity.nameKey
         case .globalChatEmoji: GlobalChatIdentity.emojiKey
+        case .globalChatAutoApprove: GlobalChatAutopilot.enabledKey
         case .desktopNotifications, .terminalTheme, .terminalFont, .socketPassword,
              .trustedDirectories, .shortcutBindings:
             nil
