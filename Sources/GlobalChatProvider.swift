@@ -750,7 +750,8 @@ nonisolated private enum GlobalProviderProcesses {
             frozen.append(pid)
             pending += children(of: pid)
         }
-        Darwin.kill(-root.pid, SIGKILL)
+        // A root that could not be stopped is gone or not ours, so its group id is not trusted either.
+        if frozen.first == root.pid { Darwin.kill(-root.pid, SIGKILL) }
         for pid in frozen { Darwin.kill(pid, SIGKILL) }
     }
 
