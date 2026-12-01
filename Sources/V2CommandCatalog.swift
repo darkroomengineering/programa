@@ -13,6 +13,8 @@ import Foundation
 enum V2CommandCatalog {
     /// Methods available in all build configurations (Debug and Release).
     static let baseMethods: [String] = [
+        "agent.ask",
+        "agent.ask.close",
         "agent.detection.classify",
         "agent.detection.list",
         "agent.event",

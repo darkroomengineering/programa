@@ -168,7 +168,7 @@ struct ContentView: View {
             GlobalChatScreen(
                 isVisible: sidebarSelectionState.selection == .globalChat,
                 isFocused: appearsActive,
-                request: { GlobalChatController.shared.handle($0) },
+                request: { await GlobalChatController.shared.handle($0) },
                 openWorkspace: { id in
                     guard let delegate = AppDelegate.shared,
                           let context = delegate.contextContainingTabId(id),

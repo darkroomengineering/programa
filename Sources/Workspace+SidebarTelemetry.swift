@@ -188,7 +188,9 @@ extension Workspace {
         url: URL,
         status: SidebarPullRequestStatus,
         branch: String? = nil,
-        checks: SidebarPullRequestChecksStatus? = nil
+        checks: SidebarPullRequestChecksStatus? = nil,
+        headSHA: String? = nil,
+        source: SidebarPullRequestSource = .report
     ) {
         let normalizedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedLabel.isEmpty,
@@ -236,13 +238,19 @@ extension Workspace {
             }
             return existing.checks
         }()
+        // Shell reports carry no head commit, so they keep the one the probe last saw, but only
+        // while nothing the commit describes has changed. A probe without one means unverified.
+        let isSameRequest = source == .report && existing?.number == number && existing?.url == url
+            && existing?.status == status && existing?.checks == resolvedChecks
         let state = SidebarPullRequestState(
             number: number,
             label: normalizedLabel,
             url: url,
             status: status,
             branch: resolvedBranch,
-            checks: resolvedChecks
+            checks: resolvedChecks,
+            headSHA: headSHA ?? (isSameRequest ? existing?.headSHA : nil),
+            source: source
         )
         if existing != state {
             panelPullRequests[panelId] = state

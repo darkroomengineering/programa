@@ -933,7 +933,9 @@ class TabManager: ObservableObject {
                 label: pullRequest.label,
                 url: pullRequest.url,
                 status: pullRequest.status,
-                checks: pullRequest.checks
+                checks: pullRequest.checks,
+                headSHA: pullRequest.headSHA,
+                source: pullRequest.source
             )
         case .notFound:
             if workspace.panelPullRequests[probeKey.panelId] != nil {

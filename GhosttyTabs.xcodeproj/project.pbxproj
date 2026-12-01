@@ -15,6 +15,8 @@
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
+		1C2013000000000000000001 /* GlobalChatCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000002 /* GlobalChatCards.swift */; };
+		1C2013000000000000000003 /* TerminalController+GlobalChatAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */; };
 			AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000112 /* GlobalChatProvider.swift */; };
 			AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */; };
 			AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */; };
@@ -343,6 +345,7 @@
 		CC0F0000000000000000000D /* PaneCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000E /* PaneCommands.swift */; };
 		CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000010 /* TerminalIOCommands.swift */; };
 		CC0F00000000000000000011 /* NotificationCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000012 /* NotificationCommands.swift */; };
+		1C2013000000000000000005 /* AskCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000006 /* AskCommands.swift */; };
 		CC0F00000000000000000013 /* SidebarCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000014 /* SidebarCommands.swift */; };
 		CC0F00000000000000000001 /* CLI+CodexConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000002 /* CLI+CodexConfig.swift */; };
 		C7A3000005 /* CLI+AgentEventAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A3000006 /* CLI+AgentEventAdapters.swift */; };
@@ -530,6 +533,8 @@
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
+		1C2013000000000000000002 /* GlobalChatCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatCards.swift; sourceTree = "<group>"; };
+		1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+GlobalChatAsk.swift"; sourceTree = "<group>"; };
 			AB1C00000000000000000112 /* GlobalChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatProvider.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalWorkspaceAccess.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatUsageLimits.swift; sourceTree = "<group>"; };
@@ -853,6 +858,7 @@
 		CC0F0000000000000000000E /* PaneCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/PaneCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000010 /* TerminalIOCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/TerminalIOCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000012 /* NotificationCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/NotificationCommands.swift"; sourceTree = "<group>"; };
+		1C2013000000000000000006 /* AskCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/AskCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000014 /* SidebarCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/SidebarCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000002 /* CLI+CodexConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+CodexConfig.swift"; sourceTree = "<group>"; };
 		C7A3000006 /* CLI+AgentEventAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AgentEventAdapters.swift"; sourceTree = "<group>"; };
@@ -1094,6 +1100,8 @@
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
+					1C2013000000000000000002 /* GlobalChatCards.swift */,
+					1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
 					AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */,
@@ -1374,6 +1382,7 @@
 				CC0F0000000000000000000E /* PaneCommands.swift */,
 				CC0F00000000000000000010 /* TerminalIOCommands.swift */,
 				CC0F00000000000000000012 /* NotificationCommands.swift */,
+				1C2013000000000000000006 /* AskCommands.swift */,
 				CC0F00000000000000000014 /* SidebarCommands.swift */,
 				CC0F00000000000000000002 /* CLI+CodexConfig.swift */,
 				C7A3000006 /* CLI+AgentEventAdapters.swift */,
@@ -1743,6 +1752,8 @@
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
+					1C2013000000000000000001 /* GlobalChatCards.swift in Sources */,
+					1C2013000000000000000003 /* TerminalController+GlobalChatAsk.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
 					AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */,
@@ -2142,6 +2153,7 @@
 				CC0F0000000000000000000D /* PaneCommands.swift in Sources */,
 				CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */,
 				CC0F00000000000000000011 /* NotificationCommands.swift in Sources */,
+				1C2013000000000000000005 /* AskCommands.swift in Sources */,
 				CC0F00000000000000000013 /* SidebarCommands.swift in Sources */,
 				CC0F00000000000000000001 /* CLI+CodexConfig.swift in Sources */,
 				C7A3000005 /* CLI+AgentEventAdapters.swift in Sources */,

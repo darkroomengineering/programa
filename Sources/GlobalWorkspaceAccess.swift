@@ -219,6 +219,104 @@ final class GlobalWorkspaceAccess {
         return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
     }
 
+    /// A terminal an agent's ask can bind to. `session` is the agent Ultra would reply to, nil when
+    /// no hook-reported agent runs there; `terminalChild` is the process the terminal started.
+    struct AskTarget {
+        let workspaceTitle: String
+        let surfaceTitle: String
+        let session: AgentSessionKey?
+        let provider: GlobalChatProvider?
+        let terminalChild: pid_t
+    }
+
+    /// Nil when the terminal is gone, private, or has no process.
+    func askTarget(workspaceID: UUID, surfaceID: UUID) -> AskTarget? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target), let handle = panel.surface.surface,
+              let child = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID, child > 1 else { return nil }
+        let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]).flatMap {
+            provider(for: $0.provider) != nil && $0.sessionId?.isEmpty == false ? $0 : nil
+        }
+        return AskTarget(
+            workspaceTitle: bounded(workspace.title, bytes: 256), surfaceTitle: title(panel, in: workspace),
+            session: session, provider: provider(for: session?.provider), terminalChild: child
+        )
+    }
+
+    /// What Ship needs from the terminal that reported a pull request: the probe's word that it is
+    /// open and passing at a full head commit, where to ask GitHub again, and the agent to tell.
+    struct ShipBinding: Equatable {
+        let number: Int
+        let label: String
+        let headSHA: String
+        let isReady: Bool
+        let repoSlug: String
+        let directory: String
+        let session: AgentSessionKey
+    }
+
+    /// Nil unless the terminal is reachable, runs a hook-reported agent, and its pull request came
+    /// from the probe with a full head commit.
+    func shipBinding(workspaceID: UUID, surfaceID: UUID) -> ShipBinding? {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target),
+              let pullRequest = workspace.panelPullRequests[panel.id],
+              case let .probe(repoSlug, directory) = pullRequest.source, Self.isRepositorySlug(repoSlug),
+              let headSHA = pullRequest.headSHA,
+              let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
+              provider(for: session.provider) != nil, session.sessionId?.isEmpty == false else { return nil }
+        return ShipBinding(
+            number: pullRequest.number, label: bounded(pullRequest.label, bytes: 64), headSHA: headSHA,
+            isReady: pullRequest.status == .open && pullRequest.checks == .pass,
+            repoSlug: repoSlug, directory: directory, session: session
+        )
+    }
+
+    /// Each open, passing pull request in sidebar order with the first terminal that could ship it.
+    /// One no terminal can ship, such as a fork's or one in a pane with no agent, is left out rather
+    /// than hiding the rest.
+    func shipCandidates(workspaceID: UUID) -> [(surfaceID: UUID, binding: ShipBinding)] {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
+              !workspace.isWorktreeFolder, !isPrivate(workspace) else { return [] }
+        let panels = TerminalController.shared.orderedPanels(in: workspace).map(\.id)
+        return workspace.sidebarPullRequestsInDisplayOrder().compactMap { pullRequest in
+            guard pullRequest.status == .open, pullRequest.checks == .pass else { return nil }
+            for surfaceID in panels where workspace.panelPullRequests[surfaceID] == pullRequest {
+                if let binding = shipBinding(workspaceID: workspaceID, surfaceID: surfaceID), binding.isReady {
+                    return (surfaceID, binding)
+                }
+            }
+            return nil
+        }
+    }
+
+    /// `owner/name` as `^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`, since Ship types it after `--repo`.
+    private static func isRepositorySlug(_ slug: String) -> Bool {
+        let parts = slug.split(separator: "/", omittingEmptySubsequences: false)
+        func allowed(_ part: Substring, extra: String) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || extra.unicodeScalars.contains(scalar))
+            }
+        }
+        return parts.count == 2 && allowed(parts[0], extra: "-") && allowed(parts[1], extra: "._-")
+    }
+
+    /// Whether the workspace still exists but its owner made it private.
+    func isPrivate(workspaceID: UUID) -> Bool {
+        AppDelegate.shared?.workspaceFor(tabId: workspaceID).map { isPrivate($0) } ?? false
+    }
+
+    /// The workspace's pull request with this number in `repoSlug`, as the probe last reported it,
+    /// whatever its state; nil once it is gone. A socket report names no repository, so it never matches.
+    func pullRequest(workspaceID: UUID, repoSlug: String, number: Int) -> SidebarPullRequestState? {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
+              !workspace.isWorktreeFolder, !isPrivate(workspace) else { return nil }
+        return workspace.sidebarPullRequestsInDisplayOrder().first { pullRequest in
+            guard case let .probe(slug, _) = pullRequest.source else { return false }
+            return slug == repoSlug && pullRequest.number == number
+        }
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }
@@ -238,7 +336,10 @@ final class GlobalWorkspaceAccess {
               showing?.rawValue == kind,
               let currentSession = hookSession(for: target, presence: workspace.panelAgentPresence[surfaceID]),
               currentSession.provider == session.provider, currentSession.sessionId == session.sessionId else { return }
-        let normalized = bounded(text, bytes: 4096)
+        // Autopilot judges the raw text, so its printable-ASCII check still sees hidden characters;
+        // the owner's card shows them as visible markers.
+        let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
+        let normalized = Self.revealed(raw)
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
@@ -251,7 +352,7 @@ final class GlobalWorkspaceAccess {
         // and the menu on screen out of step, so only a prompt that opened fresh is considered.
         if valueKind == .permission, !replacedOpenPrompt, let stored = prompts[target] {
             GlobalChatAutopilot.shared.consider(
-                promptID: stored.value.id, text: normalized, agent: currentSession.provider,
+                promptID: stored.value.id, text: raw, agent: currentSession.provider,
                 workspaceID: workspace.id, surfaceID: surfaceID
             )
         }
@@ -270,11 +371,19 @@ final class GlobalWorkspaceAccess {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
-        if eventType == "session.exited" { hookSessions.removeValue(forKey: target) }
-        else if let session { remember(session, for: target) }
+        if eventType == "session.exited" {
+            hookSessions.removeValue(forKey: target)
+            GlobalChatCards.shared.supersedeAsk(workspaceID: workspace.id, surfaceID: surfaceID, endedSession: session)
+        } else if let session {
+            remember(session, for: target)
+        }
         let presence = workspace.panelAgentPresence[surfaceID]
         if activePrompt(for: target, panel: panel, presence: presence) == nil {
             prompts.removeValue(forKey: target)
+        }
+        // A new turn means the agent got its next message some other way, so its open ask is moot.
+        if eventType == "turn.started" || (previous == .idle && (presence?.route?.state ?? presence?.state) == .working) {
+            GlobalChatCards.shared.supersedeAsk(workspaceID: workspace.id, surfaceID: surfaceID)
         }
         GlobalChatUsageLimits.shared.noteHook(
             workspaceID: workspace.id, surfaceID: surfaceID,
@@ -405,7 +514,30 @@ final class GlobalWorkspaceAccess {
         bounded(workspace.panelTitle(panelId: panel.id) ?? panel.title, bytes: 256)
     }
 
+    /// For titles, which are only shown: drops characters that could hide part of the text on a
+    /// card, line breaks included. Never use it for text that is judged or typed.
     private func bounded(_ text: String, bytes: Int) -> String {
-        String(decoding: text.utf8.prefix(bytes), as: UTF8.self)
+        let visible = text.unicodeScalars.filter { !GlobalChatController.hidesText($0) }
+        return String(decoding: String(String.UnicodeScalarView(visible)).utf8.prefix(bytes), as: UTF8.self)
+    }
+
+    /// Prompt text as the owner's card shows it: each hidden character becomes a visible marker
+    /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
+    /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
+    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
+    private static func revealed(_ text: String) -> String {
+        var shown = String.UnicodeScalarView()
+        var bytes = 0
+        for scalar in text.unicodeScalars {
+            let piece = GlobalChatController.hidesText(scalar) && scalar != "\n" && scalar != "\t"
+                ? String(format: "⟨U+%04X⟩", scalar.value) : String(scalar)
+            bytes += piece.utf8.count
+            guard bytes <= 4096 else {
+                shown.append("…")
+                break
+            }
+            shown.append(contentsOf: piece.unicodeScalars)
+        }
+        return String(shown)
     }
 }

@@ -375,7 +375,7 @@ struct ProgramaCLI {
         descriptors += panelDescriptors()
         descriptors += workspaceSelectionDescriptors()
         descriptors += terminalIODescriptors()
-        descriptors += notificationDescriptors()
+        descriptors += notificationDescriptors() + askDescriptors()
         descriptors += sidebarMetadataDescriptors()
         descriptors += self.hooksDescriptors()
         descriptors += internalCommandDescriptors()

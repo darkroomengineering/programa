@@ -2,6 +2,92 @@
   "$schema": "./methods.schema.json",
   "generated_note": "Derived from Sources/V2CommandCatalog.swift and the v2 handler bodies (TerminalController+*.swift, AgentRPCDispatcher.swift). See scripts/gen-v2-contract.py for the generator that reads this file.",
   "methods": {
+    "agent.ask": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Ask the owner a decision through an Ultra card with 2 to 5 options. The chosen option is typed into the calling terminal as the agent's reply. The calling process must run inside that terminal; a newer ask from the same terminal replaces its open one.",
+      "errors": [
+        "invalid_params",
+        "limit_reached",
+        "not_found",
+        "permission_denied",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2AgentAsk",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "surface_id",
+          "question",
+          "options"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "agent.ask.close": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Close an open ask card from the terminal that asked it.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "permission_denied",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2AgentAskClose",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_id": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "surface_id",
+          "ask_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "agent.detection.classify": {
       "auth_required": true,
       "debug_only": false,

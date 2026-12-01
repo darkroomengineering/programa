@@ -51,6 +51,34 @@ tmux), it marks the terminal blocked at the limit, so Programa skips the resume 
 it yourself.
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
+## Cards in Global
+
+Global asks before it acts, with a card on both devices:
+
+- **Send It** types a follow-up Global suggested into an agent's terminal.
+- **Start** runs a task Global proposed in a new worktree.
+- **Ship** appears when Programa's own GitHub check finds a terminal's pull request open, passing
+  and at the commit that terminal has checked out, and an agent runs in that terminal. Pressing it
+  asks GitHub again. If the pull request is still open at that commit with every check passed,
+  Ship types this line, pinned to the repository and the commit, into the agent:
+  `Pull request #<number> passed its checks. Merge it now with: gh pr merge <number> --repo <owner/name> --match-head-commit <sha>`.
+  Otherwise the card says why and types nothing; if GitHub could not be reached, a new card is
+  offered for the same commit. **Hold** leaves it for later. Pull requests opened from a fork
+  appear in the sidebar but never get a Ship card.
+- An agent can ask you to decide with `programa ask "<question>" "<option>" "<option>"`. The card
+  shows the agent's logo and its question as it wrote it, never as Global's own words. The option
+  you pick is typed into its terminal as its reply. The agent can withdraw the question with
+  `programa close-ask <id>`.
+
+A card settles on its own once its answer no longer applies: a Ship card when the pull request
+merges, closes or gets a new commit, an agent's question when the agent asks again, closes it, or
+starts a new turn because you answered in the terminal. Cards from a workspace you make private
+disappear.
+A settled card keeps its text and shows what happened in place of its buttons. Programa types a
+reply only into the same terminal, to the same agent, while it waits at its prompt; otherwise the
+card says why nothing was sent. Cards live on the Mac in memory, so restarting Programa clears
+them.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
