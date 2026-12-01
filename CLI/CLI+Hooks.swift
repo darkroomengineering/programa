@@ -1664,7 +1664,7 @@ extension ProgramaCLI {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
         let command = (input?["command"] as? String)
-            ?? (input?["command"] as? [String])?.joined(separator: " ")
+            ?? (input?["command"] as? [String])?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
             ?? (input?["cmd"] as? String)
         if let command, !command.isEmpty {
             return "Permission to run: \(normalizedSingleLine(command))"

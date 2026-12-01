@@ -525,7 +525,12 @@ struct GlobalChatScreen: View {
         let request = Self.permissionRequest(prompt.text)
         let sentence: String
         var detail: String?
+        var canAllow = true
         switch (prompt.kind, request) {
+        case let (.permission, .run(command)) where command.hasSuffix("…"):
+            sentence = String(localized: "global.ask.runLong", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Read all of it in the terminal before you allow it.")
+            detail = command
+            canAllow = false
         case let (.permission, .run(command)):
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
             detail = command
@@ -557,10 +562,12 @@ struct GlobalChatScreen: View {
                 }
                 HStack(spacing: 8) {
                     if prompt.kind == .permission {
-                        Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
-                            Task { await mutate(.answer(promptID: prompt.id, allow: true)) }
+                        if canAllow {
+                            Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
+                                Task { await mutate(.answer(promptID: prompt.id, allow: true)) }
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
                         Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
                             Task { await mutate(.answer(promptID: prompt.id, allow: false)) }
                         }
