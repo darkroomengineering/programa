@@ -103,8 +103,12 @@ final class GlobalChatController {
     }
 
     /// Async only for Ship, which asks GitHub before typing; every other request answers at once.
-    /// `isAuthorized` is asked again after Ship's GitHub check, right before anything is typed.
-    func handle(_ request: GlobalChatRequest, isAuthorized: @escaping GlobalChatAuthorization = { true }) async -> GlobalChatResponse {
+    /// `isAuthorized` is asked again after Ship's GitHub check, and `allowsTyping` after that, on
+    /// the main actor with nothing awaited before the keystrokes.
+    func handle(
+        _ request: GlobalChatRequest, isAuthorized: @escaping GlobalChatAuthorization = { true },
+        allowsTyping: @MainActor () -> Bool = { true }
+    ) async -> GlobalChatResponse {
         if case .idle(.storage) = turn { return .failure(.storage) }
         switch request {
         case .snapshot:
@@ -157,7 +161,7 @@ final class GlobalChatController {
             guard let card = cards.card(actionID), card.state.isPending else { return .failure(.stale) }
             switch card.content {
             case let .task(task): return start(task)
-            case .ship: return respond(to: await cards.ship(actionID, isAuthorized: isAuthorized))
+            case .ship: return respond(to: await cards.ship(actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping))
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
             }

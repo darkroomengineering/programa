@@ -230,9 +230,10 @@ final class GlobalChatCards {
 
     /// The owner pressed Ship. Asks GitHub again off the main thread, then types the merge
     /// request, pinned to the offered repository and commit, only if the pull request is still open
-    /// at that commit with every check passed, the terminal still runs the same agent, and
-    /// `isAuthorized` still holds for whoever pressed it.
-    func ship(_ id: UUID, isAuthorized: GlobalChatAuthorization) async -> Choice {
+    /// at that commit with every check passed, the terminal still runs the same agent,
+    /// `isAuthorized` still holds for whoever pressed it, and `allowsTyping` holds right before
+    /// the keystrokes, with nothing awaited in between.
+    func ship(_ id: UUID, isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool) async -> Choice {
         guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
         guard let binding = self.binding(for: entry, ship: ship), let repoSlug = entry.repoSlug else {
@@ -263,6 +264,7 @@ final class GlobalChatCards {
         case .unverified: settle(id, as: .failed(.unverified)); return .settled
         }
         let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
+        guard allowsTyping() else { return .stale }
         guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply),
               workspaces.deliver(prepared) else { return .stale }
         settle(id, as: .answered(choice: Self.shipChoice))

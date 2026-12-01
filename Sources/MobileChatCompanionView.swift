@@ -299,11 +299,12 @@ final class MobileChatCompanionModel {
                 self?.openWorkspaces()
             }, globalRequest: { [weak self] request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
-                // Held only while this request runs.
-                return await GlobalChatController.shared.handle(request) {
+                // Held only while this request runs. Sharing is read again after the host's check,
+                // since the owner can turn it off while that await is pending.
+                return await GlobalChatController.shared.handle(request, isAuthorized: {
                     let shared = await MainActor.run { self.activeConnectionID == id && self.shareGlobalChat }
                     return shared ? await hostAuthorizes() : false
-                }
+                }, allowsTyping: { self.activeConnectionID == id && self.shareGlobalChat })
             }) { [weak self] name in
                 Task { @MainActor in
                     self?.deviceChanged(name, serviceID: id)
