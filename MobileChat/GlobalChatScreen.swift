@@ -154,7 +154,13 @@ struct GlobalChatScreen: View {
         .task(id: isVisible && isFocused && scenePhase == .active) {
             guard isVisible, isFocused, scenePhase == .active else { return }
             let now = Date.now.timeIntervalSince1970
-            activityContext = .returning(away: lastVisibleAt > 0 && now - lastVisibleAt >= 3600)
+            let away = lastVisibleAt > 0 && now - lastVisibleAt >= 3600
+            switch activityContext {
+            // A card still up survives a short absence, such as opening a workspace from it; `refresh` drops it once
+            // its events are seen. Resetting it here would hide the card and leave its events unseen.
+            case .catchUp where !away: break
+            default: activityContext = .returning(away: away)
+            }
             while !Task.isCancelled {
                 await refresh()
                 let interval: Duration
