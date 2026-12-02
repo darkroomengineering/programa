@@ -39,6 +39,26 @@ The Windows executable, `programa-windows.exe`, is attached to `rolling` when it
 passes. Windows signing is described in [windows-signing.md](windows-signing.md) and the
 Windows smoke test in [windows-testing.md](windows-testing.md).
 
+## iPhone app (TestFlight)
+
+`.github/workflows/ios-testflight.yml` uploads the iPhone app (`ios/`, bundle id
+`com.darkroom.programa.iphone`) to TestFlight for internal testers whenever `ios/`,
+`MobileChat/` or the lane itself changes on `main`. Run it by hand from the Actions tab
+(untick `upload` to archive and export without uploading). `scripts/ios-testflight.sh` does
+the work and follows shipit's xcodegen lane: Xcode signs automatically with the App Store
+Connect API key, so there are no distribution certificate or profile secrets.
+
+- **Credentials.** The organization's `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8`
+  secrets; grant Programa access with `ship setup`. Xcode also archives with an Apple
+  Development certificate, which the runner lacks, so the `release` environment holds
+  `APPLE_DEVELOPMENT_CERTIFICATE_BASE64` (the `.p12`, base64) and
+  `APPLE_DEVELOPMENT_CERTIFICATE_PASSWORD`. The job imports it into a temporary keychain
+  and deletes that keychain when it ends.
+- **Build number.** The run id followed by a three-digit attempt, so each run and rerun
+  uploads a higher build. The version comes from `MARKETING_VERSION` in `ios/project.yml`.
+- **Internal only.** Builds are exported with `testFlightInternalTestingOnly`. They reach
+  internal testers without Beta App Review and can never be submitted to the App Store.
+
 ## ship (shipit)
 
 `ship.json` at the repository root describes Programa for
