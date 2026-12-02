@@ -46,6 +46,9 @@ struct GlobalChatScreen: View {
     /// stored message, which the Mac saves under the same id.
     @State private var outgoing: SendReceipt?
     @FocusState private var composerFocused: Bool
+    /// Whether the transcript's end is in view. A new message pushes the transcript up from the
+    /// bottom on its own then, so an extra scroll would fight that animation.
+    @State private var atBottom = true
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -333,6 +336,14 @@ struct GlobalChatScreen: View {
         else { scroll.scrollTo("bottom", anchor: .bottom) }
     }
 
+    /// A new message or the typing indicator. At the bottom, the scroll view keeps its end in place
+    /// while the new row grows in, so the history moves up with the row's own spring; scrolling too
+    /// would start a second animation toward a target that is still moving.
+    private func followLatest(_ anchor: UUID?, _ scroll: ScrollViewProxy) {
+        if anchor == nil, atBottom { return }
+        withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+    }
+
     /// The oldest card still waiting on the owner that arrived after their latest message. Cards
     /// from before it were already in front of them, so they no longer hold the view.
     private static func anchorCard(_ cards: [GlobalChatCard], messages: [GlobalChatMessage]) -> UUID? {
@@ -399,7 +410,9 @@ struct GlobalChatScreen: View {
         let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
+                // Not lazy: a lazy stack guesses the height of rows it has not built, and correcting that
+                // guess mid-scroll is what made the history jump when a message arrived.
+                VStack(alignment: .leading, spacing: 3) {
                     if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
                         Button(String(localized: "global.loadEarlier", defaultValue: "Load Earlier Messages")) {
@@ -460,15 +473,16 @@ struct GlobalChatScreen: View {
             // Messages-style: the newest message sits just above the composer and older ones
             // move up; a short conversation hugs the bottom instead of the top.
             .defaultScrollAnchor(.bottom)
+            .modifier(BottomPinned(atBottom: $atBottom))
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
             .onAppear { scrollToLatest(anchor, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+                followLatest(anchor, scroll)
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+                followLatest(anchor, scroll)
             }
             .onChange(of: pendingCards) { _, _ in
                 withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
@@ -1825,5 +1839,25 @@ struct UltraMark: View {
             startPoint: CGPoint(x: 50, y: start),
             endPoint: CGPoint(x: 50, y: end)
         )
+    }
+}
+
+/// Keeps the transcript's end in place when its content grows, and reports whether the end is in
+/// view. Before macOS 15 neither is available, so the transcript scrolls to each new message instead.
+private struct BottomPinned: ViewModifier {
+    @Binding var atBottom: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.visibleRect.maxY >= geometry.contentSize.height - 24
+                } action: { _, isAtBottom in
+                    atBottom = isAtBottom
+                }
+        } else {
+            content.onAppear { atBottom = false }
+        }
     }
 }
