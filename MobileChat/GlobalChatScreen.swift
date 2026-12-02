@@ -179,7 +179,8 @@ struct GlobalChatScreen: View {
         }
         #if os(macOS)
         .task(id: isVisible) {
-            guard isVisible else { return }
+            // A hidden Ultra tab stays mounted, so it gives focus back instead of holding it.
+            guard isVisible else { composerFocused = false; return }
             // Opening the tab puts the cursor in the composer, ahead of the terminal that had it.
             composerFocused = true
             await refresh(recordFocus: false)
@@ -412,6 +413,8 @@ struct GlobalChatScreen: View {
             ScrollView {
                 // Not lazy: a lazy stack guesses the height of rows it has not built, and correcting that
                 // guess mid-scroll is what made the history jump when a message arrived.
+                // SHORTCUT: every loaded row is built. ceiling: a few hundred messages after several Load Earlier taps.
+                // upgrade: return to LazyVStack with the visible message ID and offset pinned if scrolling long histories stutters.
                 VStack(alignment: .leading, spacing: 3) {
                     if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
