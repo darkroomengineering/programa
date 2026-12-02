@@ -45,6 +45,10 @@ struct GlobalChatScreen: View {
     /// The message being sent, shown as a bubble right away and replaced in place by the
     /// stored message, which the Mac saves under the same id.
     @State private var outgoing: SendReceipt?
+    @FocusState private var composerFocused: Bool
+    /// Whether the transcript's end is in view. A new message pushes the transcript up from the
+    /// bottom on its own then, so an extra scroll would fight that animation.
+    @State private var atBottom = true
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -175,7 +179,11 @@ struct GlobalChatScreen: View {
         }
         #if os(macOS)
         .task(id: isVisible) {
-            if isVisible { await refresh(recordFocus: false) }
+            // A hidden Ultra tab stays mounted, so it gives focus back instead of holding it.
+            guard isVisible else { composerFocused = false; return }
+            // Opening the tab puts the cursor in the composer, ahead of the terminal that had it.
+            composerFocused = true
+            await refresh(recordFocus: false)
         }
         .task(id: isVisible && state.isBusy && (!isFocused || scenePhase != .active)) {
             while isVisible && state.isBusy && (!isFocused || scenePhase != .active) && !Task.isCancelled {
@@ -329,6 +337,14 @@ struct GlobalChatScreen: View {
         else { scroll.scrollTo("bottom", anchor: .bottom) }
     }
 
+    /// A new message or the typing indicator. At the bottom, the scroll view keeps its end in place
+    /// while the new row grows in, so the history moves up with the row's own spring; scrolling too
+    /// would start a second animation toward a target that is still moving.
+    private func followLatest(_ anchor: UUID?, _ scroll: ScrollViewProxy) {
+        if anchor == nil, atBottom { return }
+        withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+    }
+
     /// The oldest card still waiting on the owner that arrived after their latest message. Cards
     /// from before it were already in front of them, so they no longer hold the view.
     private static func anchorCard(_ cards: [GlobalChatCard], messages: [GlobalChatMessage]) -> UUID? {
@@ -395,7 +411,11 @@ struct GlobalChatScreen: View {
         let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
+                // Not lazy: a lazy stack guesses the height of rows it has not built, and correcting that
+                // guess mid-scroll is what made the history jump when a message arrived.
+                // SHORTCUT: every loaded row is built. ceiling: a few hundred messages after several Load Earlier taps.
+                // upgrade: return to LazyVStack with the visible message ID and offset pinned if scrolling long histories stutters.
+                VStack(alignment: .leading, spacing: 3) {
                     if messages.isEmpty { welcome(snapshot) }
                     if history.canLoad, (snapshot.hasEarlier || !history.messages.isEmpty), let first = messages.first?.id {
                         Button(String(localized: "global.loadEarlier", defaultValue: "Load Earlier Messages")) {
@@ -456,15 +476,16 @@ struct GlobalChatScreen: View {
             // Messages-style: the newest message sits just above the composer and older ones
             // move up; a short conversation hugs the bottom instead of the top.
             .defaultScrollAnchor(.bottom)
+            .modifier(BottomPinned(atBottom: $atBottom))
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
             .onAppear { scrollToLatest(anchor, scroll) }
             .onChange(of: messages.last?.id) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+                followLatest(anchor, scroll)
             }
             .onChange(of: snapshot.busy) { _, _ in
-                withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
+                followLatest(anchor, scroll)
             }
             .onChange(of: pendingCards) { _, _ in
                 withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) }
@@ -1268,6 +1289,11 @@ struct GlobalChatScreen: View {
                 .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
                 .lineLimit(1...6)
                 .accessibilityIdentifier("GlobalChatComposer")
+                .focused($composerFocused)
+                #if os(macOS)
+                // The tab's first snapshot can arrive after it opens, so the composer takes focus when it appears too.
+                .onAppear { if isVisible { composerFocused = true } }
+                #endif
                 .padding(.leading, 16)
                 .padding(.vertical, 10)
                 // One line is as tall as the send button, so the placeholder and the button
@@ -1816,5 +1842,25 @@ struct UltraMark: View {
             startPoint: CGPoint(x: 50, y: start),
             endPoint: CGPoint(x: 50, y: end)
         )
+    }
+}
+
+/// Keeps the transcript's end in place when its content grows, and reports whether the end is in
+/// view. Before macOS 15 neither is available, so the transcript scrolls to each new message instead.
+private struct BottomPinned: ViewModifier {
+    @Binding var atBottom: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.visibleRect.maxY >= geometry.contentSize.height - 24
+                } action: { _, isAtBottom in
+                    atBottom = isAtBottom
+                }
+        } else {
+            content.onAppear { atBottom = false }
+        }
     }
 }

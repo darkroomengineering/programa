@@ -249,7 +249,8 @@ struct VerticalTabsSidebar: View {
                                         notificationStore: notificationStore,
                                         tab: tab,
                                         index: index,
-                                        isActive: tabManager.selectedTabId == tab.id,
+                                        // While Ultra or notifications fill the window, no workspace row looks selected.
+                                        isActive: selection == .tabs && tabManager.selectedTabId == tab.id,
                                         workspaceShortcutDigit: WorkspaceShortcutMapper.digitForWorkspace(
                                             at: index,
                                             workspaceCount: workspaceCount
