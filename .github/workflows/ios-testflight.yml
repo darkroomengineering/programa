@@ -22,8 +22,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Two runs at once would upload out of order.
-  group: ios-testflight
+  # Two uploads at once would land out of order. Archive-only runs get their own group so
+  # one can never replace an upload that is queued behind a running build.
+  group: ios-testflight-${{ (github.event_name == 'push' || inputs.upload) && 'upload' || 'archive' }}
   cancel-in-progress: false
 
 jobs:

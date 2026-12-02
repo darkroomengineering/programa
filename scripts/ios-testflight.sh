@@ -31,6 +31,9 @@ done
 DESTINATION="export"
 [[ "${IOS_UPLOAD:-0}" == "1" ]] && DESTINATION="upload"
 
+case "$(cd "$(dirname "$WORK_DIR")" 2>/dev/null && pwd)/$(basename "$WORK_DIR")" in
+  "$ROOT_DIR"|"$HOME"|/|//) echo "::error::IOS_WORK_DIR must be a dedicated build directory" >&2; exit 1 ;;
+esac
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"
 ARCHIVE="$WORK_DIR/$SCHEME.xcarchive"
