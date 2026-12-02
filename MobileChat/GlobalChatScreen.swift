@@ -45,6 +45,7 @@ struct GlobalChatScreen: View {
     /// The message being sent, shown as a bubble right away and replaced in place by the
     /// stored message, which the Mac saves under the same id.
     @State private var outgoing: SendReceipt?
+    @FocusState private var composerFocused: Bool
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -175,7 +176,10 @@ struct GlobalChatScreen: View {
         }
         #if os(macOS)
         .task(id: isVisible) {
-            if isVisible { await refresh(recordFocus: false) }
+            guard isVisible else { return }
+            // Opening the tab puts the cursor in the composer, ahead of the terminal that had it.
+            composerFocused = true
+            await refresh(recordFocus: false)
         }
         .task(id: isVisible && state.isBusy && (!isFocused || scenePhase != .active)) {
             while isVisible && state.isBusy && (!isFocused || scenePhase != .active) && !Task.isCancelled {
@@ -1268,6 +1272,11 @@ struct GlobalChatScreen: View {
                 .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
                 .lineLimit(1...6)
                 .accessibilityIdentifier("GlobalChatComposer")
+                .focused($composerFocused)
+                #if os(macOS)
+                // The tab's first snapshot can arrive after it opens, so the composer takes focus when it appears too.
+                .onAppear { if isVisible { composerFocused = true } }
+                #endif
                 .padding(.leading, 16)
                 .padding(.vertical, 10)
                 // One line is as tall as the send button, so the placeholder and the button
