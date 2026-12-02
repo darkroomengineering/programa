@@ -86,8 +86,8 @@ final class GlobalWorkspaceAccess {
                     let target = Target(workspaceID: workspace.id, surfaceID: terminal.id)
                     liveTargets.insert(target)
                     let presence = workspace.panelAgentPresence[terminal.id]
-                    let prompt = activePrompt(for: target, panel: terminal, presence: presence)
-                    if prompt != nil { livePrompts.insert(target) }
+                    if activePrompt(for: target, panel: terminal, presence: presence) != nil { livePrompts.insert(target) }
+                    let prompt = shownPrompt(for: target, panel: terminal, presence: presence)
                     return GlobalChatSurface(
                         id: terminal.id,
                         title: title(terminal, in: workspace),
@@ -189,7 +189,7 @@ final class GlobalWorkspaceAccess {
     func answer(promptID: UUID, allow: Bool) -> Bool {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
-              let prompt = activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
+              let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
               prompt.kind == .permission else { return false }
         let sent: Bool
         let keys: [String]
@@ -216,7 +216,7 @@ final class GlobalWorkspaceAccess {
     func isLive(promptID: UUID) -> Bool {
         guard let target = prompts.first(where: { $0.value.value.id == promptID })?.key,
               let (workspace, panel) = resolve(target) else { return false }
-        return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
+        return shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
     }
 
     /// A terminal an agent's ask can bind to. `session` is the agent Ultra would reply to, nil when
@@ -437,6 +437,34 @@ final class GlobalWorkspaceAccess {
               showing?.rawValue == prompt.value.kind.rawValue, since == prompt.shownSince,
               hookSession(for: target, presence: presence) == prompt.session else { return nil }
         return prompt.value
+    }
+
+    /// `activePrompt`, minus a Codex approval whose menu is not on screen. With automatic approval
+    /// review on, Codex reports the request, approves it itself and runs the command, and its
+    /// PostToolUse hook does not fire for code-mode tool calls, so the gate stays armed until the
+    /// turn ends. Only the screen tells a person is being asked. Pruning keeps using `activePrompt`:
+    /// the hook arrives before Codex draws the menu.
+    private func shownPrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {
+        guard let prompt = activePrompt(for: target, panel: panel, presence: presence) else { return nil }
+        guard prompt.kind == .permission, prompts[target]?.session.provider == "codex" else { return prompt }
+        guard let viewport = TerminalController.shared.readTerminalText(terminalPanel: panel),
+              Self.showsCodexApprovalMenu(viewport) else { return nil }
+        return prompt
+    }
+
+    /// Lines of Codex's approval menu, as Codex 0.172 and 0.173 draw them. Recheck them when
+    /// Codex changes its approval UI: a miss hides a real approval from Ultra (the terminal and
+    /// the sidebar badge still show it).
+    private static let codexApprovalMenuLines = [
+        "Would you like to run the following command?",
+        "Would you like to grant these permissions?",
+        "Would you like to make the following edits?",
+        "Would you like to send input to",
+        "No, and tell Codex what to do differently",
+    ]
+
+    static func showsCodexApprovalMenu(_ viewport: String) -> Bool {
+        codexApprovalMenuLines.contains { viewport.contains($0) }
     }
 
     private func remember(_ session: AgentSessionKey, for target: Target) {
