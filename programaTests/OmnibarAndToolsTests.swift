@@ -156,6 +156,34 @@ final class FinderServicePathResolverTests: XCTestCase {
 }
 
 final class CanonicalSubprocessRunnerTests: XCTestCase {
+    func testAutomaticGitFindsHomebrewHelpers() throws {
+        // A Finder-launched app inherits a PATH without Homebrew, where git-lfs lives; the LFS
+        // filter then fails every checkout. The alias prints the PATH git hands its helpers.
+        let result = CanonicalSubprocessRunner.runAutomaticGit(
+            arguments: ["-c", "alias.printpath=!printf %s \"$PATH\"", "printpath"],
+            currentDirectory: FileManager.default.temporaryDirectory.path,
+            timeout: 10,
+            stdoutLimit: 16_384,
+            stderrLimit: 16_384
+        )
+
+        XCTAssertEqual(result.exitStatus, 0, result.stderr ?? "")
+        let directories = try XCTUnwrap(result.stdout).split(separator: ":").map(String.init)
+        XCTAssertTrue(directories.contains("/opt/homebrew/bin"))
+        XCTAssertTrue(directories.contains("/usr/local/bin"))
+    }
+
+    func testHelperSearchPathKeepsInheritedOrderFirst() {
+        XCTAssertEqual(
+            CanonicalSubprocessRunner.helperSearchPath(inherited: "/custom/bin:/usr/local/bin:/usr/bin"),
+            "/custom/bin:/usr/local/bin:/usr/bin:/opt/homebrew/bin:/opt/local/bin"
+        )
+        XCTAssertEqual(
+            CanonicalSubprocessRunner.helperSearchPath(inherited: nil),
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
+        )
+    }
+
     func testSeparatelyCapturesBoundedStandardOutputAndError() {
         let result = CanonicalSubprocessRunner.run(
             executable: "/bin/sh",

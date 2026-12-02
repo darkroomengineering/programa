@@ -654,6 +654,19 @@ extension CanonicalSubprocessRunner {
         }
     }
 
+    /// PATH for git's own helpers (`git-lfs` for the global LFS filter, credential helpers). An app
+    /// launched from Finder inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's
+    /// git-lfs is missing, and `git worktree add` in an LFS repository then fails at checkout.
+    /// The fallback folders go after the inherited ones, so an inherited PATH keeps precedence.
+    static func helperSearchPath(inherited: String?) -> String {
+        var directories: [String] = []
+        let inheritedDirectories = (inherited ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
+        for directory in inheritedDirectories + fallbackSearchDirectories {
+            if !directory.isEmpty, !directories.contains(directory) { directories.append(directory) }
+        }
+        return directories.joined(separator: ":")
+    }
+
     static func automaticGitArguments(_ arguments: [String]) -> [String] {
         automaticGitOptions + arguments
     }
@@ -672,7 +685,10 @@ extension CanonicalSubprocessRunner {
         guard let baseEnvironment = automaticGitEnvironment(directory: currentDirectory, executableURL: executableURL) else {
             return filterConfigUnavailableResult
         }
-        let environment = baseEnvironment.merging(environmentOverrides) { _, override in override }
+        var environment = baseEnvironment.merging(environmentOverrides) { _, override in override }
+        if environmentOverrides["PATH"] == nil {
+            environment["PATH"] = helperSearchPath(inherited: ProcessInfo.processInfo.environment["PATH"])
+        }
         return run(
             executable: "git",
             arguments: automaticGitArguments(arguments),
