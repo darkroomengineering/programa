@@ -101,6 +101,10 @@ def _run_once(socket_path: str) -> int:
                 f"resize lost all pre-resize visible lines from viewport: {pre_visible_lines}",
             )
 
+            # The shell redraws its wrapped prompt when the resize reaches the pty. A command
+            # typed during that redraw is garbled, so first prove the shell answers at the new size.
+            _wait_for_surface_command_roundtrip(client, workspace_id, surface_id)
+
             post_token = f"PROGRAMA_LOCAL_RESIZE_POST_{stamp}"
             client.send_surface(surface_id, f"echo {post_token}\n")
             try:
