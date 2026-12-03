@@ -21203,6 +21203,40 @@
           }
         }
       }
+    },
+    "worktree.provision.skipped.untrustedRef": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped: the branch was not created from a local branch or from the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップをスキップしました: ブランチがローカルブランチまたはメインのチェックアウトの履歴から作成されていないため、そのコードは確認されていません。サイドバーからワークツリーを作成して内容を確認し、セットアップを実行してください。"
+          }
+        }
+      }
+    },
+    "worktree.provision.skipped.noMainCheckout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped: the repository has no main checkout to read programa.json from."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップをスキップしました: このリポジトリには programa.json を読み込むメインのチェックアウトがありません。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

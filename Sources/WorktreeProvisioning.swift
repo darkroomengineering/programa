@@ -48,6 +48,18 @@ struct WorktreeSetupConfig: Decodable, Equatable, Sendable {
     var isEmpty: Bool { copyIgnored.isEmpty && script == nil }
 }
 
+/// How a new worktree's branch came to be checked out. Unattended setup runs only on a
+/// checkout it can vouch for (`WorktreeProvisionJob.isVetted`).
+enum WorktreeCheckout: Equatable, Sendable {
+    /// A branch that already existed, so its code is whatever the caller pointed it at.
+    case existingBranch
+    /// A branch created by this request, whose worktree now sits at commit `head`.
+    /// `localBaseTip` is the commit of the local branch it was created from, read before the
+    /// new branch existed (`WorktreeProvisionJob.localBranchTip`); nil when the base was not a
+    /// local branch.
+    case newBranch(localBaseTip: String?, head: String?)
+}
+
 struct WorktreeProvisionPlan: Equatable, Sendable {
     /// Main checkout: where the config is read from and the files are copied from.
     let sourceRoot: String
@@ -141,6 +153,10 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
         case invalidConfig(String)
         case notTrusted
         case declined
+        /// An unattended caller picked a branch or base whose code is not vetted.
+        case untrustedRef
+        /// A bare repository, or git could not list the worktrees: no main checkout to read from.
+        case noMainCheckout
     }
 
     enum Failure: Equatable, Sendable {
@@ -183,6 +199,8 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
             case .invalidConfig(let message): return ["state": "skipped", "reason": "invalid_config", "message": message]
             case .notTrusted: return ["state": "skipped", "reason": "not_trusted"]
             case .declined: return ["state": "skipped", "reason": "declined"]
+            case .untrustedRef: return ["state": "skipped", "reason": "untrusted_ref"]
+            case .noMainCheckout: return ["state": "skipped", "reason": "no_main_checkout"]
             }
         case .copying:
             return ["state": "copying"]
@@ -214,8 +232,10 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
 final class WorktreeProvisionJob: @unchecked Sendable {
     struct Request: Sendable {
         let repoRoot: String
+        /// The created worktree: where files are copied to and the script runs.
         let worktreePath: String
         let branch: String?
+        let checkout: WorktreeCheckout
     }
 
     /// Asked when the config exists but is not trusted. Nil never approves.
@@ -239,12 +259,13 @@ final class WorktreeProvisionJob: @unchecked Sendable {
     static func start(
         _ request: Request,
         approver: Approver? = nil,
+        trust: ProgramaDirectoryTrust = .shared,
         sink: @escaping @Sendable (WorktreeProvisionPhase) -> Void
     ) -> WorktreeProvisionJob {
         let job = WorktreeProvisionJob(sink: sink)
         job.finished.enter()
         queue.async {
-            job.run(request, approver: approver)
+            job.run(request, approver: approver, trust: trust)
             job.finished.leave()
         }
         return job
@@ -268,11 +289,16 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         sink(next)
     }
 
-    private func run(_ request: Request, approver: Approver?) {
-        let sourceRoot = GitWorktreeManager.listWorktrees(repoRoot: request.repoRoot)?
-            .first { !$0.isBare }?.path ?? request.repoRoot
+    private func run(_ request: Request, approver: Approver?, trust: ProgramaDirectoryTrust) {
+        // The config and the copied files come from the main checkout, which git always lists
+        // first. A bare layout has none, and a linked worktree's programa.json is branch content,
+        // so it is never read in its place.
+        guard let main = GitWorktreeManager.listWorktrees(repoRoot: request.repoRoot)?.first, !main.isBare else {
+            move(to: .skipped(.noMainCheckout))
+            return
+        }
         let plan: WorktreeProvisionPlan
-        switch WorktreeProvisionPlanLoad.load(sourceRoot: sourceRoot) {
+        switch WorktreeProvisionPlanLoad.load(sourceRoot: main.path, trust: trust) {
         case .notConfigured:
             move(to: .skipped(.notConfigured))
             return
@@ -290,6 +316,13 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             }
             plan = pending
         case .approved(let approved):
+            // An unattended caller picks the branch, and an approved script runs that branch's
+            // code with the copied secrets in place, so it only runs on code the main checkout
+            // vouches for. The sidebar asks the user instead.
+            guard approver != nil || Self.isVetted(request.checkout, mainCheckout: main.path) else {
+                move(to: .skipped(.untrustedRef))
+                return
+            }
             plan = approved
         }
 
@@ -344,6 +377,25 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         }
     }
 
+    /// Whether unattended setup may run on `checkout`: a branch created here at the tip of the
+    /// local branch it was made from, or at a commit the main checkout's HEAD already contains.
+    /// An existing branch, a tag or remote-tracking base outside that history, and anything git
+    /// cannot confirm all fail closed.
+    static func isVetted(_ checkout: WorktreeCheckout, mainCheckout: String) -> Bool {
+        guard case .newBranch(let localBaseTip, let head?) = checkout else { return false }
+        if head == localBaseTip { return true }
+        return GitWorktreeManager.isAncestor(head, of: "HEAD", repoRoot: mainCheckout) == true
+    }
+
+    /// Commit of the local branch `base` names (nil `base`: the branch checked out in
+    /// `repoRoot`). Callers read it before creating the new branch: afterwards a new branch
+    /// named like its base (`-b origin/x` from `origin/x`) would vouch for itself.
+    static func localBranchTip(base: String?, repoRoot: String) -> String? {
+        let branch = base.map { $0.hasPrefix("refs/heads/") ? String($0.dropFirst("refs/heads/".count)) : $0 }
+            ?? GitWorktreeManager.currentBranch(repoRoot: repoRoot)
+        return branch.flatMap { GitWorktreeManager.commit(of: "refs/heads/" + $0, repoRoot: repoRoot) }
+    }
+
     private static func makeLogURL(repoRoot: String, branch: String?) -> URL {
         let directory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/Programa/worktree-setup", isDirectory: true)
@@ -375,12 +427,23 @@ final class WorktreeProvisionJob: @unchecked Sendable {
 extension Workspace {
     private static let provisionStatusKey = "worktree_setup"
 
-    /// Starts provisioning for this just-created worktree workspace and reports each phase in
-    /// the sidebar status and log. `canPrompt` lets an untrusted config ask the user (the
-    /// sidebar flow); socket callers pass false, so nothing untrusted runs unattended.
+    /// Starts provisioning for the worktree just created at `worktreePath` for this workspace and
+    /// reports each phase in the sidebar status and log. `canPrompt` lets an unapproved setup ask
+    /// the user (the sidebar flow); socket callers pass false, so nothing unapproved runs
+    /// unattended and an approved setup runs only on a vetted `checkout`.
     @discardableResult
-    func beginWorktreeProvisioning(repoRoot: String, canPrompt: Bool) -> WorktreeProvisionJob {
-        let request = WorktreeProvisionJob.Request(repoRoot: repoRoot, worktreePath: currentDirectory, branch: worktreeBranch)
+    func beginWorktreeProvisioning(
+        repoRoot: String,
+        worktreePath: String,
+        checkout: WorktreeCheckout,
+        canPrompt: Bool
+    ) -> WorktreeProvisionJob {
+        let request = WorktreeProvisionJob.Request(
+            repoRoot: repoRoot,
+            worktreePath: worktreePath,
+            branch: worktreeBranch,
+            checkout: checkout
+        )
         let approver: WorktreeProvisionJob.Approver?
         if canPrompt {
             approver = { plan in
@@ -440,6 +503,16 @@ extension Workspace {
             log(String(
                 localized: "worktree.provision.skipped.declined",
                 defaultValue: "Worktree setup skipped at your request."
+            ), .info)
+        case .skipped(.untrustedRef):
+            log(String(
+                localized: "worktree.provision.skipped.untrustedRef",
+                defaultValue: "Worktree setup skipped: the branch was not created from a local branch or from the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
+            ), .warning)
+        case .skipped(.noMainCheckout):
+            log(String(
+                localized: "worktree.provision.skipped.noMainCheckout",
+                defaultValue: "Worktree setup skipped: the repository has no main checkout to read programa.json from."
             ), .info)
         case .copying:
             status(
