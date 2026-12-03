@@ -1401,6 +1401,8 @@ def main() -> int:
             saved_hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
             late = bash_notification()
             check(late == "Permission to run: make deploy", f"a late PreToolUse for the same call dropped its command: {late!r}")
+            stored = (Path(directory) / "sessions.json").read_text()
+            check("make deploy" not in stored, f"the session store kept an approval's command: {stored!r}")
             saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
             saved_hook("stop", {})
             ended = bash_notification()

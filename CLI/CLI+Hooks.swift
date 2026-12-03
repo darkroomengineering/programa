@@ -712,7 +712,8 @@ extension ProgramaCLI {
                 cwd: ctx.parsed.cwd,
                 pid: pid,
                 lastSubtitle: notification.subtitle,
-                lastBody: notification.body,
+                // An approval's text can name a command; Codex's PostToolUse only needs to know one was raised.
+                lastBody: notification.classifiedSubtitle == "Permission" ? "Approval needed" : notification.body,
                 transcriptPath: ctx.parsed.transcriptPath
             )
         }
