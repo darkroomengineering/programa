@@ -31,7 +31,7 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     var transcriptPath: String? = nil
 }
 
-private struct ClaudeHookSessionStoreFile: Codable, Equatable {
+struct ClaudeHookSessionStoreFile: Codable, Equatable {
     var version: Int = 1
     var sessions: [String: ClaudeHookSessionRecord] = [:]
 }
@@ -141,16 +141,6 @@ final class ClaudeHookSessionStore {
         }
     }
 
-    /// Changes an existing record under the lock; a session with no record is left alone.
-    func update(sessionId: String, _ change: (inout ClaudeHookSessionRecord) -> Void) throws {
-        let normalized = normalizeSessionId(sessionId)
-        try withLockedState { state in
-            guard var record = state.sessions[normalized] else { return }
-            change(&record)
-            state.sessions[normalized] = record
-        }
-    }
-
     func clearSavedMessage(sessionId: String) throws {
         let normalized = normalizeSessionId(sessionId)
         guard lookup(sessionId: normalized)?.lastBody != nil else { return }  // lock-free: a corrupt store stays untouched
@@ -204,7 +194,7 @@ final class ClaudeHookSessionStore {
         return nil
     }
 
-    private func withLockedState<T>(_ body: (inout ClaudeHookSessionStoreFile) throws -> T) throws -> T {
+    func withLockedState<T>(_ body: (inout ClaudeHookSessionStoreFile) throws -> T) throws -> T {
         let parentURL = URL(fileURLWithPath: statePath).deletingLastPathComponent()
         try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true, attributes: nil)
         let lockPath = statePath + ".lock"
@@ -262,7 +252,7 @@ final class ClaudeHookSessionStore {
         }
     }
 
-    private func normalizeSessionId(_ value: String) -> String {
+    func normalizeSessionId(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

@@ -508,6 +508,18 @@ extension ProgramaCLI {
     }
 }
 
+extension ClaudeHookSessionStore {
+    /// Changes an existing record under the lock; a session with no record is left alone.
+    func update(sessionId: String, _ change: (inout ClaudeHookSessionRecord) -> Void) throws {
+        let normalized = normalizeSessionId(sessionId)
+        try withLockedState { state in
+            guard var record = state.sessions[normalized] else { return }
+            change(&record)
+            state.sessions[normalized] = record
+        }
+    }
+}
+
 /// A Claude Code tool approval as its PermissionRequest described it (`describePermissionRequest`).
 struct ClaudePendingPermission: Codable, Equatable {
     /// `ClaudePermissionRequest.owner` of the agent that asked.
