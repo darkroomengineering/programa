@@ -375,7 +375,14 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             return
         }
 
-        let logURL = Self.makeLogURL(repoRoot: plan.sourceRoot, branch: request.branch)
+        let logURL: URL
+        switch Self.makeLogURL(repoRoot: plan.sourceRoot, branch: request.branch) {
+        case .success(let url):
+            logURL = url
+        case .failure(let error):
+            move(to: .failed(.launch(error.message), copy: report, logPath: nil))
+            return
+        }
         move(to: .settingUp(script: script, logPath: logURL.path))
         let started = Date()
         let result = CanonicalSubprocessRunner.run(
@@ -465,20 +472,35 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         return pattern + String(repeating: "\\ ", count: trailingSpaces)
     }
 
-    private static func makeLogURL(repoRoot: String, branch: String?) -> URL {
+    struct LogCreationError: Error {
+        let message: String
+    }
+
+    /// Creates a new, empty log file that belongs to this job alone: the name carries a UUID and
+    /// the file is created with `O_EXCL`, so two jobs never share or truncate one log.
+    private static func makeLogURL(repoRoot: String, branch: String?) -> Result<URL, LogCreationError> {
         let directory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/Programa/worktree-setup", isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
+        do {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        } catch {
+            return .failure(LogCreationError(message: "could not create the setup log folder: \(error.localizedDescription)"))
+        }
         let stamp = Int(Date().timeIntervalSince1970)
-        let name = "\(GitWorktreeManager.repoName(forRepoRoot: repoRoot))-\(GitWorktreeManager.branchSlug(branch ?? "worktree"))-\(stamp).log"
+        let unique = UUID().uuidString.prefix(8).lowercased()
+        let name = "\(GitWorktreeManager.repoName(forRepoRoot: repoRoot))-\(GitWorktreeManager.branchSlug(branch ?? "worktree"))-\(stamp)-\(unique).log"
         let url = directory.appendingPathComponent(name)
-        FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            return .failure(LogCreationError(message: "could not create the setup log: \(String(cString: strerror(errno)))"))
+        }
+        close(descriptor)
         pruneLogs(in: directory)
-        return url
+        return .success(url)
     }
 
     /// Keeps the newest `keptLogCount` logs.
