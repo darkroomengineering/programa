@@ -992,10 +992,14 @@ Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref
 
 `provision` reports the [`worktreeSetup`](programa-json.md#worktreesetup) run: `state` is `pending`,
 `copying`, `setting_up`, `done`, `failed` or `skipped`. `skipped` carries a `reason`
-(`not_configured`, `invalid_config`, `not_trusted`). Without `wait_for_setup` the state is
-whatever the run has reached when the reply is sent; the outcome also appears in the workspace's
-sidebar log. `done` and `failed` carry a `copy` object (`copied_files`, `copied_entries`,
-`skipped_existing_files`, `missing`, `problems`), and `setting_up` and `failed` carry `log_path`.
+(`not_configured`, `invalid_config`, `not_trusted`, `untrusted_ref` for an existing branch or a
+base outside the main checkout's history, `no_main_checkout` for a bare repository). Without
+`wait_for_setup` the state is whatever the run has reached when the reply is sent; the outcome
+also appears in the workspace's sidebar log. `done` and `failed` carry a `copy` object
+(`copied_files`, `copied_entries`, `skipped_existing_files`, `missing`, `problems`). `failed`
+carries a `reason` (`exit_status`, `timed_out`, `launch_failed`, `copy_limit_exceeded`), and
+`setting_up` and a failed script carry `log_path`. The script's output is never in the reply;
+read it from `log_path`.
 
 Errors: `not_a_git_repo`, `branch_checked_out` (pre-detected via `git worktree list --porcelain`,
 not git's error text), `worktree_path_exists`, `layout_not_found`, `git_command_failed`.

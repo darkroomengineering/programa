@@ -30,6 +30,9 @@ this folder" checkbox on the confirmation dialog). Until then, every command and
 is confirmed before it runs or sends anything, regardless of what the file itself says. See
 `ProgramaConfigExecutor.requiresConfirmation` for the exact rule.
 
+`worktreeSetup` is approved separately (see [below](#worktreesetup)). Trusting a folder's
+commands never approves its worktree setup, and approving the setup never trusts its commands.
+
 ## `worktreeSetup`
 
 Prepares every new git worktree Programa creates for the repository: `programa worktree create`
@@ -51,32 +54,51 @@ checkout, not from the worktree and not from the folders above it.
 | Field | Type | Notes |
 |---|---|---|
 | `copyIgnored` | string[]? | Files or folders, relative to the main checkout, copied into the new worktree. Nothing is copied unless listed. No globs. |
-| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
+| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. Bidi-control and zero-width characters are removed before it is shown or run. |
 | `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
 
-Copy rules. A path is refused when it is empty, absolute, starts with `~`, contains `..`, or enters
-`.git`. A listed symlink is followed only when its target is inside the repository. Symlinks found
-inside a listed folder are skipped. A symlink in the worktree is never written through. A file that
-already exists in the worktree is never overwritten. A file is copied only when git ignores it in
-the new worktree, so a branch without the matching `.gitignore` rule never gets a stageable secret. Paths missing from the main checkout are
-reported and skipped.
+`PROGRAMA_WORKTREE_BRANCH` is whatever branch name the caller chose. Treat it as untrusted input and
+always quote it (`"$PROGRAMA_WORKTREE_BRANCH"`).
 
-Both steps run only when the config is trusted (see [Trust](#trust)). They run in the background:
-the workspace opens right away. The sidebar shows the current step, and its log records what was
-copied, then the script's exit status or timeout with the tail of its output. The full output goes
-to `~/Library/Logs/Programa/worktree-setup/`. A failed script does not remove the worktree.
-Callers that start an agent right after creating the worktree (`worktree create --agent`, `race`,
-`agent_spawn`) wait for the script to finish first.
+Copy rules. A path is refused when it is empty, absolute, starts with `~`, contains `..`, enters
+`.git`, or contains a control character. A listed symlink is followed only when its target is
+inside the repository. Symlinks found inside a listed folder are skipped. Before each file is
+written, the folders on its way are checked: a symlink among them, or one that resolves outside the
+worktree, refuses the file. The check and the write are separate steps, so a process that replaces
+one of those folders with a symlink in between can still redirect the write. A file that already
+exists in the worktree is never overwritten. A file is copied only when git ignores it in the new
+worktree, so a branch without the matching `.gitignore` rule never gets a stageable secret. Paths
+missing from the main checkout are reported and skipped. More than 10,000 files or 1 GiB in total
+fails the setup and copies nothing.
 
-Trust works as for commands. Creating a worktree from the sidebar shows the files and the script
-and asks, with the usual "Always trust" box. Socket, CLI and MCP creation never ask: until the
-config is trusted, and again after it changes, they skip the step and say so in the sidebar log and
-in the `provision` result of `worktree.create`. Create one worktree from the sidebar after adding
-or editing the section.
+Each copied file is then added to the repository's shared `info/exclude` (under
+`git rev-parse --git-common-dir`) as `/<path>`, so checking out a branch without the `.gitignore`
+rule later still cannot stage it.
+
+The steps run in the background: the workspace opens right away. The sidebar shows the current
+step, and its log records what was copied, then the script's exit status or timeout. The script's
+output goes only to its log file in `~/Library/Logs/Programa/worktree-setup/`, which keeps the
+newest 50 logs. A failed script does not remove the worktree. Callers that start an agent right
+after creating the worktree (`worktree create --agent`, `race`, `agent_spawn`) wait for the script
+to finish first. Programa waits for the script itself, not for processes it starts in the
+background (`cmd &`, `nohup`); those keep running and are not managed or stopped.
+
+Approval. Creating a worktree from the sidebar shows every file to copy and the whole script, with
+its line and byte count, and asks. Return cancels; click Set Up to run it. Tick "Always allow this
+setup for this repository" to skip the question next time. That approval covers the `worktreeSetup`
+section only: editing it asks again, editing the rest of the file does not. Socket, CLI and MCP
+creation never ask: until the section is approved, and again after it changes, they skip the step
+and say so in the sidebar log and in the `provision` result of `worktree.create`. Create one
+worktree from the sidebar after adding or editing the section.
 
 The script runs with the new worktree's files, so a script such as `./scripts/setup.sh` is the
-version on the branch being checked out. Trust covers what the config says to run, not the code on
-every branch. The listed copies and the script's `timeoutSeconds` are the only limits.
+version on the branch being checked out, and whatever that branch's code does runs with the copied
+files in place. Approval covers what the config says to run, not the code on every branch. So
+socket, CLI and MCP creation run the setup only for a new branch made from a local branch, or from
+a commit the main checkout's HEAD already contains. A branch that already exists, or a base such as
+a remote-tracking branch or tag outside that history, is skipped with `untrusted_ref`; create that
+worktree from the sidebar to review and run the setup. The setup is read from the main checkout, so
+a bare repository, which has none, is skipped with `no_main_checkout`.
 
 Env files copied into a worktree keep it from being removed by automatic cleanup
 (`worktrees.autoRemoveMerged`) and `programa storage clean`, which never delete a worktree that
