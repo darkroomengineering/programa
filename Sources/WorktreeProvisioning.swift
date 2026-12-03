@@ -28,14 +28,20 @@ struct WorktreeSetupConfig: Decodable, Equatable, Sendable {
         self.timeoutSeconds = timeoutSeconds
     }
 
+    /// A script or path holding an invisible formatting character (Unicode category Cf: bidi
+    /// controls, zero-width characters, tag characters), which could make the approval dialog
+    /// show something other than what runs.
+    struct InvisibleCharacterError: Error {}
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         copyIgnored = try container.decodeIfPresent([String].self, forKey: .copyIgnored) ?? []
-        // Bidi and zero-width scalars are removed here, so the script that runs is exactly the
-        // one the approval dialog shows.
         let rawScript = try container.decodeIfPresent(String.self, forKey: .script)
-            .map(ProgramaConfigExecutor.strippingDangerousScalars)
-        script = rawScript?.isEmpty == false ? rawScript : nil
+        // Refused rather than stripped, so the file always holds exactly what runs.
+        guard !([rawScript ?? ""] + copyIgnored).contains(where: Self.containsInvisibleFormatting) else {
+            throw InvisibleCharacterError()
+        }
+        script = rawScript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? rawScript : nil
         let rawTimeout = try container.decodeIfPresent(Double.self, forKey: .timeoutSeconds)
         timeoutSeconds = Self.clampedTimeout(rawTimeout)
     }
@@ -46,6 +52,12 @@ struct WorktreeSetupConfig: Decodable, Equatable, Sendable {
     }
 
     var isEmpty: Bool { copyIgnored.isEmpty && script == nil }
+
+    static func containsInvisibleFormatting(_ text: String) -> Bool {
+        text.unicodeScalars.contains {
+            $0.properties.generalCategory == .format || (0xE0000...0xE007F).contains($0.value)
+        }
+    }
 }
 
 /// How a new worktree's branch came to be checked out. Unattended setup runs only on a
@@ -66,8 +78,8 @@ struct WorktreeProvisionPlan: Equatable, Sendable {
     let config: WorktreeSetupConfig
 
     /// Text for the approval dialog's scrolling view: every listed path and the whole script,
-    /// never shortened. Bidi and zero-width scalars are already gone from the script; any other
-    /// invisible character in a path or the script is written out as `\u{XXXX}`.
+    /// never shortened. Invisible formatting characters are refused when the config is decoded;
+    /// any other invisible character in a path or the script is written out as `\u{XXXX}`.
     var approvalText: String {
         var sections: [String] = []
         if !config.copyIgnored.isEmpty {
@@ -94,7 +106,7 @@ struct WorktreeProvisionPlan: Equatable, Sendable {
         for scalar in text.unicodeScalars {
             let value = scalar.value
             let hidden = value < 0x20 || (0x7F...0x9F).contains(value) || value == 0x2028 || value == 0x2029
-                || ProgramaConfigExecutor.dangerousScalars.contains(scalar)
+                || WorktreeSetupConfig.containsInvisibleFormatting(String(scalar))
             if hidden && !(keepingLineBreaks && (scalar == "\n" || scalar == "\t")) {
                 result += String(format: "\\u{%04X}", value)
             } else {

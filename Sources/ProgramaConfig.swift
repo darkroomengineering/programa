@@ -30,6 +30,11 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
         if container.contains(.worktreeSetup) {
             do {
                 worktreeSetup = try container.decode(WorktreeSetupConfig.self, forKey: .worktreeSetup)
+            } catch is WorktreeSetupConfig.InvisibleCharacterError {
+                worktreeSetupError = String(
+                    localized: "worktree.provision.invisibleCharacters",
+                    defaultValue: "The worktreeSetup section of programa.json contains invisible formatting characters (such as bidi or zero-width characters), so worktree setup was skipped. Remove them and approve the setup again."
+                )
             } catch {
                 worktreeSetupError = String(
                     localized: "worktree.provision.invalidSection",

@@ -576,14 +576,14 @@ struct ProgramaConfigExecutor {
     /// Scalars that can make displayed text lie about itself: zero-width joiners and the
     /// bidi override/isolate family, which can visually reorder a command so the dangerous
     /// part renders somewhere harmless.
-    nonisolated static let dangerousScalars: Set<Unicode.Scalar> = [
+    private static let dangerousScalars: Set<Unicode.Scalar> = [
         "\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}",
         "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
         "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}",
         "\u{FEFF}",
     ]
 
-    nonisolated static func strippingDangerousScalars(_ text: String) -> String {
+    private static func strippingDangerousScalars(_ text: String) -> String {
         String(text.unicodeScalars.filter { !dangerousScalars.contains($0) })
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }

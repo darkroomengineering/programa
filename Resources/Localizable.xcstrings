@@ -21254,6 +21254,23 @@
           }
         }
       }
+    },
+    "worktree.provision.invisibleCharacters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The worktreeSetup section of programa.json contains invisible formatting characters (such as bidi or zero-width characters), so worktree setup was skipped. Remove them and approve the setup again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json の worktreeSetup セクションに不可視の書式文字 (双方向制御文字やゼロ幅文字など) が含まれているため、ワークツリーのセットアップをスキップしました。これらを削除し、もう一度セットアップを承認してください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

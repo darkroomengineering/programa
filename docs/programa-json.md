@@ -54,8 +54,12 @@ checkout, not from the worktree and not from the folders above it.
 | Field | Type | Notes |
 |---|---|---|
 | `copyIgnored` | string[]? | Files or folders, relative to the main checkout, copied into the new worktree. Nothing is copied unless listed. No globs. |
-| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. Bidi-control and zero-width characters are removed before it is shown or run. |
+| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
 | `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
+
+A script or path that contains an invisible formatting character (Unicode category Cf, such as a
+bidi control, a zero-width character or a tag character) makes the whole section invalid
+(`invalid_config`), so what the approval dialog shows is always exactly what runs.
 
 `PROGRAMA_WORKTREE_BRANCH` is whatever branch name the caller chose. Treat it as untrusted input and
 always quote it (`"$PROGRAMA_WORKTREE_BRANCH"`).
