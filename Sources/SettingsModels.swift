@@ -191,21 +191,6 @@ enum ReviewDiffRendererSettings {
             case .native: String(localized: "settings.app.reviewDiffRenderer.native", defaultValue: "Plain List")
             }
         }
-
-        var subtitle: String {
-            switch self {
-            case .pierre:
-                String(
-                    localized: "settings.app.reviewDiffRenderer.pierre.subtitle",
-                    defaultValue: "The Review panel shows diffs side by side with syntax colors and word-level changes."
-                )
-            case .native:
-                String(
-                    localized: "settings.app.reviewDiffRenderer.native.subtitle",
-                    defaultValue: "The Review panel shows diffs as a plain list, which uses less memory on very large diffs."
-                )
-            }
-        }
     }
 
     static let rendererKey = "reviewDiffRenderer"
@@ -273,59 +258,6 @@ enum PreferredEditorSettings {
             _ = ExternalOpenPolicy.confirmAndOpen(url)
         } else {
             NSWorkspace.shared.open(url)
-        }
-    }
-}
-
-/// The tabs the settings window is split across.
-///
-/// Tabs group settings by the
-/// question a user is answering, and each tab is further split into its own
-/// named sections so a tab is never just one undivided pile of rows: General
-/// covers how the app behaves day to day (App), what it notifies you about
-/// (Notifications), and how to start over (Reset All Settings); Appearance covers how the
-/// app looks (theme, window chrome) and how the sidebar looks and behaves
-/// (Sidebar); Automation covers the socket used for scripting it (Socket
-/// Control), the coding agents it integrates with (Agents), and per-project
-/// custom commands (Custom Commands).
-///
-/// Keyboard Shortcuts stays on its own because it renders one row per
-/// `KeyboardShortcutSettings.Action` -- 57 of them -- and would swamp whatever
-/// it shared a tab with.
-enum SettingsTab: String, CaseIterable, Identifiable {
-    case general
-    case appearance
-    case automation
-    case integrations
-    case shortcuts
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .general: String(localized: "settings.tab.general", defaultValue: "General")
-        case .appearance: String(localized: "settings.tab.appearance", defaultValue: "Appearance")
-        case .automation: String(localized: "settings.tab.automation", defaultValue: "Automation")
-        case .integrations: String(localized: "settings.tab.integrations", defaultValue: "Integrations")
-        case .shortcuts: String(localized: "settings.tab.shortcuts", defaultValue: "Shortcuts")
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .general: "gearshape"
-        case .appearance: "paintbrush"
-        case .automation: "bolt"
-        case .integrations: "puzzlepiece.extension"
-        case .shortcuts: "keyboard"
-        }
-    }
-
-    /// The tab that owns a deep-link target, so `SettingsNavigationRequest`
-    /// still lands on the right content now that it is not all one scroll.
-    static func owning(_ target: SettingsNavigationTarget) -> SettingsTab {
-        switch target {
-        case .keyboardShortcuts: .shortcuts
         }
     }
 }

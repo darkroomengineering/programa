@@ -475,9 +475,9 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         launchAndActivate(app)
         focusSettingsWindow(app: app)
 
-        let appearanceTab = app.toolbars.descendants(matching: .any).matching(identifier: "Appearance").firstMatch
-        XCTAssertTrue(appearanceTab.waitForExistence(timeout: 8), "Expected the Appearance toolbar tab")
-        appearanceTab.click()
+        let appearanceCategory = app.descendants(matching: .any).matching(identifier: "SettingsCategory.appearance").firstMatch
+        XCTAssertTrue(appearanceCategory.waitForExistence(timeout: 8), "Expected the Appearance sidebar category")
+        appearanceCategory.click()
 
         let settings = app.windows.matching(identifier: "Appearance").firstMatch
         XCTAssertTrue(settings.buttons["Dark"].waitForExistence(timeout: 8), "Expected the Settings appearance picker")
@@ -507,11 +507,11 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         launchAndActivate(app)
         focusSettingsWindow(app: app)
 
-        let appearanceTab = app.toolbars.descendants(matching: .any).matching(identifier: "Appearance").firstMatch
-        XCTAssertTrue(appearanceTab.waitForExistence(timeout: 8), "Expected the Appearance toolbar tab")
-        appearanceTab.click()
+        let terminalCategory = app.descendants(matching: .any).matching(identifier: "SettingsCategory.terminal").firstMatch
+        XCTAssertTrue(terminalCategory.waitForExistence(timeout: 8), "Expected the Terminal sidebar category")
+        terminalCategory.click()
 
-        let popup = app.windows["Appearance"].popUpButtons["TerminalLightThemePicker"]
+        let popup = app.windows["Terminal"].popUpButtons["TerminalLightThemePicker"]
         XCTAssertTrue(popup.waitForExistence(timeout: 8), "Expected the accessible light theme popup")
         popup.click()
         let theme = app.menuItems["Catppuccin Latte"]
@@ -819,7 +819,16 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         app.typeKey(",", modifierFlags: [.command])
     }
 
+    /// Settings reopens on the category it last showed, so pick the one a test needs first.
+    private func selectSettingsCategory(_ category: String, app: XCUIApplication) {
+        let item = app.descendants(matching: .any).matching(identifier: "SettingsCategory.\(category)").firstMatch
+        if item.waitForExistence(timeout: 5) {
+            item.click()
+        }
+    }
+
     private func requireSearchAllSurfacesToggle(app: XCUIApplication) throws -> XCUIElement {
+        selectSettingsCategory("general", app: app)
         let toggleId = "CommandPaletteSearchAllSurfacesToggle"
         let scrollView = app.scrollViews.firstMatch
         let candidates = [
@@ -842,6 +851,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
     }
 
     private func requireMinimalModeToggle(app: XCUIApplication) throws -> XCUIElement {
+        selectSettingsCategory("appearance", app: app)
         let scrollView = app.scrollViews.firstMatch
         let candidates = [
             app.switches["SettingsMinimalModeToggle"],

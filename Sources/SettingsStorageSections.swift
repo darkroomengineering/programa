@@ -3,8 +3,6 @@ import SwiftUI
 
 /// General > Links: the apps the external-open prompt was told to always allow, each revocable.
 struct ExternalAppAllowlistSettingsSection: View {
-    let isManagedBySettingsFile: Bool
-
     /// Observed so the list refreshes when the prompt or settings.json changes the allowlist.
     @AppStorage(ExternalOpenPolicy.allowlistKey) private var rawAllowlist = ""
 
@@ -28,60 +26,65 @@ struct ExternalAppAllowlistSettingsSection: View {
 
     var body: some View {
         let entries = entries
-        SettingsSectionHeader(title: String(localized: "settings.section.links", defaultValue: "Links"))
-        SettingsCard {
-            VStack(alignment: .leading, spacing: 0) {
-                SettingsCardRow(
-                    String(localized: "settings.links.allowedApps", defaultValue: "Apps Allowed to Open Links"),
-                    subtitle: entries.isEmpty
-                        ? String(
-                            localized: "settings.links.allowedApps.subtitleEmpty",
-                            defaultValue: "None yet. Choose Always Allow when Programa asks before a link opens another app."
-                        )
-                        : String(
-                            localized: "settings.links.allowedApps.subtitle",
-                            defaultValue: "Links of these kinds open in these apps without asking. Remove one to be asked again."
-                        )
-                ) {
-                    EmptyView()
+        Section {
+            LabeledContent {
+                if entries.isEmpty {
+                    Text(String(localized: "settings.links.allowedApps.none", defaultValue: "None"))
+                        .foregroundStyle(.secondary)
                 }
-                ForEach(entries) { entry in
-                    SettingsCardDivider()
-                    SettingsCardRow(
-                        entry.appName,
-                        subtitle: String(
-                            format: String(
-                                localized: "settings.links.allowedApps.entry",
-                                defaultValue: "%1$@: links · %2$@"
-                            ),
-                            entry.scheme,
-                            entry.bundleIdentifier
-                        )
-                    ) {
-                        Button(String(localized: "settings.links.allowedApps.remove", defaultValue: "Remove")) {
-                            ExternalOpenPolicy.removeFromAllowlist(entry.id)
-                        }
-                        .accessibilityLabel(String(
-                            format: String(
-                                localized: "settings.links.allowedApps.removeLabel",
-                                defaultValue: "Remove %1$@ for %2$@: links"
-                            ),
-                            entry.appName,
-                            entry.scheme
-                        ))
+            } label: {
+                SettingsItem.externalAppOpenAllowlist.label
+            }
+            .settingsRow(.externalAppOpenAllowlist)
+            ForEach(entries) { entry in
+                LabeledContent {
+                    Button(String(localized: "settings.links.allowedApps.remove", defaultValue: "Remove")) {
+                        ExternalOpenPolicy.removeFromAllowlist(entry.id)
                     }
+                    .accessibilityLabel(String(
+                        format: String(
+                            localized: "settings.links.allowedApps.removeLabel",
+                            defaultValue: "Remove %1$@ for %2$@: links"
+                        ),
+                        entry.appName,
+                        entry.scheme
+                    ))
+                } label: {
+                    Text(entry.appName)
+                    Text(String(
+                        format: String(
+                            localized: "settings.links.allowedApps.entry",
+                            defaultValue: "%1$@: links · %2$@"
+                        ),
+                        entry.scheme,
+                        entry.bundleIdentifier
+                    ))
                 }
             }
-            .managedBySettingsFile(isManagedBySettingsFile)
+        } header: {
+            Text(String(localized: "settings.section.links", defaultValue: "Links"))
+        } footer: {
+            if entries.isEmpty {
+                Text(String(
+                    localized: "settings.links.allowedApps.emptyHint",
+                    defaultValue: "Choose Always Allow when Programa asks before a link opens another app, and the app appears here."
+                ))
+            }
         }
     }
 }
 
-/// General > Storage: where worktrees go and the automatic cleanup that settings.json's
+/// Worktrees & Storage: where worktrees go and the automatic cleanup that settings.json's
 /// `worktrees` and `storage` sections also control. `StorageSettings.read` resolves the values.
-struct StorageSettingsSection: View {
-    let isManaged: (SettingsRow) -> Bool
+struct SettingsStoragePane: View {
+    var body: some View {
+        SettingsForm {
+            StorageSettingsSection()
+        }
+    }
+}
 
+struct StorageSettingsSection: View {
     @AppStorage(StorageSettings.directoryKey) private var directory: String?
     @AppStorage(StorageSettings.autoRemoveMergedKey)
     private var autoRemoveMerged = StorageSettings.defaultAutoRemoveMerged
@@ -130,129 +133,67 @@ struct StorageSettingsSection: View {
     }
 
     var body: some View {
-        SettingsSectionHeader(title: String(localized: "settings.section.storage", defaultValue: "Storage"))
-        SettingsCard {
-            SettingsCardRow(
-                String(localized: "settings.storage.worktreeDirectory", defaultValue: "Worktree Folder"),
-                subtitle: String(
-                    localized: "settings.storage.worktreeDirectory.subtitle",
-                    defaultValue: "programa worktree create puts new worktrees here, one folder per repository."
-                )
-            ) {
+        Section {
+            LabeledContent {
                 HStack(spacing: 6) {
-                    TextField(Self.directoryPlaceholder, text: $directoryDraft)
+                    TextField(SettingsItem.worktreeDirectory.title(), text: $directoryDraft, prompt: Text(verbatim: Self.directoryPlaceholder))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 180)
+                        .frame(width: 200)
                         .focused($directoryFieldFocused)
                         .onSubmit { commitDirectory(directoryDraft) }
                         .onChange(of: directoryFieldFocused) { _, isFocused in
                             if !isFocused { commitDirectory(directoryDraft) }
                         }
-                        .accessibilityLabel(
-                            String(localized: "settings.storage.worktreeDirectory", defaultValue: "Worktree Folder")
-                        )
                     Button(String(localized: "settings.storage.worktreeDirectory.choose", defaultValue: "Choose…")) {
                         chooseDirectory()
                     }
                 }
+            } label: {
+                SettingsItem.worktreeDirectory.label
             }
-            .managedBySettingsFile(isManaged(.worktreeDirectory))
+            .settingsRow(.worktreeDirectory)
             .onAppear { directoryDraft = directory ?? "" }
             .onChange(of: directory) { _, newValue in
                 if !directoryFieldFocused { directoryDraft = newValue ?? "" }
             }
 
-            SettingsCardDivider()
+            Toggle(isOn: $autoRemoveMerged) { SettingsItem.autoRemoveMergedWorktrees.label }
+                .settingsRow(.autoRemoveMergedWorktrees)
 
-            SettingsCardRow(
-                String(localized: "settings.storage.autoRemoveMerged", defaultValue: "Remove Merged Worktrees"),
-                subtitle: autoRemoveMerged
-                    ? String(
-                        localized: "settings.storage.autoRemoveMerged.subtitleOn",
-                        defaultValue: "Every 6 hours, merged worktrees in the worktree folder with no changes are removed. Branches are kept."
-                    )
-                    : String(
-                        localized: "settings.storage.autoRemoveMerged.subtitleOff",
-                        defaultValue: "Merged worktrees stay until you remove them, for example with programa storage clean."
-                    )
-            ) {
-                Toggle("", isOn: $autoRemoveMerged)
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .accessibilityLabel(
-                        String(localized: "settings.storage.autoRemoveMerged", defaultValue: "Remove Merged Worktrees")
-                    )
-            }
-            .managedBySettingsFile(isManaged(.autoRemoveMergedWorktrees))
-
-            SettingsCardDivider()
-
-            SettingsCardRow(
-                String(localized: "settings.storage.autoRemoveAfterHours", defaultValue: "Remove After"),
-                subtitle: String(
-                    localized: "settings.storage.autoRemoveAfterHours.subtitle",
-                    defaultValue: "How long a merged worktree must go unused before it is removed."
-                )
-            ) {
+            LabeledContent {
                 Stepper(value: $autoRemoveAfterHours, in: 1...720, step: 1) {
                     Text(Self.formatted(autoRemoveAfterHours, UnitDuration.hours, width: .wide))
-                    .monospacedDigit()
+                        .monospacedDigit()
                 }
-                .accessibilityLabel(
-                    String(localized: "settings.storage.autoRemoveAfterHours", defaultValue: "Remove After")
-                )
+                .accessibilityLabel(SettingsItem.autoRemoveWorktreesAfterHours.title())
+            } label: {
+                SettingsItem.autoRemoveWorktreesAfterHours.label
             }
             .disabled(!autoRemoveMerged)
-            .managedBySettingsFile(isManaged(.autoRemoveWorktreesAfterHours))
+            .settingsRow(.autoRemoveWorktreesAfterHours)
+        } header: {
+            Text(String(localized: "settings.section.worktrees", defaultValue: "Worktrees"))
+        }
 
-            SettingsCardDivider()
+        Section {
+            Toggle(isOn: $autoCleanCaches) { SettingsItem.autoCleanCaches.label }
+                .settingsRow(.autoCleanCaches)
 
-            SettingsCardRow(
-                String(localized: "settings.storage.autoCleanCaches", defaultValue: "Clean Developer Caches"),
-                subtitle: autoCleanCaches
-                    ? String(
-                        localized: "settings.storage.autoCleanCaches.subtitleOn",
-                        defaultValue: "Every 6 hours, eligible Xcode, Android and package manager caches are cleaned while their tools are idle."
-                    )
-                    : String(
-                        localized: "settings.storage.autoCleanCaches.subtitleOff",
-                        defaultValue: "Caches are cleaned only when you run programa storage clean."
-                    )
-            ) {
-                Toggle("", isOn: $autoCleanCaches)
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .accessibilityLabel(
-                        String(localized: "settings.storage.autoCleanCaches", defaultValue: "Clean Developer Caches")
-                    )
-            }
-            .managedBySettingsFile(isManaged(.autoCleanCaches))
-
-            SettingsCardDivider()
-
-            SettingsCardRow(
-                String(localized: "settings.storage.lowDiskWarning", defaultValue: "Low Disk Space Warning"),
-                subtitle: lowDiskWarningGB > 0
-                    ? String(
-                        localized: "settings.storage.lowDiskWarning.subtitleOn",
-                        defaultValue: "Warn when free space on the home volume falls below this amount."
-                    )
-                    : String(
-                        localized: "settings.storage.lowDiskWarning.subtitleOff",
-                        defaultValue: "No warning when the disk runs low."
-                    )
-            ) {
+            LabeledContent {
                 Stepper(value: $lowDiskWarningGB, in: 0...1_000, step: 5) {
                     Text(lowDiskWarningGB > 0
                         ? Self.formatted(lowDiskWarningGB, UnitInformationStorage.gigabytes, width: .abbreviated)
                         : String(localized: "settings.storage.lowDiskWarning.off", defaultValue: "Off"))
                     .monospacedDigit()
                 }
-                .accessibilityLabel(
-                    String(localized: "settings.storage.lowDiskWarning", defaultValue: "Low Disk Space Warning")
-                )
+                .accessibilityLabel(SettingsItem.lowDiskWarning.title())
+            } label: {
+                SettingsItem.lowDiskWarning.label
             }
-            .managedBySettingsFile(isManaged(.lowDiskWarning))
+            .settingsRow(.lowDiskWarning)
+        } header: {
+            Text(String(localized: "settings.section.storage", defaultValue: "Storage"))
         }
     }
 

@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "settings.agents.claudeTeams.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Start claude with agent teams on, and open teammates as panes. Without it, use programa claude-teams."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "claude をエージェントチーム有効の状態で起動し、チームメイトをペインとして開きます。オフの場合は programa claude-teams を使います。"}}}},
+    "settings.agents.holdAgentText.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Agents can't send text to a pane while you have unsent typing there."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "未送信の入力があるペインには、エージェントがテキストを送信できません。"}}}},
+    "settings.agents.protectApprovalPrompts.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Agents and scripts can't answer an approval prompt for you."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェントやスクリプトが承認プロンプトに代わりに応答できないようにします。"}}}},
+    "settings.app.autoResumeAgents.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Resume the Claude Code, Codex and OpenCode sessions that were running at quit, each in its pane."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "終了時に実行中だった Claude Code、Codex、OpenCode のセッションを、それぞれのペインで再開します。"}}}},
+    "settings.app.commandPaletteSearchAllSurfaces.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The workspace switcher in the command palette also matches terminal and markdown surfaces in every workspace."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "コマンドパレットのワークスペース切り替えで、すべてのワークスペースのターミナルと Markdown サーフェスも検索します。"}}}},
+    "settings.app.confirmCloseLastPane.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Ask before closing the last tab closes its workspace or window. Programa always asks when something is still running."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "最後のタブを閉じてワークスペースやウインドウが閉じる前に確認します。実行中の処理がある場合は常に確認します。"}}}},
+    "settings.app.minimalMode.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Hide the workspace title bar so pane tab bars sit at the top of the window."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ワークスペースのタイトルバーを隠し、ペインのタブバーをウインドウ上端に配置します。"}}}},
+    "settings.app.newWorkspacePlacement.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Where new workspaces appear in the sidebar."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーで新しいワークスペースを追加する位置です。"}}}},
+    "settings.app.persistScrollback.failed" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Scrollback privacy could not be fully applied. Some older sessions may still write terminal output to disk."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "スクロールバックのプライバシー設定を完全には適用できませんでした。一部の古いセッションがターミナル出力をディスクに書き込む可能性があります。"}}}},
+    "settings.app.persistScrollback.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Save terminal scrollback when Programa quits and restore it on the next launch."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Programa の終了時にターミナルのスクロールバックを保存し、次回起動時に復元します。"}}}},
+    "settings.app.reapLeftoverAgentProcesses.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "When Claude Code exits, stop the processes it started and left running. Processes started with nohup are kept."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Claude Code の終了時に、起動したまま残っているプロセスを停止します。nohup で起動したプロセスは残ります。"}}}},
+    "settings.app.reviewDiffRenderer.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "How the Review panel draws diffs. Split View adds syntax colors and word-level changes; Plain List uses less memory on very large diffs."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "レビューパネルでの差分の表示方法です。分割表示はシンタックスカラーと単語単位の変更を表示し、プレーンリストは非常に大きな差分でメモリ使用量を抑えます。"}}}},
+    "settings.app.settingsFile.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Settings in settings.json take precedence over the ones in this window."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "settings.json の設定は、このウインドウの設定より優先されます。"}}}},
+    "settings.app.theme.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use a light or dark appearance, or follow the system."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ライトまたはダークの外観を使うか、システムに合わせます。"}}}},
+    "settings.app.warnBeforeQuit.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Ask for confirmation before the Quit Programa shortcut quits the app."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "「Programa を終了」ショートカットでアプリを終了する前に確認します。"}}}},
+    "settings.automation.agentScreenDetection.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Read the terminal screen to show working, blocked and idle status for agent CLIs without an installed integration."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "連携がインストールされていないエージェント CLI について、ターミナル画面を読み取って作業中・ブロック中・待機中の状態を表示します。"}}}},
+    "settings.automation.claudeCode.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Show Claude Code session status and notifications in the sidebar."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Claude Code のセッション状態と通知をサイドバーに表示します。"}}}},
+    "settings.automation.socketMode.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Who can control Programa through its local socket."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ローカルソケット経由で Programa を操作できる相手を選びます。"}}}},
+    "settings.automation.socketPassword.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Clients must send this password before they can use the socket."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "クライアントはソケットを使う前にこのパスワードを送信する必要があります。"}}}},
+    "settings.category.storage" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Worktrees & Storage"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ワークツリーとストレージ"}}}},
+    "settings.glass.overlays" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass Overlays"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラスのオーバーレイ"}}}},
+    "settings.glass.overlays.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Draw floating controls, such as the find bar and shortcut hints, with Liquid Glass. Requires macOS 26."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索バーやショートカットヒントなどのフローティングコントロールを Liquid Glass で描画します。macOS 26 が必要です。"}}}},
+    "settings.glass.tabBar" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass Tab Bar"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラスのタブバー"}}}},
+    "settings.glass.tabBar.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Draw pane tabs with Liquid Glass. Requires macOS 26."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ペインのタブを Liquid Glass で描画します。macOS 26 が必要です。"}}}},
+    "settings.glass.window" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass Window Background"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラスのウインドウ背景"}}}},
+    "settings.glass.window.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Blur the desktop behind the window instead of drawing a solid background."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "単色の背景の代わりに、ウインドウの背後のデスクトップをぼかして表示します。"}}}},
+    "settings.globalChat.autoApprove.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Global Chat may allow plain reads, git status and commits, builds and tests once, and tells you in the chat. Builds and tests run your project's own scripts. Everything else waits for you."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "グローバルチャットが単純な読み取り、git status とコミット、ビルドとテストを一度だけ許可し、チャットでお知らせします。ビルドとテストはプロジェクト独自のスクリプトを実行します。それ以外はすべてあなたの承認を待ちます。"}}}},
+    "settings.globalChat.persona.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The voice Global Chat replies in."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "グローバルチャットが返信するときの口調です。"}}}},
+    "settings.integrations.installers.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Set up Claude Code, Codex, OpenCode or browsee MCP to work with Programa."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Claude Code、Codex、OpenCode、browsee MCP を Programa と連携できるように設定します。"}}}},
+    "settings.links.allowedApps.emptyHint" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Choose Always Allow when Programa asks before a link opens another app, and the app appears here."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "リンクを別のアプリで開く前の確認で「常に許可」を選ぶと、そのアプリがここに表示されます。"}}}},
+    "settings.links.allowedApps.none" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "None"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "なし"}}}},
+    "settings.managedByFile.note" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Set in settings.json:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "settings.json で設定:"}}}},
+    "settings.managedByFile.open" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Open settings.json"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "settings.json を開く"}}}},
+    "settings.notifications.desktop.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Let Programa show notifications in Notification Center."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Programa が通知センターに通知を表示できるようにします。"}}}},
+    "settings.reset.confirm.cancel" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Cancel"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "キャンセル"}}}},
+    "settings.reset.confirm.message" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Every setting in this window returns to its default, including keyboard shortcuts, workspace and folder colors, and the terminal theme and font. Apps allowed to open links, trusted directories and the socket password are kept. Values set in settings.json stay in effect."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "キーボードショートカット、ワークスペースとフォルダの色、ターミナルのテーマとフォントを含め、このウインドウのすべての設定がデフォルトに戻ります。リンクを開くことを許可したアプリ、信頼済みディレクトリ、ソケットのパスワードは保持されます。settings.json で設定した値は引き続き適用されます。"}}}},
+    "settings.reset.confirm.reset" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Reset All Settings"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "すべての設定をリセット"}}}},
+    "settings.reset.confirm.title" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Reset all settings?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "すべての設定をリセットしますか？"}}}},
+    "settings.reset.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Return the settings in this window to their defaults."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "このウインドウの設定をデフォルトに戻します。"}}}},
+    "settings.reset.resetAllButton" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Reset…"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "リセット…"}}}},
+    "settings.section.agentSafety" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Safety"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "安全"}}}},
+    "settings.section.globalChat" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Global Chat"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "グローバルチャット"}}}},
+    "settings.section.worktrees" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Worktrees"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ワークツリー"}}}},
+    "settings.sidebar.activeTabIndicator" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Selected Workspace Style"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "選択中のワークスペースの表示"}}}},
+    "settings.sidebar.activeTabIndicator.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "How the sidebar marks the selected workspace."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーで選択中のワークスペースを示す方法です。"}}}},
+    "settings.sidebar.alwaysShowShortcutHints" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Always Show Shortcut Hints"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ショートカットのヒントを常に表示"}}}},
+    "settings.sidebar.alwaysShowShortcutHints.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Show the numbered shortcut hints on workspaces and tabs without holding the modifier key."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "修飾キーを押さなくても、ワークスペースとタブに番号付きのショートカットヒントを表示します。"}}}},
+    "settings.sidebar.badgeColor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Unread Badge Color"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "未読バッジの色"}}}},
+    "settings.sidebar.badgeColor.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The color of the unread badge on the selected workspace."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "選択中のワークスペースに表示される未読バッジの色です。"}}}},
+    "settings.sidebar.selectionColor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Selection Color"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "選択色"}}}},
+    "settings.sidebar.selectionColor.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The color of the selected workspace. Uses the accent color unless you pick one."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "選択中のワークスペースの色です。指定しない場合はアクセントカラーを使います。"}}}},
+    "settings.sidebar.tint" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Sidebar Tint"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーの色合い"}}}},
+    "settings.sidebar.tint.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The color laid over the sidebar background."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーの背景に重ねる色です。"}}}},
+    "settings.sidebar.tintOpacity" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Tint Opacity"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "色合いの不透明度"}}}},
+    "settings.sidebar.tintOpacity.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "How strongly the tint colors the sidebar."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "色合いがサイドバーにどの程度強くかかるかを指定します。"}}}},
+    "settings.sidebarAppearance.matchTerminalBackground.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use the terminal's background color behind the sidebar instead of the tint."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "色合いの代わりに、ターミナルの背景色をサイドバーの背景に使います。"}}}},
+    "settings.storage.autoCleanCaches.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Every 6 hours, clean eligible Xcode, Android and package manager caches while their tools are idle."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "6時間ごとに、ツールが使われていない間に対象の Xcode、Android、パッケージマネージャのキャッシュを削除します。"}}}},
+    "settings.storage.autoRemoveMerged.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Every 6 hours, remove merged worktrees with no changes from the worktree folder. Branches are kept."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "6時間ごとに、変更のないマージ済みワークツリーをワークツリーフォルダから削除します。ブランチは残ります。"}}}},
+    "settings.storage.lowDiskWarning.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Warn when free space on the home volume falls below this amount."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ホームボリュームの空き容量がこの値を下回ると警告します。"}}}},
+    "settings.terminalFont.family" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Font Family"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "フォントファミリー"}}}},
     "global.action.ask" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I can type this into %1$@ in %2$@. Should I send it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ にこれを入力できます。送信しますか？"}}}},
     "global.action.send" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Send It"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "送信"}}}},
     "global.action.skip" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Don’t Send"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "送信しない"}}}},
@@ -75,8 +135,6 @@
     "global.task.unavailable" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I couldn’t start “%@”. Check Task Access and the Claude Code path in Settings > Integrations."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "「%@」を開始できませんでした。設定 > 連携 で、タスクのアクセス権と Claude Code のパスを確認してください。"}}}},
     "global.reply.show" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Show Me"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "見せて"}}}},
     "global.away.opening" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "While you were away:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "不在の間に："}}}},
-    "settings.globalChat.autoApprove.subtitleOff" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Every approval waits for you."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "すべての承認はあなたの判断を待ちます。"}}}},
-    "settings.globalChat.autoApprove.subtitleOn" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Allows plain reads, git status and commits, builds and tests once, and tells you in the chat. Builds and tests run your project's own scripts. Everything else waits for you."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "読み取り、git の状態確認とコミット、ビルド、テストだけを1回許可し、チャットでお知らせします。ビルドとテストはプロジェクト自身のスクリプトを実行します。それ以外はすべてあなたの判断を待ちます。"}}}},
     "settings.globalChat.autoApprove" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Let Global Chat Approve Low-Risk Actions"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "グローバルチャットに低リスクの操作を許可させる"}}}},
     "global.autopilot.allowed" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "I allowed this once so the agent could keep going:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェントが作業を続けられるよう、これを1回だけ許可しました："}}}},
     "global.caughtUp.dismiss" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Dismiss"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "閉じる"}}}},
@@ -592,13 +650,6 @@
         "ja": { "stringUnit": { "state": "translated", "value": "リンクを開くことを許可したアプリ" } }
       }
     },
-    "settings.links.allowedApps.subtitleEmpty": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "None yet. Choose Always Allow when Programa asks before a link opens another app." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "まだありません。リンクを別のアプリで開く前に Programa が確認したときに「常に許可」を選ぶと追加されます。" } }
-      }
-    },
     "settings.links.allowedApps.subtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -669,20 +720,6 @@
         "ja": { "stringUnit": { "state": "translated", "value": "マージ済みワークツリーを削除" } }
       }
     },
-    "settings.storage.autoRemoveMerged.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Every 6 hours, merged worktrees in the worktree folder with no changes are removed. Branches are kept." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "6時間ごとに、ワークツリーのフォルダ内で変更のないマージ済みワークツリーを削除します。ブランチは残ります。" } }
-      }
-    },
-    "settings.storage.autoRemoveMerged.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Merged worktrees stay until you remove them, for example with programa storage clean." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "マージ済みワークツリーは、programa storage clean などで削除するまで残ります。" } }
-      }
-    },
     "settings.storage.autoRemoveAfterHours": {
       "extractionState": "manual",
       "localizations": {
@@ -704,39 +741,11 @@
         "ja": { "stringUnit": { "state": "translated", "value": "開発者キャッシュを削除" } }
       }
     },
-    "settings.storage.autoCleanCaches.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Every 6 hours, eligible Xcode, Android and package manager caches are cleaned while their tools are idle." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "6時間ごとに、ツールが使われていない間に対象の Xcode、Android、パッケージマネージャーのキャッシュを削除します。" } }
-      }
-    },
-    "settings.storage.autoCleanCaches.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Caches are cleaned only when you run programa storage clean." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "キャッシュは programa storage clean を実行したときだけ削除されます。" } }
-      }
-    },
     "settings.storage.lowDiskWarning": {
       "extractionState": "manual",
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Low Disk Space Warning" } },
         "ja": { "stringUnit": { "state": "translated", "value": "ディスク容量不足の警告" } }
-      }
-    },
-    "settings.storage.lowDiskWarning.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Warn when free space on the home volume falls below this amount." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ホームボリュームの空き容量がこの値を下回ったら警告します。" } }
-      }
-    },
-    "settings.storage.lowDiskWarning.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No warning when the disk runs low." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ディスク容量が少なくなっても警告しません。" } }
       }
     },
     "settings.storage.lowDiskWarning.off": {
@@ -765,20 +774,6 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Plain List" } },
         "ja": { "stringUnit": { "state": "translated", "value": "シンプルなリスト" } }
-      }
-    },
-    "settings.app.reviewDiffRenderer.pierre.subtitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The Review panel shows diffs side by side with syntax colors and word-level changes." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "レビューパネルは差分を左右に並べ、構文の色分けと単語単位の変更で表示します。" } }
-      }
-    },
-    "settings.app.reviewDiffRenderer.native.subtitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The Review panel shows diffs as a plain list, which uses less memory on very large diffs." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "レビューパネルは差分をシンプルなリストで表示します。非常に大きな差分でメモリの使用が少なくなります。" } }
       }
     },
     "command.showSetupAssistant.title": {
@@ -11588,40 +11583,6 @@
         }
       }
     },
-    "settings.agents.holdAgentText.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent text can land in the middle of what you are typing."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "エージェントのテキストが入力中の内容の途中に入ることがあります。"
-          }
-        }
-      }
-    },
-    "settings.agents.holdAgentText.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agents can't send text to a pane while you have unsent typing there."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入力した内容を送信するか消去するまで、エージェントのテキストは送られません。"
-          }
-        }
-      }
-    },
     "settings.agents.claudeTeams": {
       "extractionState": "manual",
       "localizations": {
@@ -11635,40 +11596,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claude エージェントチーム"
-          }
-        }
-      }
-    },
-    "settings.agents.claudeTeams.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "claude starts with agent teams on, and teammates open as panes."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "claude はエージェントチームを有効にして起動し、チームメイトはペインで開きます。"
-          }
-        }
-      }
-    },
-    "settings.agents.claudeTeams.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent teams start only with programa claude-teams."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "エージェントチームは programa claude-teams でのみ起動します。"
           }
         }
       }
@@ -11690,40 +11617,6 @@
         }
       }
     },
-    "settings.agents.protectApprovalPrompts.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scripts can answer an agent's approval prompt."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スクリプトがエージェントの承認プロンプトに応答できます。"
-          }
-        }
-      }
-    },
-    "settings.agents.protectApprovalPrompts.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agents and scripts can't answer an approval prompt for you."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "エージェントやスクリプトが代わりに承認プロンプトに応答することはできません。"
-          }
-        }
-      }
-    },
     "settings.app.autoResumeAgents": {
       "extractionState": "manual",
       "localizations": {
@@ -11737,40 +11630,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "再起動時にエージェントを再開"
-          }
-        }
-      }
-    },
-    "settings.app.autoResumeAgents.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restored panes start a plain shell. Use Resume Agent Session to resume manually."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "復元されたペインは通常のシェルで起動します。手動で再開するには「エージェントセッションを再開」を使用してください。"
-          }
-        }
-      }
-    },
-    "settings.app.autoResumeAgents.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code, Codex and OpenCode sessions that were running at quit resume in their pane after a restart."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終了時に実行中だった Claude Code、Codex、OpenCode のセッションは、再起動後に各ペインで再開されます。"
           }
         }
       }
@@ -11792,40 +11651,6 @@
         }
       }
     },
-    "settings.app.commandPaletteSearchAllSurfaces.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+P matches workspace rows only."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+Pはワークスペースの行のみに一致します。"
-          }
-        }
-      }
-    },
-    "settings.app.commandPaletteSearchAllSurfaces.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+P also matches terminal, browser, and markdown surfaces across workspaces."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+Pは、ワークスペース全体のターミナル、ブラウザ、Markdownサーフェスにも一致します。"
-          }
-        }
-      }
-    },
     "settings.app.confirmCloseLastPane": {
       "extractionState": "manual",
       "localizations": {
@@ -11843,40 +11668,6 @@
         }
       }
     },
-    "settings.app.confirmCloseLastPane.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Closing the last tab closes its workspace without asking, unless something is running."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "実行中のものがなければ、最後のタブを閉じると確認なしでワークスペースが閉じます。"
-          }
-        }
-      }
-    },
-    "settings.app.confirmCloseLastPane.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask before closing the last tab closes its workspace or window."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最後のタブを閉じてワークスペースやウインドウが閉じる前に確認します。"
-          }
-        }
-      }
-    },
     "settings.app.minimalMode": {
       "extractionState": "manual",
       "localizations": {
@@ -11890,40 +11681,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ミニマルモード"
-          }
-        }
-      }
-    },
-    "settings.app.minimalMode.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use the standard workspace title bar and controls."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "標準のワークスペースタイトルバーとコントロールを使用します。"
-          }
-        }
-      }
-    },
-    "settings.app.minimalMode.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide the workspace title bar so pane tab bars sit at the top of the window."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークスペースのタイトルバーを非表示にし、ペインのタブバーをウィンドウの上端に表示します。"
           }
         }
       }
@@ -11962,23 +11719,6 @@
         }
       }
     },
-    "settings.app.persistScrollback.incomplete": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scrollback privacy could not be fully applied. Retry to finish protecting existing sessions."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スクロールバックのプライバシー設定を完全に適用できませんでした。再試行して既存のセッションを保護してください。"
-          }
-        }
-      }
-    },
     "settings.app.persistScrollback.retry": {
       "extractionState": "manual",
       "localizations": {
@@ -11996,57 +11736,6 @@
         }
       }
     },
-    "settings.app.persistScrollback.warning": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some older sessions may still write terminal output to disk."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一部の古いセッションでは、ターミナル出力が引き続きディスクに書き込まれる可能性があります。"
-          }
-        }
-      }
-    },
-    "settings.app.persistScrollback.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal scrollback is not written to disk."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スクロールバックはディスクに書き込まれません。"
-          }
-        }
-      }
-    },
-    "settings.app.persistScrollback.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal scrollback is saved and restored on next launch."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スクロールバックは保存され、次回起動時に復元されます。"
-          }
-        }
-      }
-    },
     "settings.app.reapLeftoverAgentProcesses": {
       "extractionState": "manual",
       "localizations": {
@@ -12060,40 +11749,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "残ったエージェントのプロセスを停止"
-          }
-        }
-      }
-    },
-    "settings.app.reapLeftoverAgentProcesses.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Processes Claude Code started keep running after it exits."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code が起動したプロセスは、終了後も実行され続けます。"
-          }
-        }
-      }
-    },
-    "settings.app.reapLeftoverAgentProcesses.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When Claude Code exits, processes it started and left running are stopped. Processes started with nohup are kept."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code の終了時に、起動したまま残っているプロセスを停止します。nohup で起動したプロセスは残ります。"
           }
         }
       }
@@ -12217,40 +11872,6 @@
         }
       }
     },
-    "settings.app.warnBeforeQuit.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+Q quits immediately without confirmation."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+Qで確認なしにすぐ終了します。"
-          }
-        }
-      }
-    },
-    "settings.app.warnBeforeQuit.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show a confirmation before quitting with Cmd+Q."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cmd+Qで終了する前に確認を表示します。"
-          }
-        }
-      }
-    },
     "settings.automation.agentScreenDetection": {
       "extractionState": "manual",
       "localizations": {
@@ -12285,40 +11906,6 @@
         }
       }
     },
-    "settings.automation.agentScreenDetection.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent status is only shown for CLIs with an installed integration."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "エージェントの状態は、連携機能が導入済みの CLI でのみ表示されます。"
-          }
-        }
-      }
-    },
-    "settings.automation.agentScreenDetection.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Infers working/blocked/idle status for agent CLIs without an installed integration by reading the terminal screen."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "連携機能が未導入のエージェント CLI について、ターミナル画面を読み取って作業中/ブロック中/待機中の状態を推測します。"
-          }
-        }
-      }
-    },
     "settings.automation.claudeCode": {
       "extractionState": "manual",
       "localizations": {
@@ -12349,40 +11936,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "有効にすると、Programaはclaudeコマンドをラップして、セッション追跡と通知フックを組み込みます。Claude Codeのフックを自分で管理したい場合は無効にしてください。"
-          }
-        }
-      }
-    },
-    "settings.automation.claudeCode.subtitleOff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code runs without Programa integration."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude CodeはProgramaとの連携なしで動作します。"
-          }
-        }
-      }
-    },
-    "settings.automation.claudeCode.subtitleOn": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sidebar shows Claude session status and notifications."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サイドバーにClaudeセッションの状態と通知が表示されます。"
           }
         }
       }
@@ -12689,23 +12242,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "設定"
-          }
-        }
-      }
-    },
-    "settings.automation.socketPassword.subtitleSet": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stored in Application Support."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Application Supportに保存されています。"
           }
         }
       }
@@ -13318,40 +12854,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "エージェント"
-          }
-        }
-      }
-    },
-    "settings.section.app": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アプリ"
-          }
-        }
-      }
-    },
-    "settings.section.appearance": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appearance"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外観"
           }
         }
       }
@@ -17375,23 +16877,6 @@
         }
       }
     },
-    "workspace.placement.afterCurrent.description": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insert new workspaces directly after the active workspace."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アクティブなワークスペースの直後に新規ワークスペースを挿入します。"
-          }
-        }
-      }
-    },
     "workspace.placement.end": {
       "extractionState": "manual",
       "localizations": {
@@ -17409,23 +16894,6 @@
         }
       }
     },
-    "workspace.placement.end.description": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Append new workspaces to the bottom of the list."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新規ワークスペースをリストの末尾に追加します。"
-          }
-        }
-      }
-    },
     "workspace.placement.top": {
       "extractionState": "manual",
       "localizations": {
@@ -17439,23 +16907,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "先頭"
-          }
-        }
-      }
-    },
-    "workspace.placement.top.description": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insert new workspaces at the top of the list."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新規ワークスペースをリストの先頭に挿入します。"
           }
         }
       }

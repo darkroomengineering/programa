@@ -478,31 +478,33 @@ extension TerminalController {
         return .ok(["opened": true])
     }
 
+    /// Off-main: the target resolves without touching the window, and only the open hops to main.
+    /// `activate:false` shows the window without activating the app (socket focus policy).
     nonisolated func v2SettingsOpen(params: [String: Any]) -> V2CallResult {
         let targetRaw = v2String(params, "target")
         let shouldActivate = v2FocusAllowed(requested: v2Bool(params, "activate") ?? true)
-        let keyboardShortcutsTarget = SettingsNavigationTarget.keyboardShortcuts.rawValue
-
-        switch targetRaw {
-        case nil:
-            break
-        case keyboardShortcutsTarget:
-            break
-        default:
-            return .err(code: "invalid_params", message: "Unknown settings target", data: ["target": targetRaw ?? ""])
+        let navigationTarget: SettingsNavigationTarget?
+        if let targetRaw {
+            guard let resolved = SettingsNavigationTarget(rawValue: targetRaw) else {
+                return .err(code: "invalid_params", message: "Unknown settings target", data: ["target": targetRaw])
+            }
+            navigationTarget = resolved
+        } else {
+            navigationTarget = nil
         }
 
         DispatchQueue.main.async { @MainActor in
-            let navigationTarget = targetRaw.flatMap { SettingsNavigationTarget(rawValue: $0) }
             if shouldActivate {
                 AppDelegate.presentPreferencesWindow(navigationTarget: navigationTarget)
             } else {
                 SettingsWindowController.shared.show(navigationTarget: navigationTarget)
             }
         }
+        let category = navigationTarget?.category ?? SettingsCategory.lastSelected()
         return .ok([
             "opened": true,
-            "target": targetRaw ?? "general",
+            "category": category.rawValue,
+            "target": navigationTarget?.rawValue ?? category.rawValue,
         ])
     }
 

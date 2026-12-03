@@ -20,26 +20,6 @@ enum NewWorkspacePlacement: String, CaseIterable, Identifiable {
             return String(localized: "workspace.placement.end", defaultValue: "End")
         }
     }
-
-    var description: String {
-        switch self {
-        case .top:
-            return String(
-                localized: "workspace.placement.top.description",
-                defaultValue: "Insert new workspaces at the top of the list."
-            )
-        case .afterCurrent:
-            return String(
-                localized: "workspace.placement.afterCurrent.description",
-                defaultValue: "Insert new workspaces directly after the active workspace."
-            )
-        case .end:
-            return String(
-                localized: "workspace.placement.end.description",
-                defaultValue: "Append new workspaces to the bottom of the list."
-            )
-        }
-    }
 }
 
 enum SidebarActiveTabIndicatorStyle: String, CaseIterable, Identifiable {
