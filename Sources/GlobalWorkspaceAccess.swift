@@ -369,13 +369,15 @@ final class GlobalWorkspaceAccess {
         // the owner's card shows them as visible markers.
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
         let normalized = Self.revealed(text)
+        let options = valueKind == .question ? optionCount : nil
+        // A repeat report changes nothing; one with a corrected option count replaces the prompt.
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
-           current.value.kind == valueKind, current.value.text == normalized { return }
+           current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
-                optionCount: valueKind == .question ? optionCount : nil
+                optionCount: options
             ),
             session: currentSession, shownSince: since
         )
