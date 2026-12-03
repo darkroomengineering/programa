@@ -1237,7 +1237,7 @@ struct GlobalChatScreen: View {
         let canAllow = prompt.reportsWholeCommand
         switch (prompt.kind, request) {
         case let (.permission, .run(command)) where !canAllow:
-            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Read all of it on your Mac and approve it there, or deny it here.")
+            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command this card can’t show exactly. Read it on your Mac and approve it there, or deny it here.")
             detail = command
         case let (.permission, .run(command)):
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
