@@ -37,7 +37,12 @@ import Observation
     private(set) var workspaceSnapshot: WorkspaceSnapshot = .unavailable
     private(set) var supportsWorkspaceTasks = false
     private(set) var supportsClosingWorkspaces = false
-    private(set) var supportsGlobalChat = false
+    /// Remembered from the last snapshot, so a launch opens on the chat instead of the task inbox
+    /// while the Mac answers.
+    private(set) var supportsGlobalChat = UserDefaults.standard.bool(forKey: CompanionStore.globalChatKey) {
+        didSet { UserDefaults.standard.set(supportsGlobalChat, forKey: Self.globalChatKey) }
+    }
+    private static let globalChatKey = "companion.supportsGlobalChat"
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
     private var pairingGeneration = UUID()
