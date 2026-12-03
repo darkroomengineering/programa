@@ -1688,9 +1688,10 @@ struct GlobalChatScreen: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
-                            // A Mac from before previews named their prompt can report `false` for a
-                            // preview that never checked a command, so one must be known here too.
-                            let canAllow = terminal.cutOff == false && prompt.command != nil
+                            // The Mac allows only a whole reported command, the card's rule. A Mac from
+                            // before previews named their prompt can report `false` for any preview, so
+                            // the rule is checked here too.
+                            let canAllow = terminal.cutOff == false && prompt.reportsWholeCommand
                             if prompt.kind == .permission {
                                 if !canAllow {
                                     Text(String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Approve it on your Mac."))

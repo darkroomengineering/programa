@@ -205,10 +205,10 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
     let surfaceID: UUID
     let title: String
     let text: String
-    /// False only when the request named the approval on screen and `text` holds the whole screen and
-    /// the approval's whole command; the Mac then lets Allow through for it. True for a request that
-    /// names no approval or another one, and for an approval with no known command. Nil from older
-    /// Macs, which a companion treats as cut off: it never offers Allow on a preview it cannot vouch for.
+    /// False only when the request named the approval on screen and the Mac lets Allow through for it,
+    /// that is, its hook reported the whole command. True for a request that names no approval or
+    /// another one. Nil from older Macs, which a companion treats as cut off: it never offers Allow on
+    /// a preview it cannot vouch for.
     var cutOff: Bool? = nil
 
     /// The most recent rows of the screen a preview shows, without the blank rows a TUI pads below its prompt.
@@ -219,19 +219,6 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
         while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
         return lines.suffix(visibleLines).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
             .joined(separator: "\n")
-    }
-
-    /// Whether `command`, the one a "Permission to run: " approval reported, is whole inside the rows
-    /// a preview of `text` shows. Wrapping and box borders add only spaces and line-drawing characters.
-    static func shows(command: String, in text: String) -> Bool {
-        func bare(_ value: String) -> String {
-            String(String.UnicodeScalarView(value.unicodeScalars.filter {
-                !$0.properties.isWhitespace && !(0x2500...0x257F).contains($0.value)
-            }))
-        }
-        // The hook swaps `|` for `¦` in what it reports.
-        let wanted = bare(command.replacingOccurrences(of: "¦", with: "|"))
-        return !wanted.isEmpty && !command.hasSuffix("…") && bare(recent(text)).contains(wanted)
     }
 }
 

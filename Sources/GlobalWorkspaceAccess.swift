@@ -50,7 +50,6 @@ final class GlobalWorkspaceAccess {
     private var journal: [GlobalChatEvent] = []
     private var sequence = Int64(Date().timeIntervalSince1970 * 1_000_000)
     private var prompts: [Target: Prompt] = [:]
-    private var allowGate = GlobalChatAllowGate()
     private var hookSessions: [Target: AgentSessionKey] = [:]
     private var leases: [UUID: Lease] = [:]
 
@@ -109,24 +108,21 @@ final class GlobalWorkspaceAccess {
                 )
             }
         prompts = prompts.filter { livePrompts.contains($0.key) }
-        allowGate.keep(Set(prompts.values.map(\.value.id)))
         hookSessions = hookSessions.filter { liveTargets.contains($0.key) }
         return workspaces
     }
 
-    /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.cutOff`.
+    /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
     func terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> GlobalChatTerminal? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (workspace, panel) = resolve(target),
               panel.surface.activePromptHold()?.kind != .auth,
               panel.programStatus.root?.kind != .auth,
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
-        // Revealed like a card, since the owner can allow a long command after reading it here.
+        // Revealed like a card, so hidden characters show as markers rather than vanish.
         let shown = Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
-        let cutOff = allowGate.cutOff(
-            previewing: promptID, shown: shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
-            preview: shown, whole: text.utf8.count <= 12 * 1024 && !shown.hasSuffix("…"),
-            screen: TerminalController.v2TextFingerprint(text)
+        let cutOff = GlobalChatAllowGate.previewCutOff(
+            requested: promptID, shown: shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])
         )
         return GlobalChatTerminal(
             workspaceID: workspaceID, surfaceID: surfaceID, title: title(panel, in: workspace), text: shown, cutOff: cutOff
@@ -195,16 +191,13 @@ final class GlobalWorkspaceAccess {
     /// Answers an agent's approval prompt with the menu's own allow-once shortcut, so the answer
     /// does not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape
     /// declines in both. Other agents are answered in their terminal. Allow goes through only for
-    /// an approval `allowGate` lets through.
+    /// an approval `GlobalChatAllowGate` lets through.
     func answer(promptID: UUID, allow: Bool) -> Bool {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
               prompt.kind == .permission else { return false }
-        if allow {
-            let screen = TerminalController.shared.readTerminalText(terminalPanel: panel).map(TerminalController.v2TextFingerprint)
-            guard allowGate.allows(prompt, screen: screen) else { return false }
-        }
+        if allow, !GlobalChatAllowGate.allows(prompt) { return false }
         let sent: Bool
         let keys: [String]
         if allow {
@@ -611,39 +604,19 @@ final class GlobalWorkspaceAccess {
     }
 }
 
-/// Which approvals Allow may answer from the phone. It is an allow-list: an approval qualifies only
-/// when the hook reported its whole command, which the card shows in full, or when a preview the phone
-/// asked for by the approval's id showed the whole command and the screen still reads as it did then.
-struct GlobalChatAllowGate {
-    /// Approval id to the fingerprint of the screen whose preview showed that approval's whole command.
-    private var verified: [UUID: String] = [:]
-
-    /// Whether a preview leaves out something the phone needs before it offers Allow for `requested`:
-    /// true unless `requested` is the approval `shown` on screen and `preview` holds its whole command.
-    /// `whole` is whether the preview holds the whole screen; `screen` is the screen's fingerprint. A
-    /// request that names no approval (an older companion, or the Mac reading its own screen) neither
-    /// records nor clears a verification.
-    mutating func cutOff(previewing requested: UUID?, shown: GlobalChatPrompt?, preview: String, whole: Bool, screen: String) -> Bool {
-        guard let requested else { return true }
-        guard whole, let shown, shown.id == requested, let command = shown.command,
-              GlobalChatTerminal.shows(command: command, in: preview) else {
-            verified.removeValue(forKey: requested)
-            return true
-        }
-        verified[requested] = screen
-        return false
+/// Which approvals Allow may answer from the phone: only one whose hook reported its whole command,
+/// which the card shows in full (`GlobalChatPrompt.reportsWholeCommand`). The screen is not read: a
+/// match of the command somewhere on it does not show it is the approval the agent is asking about.
+enum GlobalChatAllowGate {
+    static func allows(_ prompt: GlobalChatPrompt) -> Bool {
+        prompt.kind == .permission && prompt.reportsWholeCommand
     }
 
-    /// Whether Allow may answer `prompt` while the screen's fingerprint is `screen`. A preview's
-    /// verification is spent here, so each one allows at most once.
-    mutating func allows(_ prompt: GlobalChatPrompt, screen: String?) -> Bool {
-        let previewed = verified.removeValue(forKey: prompt.id)
-        guard prompt.kind == .permission else { return false }
-        return prompt.reportsWholeCommand || (previewed != nil && previewed == screen)
-    }
-
-    /// Drops the verifications of approvals no longer open.
-    mutating func keep(_ open: Set<UUID>) {
-        verified = verified.filter { open.contains($0.key) }
+    /// The preview's verdict for the phone: cut off unless the phone asked about the approval `shown`
+    /// on screen and Allow may answer it. A request that names no approval, from an older companion
+    /// or the Mac's own screen reads, is cut off.
+    static func previewCutOff(requested: UUID?, shown: GlobalChatPrompt?) -> Bool {
+        guard let requested, let shown, shown.id == requested else { return true }
+        return !allows(shown)
     }
 }
