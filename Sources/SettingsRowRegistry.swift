@@ -7,62 +7,57 @@ import Foundation
 /// here, or a case has no key, unless the script lists it with a reason. Add the case together
 /// with the row, and look the row's managed state up through `SettingsFileStatusModel.isManaged`.
 enum SettingsRow: String, CaseIterable {
-    // General > App
+    // General
     case newWorkspacePlacement = "app.newWorkspacePlacement"
     case showInMenuBar = "notifications.showInMenuBar"
     case warnBeforeQuit = "app.warnBeforeQuit"
     case confirmCloseLastPane = "app.confirmCloseLastPane"
-    case saveScrollbackOnQuit = "app.saveScrollbackOnQuit"
-    case autoResumeAgents = "app.autoResumeAgents"
-    case reapLeftoverAgentProcesses = "app.reapLeftoverAgentProcesses"
     case commandPaletteSearchesAllSurfaces = "app.commandPaletteSearchesAllSurfaces"
     case reviewDiffRenderer = "app.reviewDiffRenderer"
+    case externalAppOpenAllowlist = "browser.externalAppOpenAllowlist"
 
-    // General > Notifications
+    // Appearance
+    case appearance = "app.appearance"
+    case minimalMode = "app.minimalMode"
+    case showClaudeQuota = "sidebarAppearance.showClaudeQuota"
+    case matchTerminalBackground = "sidebarAppearance.matchTerminalBackground"
+
+    // Terminal
+    case terminalTheme = "app.terminalTheme"
+    case terminalFont = "app.terminalFont"
+    case saveScrollbackOnQuit = "app.saveScrollbackOnQuit"
+
+    // Notifications
     case desktopNotifications
     case notificationSound = "notifications.sound"
     case usageWarning = "notifications.usageWarning"
 
-    // General > Links
-    case externalAppOpenAllowlist = "browser.externalAppOpenAllowlist"
+    // Agents
+    case claudeCodeIntegration = "automation.claudeCodeIntegration"
+    case claudeTeamsByDefault = "automation.claudeTeamsByDefault"
+    case autoResumeAgents = "app.autoResumeAgents"
+    case reapLeftoverAgentProcesses = "app.reapLeftoverAgentProcesses"
+    case agentScreenDetection = "automation.agentScreenDetection"
+    case holdAgentTextWhileTyping = "automation.holdAgentTextWhileTyping"
+    case protectApprovalPrompts = "automation.protectApprovalPrompts"
+    case globalChatPersona = "globalChat.persona"
+    case globalChatName = "globalChat.name"
+    case globalChatEmoji = "globalChat.emoji"
+    case globalChatAutoApprove = "globalChat.autoApprove"
 
-    // General > Storage
+    // Worktrees & Storage
     case worktreeDirectory = "worktrees.directory"
     case autoRemoveMergedWorktrees = "worktrees.autoRemoveMerged"
     case autoRemoveWorktreesAfterHours = "worktrees.autoRemoveAfterHours"
     case autoCleanCaches = "storage.autoCleanCaches"
     case lowDiskWarning = "storage.lowDiskWarningGB"
 
-    // Appearance > Appearance
-    case appearance = "app.appearance"
-    case minimalMode = "app.minimalMode"
-
-    // Appearance > Terminal
-    case terminalTheme = "app.terminalTheme"
-    case terminalFont = "app.terminalFont"
-
-    // Appearance > Sidebar
-    case showClaudeQuota = "sidebarAppearance.showClaudeQuota"
-
-    // Automation > Socket Control
+    // Automation
     case socketControlMode = "automation.socketControlMode"
     case socketPassword = "automation.socketPassword"
-
-    // Automation > Agents
-    case claudeCodeIntegration = "automation.claudeCodeIntegration"
-    case claudeTeamsByDefault = "automation.claudeTeamsByDefault"
-    case holdAgentTextWhileTyping = "automation.holdAgentTextWhileTyping"
-    case protectApprovalPrompts = "automation.protectApprovalPrompts"
-    case agentScreenDetection = "automation.agentScreenDetection"
-    case globalChatPersona = "globalChat.persona"
-    case globalChatName = "globalChat.name"
-    case globalChatEmoji = "globalChat.emoji"
-    case globalChatAutoApprove = "globalChat.autoApprove"
-
-    // Automation > Custom Commands
     case trustedDirectories = "customCommands.trustedDirectories"
 
-    // Shortcuts > Keyboard Shortcuts
+    // Shortcuts
     case shortcutBindings = "shortcuts.bindings"
 
     /// The settings.json key path, such as `app.warnBeforeQuit`, or nil for a Settings-only row.
@@ -93,7 +88,8 @@ enum SettingsRow: String, CaseIterable {
         case .lowDiskWarning: StorageSettings.lowDiskWarningGBKey
         case .appearance: AppearanceSettings.appearanceModeKey
         case .minimalMode: WorkspacePresentationModeSettings.modeKey
-        case .showClaudeQuota: "sidebarShowClaudeQuota"
+        case .showClaudeQuota: SidebarAppearanceKeys.showClaudeQuota
+        case .matchTerminalBackground: SidebarAppearanceKeys.matchTerminalBackground
         case .socketControlMode: SocketControlSettings.appStorageKey
         case .claudeCodeIntegration: ClaudeCodeIntegrationSettings.hooksEnabledKey
         case .claudeTeamsByDefault: ClaudeCodeIntegrationSettings.teamsByDefaultKey

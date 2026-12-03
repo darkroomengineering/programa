@@ -6,6 +6,20 @@ struct SettingsAppearancePane: View {
     @AppStorage(WorkspacePresentationModeSettings.modeKey)
     private var workspacePresentationMode = WorkspacePresentationModeSettings.defaultMode.rawValue
     @AppStorage(SidebarAppearanceKeys.showClaudeQuota) private var showClaudeQuota = true
+    @AppStorage(SidebarActiveTabIndicatorSettings.styleKey)
+    private var activeTabIndicatorStyle = SidebarActiveTabIndicatorSettings.defaultStyle.rawValue
+    @AppStorage(SidebarAppearanceKeys.selectionColorHex) private var selectionColorHex: String?
+    @AppStorage(SidebarAppearanceKeys.notificationBadgeColorHex) private var notificationBadgeColorHex: String?
+    @AppStorage(ShortcutHintDebugSettings.alwaysShowHintsKey)
+    private var alwaysShowShortcutHints = ShortcutHintDebugSettings.defaultAlwaysShowHints
+    @AppStorage(SidebarAppearanceKeys.matchTerminalBackground) private var matchTerminalBackground = false
+    @AppStorage(SidebarAppearanceKeys.tintHex) private var sidebarTintHex = SidebarTintDefaults.hex
+    @AppStorage(SidebarAppearanceKeys.tintOpacity) private var sidebarTintOpacity = SidebarTintDefaults.opacity
+    @AppStorage(ProgramaGlassSettings.windowEnabledKey) private var windowGlassEnabled = false
+    @AppStorage(ProgramaGlassSettings.tabBarEnabledKey) private var tabBarGlassEnabled = false
+    @AppStorage(ProgramaGlassSettings.overlaysEnabledKey) private var overlayGlassEnabled = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     private var minimalModeBinding: Binding<Bool> {
         Binding(
@@ -17,6 +31,19 @@ struct SettingsAppearancePane: View {
                 SettingsWindowController.shared.preserveFocusAfterPreferenceMutation()
             }
         )
+    }
+
+    private var activeTabIndicatorBinding: Binding<String> {
+        Binding(
+            get: { SidebarActiveTabIndicatorSettings.resolvedStyle(rawValue: activeTabIndicatorStyle).rawValue },
+            set: { activeTabIndicatorStyle = $0 }
+        )
+    }
+
+    /// The sidebar background rows only matter where `SidebarSurface` draws its own backdrop:
+    /// without system glass (macOS 14 and 15), or with Reduce Transparency on.
+    private var sidebarBackgroundApplies: Bool {
+        !WindowGlassEffect.isAvailable || reduceTransparency
     }
 
     var body: some View {
@@ -39,9 +66,118 @@ struct SettingsAppearancePane: View {
             Section {
                 Toggle(isOn: $showClaudeQuota) { SettingsItem.showClaudeQuota.label }
                     .settingsRow(.showClaudeQuota)
+
+                Picker(selection: activeTabIndicatorBinding) {
+                    ForEach(SidebarActiveTabIndicatorStyle.allCases) { style in
+                        Text(style.displayName).tag(style.rawValue)
+                    }
+                } label: {
+                    SettingsItem.activeTabIndicator.label
+                }
+                .settingsRow(.activeTabIndicator)
+
+                colorRow(
+                    .selectionColor,
+                    hex: $selectionColorHex,
+                    fallback: programaAccentNSColor(for: colorScheme)
+                )
+                colorRow(
+                    .notificationBadgeColor,
+                    hex: $notificationBadgeColorHex,
+                    fallback: programaAccentNSColor(for: colorScheme)
+                )
+
+                Toggle(isOn: $alwaysShowShortcutHints) { SettingsItem.alwaysShowShortcutHints.label }
+                    .settingsRow(.alwaysShowShortcutHints)
             } header: {
                 Text(String(localized: "settings.section.sidebar", defaultValue: "Sidebar"))
             }
+
+            Section {
+                Toggle(isOn: $matchTerminalBackground) { SettingsItem.matchTerminalBackground.label }
+                    .settingsRow(.matchTerminalBackground)
+
+                LabeledContent {
+                    ColorPicker(
+                        SettingsItem.sidebarTint.title(),
+                        selection: Binding(
+                            get: { Color(nsColor: NSColor(hex: sidebarTintHex) ?? .black) },
+                            set: { sidebarTintHex = NSColor($0).hexString() }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                } label: {
+                    SettingsItem.sidebarTint.label
+                }
+                .disabled(matchTerminalBackground)
+                .settingsRow(.sidebarTint)
+
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Slider(value: $sidebarTintOpacity, in: 0...0.7)
+                            .frame(width: 140)
+                            .accessibilityLabel(SettingsItem.sidebarTintOpacity.title())
+                        Text(sidebarTintOpacity.formatted(.percent.precision(.fractionLength(0))))
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                } label: {
+                    SettingsItem.sidebarTintOpacity.label
+                }
+                .disabled(matchTerminalBackground)
+                .settingsRow(.sidebarTintOpacity)
+            } header: {
+                Text(String(localized: "settings.section.sidebarBackground", defaultValue: "Sidebar Background"))
+            } footer: {
+                Text(String(
+                    localized: "settings.section.sidebarBackground.footer",
+                    defaultValue: "Used when the sidebar has no system glass: on macOS 14 and 15, or when Reduce Transparency is on."
+                ))
+            }
+            .disabled(!sidebarBackgroundApplies)
+
+            Section {
+                Toggle(isOn: $windowGlassEnabled) { SettingsItem.windowGlass.label }
+                    .settingsRow(.windowGlass)
+                Toggle(isOn: $tabBarGlassEnabled) { SettingsItem.tabBarGlass.label }
+                    .disabled(!WindowGlassEffect.isAvailable)
+                    .settingsRow(.tabBarGlass)
+                Toggle(isOn: $overlayGlassEnabled) { SettingsItem.overlayGlass.label }
+                    .disabled(!WindowGlassEffect.isAvailable)
+                    .settingsRow(.overlayGlass)
+            } header: {
+                Text(String(localized: "settings.section.glass", defaultValue: "Glass"))
+            }
         }
+    }
+
+    /// A color well for an optional hex preference, with a button that returns it to the default.
+    private func colorRow(_ item: SettingsItem, hex: Binding<String?>, fallback: NSColor) -> some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if hex.wrappedValue != nil {
+                    Button(String(localized: "settings.color.useDefault", defaultValue: "Use Default")) {
+                        hex.wrappedValue = nil
+                    }
+                    .accessibilityLabel(String(
+                        format: String(localized: "settings.color.useDefaultFor", defaultValue: "Use the default %@"),
+                        item.title()
+                    ))
+                }
+                ColorPicker(
+                    item.title(),
+                    selection: Binding(
+                        get: { Color(nsColor: hex.wrappedValue.flatMap { NSColor(hex: $0) } ?? fallback) },
+                        set: { hex.wrappedValue = NSColor($0).hexString() }
+                    ),
+                    supportsOpacity: false
+                )
+                .labelsHidden()
+            }
+        } label: {
+            item.label
+        }
+        .settingsRow(item)
     }
 }

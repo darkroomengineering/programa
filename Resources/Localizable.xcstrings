@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "settings.color.useDefault" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use Default"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトを使用"}}}},
+    "settings.color.useDefaultFor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use the default %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトの%@を使用"}}}},
+    "settings.section.glass" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラス"}}}},
+    "settings.section.sidebarBackground" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Sidebar Background"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーの背景"}}}},
+    "settings.section.sidebarBackground.footer" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Used when the sidebar has no system glass: on macOS 14 and 15, or when Reduce Transparency is on."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーにシステムのガラス効果がない場合に使われます（macOS 14 と 15、または「透明度を下げる」がオンのとき）。"}}}},
     "settings.shortcuts.clear" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Clear Shortcut"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ショートカットを消去"}}}},
     "settings.shortcuts.conflict" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Also used by %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ でも使用中"}}}},
     "settings.shortcuts.filter" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Filter by action or shortcut"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "操作名またはショートカットで絞り込む"}}}},
