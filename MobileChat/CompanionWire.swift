@@ -225,7 +225,8 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
                 !$0.properties.isWhitespace && !(0x2500...0x257F).contains($0.value)
             }))
         }
-        let wanted = bare(command)
+        // The hook swaps `|` for `¦` in what it reports.
+        let wanted = bare(command.replacingOccurrences(of: "¦", with: "|"))
         return !wanted.isEmpty && !command.hasSuffix("…") && bare(recent(text)).contains(wanted)
     }
 }
