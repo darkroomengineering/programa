@@ -199,11 +199,20 @@ enum ShortcutFilter {
                 }
             }
         }
-        let display = action.displayedShortcutString(for: shortcut)
-        let displayModifiers = Set(display.filter { modifierSymbols.contains($0) })
-        let displayKeys = String(display.filter { !modifierSymbols.contains($0) && $0 != " " }).lowercased()
         guard !modifiers.isEmpty || !key.isEmpty else { return false }
-        return modifiers.isSubset(of: displayModifiers) && (key.isEmpty || displayKeys.contains(key))
+
+        // A query matches one stroke's modifiers and key together; a chord matches when either
+        // stroke does. A numbered action's digit stroke stands for every digit from 1 to 9.
+        let strokes = [shortcut.firstStroke] + (shortcut.secondStroke.map { [$0] } ?? [])
+        let digitStrokeIndex = action.usesNumberedDigitMatching ? strokes.count - 1 : nil
+        return strokes.enumerated().contains { index, stroke in
+            guard modifiers.isSubset(of: Set(stroke.modifierDisplayString)) else { return false }
+            guard !key.isEmpty else { return true }
+            if index == digitStrokeIndex {
+                return key.count == 1 && "123456789".contains(key)
+            }
+            return stroke.keyDisplayString.lowercased().contains(key)
+        }
     }
 }
 

@@ -284,4 +284,25 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(ShortcutFilter.matches(.splitDown, shortcut: Action.splitDown.defaultShortcut, query: "cmd shift d"))
         XCTAssertFalse(ShortcutFilter.matches(.openReview, shortcut: .unbound, query: "cmd"))
     }
+
+    func testFilterMatchesAnyDigitForANumberedAction() {
+        let numbered = Action.selectWorkspaceByNumber
+        let commandOne = shortcut("1", command: true)
+        XCTAssertTrue(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "cmd+5"))
+        XCTAssertTrue(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "⌘9"))
+        XCTAssertFalse(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "cmd+0"))
+        XCTAssertFalse(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "ctrl+5"))
+        XCTAssertFalse(ShortcutFilter.matches(.splitRight, shortcut: commandOne, query: "cmd+5"))
+    }
+
+    func testFilterMatchesModifiersAndKeyWithinOneStrokeOfAChord() {
+        let chord = StoredShortcut(
+            first: ShortcutStroke(key: "k", command: true, shift: false, option: false, control: false),
+            second: ShortcutStroke(key: "d", command: false, shift: false, option: false, control: true)
+        )
+        XCTAssertFalse(ShortcutFilter.matches(.openReview, shortcut: chord, query: "cmd+d"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "ctrl+d"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "cmd+k"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "⌃"))
+    }
 }
