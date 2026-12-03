@@ -1188,6 +1188,12 @@ and `agent`; `pane_id` and `pane_ref` identify the pane hosting the spawned term
 callers can target it without a separate lookup. The new workspace is created without taking
 focus.
 
+A separate-worktree spawn waits for the repository's
+[`worktreeSetup`](programa-json.md#worktreesetup). If it fails, the agent is not started and the
+call fails with `setup_failed`. The worktree and its workspace are kept: the error data holds the
+`provision` fields (`reason`, `log_path` for a failed script) plus `workspace_id`,
+`workspace_ref` and `worktree` (`path`, `branch`, `repo`).
+
 ## `agent.ask` / `agent.ask.close`
 
 An agent asks its owner to decide through a card in Ultra (Global) on the Mac and the paired

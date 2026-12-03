@@ -387,10 +387,16 @@ extension TerminalController {
                     }
                     if let provision = payload["provision"] as? [String: Any], provision["state"] as? String == "failed" {
                         AgentSupervisionRegistry.shared.discard(id: agentId)
+                        // The worktree is kept (see below), so the caller can read the log, fix
+                        // the setup and use or remove it.
+                        var data = provision
+                        data["workspace_id"] = workspaceId.uuidString
+                        data["workspace_ref"] = payload["workspace_ref"]
+                        data["worktree"] = payload["worktree"]
                         return .err(
                             code: "setup_failed",
-                            message: "The worktree setup failed, so the helper was not started",
-                            data: provision
+                            message: "The worktree setup failed, so the helper was not started. The worktree was kept.",
+                            data: data
                         )
                     }
                     let automaticTitle = agentAutomaticTitle(task: task, role: role, siblingNumber: 1)
@@ -420,7 +426,7 @@ extension TerminalController {
                         return agentRegistryError(error)
                     }
                 }
-                if case .err = setupResult,
+                if case .err(let code, _, _) = setupResult, code != "setup_failed",
                    let worktree = payload["worktree"] as? [String: Any],
                    let path = worktree["path"] as? String {
                     _ = v2WorktreeRemove(params: [
