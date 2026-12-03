@@ -1,6 +1,19 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "settings.shortcuts.clear" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Clear Shortcut"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ショートカットを消去"}}}},
+    "settings.shortcuts.conflict" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Also used by %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ でも使用中"}}}},
+    "settings.shortcuts.filter" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Filter by action or shortcut"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "操作名またはショートカットで絞り込む"}}}},
+    "settings.shortcuts.group.appAndWindow" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "App and Window"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "アプリとウインドウ"}}}},
+    "settings.shortcuts.group.interface" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Workspaces and Interface"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ワークスペースとインターフェイス"}}}},
+    "settings.shortcuts.group.navigation" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Tabs and Navigation"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "タブとナビゲーション"}}}},
+    "settings.shortcuts.group.panels" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Find and Panels"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索とパネル"}}}},
+    "settings.shortcuts.group.panes" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Panes and Splits"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ペインと分割"}}}},
+    "settings.shortcuts.noMatches" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "No shortcuts match."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "一致するショートカットはありません。"}}}},
+    "settings.shortcuts.options" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Shortcut Options"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ショートカットのオプション"}}}},
+    "settings.shortcuts.optionsFor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Options for %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%@ のオプション"}}}},
+    "settings.shortcuts.resetToDefault" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Reset to Default"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトに戻す"}}}},
+    "settings.shortcuts.unbound" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "None"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "なし"}}}},
     "settings.search.noResults" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "No Results"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "結果なし"}}}},
     "settings.search.prompt" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Search"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索"}}}},
     "settings.agents.claudeTeams.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Start claude with agent teams on, and open teammates as panes. Without it, use programa claude-teams."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "claude をエージェントチーム有効の状態で起動し、チームメイトをペインとして開きます。オフの場合は programa claude-teams を使います。"}}}},
@@ -12992,23 +13005,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "settings.jsonでtmux風の複数ステップのショートカットを追加します（例: [\"ctrl+b\", \"c\"]）。"
-          }
-        }
-      }
-    },
-    "settings.shortcuts.managedByFile": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Managed in settings.json"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "settings.jsonで管理されています"
           }
         }
       }

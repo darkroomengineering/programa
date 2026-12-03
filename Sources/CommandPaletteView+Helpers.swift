@@ -555,7 +555,8 @@ extension CommandPaletteView {
     }
     func commandPaletteShortcutHint(for contribution: CommandPaletteCommandContribution) -> String? {
         if let action = commandPaletteShortcutAction(for: contribution.commandId) {
-            return KeyboardShortcutSettings.shortcut(for: action).displayString
+            let shortcut = KeyboardShortcutSettings.shortcut(for: action)
+            return shortcut.isUnbound ? nil : shortcut.displayString
         }
         return contribution.shortcutHint
     }

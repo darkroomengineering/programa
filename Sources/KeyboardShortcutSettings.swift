@@ -213,12 +213,15 @@ enum KeyboardShortcutSettings {
                 // is already taken by `.renameWorkspace` (see docs/keyboard-shortcuts.md), and no
                 // other unclaimed combo was confirmed free across the whole app. Still fully
                 // editable in Settings -> Keyboard Shortcuts and ~/.config/programa/settings.json.
-                return StoredShortcut(key: "", command: false, shift: false, option: false, control: false)
+                return .unbound
             }
         }
 
+        /// The base text with the shortcut appended, or just the base text when the action has none.
         func tooltip(_ base: String) -> String {
-            "\(base) (\(displayedShortcutString(for: KeyboardShortcutSettings.shortcut(for: self))))"
+            let shortcut = KeyboardShortcutSettings.shortcut(for: self)
+            guard !shortcut.isUnbound else { return base }
+            return "\(base) (\(displayedShortcutString(for: shortcut)))"
         }
 
         var usesNumberedDigitMatching: Bool {
@@ -285,11 +288,6 @@ enum KeyboardShortcutSettings {
         settingsFileStore.isManagedByFile(action)
     }
 
-    static func settingsFileManagedSubtitle(for action: Action) -> String? {
-        guard isManagedBySettingsFile(action) else { return nil }
-        return String(localized: "settings.shortcuts.managedByFile", defaultValue: "Managed in settings.json")
-    }
-
     static func setShortcut(_ shortcut: StoredShortcut, for action: Action) {
         guard !isManagedBySettingsFile(action) else { return }
 
@@ -310,6 +308,13 @@ enum KeyboardShortcutSettings {
 
     static func notifySettingsFileDidChange() {
         postDidChangeNotification()
+    }
+
+    /// Leaves the action with no shortcut. The numbered actions always need one, so this does
+    /// nothing for them.
+    static func clearShortcut(for action: Action) {
+        guard !action.usesNumberedDigitMatching else { return }
+        setShortcut(.unbound, for: action)
     }
 
     static func resetShortcut(for action: Action) {
@@ -610,6 +615,13 @@ struct StoredShortcut: Codable, Equatable {
         )
     }
 
+    /// No shortcut: an empty key with no modifiers never matches a key event.
+    static let unbound = StoredShortcut(key: "", command: false, shift: false, option: false, control: false)
+
+    var isUnbound: Bool {
+        key.isEmpty
+    }
+
     var firstStroke: ShortcutStroke {
         ShortcutStroke(
             key: key,
@@ -688,48 +700,17 @@ struct StoredShortcut: Codable, Equatable {
     }
 }
 
-struct KeyboardShortcutRecorder: View {
-    let label: String
-    var subtitle: String? = nil
-    @Binding var shortcut: StoredShortcut
-    var displayString: (StoredShortcut) -> String = { $0.displayString }
-    var transformRecordedShortcut: (StoredShortcut) -> StoredShortcut? = { $0 }
-    var isDisabled: Bool = false
-    @State private var isRecording = false
-
-    var body: some View {
-        HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Spacer()
-
-            ShortcutRecorderButton(
-                shortcut: $shortcut,
-                isRecording: $isRecording,
-                displayString: displayString,
-                transformRecordedShortcut: transformRecordedShortcut
-            )
-                .frame(width: 160)
-                .disabled(isDisabled)
-        }
-    }
-}
-
-private struct ShortcutRecorderButton: NSViewRepresentable {
+/// Click to record a new shortcut, or a two-stroke chord. VoiceOver names it after the action.
+struct ShortcutRecorderButton: NSViewRepresentable {
     @Binding var shortcut: StoredShortcut
     @Binding var isRecording: Bool
+    let accessibilityLabel: String
     let displayString: (StoredShortcut) -> String
     let transformRecordedShortcut: (StoredShortcut) -> StoredShortcut?
 
     func makeNSView(context: Context) -> ShortcutRecorderNSButton {
         let button = ShortcutRecorderNSButton()
+        button.setAccessibilityLabel(accessibilityLabel)
         button.shortcut = shortcut
         button.displayString = displayString
         button.transformRecordedShortcut = transformRecordedShortcut
@@ -744,6 +725,7 @@ private struct ShortcutRecorderButton: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ShortcutRecorderNSButton, context: Context) {
+        nsView.setAccessibilityLabel(accessibilityLabel)
         nsView.shortcut = shortcut
         nsView.displayString = displayString
         nsView.transformRecordedShortcut = transformRecordedShortcut
