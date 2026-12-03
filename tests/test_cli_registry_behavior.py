@@ -1386,6 +1386,26 @@ def main() -> int:
             check("/etc/hosts" not in redacted and "<path>" in redacted and redacted.endswith("…"),
                   f"a Claude command's path was sent or the redacted command was not cut off: {redacted!r}")
 
+            # Saved approval text whose Notification never came is dropped once the agent moves on: its
+            # next tool starting or the turn ending. A late PreToolUse for the same call keeps it.
+            def bash_notification() -> str:
+                sent = needs_input(saved_hook("notification", {
+                    "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+                return sent[0].get("body", "") if len(sent) == 1 else repr(sent)
+
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+            moved_on = bash_notification()
+            check("Permission to run" not in moved_on, f"a later tool's approval took a stale saved command: {moved_on!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            late = bash_notification()
+            check(late == "Permission to run: make deploy", f"a late PreToolUse for the same call dropped its command: {late!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("stop", {})
+            ended = bash_notification()
+            check("Permission to run" not in ended, f"an approval after the turn ended took a stale saved command: {ended!r}")
+
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
         for failure in failures:

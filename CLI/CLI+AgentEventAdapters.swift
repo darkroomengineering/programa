@@ -175,7 +175,7 @@ extension ProgramaCLI {
     /// A usage limit arrives as `error: rate_limit`; only that is passed on, as the `usage_limit`
     /// stop reason that lets Ultra read the notice off the screen and offer a resume.
     func runClaudeStopFailure(_ ctx: AgentHookContext) {
-        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        forgetClaudeOpenApprovals(ctx)
         clearClaudePendingQuestion(ctx)
         let session = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
         guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
@@ -424,13 +424,13 @@ extension ProgramaCLI {
     /// PermissionRequest just before it saved the command. A wrong command on the phone is worse than
     /// none, since its Allow trusts that text, so the saved text replaces the message only when it is
     /// surely this dialog's: the one request open in the terminal, the notifying agent's, for the tool
-    /// the message names, saved within the last minute. It is read once either way.
+    /// the message names, saved within the last minute. Any Notification uses the saved text up.
     func claudeApprovalNotification(_ notification: AgentHookNotification, _ ctx: AgentHookContext) -> AgentHookNotification {
-        guard notification.classifiedSubtitle == "Permission", let sessionId = ctx.parsed.sessionId,
+        guard let sessionId = ctx.parsed.sessionId,
               ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return notification }
         var taken: ClaudePendingPermission?
         try? ctx.store.update(sessionId: sessionId) { taken = $0.pendingPermission; $0.pendingPermission = nil }
-        guard let saved = taken,
+        guard notification.classifiedSubtitle == "Permission", let saved = taken,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput), request.owner == saved.owner,
               abs(Date().timeIntervalSince1970 - saved.savedAt) < 60,
               let message = ctx.parsed.object?["message"] as? String,
@@ -443,11 +443,23 @@ extension ProgramaCLI {
         return described
     }
 
-    /// The agent's tool ran, so its approval is answered; its saved text must not describe a later one.
-    func forgetClaudePendingPermission(_ ctx: AgentHookContext) {
+    /// The agent moved on, so its saved approval text must not describe a later approval: its tool
+    /// ran (PostToolUse), or its next tool started (PreToolUse). PreToolUse runs async and can land
+    /// after the PermissionRequest for its own call, so `keepingSameCall` keeps text that describes it.
+    func forgetClaudePendingPermission(_ ctx: AgentHookContext, keepingSameCall: Bool = false) {
         guard let sessionId = ctx.parsed.sessionId, let saved = ctx.store.lookup(sessionId: sessionId)?.pendingPermission,
-              saved.owner == ClaudePermissionRequest(rawInput: ctx.rawInput)?.owner else { return }
+              saved.owner == ClaudePermissionRequest(rawInput: ctx.rawInput)?.owner,
+              !(keepingSameCall && ctx.parsed.object.flatMap { describePermissionRequest($0, redacting: true) } == saved.body)
+        else { return }
         try? ctx.store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
+    }
+
+    /// The prompt, the turn or the session ended: none of this session's requests is still up, and
+    /// no saved approval text may describe a later one.
+    func forgetClaudeOpenApprovals(_ ctx: AgentHookContext) {
+        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        guard let sessionId = ctx.parsed.sessionId, ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return }
+        try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = nil }
     }
 
     /// Lock-free read first: these hooks run on every tool, and most have no question to clear.

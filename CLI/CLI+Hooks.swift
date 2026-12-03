@@ -563,7 +563,7 @@ extension ProgramaCLI {
             rawInput: rawInput
         )
         if hook.provider == "claude-code", ["prompt-submit", "stop", "session-end"].contains(subcommand) {
-            forgetClaudePermissionRequests(rawInput: rawInput)
+            forgetClaudeOpenApprovals(context)
         }
 
         do {
@@ -686,11 +686,12 @@ extension ProgramaCLI {
 
     private func agentHookNotification(_ hook: AgentHookProvider, _ ctx: AgentHookContext) throws {
         let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        var notification = hook.notification(ctx.parsed, mapped)
+        // Before anything that can throw, so the saved approval text is always used up here.
+        if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
-        var notification = hook.notification(ctx.parsed, mapped)
-        if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
         if hook.provider == "claude-code", let helper = claudeSubagentTitle(ctx.parsed) {
             emitClaudeSubagentBlocked(ctx.parsed, scope: workspaceId, classifiedSubtitle: notification.classifiedSubtitle, body: notification.body)
             notification.body = "\(helper): \(notification.body)"
@@ -807,6 +808,7 @@ extension ProgramaCLI {
     private func runClaudePreToolUse(_ ctx: AgentHookContext) {
         let client = ctx.client
         let mappedSession = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        forgetClaudePendingPermission(ctx, keepingSameCall: true)
 
         // Deliberately best-effort, like the surfaceId resolution further down: a throw here
         // would abort the hook before its report and status update below. Falling back to the
