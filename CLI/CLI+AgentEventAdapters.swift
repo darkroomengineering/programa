@@ -5,8 +5,9 @@ import Foundation
 /// normalized `agent.event` socket calls; call sites live in CLI+Hooks.swift.
 extension ProgramaCLI {
     /// A PermissionRequest payload carries the pending tool call but no message; name what
-    /// the agent wants to do so Global chat can ask about it in a sentence.
-    func describePermissionRequest(_ object: [String: Any]) -> String? {
+    /// the agent wants to do so Global chat can ask about it in a sentence. With `redacting`
+    /// (Claude Code), emails, paths and token-like spans in a command are hidden.
+    func describePermissionRequest(_ object: [String: Any], redacting: Bool = false) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
         let argv = input?["command"] as? [String]
@@ -15,15 +16,52 @@ extension ProgramaCLI {
             ?? (input?["cmd"] as? String)
         let lowerTool = tool.lowercased()
         if let command, !command.isEmpty, ["bash", "shell", "exec", "command", "terminal"].contains(where: lowerTool.contains) {
-            // The summary is one line. A multi-line script or an argument that can't be quoted
-            // faithfully would read as something else once flattened, so it is marked as cut off ("…").
-            let unfaithful = command.contains(where: \.isNewline) || argv?.contains(where: { $0.contains("'") }) == true
-            return "Permission to run: \(normalizedSingleLine(command))\(unfaithful ? " …" : "")"
+            // The phone allows a command whose text it shows, so that text must read exactly as the
+            // command. The summary is one line and the app gets `|` as `¦`; a command those change (a
+            // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own, a redacted
+            // span) or with an argument that can't be quoted faithfully is marked as cut off ("…"),
+            // which is deny-only.
+            let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(trimmed) : trimmed)
+            let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
+            return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
             return "Permission to use \(tool) on \(shortenPath(path))"
         }
         return "Permission to use \(tool)"
+    }
+
+    func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
+        guard let object,
+              let input = object["tool_input"] as? [String: Any],
+              let questions = input["questions"] as? [[String: Any]],
+              let first = questions.first else { return nil }
+
+        var parts: [String] = []
+
+        if let question = first["question"] as? String, !question.isEmpty {
+            parts.append(question)
+        } else if let header = first["header"] as? String, !header.isEmpty {
+            parts.append(header)
+        }
+
+        if let options = first["options"] as? [[String: Any]] {
+            let labels = options.compactMap { $0["label"] as? String }
+            if !labels.isEmpty {
+                parts.append(labels.map { "[\($0)]" }.joined(separator: " "))
+            }
+        }
+
+        if parts.isEmpty { return "Asking a question" }
+        return parts.joined(separator: "\n")
+    }
+
+    /// How many options the open AskUserQuestion's first question offers, so the phone shows only the numbers that pick one.
+    /// At most 9: a pick is one digit.
+    func askUserQuestionOptionCount(_ object: [String: Any]?) -> Int? {
+        let options = ((object?["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]])?.first?["options"] as? [[String: Any]]
+        return options?.isEmpty == false ? options.map { min($0.count, 9) } : nil
     }
 
     /// Reports a normalized `agent.event` (docs/plans/agent-events.md) alongside the
@@ -107,6 +145,7 @@ extension ProgramaCLI {
     /// could land after the helper's own prompt marked that record blocked.
     func runClaudePostToolUse(_ ctx: AgentHookContext) {
         clearClaudePendingQuestion(ctx)
+        forgetClaudePendingPermission(ctx)
         guard claudeToolEndsStop(rawInput: ctx.rawInput) else { return }
         emitClaudeSubagentStatus(ctx.parsed, scope: ctx.workspaceArg, state: "working")
         let client = ctx.client
@@ -136,7 +175,7 @@ extension ProgramaCLI {
     /// A usage limit arrives as `error: rate_limit`; only that is passed on, as the `usage_limit`
     /// stop reason that lets Ultra read the notice off the screen and offer a resume.
     func runClaudeStopFailure(_ ctx: AgentHookContext) {
-        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        forgetClaudeOpenApprovals(ctx)
         clearClaudePendingQuestion(ctx)
         let session = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
         guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
@@ -244,7 +283,8 @@ extension ProgramaCLI {
         body: String,
         sessionId: String? = nil,
         pid: Int? = nil,
-        kind: String
+        kind: String,
+        optionCount: Int? = nil
     ) {
         var params: [String: Any] = [
             "workspace_id": workspaceId,
@@ -257,6 +297,7 @@ extension ProgramaCLI {
         ]
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
+        if let optionCount { params["option_count"] = min(max(optionCount, 1), 9) }
         _ = try? client.sendV2(method: V2MethodNames.agentNeedsInput, params: params)
     }
 
@@ -312,7 +353,8 @@ extension ProgramaCLI {
         body: String,
         classifiedSubtitle: String,
         sessionId: String?,
-        pid: Int?
+        pid: Int?,
+        optionCount: Int? = nil
     ) {
         emitProgramStatusForNotification(app: provider, classifiedSubtitle: classifiedSubtitle, body: body)
         if agentStateForClassifiedNotificationSubtitle(classifiedSubtitle) == .blocked {
@@ -326,7 +368,8 @@ extension ProgramaCLI {
                 body: body,
                 sessionId: sessionId,
                 pid: pid,
-                kind: classifiedSubtitle == "Permission" ? "permission" : "question"
+                kind: classifiedSubtitle == "Permission" ? "permission" : "question",
+                optionCount: optionCount
             )
         } else {
             // Claude's idle reminder asks nothing; posting it would also replace the turn's completion notice.
@@ -363,6 +406,60 @@ extension ProgramaCLI {
     func runClaudePermissionRequest(_ ctx: AgentHookContext) {
         if ctx.parsed.object?["tool_name"] as? String != "AskUserQuestion" { clearClaudePendingQuestion(ctx) }
         recordClaudePermissionRequest(rawInput: ctx.rawInput)
+        saveClaudePendingPermission(ctx)
+    }
+
+    /// Saves what this approval asks for the Notification that follows, which names only the tool.
+    /// A request with nothing to describe clears the slot, so an earlier request never stands in for it.
+    func saveClaudePendingPermission(_ ctx: AgentHookContext) {
+        guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
+              let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
+        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object, redacting: true).map {
+            ClaudePendingPermission(owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970)
+        }
+        try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = pending }
+    }
+
+    /// Claude's approval Notification says only "Claude needs your permission to use Bash"; the
+    /// PermissionRequest just before it saved the command. A wrong command on the phone is worse than
+    /// none, since its Allow trusts that text, so the saved text replaces the message only when it is
+    /// surely this dialog's: the one request open in the terminal, the notifying agent's, for the tool
+    /// the message names, saved within the last minute. Any Notification uses the saved text up.
+    func claudeApprovalNotification(_ notification: AgentHookNotification, _ ctx: AgentHookContext) -> AgentHookNotification {
+        guard let sessionId = ctx.parsed.sessionId,
+              ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return notification }
+        var taken: ClaudePendingPermission?
+        try? ctx.store.update(sessionId: sessionId) { taken = $0.pendingPermission; $0.pendingPermission = nil }
+        guard notification.classifiedSubtitle == "Permission", let saved = taken,
+              let request = ClaudePermissionRequest(rawInput: ctx.rawInput), request.owner == saved.owner,
+              abs(Date().timeIntervalSince1970 - saved.savedAt) < 60,
+              let message = ctx.parsed.object?["message"] as? String,
+              message.split(separator: " ").contains(where: { $0.trimmingCharacters(in: .punctuationCharacters) == saved.tool }),
+              case .trusted(let directory) = ClaudePermissionRequest.openDirectory(create: false) else { return notification }
+        defer { close(directory) }
+        guard ClaudePermissionRequest.recordNames(in: directory) == [request.fileName] else { return notification }
+        var described = notification
+        described.body = truncate(saved.body, maxLength: saved.body.hasPrefix("Permission to run: ") ? 900 : 180)
+        return described
+    }
+
+    /// The agent moved on, so its saved approval text must not describe a later approval: its tool
+    /// ran (PostToolUse), or its next tool started (PreToolUse). PreToolUse runs async and can land
+    /// after the PermissionRequest for its own call, so `keepingSameCall` keeps text that describes it.
+    func forgetClaudePendingPermission(_ ctx: AgentHookContext, keepingSameCall: Bool = false) {
+        guard let sessionId = ctx.parsed.sessionId, let saved = ctx.store.lookup(sessionId: sessionId)?.pendingPermission,
+              saved.owner == ClaudePermissionRequest(rawInput: ctx.rawInput)?.owner,
+              !(keepingSameCall && ctx.parsed.object.flatMap { describePermissionRequest($0, redacting: true) } == saved.body)
+        else { return }
+        try? ctx.store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
+    }
+
+    /// The prompt, the turn or the session ended: none of this session's requests is still up, and
+    /// no saved approval text may describe a later one.
+    func forgetClaudeOpenApprovals(_ ctx: AgentHookContext) {
+        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
+        guard let sessionId = ctx.parsed.sessionId, ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return }
+        try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = nil }
     }
 
     /// Lock-free read first: these hooks run on every tool, and most have no question to clear.
@@ -421,6 +518,27 @@ extension ProgramaCLI {
             unlinkat(directory, name, 0)
         }
     }
+}
+
+extension ClaudeHookSessionStore {
+    /// Changes an existing record under the lock; a session with no record is left alone.
+    func update(sessionId: String, _ change: (inout ClaudeHookSessionRecord) -> Void) throws {
+        let normalized = normalizeSessionId(sessionId)
+        try withLockedState { state in
+            guard var record = state.sessions[normalized] else { return }
+            change(&record)
+            state.sessions[normalized] = record
+        }
+    }
+}
+
+/// A Claude Code tool approval as its PermissionRequest described it (`describePermissionRequest`).
+struct ClaudePendingPermission: Codable, Equatable {
+    /// `ClaudePermissionRequest.owner` of the agent that asked.
+    let owner: String
+    let tool: String
+    let body: String
+    let savedAt: TimeInterval
 }
 
 /// An open Claude Code permission request, kept as one small file per (session, agent) in a

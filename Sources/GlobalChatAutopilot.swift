@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lets Ultra answer an agent's approval prompt by itself when the request is low risk.
+/// Lets Ultra answer a Codex approval prompt by itself when the request is low risk.
 /// Code rules admit only a short allow-list of plain read, git, build and test commands; the
 /// provider the owner is signed in to must then also say yes. Ultra only ever presses
 /// allow-once, and it tells the owner in the chat each time.
@@ -20,8 +20,7 @@ final class GlobalChatAutopilot {
 
     /// Called when a new approval prompt is verified on screen.
     func consider(promptID: UUID, text: String, agent: String, workspaceID: UUID, surfaceID: UUID) {
-        guard isEnabled, ["codex", "claude-code"].contains(agent),
-              let command = GlobalChatAutopilotRules.command(in: text), GlobalChatAutopilotRules.isEligible(command) else { return }
+        guard isEnabled, let command = Self.candidate(text: text, agent: agent) else { return }
         if considered.count > 512 { considered.removeAll() }
         guard considered.insert(promptID).inserted else { return }
         let controller = GlobalChatController.shared
@@ -42,6 +41,15 @@ final class GlobalChatAutopilot {
                   ) else { return }
             if !access.answer(promptID: promptID, allow: true) { controller.retractAutopilotDecision(message) }
         }
+    }
+
+    /// The command autopilot may put to the judge, or nil. Only Codex: its approval text comes
+    /// straight from that approval's own hook. Claude Code's comes from text an earlier hook saved,
+    /// which could label a different approval, and autopilot answers with nobody looking.
+    nonisolated static func candidate(text: String, agent: String) -> String? {
+        guard agent == "codex", let command = GlobalChatAutopilotRules.command(in: text),
+              GlobalChatAutopilotRules.isEligible(command) else { return nil }
+        return command
     }
 
     private struct Verdict: Decodable {

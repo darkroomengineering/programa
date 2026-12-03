@@ -1233,19 +1233,19 @@ struct GlobalChatScreen: View {
         let request = Self.permissionRequest(prompt.text)
         let sentence: String
         var detail: String?
-        var canAllow = true
+        // The Mac lets Allow through from a card only for a command the card shows whole.
+        let canAllow = prompt.reportsWholeCommand
         switch (prompt.kind, request) {
-        case let (.permission, .run(command)) where command.hasSuffix("…"):
-            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Tap Show Me to read all of it, then allow or deny it there.")
+        case let (.permission, .run(command)) where !canAllow:
+            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command this card can’t show exactly. Read it on your Mac and approve it there, or deny it here.")
             detail = command
-            canAllow = false
         case let (.permission, .run(command)):
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
             detail = command
         case let (.permission, .use(tool)):
-            sentence = String(localized: "global.ask.use", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Allow it?")
+            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Approve it on your Mac, or deny it here.")
         case (.permission, nil):
-            sentence = String(localized: "global.ask.approve", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then allow or deny it here.")
+            sentence = String(localized: "global.ask.approveOnMac", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then approve it on your Mac or deny it here.")
         case (.question, _):
             let generic = Self.isGenericPrompt(prompt.text)
             sentence = switch (generic, snapshot.supportsPick == true) {
@@ -1660,7 +1660,7 @@ struct GlobalChatScreen: View {
                         // Wrapped and pinned to the bottom, so the preview opens on what the agent
                         // is showing now (an approval menu, the last output), not old scrollback.
                         ScrollView(.vertical) {
-                            Text(verbatim: Self.recent(terminal.text))
+                            Text(verbatim: GlobalChatTerminal.recent(terminal.text))
                                 .font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1686,18 +1686,30 @@ struct GlobalChatScreen: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let prompt, case .terminal = response {
+                    if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
+                            // The Mac allows only a whole reported command, the card's rule. A Mac from
+                            // before previews named their prompt can report `false` for any preview, so
+                            // the rule is checked here too.
+                            let canAllow = terminal.cutOff == false && prompt.reportsWholeCommand
                             if prompt.kind == .permission {
+                                if !canAllow {
+                                    Text(String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Approve it on your Mac."))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                }
                                 HStack(spacing: 12) {
                                     Button(String(localized: "global.ask.deny", defaultValue: "Deny")) { respond(prompt.id, allow: false) }
                                         .buttonStyle(.bordered)
-                                    Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
-                                        .buttonStyle(.borderedProminent)
+                                    if canAllow {
+                                        Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
+                                            .buttonStyle(.borderedProminent)
+                                    }
                                 }
                                 .controlSize(.large)
                             }
-                            if prompt.kind == .question, let pick { numbers(prompt.id, pick: pick) }
+                            if prompt.kind == .question, let pick { numbers(prompt, pick: pick) }
                         }
                         .buttonBorderShape(.capsule)
                         .disabled(answering)
@@ -1713,7 +1725,7 @@ struct GlobalChatScreen: View {
             .task(id: isVisible) {
                 guard isVisible else { response = nil; return }
                 while !Task.isCancelled {
-                    let next = await request(.terminal(workspaceID: target.workspaceID, surfaceID: target.id))
+                    let next = await request(.terminal(workspaceID: target.workspaceID, surfaceID: target.id, promptID: prompt?.id))
                     guard !Task.isCancelled else { return }
                     if case .failure(.disabled) = next { revoked(); return }
                     response = next
@@ -1730,19 +1742,21 @@ struct GlobalChatScreen: View {
             }
         }
 
-        /// Digits 1 to 9, each picking that option in the agent's menu shown above. Only a single
-        /// digit reaches the Mac, never Enter or text, so the phone can answer a menu but can't type.
-        private func numbers(_ promptID: UUID, pick: @escaping (UUID, Int) async -> Bool) -> some View {
+        /// Digits 1 to the question's option count (9 when the Mac could not tell), each picking that
+        /// option in the agent's menu shown above. Only a single digit reaches the Mac, never Enter or
+        /// text, so the phone can answer a menu but can't type. The sheet closes only once the Mac
+        /// reports the pick sent; a refused pick leaves the question in place.
+        private func numbers(_ prompt: GlobalChatPrompt, pick: @escaping (UUID, Int) async -> Bool) -> some View {
             VStack(spacing: 8) {
                 Text(String(localized: "global.pick.hint", defaultValue: "Pick an option by its number"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                    ForEach(1...9, id: \.self) { number in
+                    ForEach(1...max(1, min(9, prompt.optionCount ?? 9)), id: \.self) { number in
                         Button {
                             answering = true
                             Task {
-                                if await pick(promptID, number) { dismiss() }
+                                if await pick(prompt.id, number) { dismiss() }
                                 answering = false
                             }
                         } label: {
@@ -1753,14 +1767,6 @@ struct GlobalChatScreen: View {
                     }
                 }
             }
-        }
-
-        /// The last lines of the screen, without the blank rows a TUI pads below its prompt.
-        static func recent(_ text: String) -> String {
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
-            return lines.suffix(120).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
-                .joined(separator: "\n")
         }
     }
 }

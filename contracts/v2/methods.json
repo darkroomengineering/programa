@@ -283,6 +283,11 @@
               "permission",
               "question"
             ]
+          },
+          "option_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
           }
         },
         "required": [

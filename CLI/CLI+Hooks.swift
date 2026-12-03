@@ -23,12 +23,15 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     /// reports that dialog as a generic `permission_prompt`, so this is the only way to
     /// tell a question from a tool-approval prompt.
     var pendingQuestion: String? = nil
+    var pendingQuestionOptions: Int? = nil
+    /// The open tool approval, from its PermissionRequest until its Notification reads it.
+    var pendingPermission: ClaudePendingPermission? = nil
     var startedAt: TimeInterval
     var updatedAt: TimeInterval
     var transcriptPath: String? = nil
 }
 
-private struct ClaudeHookSessionStoreFile: Codable, Equatable {
+struct ClaudeHookSessionStoreFile: Codable, Equatable {
     var version: Int = 1
     var sessions: [String: ClaudeHookSessionRecord] = [:]
 }
@@ -82,6 +85,7 @@ final class ClaudeHookSessionStore {
         lastSubtitle: String? = nil,
         lastBody: String? = nil,
         pendingQuestion: String? = nil,
+        pendingQuestionOptions: Int? = nil,
         transcriptPath: String? = nil
     ) throws {
         let normalized = normalizeSessionId(sessionId)
@@ -117,6 +121,7 @@ final class ClaudeHookSessionStore {
             }
             if let pendingQuestion = normalizeOptional(pendingQuestion) {
                 record.pendingQuestion = pendingQuestion
+                record.pendingQuestionOptions = pendingQuestionOptions
             }
             if let transcriptPath = normalizeOptional(transcriptPath) {
                 record.transcriptPath = transcriptPath
@@ -132,6 +137,7 @@ final class ClaudeHookSessionStore {
         try withLockedState { state in
             guard state.sessions[normalized] != nil else { return }
             state.sessions[normalized]?.pendingQuestion = nil
+            state.sessions[normalized]?.pendingQuestionOptions = nil
         }
     }
 
@@ -188,9 +194,11 @@ final class ClaudeHookSessionStore {
         return nil
     }
 
-    private func withLockedState<T>(_ body: (inout ClaudeHookSessionStoreFile) throws -> T) throws -> T {
+    func withLockedState<T>(_ body: (inout ClaudeHookSessionStoreFile) throws -> T) throws -> T {
         let parentURL = URL(fileURLWithPath: statePath).deletingLastPathComponent()
-        try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true, attributes: nil)
+        try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Records hold prompts, commands and paths. Nothing else in ~/.programa (worktrees, other agents' state) is for other users.
+        if parentURL.path == NSString(string: "~/.programa").expandingTildeInPath { try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parentURL.path) }
         let lockPath = statePath + ".lock"
         let fd = open(lockPath, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
         if fd < 0 {
@@ -236,6 +244,7 @@ final class ClaudeHookSessionStore {
         let stateURL = URL(fileURLWithPath: statePath)
         let data = try encoder.encode(state)
         try data.write(to: stateURL, options: .atomic)
+        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: statePath)
     }
 
     private func pruneExpired(_ state: inout ClaudeHookSessionStoreFile) {
@@ -246,7 +255,7 @@ final class ClaudeHookSessionStore {
         }
     }
 
-    private func normalizeSessionId(_ value: String) -> String {
+    func normalizeSessionId(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -272,6 +281,8 @@ struct AgentHookNotification {
     /// Decides whether the notification blocks the agent ("Permission"/"Waiting" do).
     /// Equals `subtitle` except for providers whose notification event is always one kind.
     let classifiedSubtitle: String
+    /// The options of the open AskUserQuestion, when the notification is for one.
+    var optionCount: Int? = nil
 }
 
 /// Completion notice a provider adapter derives from its `stop` payload, plus what the
@@ -511,7 +522,9 @@ extension ProgramaCLI {
     ) -> AgentHookNotification {
         var summary = summary
         if let question = session?.pendingQuestion {
-            summary = (subtitle: "Waiting", body: question)
+            return AgentHookNotification(
+                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionCount: session?.pendingQuestionOptions
+            )
         } else if summary.subtitle != "Permission", let session,
            let savedBody = session.lastBody, !savedBody.isEmpty,
            summary.body.contains("needs your attention") || summary.body.contains("needs your input") {
@@ -553,7 +566,7 @@ extension ProgramaCLI {
             rawInput: rawInput
         )
         if hook.provider == "claude-code", ["prompt-submit", "stop", "session-end"].contains(subcommand) {
-            forgetClaudePermissionRequests(rawInput: rawInput)
+            forgetClaudeOpenApprovals(context)
         }
 
         do {
@@ -676,10 +689,12 @@ extension ProgramaCLI {
 
     private func agentHookNotification(_ hook: AgentHookProvider, _ ctx: AgentHookContext) throws {
         let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        var notification = hook.notification(ctx.parsed, mapped)
+        // Before anything that can throw, so the saved approval text is always used up here.
+        if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
-        var notification = hook.notification(ctx.parsed, mapped)
         if hook.provider == "claude-code", let helper = claudeSubagentTitle(ctx.parsed) {
             emitClaudeSubagentBlocked(ctx.parsed, scope: workspaceId, classifiedSubtitle: notification.classifiedSubtitle, body: notification.body)
             notification.body = "\(helper): \(notification.body)"
@@ -697,7 +712,8 @@ extension ProgramaCLI {
                 cwd: ctx.parsed.cwd,
                 pid: pid,
                 lastSubtitle: notification.subtitle,
-                lastBody: notification.body,
+                // An approval's text can name a command; Codex's PostToolUse only needs to know one was raised.
+                lastBody: notification.classifiedSubtitle == "Permission" ? "Approval needed" : notification.body,
                 transcriptPath: ctx.parsed.transcriptPath
             )
         }
@@ -714,7 +730,8 @@ extension ProgramaCLI {
             body: sanitizeNotificationField(notification.body),
             classifiedSubtitle: notification.classifiedSubtitle,
             sessionId: ctx.parsed.sessionId,
-            pid: pid
+            pid: pid,
+            optionCount: notification.optionCount
         )
     }
 
@@ -795,6 +812,7 @@ extension ProgramaCLI {
     private func runClaudePreToolUse(_ ctx: AgentHookContext) {
         let client = ctx.client
         let mappedSession = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
+        forgetClaudePendingPermission(ctx, keepingSameCall: true)
 
         // Deliberately best-effort, like the surfaceId resolution further down: a throw here
         // would abort the hook before its report and status update below. Falling back to the
@@ -829,7 +847,8 @@ extension ProgramaCLI {
                 cwd: ctx.parsed.cwd,
                 lastSubtitle: "Waiting",
                 lastBody: question,
-                pendingQuestion: question
+                pendingQuestion: question,
+                pendingQuestionOptions: askUserQuestionOptionCount(ctx.parsed.object)
             )
             // Don't clear notifications or set status here.
             // The Notification hook fires right after and will use the saved question.
@@ -1131,31 +1150,6 @@ extension ProgramaCLI {
             "not connected"
         ]
         return benignFragments.contains { message.contains($0) }
-    }
-
-    private func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
-        guard let object,
-              let input = object["tool_input"] as? [String: Any],
-              let questions = input["questions"] as? [[String: Any]],
-              let first = questions.first else { return nil }
-
-        var parts: [String] = []
-
-        if let question = first["question"] as? String, !question.isEmpty {
-            parts.append(question)
-        } else if let header = first["header"] as? String, !header.isEmpty {
-            parts.append(header)
-        }
-
-        if let options = first["options"] as? [[String: Any]] {
-            let labels = options.compactMap { $0["label"] as? String }
-            if !labels.isEmpty {
-                parts.append(labels.map { "[\($0)]" }.joined(separator: " "))
-            }
-        }
-
-        if parts.isEmpty { return "Asking a question" }
-        return parts.joined(separator: "\n")
     }
 
     private func describeToolUse(_ object: [String: Any]?) -> String? {
@@ -1465,7 +1459,10 @@ extension ProgramaCLI {
         case "file_path":
             return compactClaudeHookStringValue(rawValue, maxLength: 240, keepSuffix: true)
         case "command":
-            return compactClaudeHookStringValue(rawValue, maxLength: 120)
+            // Kept as sent, only capped: an approval's Allow trusts the command text, and
+            // `describePermissionRequest` marks one whose one-line form differs as cut off.
+            guard let raw = rawValue as? String, !raw.allSatisfy(\.isWhitespace) else { return nil }
+            return truncate(raw, maxLength: 900)
         case "pattern", "query":
             return compactClaudeHookStringValue(rawValue, maxLength: 120)
         case "description":
@@ -1647,7 +1644,7 @@ extension ProgramaCLI {
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
         let message = messageCandidates.compactMap { $0 }.first
-            ?? describePermissionRequest(object)
+            ?? describePermissionRequest(object, redacting: agentName == "Claude")
             ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
@@ -1712,7 +1709,7 @@ extension ProgramaCLI {
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func truncate(_ value: String, maxLength: Int) -> String {
+    func truncate(_ value: String, maxLength: Int) -> String {
         guard value.count > maxLength else { return value }
         let index = value.index(value.startIndex, offsetBy: max(0, maxLength - 1))
         return String(value[..<index]) + "…"
@@ -1723,7 +1720,7 @@ extension ProgramaCLI {
             .replacingOccurrences(of: "|", with: "¦")
     }
 
-    private func redactClaudeSensitiveSpans(_ value: String) -> String {
+    func redactClaudeSensitiveSpans(_ value: String) -> String {
         let patterns: [(pattern: String, replacement: String)] = [
             (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"),
             (#"(?:~|/)[^\s\"']+"#, "<path>"),

@@ -564,6 +564,9 @@ extension TerminalController {
             kind = nil
         }
 
+        // A question's menu numbers 1 to 9; any other count is dropped rather than failing the report.
+        let optionCount = v2Int(params, "option_count").flatMap { (1...9).contains($0) ? $0 : nil }
+
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]
 
@@ -576,7 +579,7 @@ extension TerminalController {
             let resolvedTitle = TerminalController.v2ResolveNotificationTitle(title: title, workspace: tab, surfaceId: sid)
             GlobalWorkspaceAccess.shared.notePrompt(
                 workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
-                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body
+                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount
             )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move
