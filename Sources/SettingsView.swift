@@ -46,25 +46,96 @@ struct SettingsRootView: View {
     }
 }
 
+/// The category list, or, while the search field has text, the matching rows grouped by category.
 private struct SettingsSidebar: View {
     @ObservedObject var navigation: SettingsNavigationModel
+    @State private var selectedResult: String?
 
-    private var selection: Binding<SettingsCategory?> {
+    private enum Item: Hashable {
+        case category(SettingsCategory)
+        case result(String)
+    }
+
+    private var query: Binding<String> {
         Binding(
-            get: { navigation.state.category },
-            set: { category in
-                if let category { navigation.select(category) }
+            get: { navigation.state.query },
+            set: { navigation.setQuery($0) }
+        )
+    }
+
+    private var selection: Binding<Item?> {
+        Binding(
+            get: {
+                if navigation.state.query.isEmpty {
+                    return .category(navigation.state.category)
+                }
+                return selectedResult.map(Item.result)
+            },
+            set: { item in
+                switch item {
+                case .category(let category):
+                    navigation.select(category)
+                case .result(let id):
+                    selectedResult = id
+                    if let target = SettingsNavigationTarget(rawValue: id) {
+                        navigation.open(target)
+                    }
+                case nil:
+                    break
+                }
             }
         )
     }
 
     var body: some View {
-        List(SettingsCategory.allCases, selection: selection) { category in
-            Label(category.title(), systemImage: category.symbolName)
-                .tag(category)
-                .accessibilityIdentifier("SettingsCategory.\(category.rawValue)")
+        List(selection: selection) {
+            if navigation.state.query.isEmpty {
+                ForEach(SettingsCategory.allCases) { category in
+                    Label(category.title(), systemImage: category.symbolName)
+                        .tag(Item.category(category))
+                        .accessibilityIdentifier("SettingsCategory.\(category.rawValue)")
+                }
+            } else {
+                searchResults
+            }
         }
         .listStyle(.sidebar)
+        .searchable(
+            text: query,
+            placement: .sidebar,
+            prompt: Text(String(localized: "settings.search.prompt", defaultValue: "Search"))
+        )
+        .onChange(of: navigation.state.query) { _, _ in
+            selectedResult = nil
+        }
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let results = SettingsSearchIndex.search(navigation.state.query, in: SettingsSearchIndex.entries())
+        if results.isEmpty {
+            Text(String(localized: "settings.search.noResults", defaultValue: "No Results"))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("SettingsSearchNoResults")
+        }
+        ForEach(SettingsCategory.allCases) { category in
+            let matches = results.filter { $0.category == category }
+            if !matches.isEmpty {
+                Section(category.title()) {
+                    ForEach(matches) { entry in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.title)
+                            Text(entry.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .tag(Item.result(entry.id))
+                        .accessibilityIdentifier("SettingsSearchResult.\(entry.id)")
+                    }
+                }
+            }
+        }
     }
 }
 

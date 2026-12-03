@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "settings.search.noResults" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "No Results"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "結果なし"}}}},
+    "settings.search.prompt" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Search"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索"}}}},
     "settings.agents.claudeTeams.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Start claude with agent teams on, and open teammates as panes. Without it, use programa claude-teams."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "claude をエージェントチーム有効の状態で起動し、チームメイトをペインとして開きます。オフの場合は programa claude-teams を使います。"}}}},
     "settings.agents.holdAgentText.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Agents can't send text to a pane while you have unsent typing there."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "未送信の入力があるペインには、エージェントがテキストを送信できません。"}}}},
     "settings.agents.protectApprovalPrompts.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Agents and scripts can't answer an approval prompt for you."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェントやスクリプトが承認プロンプトに代わりに応答できないようにします。"}}}},
