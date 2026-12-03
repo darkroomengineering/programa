@@ -87,6 +87,8 @@ struct ProviderUsageWindow: Identifiable, Equatable, Sendable {
     let label: String
     let usedPercent: Int
     let resetsAt: Date
+    /// Length of the window, when the provider reports it. Usage warnings need it.
+    var durationMinutes: Int?
 }
 
 struct ProviderUsageCredits: Equatable, Sendable {
@@ -279,7 +281,8 @@ enum ClaudeUsageSnapshotParser {
                                 defaultValue: "Current session"
                             ),
                             usedPercent: $0.usedPercent,
-                            resetsAt: $0.resetsAt
+                            resetsAt: $0.resetsAt,
+                            durationMinutes: 300
                         )
                     },
                     snapshot.sevenDay.map {
@@ -290,7 +293,8 @@ enum ClaudeUsageSnapshotParser {
                                 defaultValue: "Weekly"
                             ),
                             usedPercent: $0.usedPercent,
-                            resetsAt: $0.resetsAt
+                            resetsAt: $0.resetsAt,
+                            durationMinutes: 10_080
                         )
                     },
                 ].compactMap { $0 }
@@ -634,7 +638,8 @@ enum CodexUsageSnapshotParser {
             id: id,
             label: semanticLabel(durationMinutes: durationMinutes),
             usedPercent: usedPercent,
-            resetsAt: Date(timeIntervalSince1970: resetsAt)
+            resetsAt: Date(timeIntervalSince1970: resetsAt),
+            durationMinutes: durationMinutes
         )
     }
 

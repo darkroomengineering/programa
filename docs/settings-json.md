@@ -50,12 +50,13 @@ General app preferences. Most are in Settings > General > App; `appearance` and 
 
 ## `notifications`
 
-Notification behavior. `sound` is in Settings > General > Notifications; `showInMenuBar` is the Show in Menu Bar row in Settings > General > App.
+Notification behavior. `sound` and `usageWarning` are in Settings > General > Notifications; `showInMenuBar` is the Show in Menu Bar row in Settings > General > App.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `showInMenuBar` | boolean | `false` | Show the menu bar extra. |
 | `sound` | string | `"default"` | Notification sound preset. One of: `default`, `Basso`, `Blow`, `Bottle`, `Frog`, `Funk`, `Glass`, `Hero`, `Morse`, `Ping`, `Pop`, `Purr`, `Sosumi`, `Submarine`, `Tink`, `none`. |
+| `usageWarning` | boolean | `true` | Post one notification when a Claude or Codex 5-hour or 7-day usage window reaches 80%, and not again until that window resets. |
 
 ## `sidebarAppearance`
 

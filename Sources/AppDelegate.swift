@@ -480,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         RendererRealizationController.shared.start()
         if !isRunningUnderXCTest {
             WorktreeStorageMonitor.shared.start()
+            ProviderUsageWarningMonitor.shared.start()
             StorageLowDiskMonitor.shared.start { capacity in
                 DispatchQueue.main.async {
                     let free = ByteCountFormatter.string(fromByteCount: capacity.availableBytes, countStyle: .file)
