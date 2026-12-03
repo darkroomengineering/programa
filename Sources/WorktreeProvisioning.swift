@@ -173,6 +173,8 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
         case timedOut(seconds: Int)
         case launch(String)
         case copyLimit(String)
+        /// git could not say which files it ignores in the new worktree.
+        case ignoreCheckFailed
     }
 
     case pending
@@ -230,6 +232,7 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
             case .timedOut(let seconds): payload["reason"] = "timed_out"; payload["timeout_seconds"] = seconds
             case .launch(let message): payload["reason"] = "launch_failed"; payload["message"] = message
             case .copyLimit(let message): payload["reason"] = "copy_limit_exceeded"; payload["message"] = message
+            case .ignoreCheckFailed: payload["reason"] = "ignore_check_failed"
             }
             return payload
         }
@@ -354,6 +357,10 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             )
             if let limit = report.limitExceeded {
                 move(to: .failed(.copyLimit(limit), copy: report, logPath: nil))
+                return
+            }
+            if report.ignoreCheckFailed {
+                move(to: .failed(.ignoreCheckFailed, copy: report, logPath: nil))
                 return
             }
             if !Self.excludeFromGit(report.copiedPaths, worktreePath: request.worktreePath) {
@@ -620,6 +627,11 @@ extension Workspace {
                 reason = message
             case .copyLimit(let message):
                 reason = message
+            case .ignoreCheckFailed:
+                reason = String(
+                    localized: "worktree.provision.failed.ignoreCheck",
+                    defaultValue: "git could not tell which files the new worktree ignores, so nothing was copied"
+                )
             }
             status(
                 String(localized: "worktree.provision.status.failed", defaultValue: "Setup failed"),

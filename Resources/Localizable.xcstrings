@@ -21271,6 +21271,23 @@
           }
         }
       }
+    },
+    "worktree.provision.failed.ignoreCheck": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git could not tell which files the new worktree ignores, so nothing was copied"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいワークツリーで git が無視するファイルを判定できなかったため、何もコピーしませんでした"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

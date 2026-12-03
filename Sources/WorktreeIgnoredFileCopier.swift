@@ -31,11 +31,15 @@ enum WorktreeIgnoredFileCopier {
         var problems: [Problem] = []
         /// Set when the listed entries exceed `Limits`; nothing is copied then.
         var limitExceeded: String?
+        /// Set when git could not say which files it ignores; nothing is copied then. Kept apart
+        /// from "git ignores none of them", which leaves each file out with a problem.
+        var ignoreCheckFailed = false
 
         var copiedFileCount: Int { copiedPaths.count }
 
         var isEmpty: Bool {
-            copiedPaths.isEmpty && skippedExistingCount == 0 && missing.isEmpty && problems.isEmpty && limitExceeded == nil
+            copiedPaths.isEmpty && skippedExistingCount == 0 && missing.isEmpty && problems.isEmpty
+                && limitExceeded == nil && !ignoreCheckFailed
         }
     }
 
@@ -77,10 +81,12 @@ enum WorktreeIgnoredFileCopier {
         return .success(components.joined(separator: "/"))
     }
 
-    /// Collects every file first, refuses the whole copy past `limits`, asks `ignoredPaths` once
-    /// with all worktree-relative paths, then copies. A file the new worktree's branch does not
-    /// ignore is left out, since it would show up as an untracked file that `git add -A` stages.
-    /// `ignoredPaths` returning nil (git could not answer) leaves every file out.
+    /// Collects every file first, refuses the whole copy past `limits`, drops files whose
+    /// destination is unsafe or already taken, asks `ignoredPaths` once with the remaining
+    /// worktree-relative paths, then copies. A file the new worktree's branch does not ignore is
+    /// left out, since it would show up as an untracked file that `git add -A` stages.
+    /// `ignoredPaths` returning nil (git could not answer) sets `ignoreCheckFailed` and copies
+    /// nothing.
     static func copy(
         entries: [String],
         sourceRoot: String,
@@ -112,13 +118,29 @@ enum WorktreeIgnoredFileCopier {
             return report
         }
 
-        let ignored: Set<String>? = ignoredPaths.map { $0(walk.files.map(\.relative)) } ?? nil
-        var entriesWithCopies = Set<String>()
+        // Unsafe destinations go first: git refuses a whole check-ignore batch that holds a path
+        // through a symlink, which would fail every other file with it.
+        var candidates: [Walk.File] = []
         for file in walk.files {
-            if ignoredPaths != nil, ignored?.contains(file.relative) != true {
-                report.problems.append(Problem(path: file.relative, reason: "the new worktree's branch does not git-ignore it"))
-                continue
+            switch checkDestination(relative: file.relative, realDestination: realDestination) {
+            case .clear: candidates.append(file)
+            case .exists: report.skippedExistingCount += 1
+            case .refused(let reason): report.problems.append(Problem(path: file.relative, reason: reason))
             }
+        }
+        if let ignoredPaths, !candidates.isEmpty {
+            guard let ignored = ignoredPaths(candidates.map(\.relative)) else {
+                report.ignoreCheckFailed = true
+                return report
+            }
+            candidates.removeAll { file in
+                guard !ignored.contains(file.relative) else { return false }
+                report.problems.append(Problem(path: file.relative, reason: "the new worktree's branch does not git-ignore it"))
+                return true
+            }
+        }
+        var entriesWithCopies = Set<String>()
+        for file in candidates {
             if copyFile(sourcePath: file.source, relative: file.relative, realDestination: realDestination, report: &report) {
                 entriesWithCopies.insert(file.entry)
             }
@@ -218,6 +240,30 @@ enum WorktreeIgnoredFileCopier {
         default:
             report.problems.append(Problem(path: relative, reason: "not a regular file or folder"))
         }
+    }
+
+    private enum DestinationCheck {
+        case clear
+        case exists
+        case refused(String)
+    }
+
+    /// Checks a destination without creating anything: every folder on the way that already
+    /// exists must be a real folder, and the file itself must not exist yet.
+    private static func checkDestination(relative: String, realDestination: String) -> DestinationCheck {
+        var directory = realDestination
+        for component in relative.split(separator: "/").dropLast() {
+            directory += "/" + component
+            var info = stat()
+            guard lstat(directory, &info) == 0 else { return .clear }
+            guard info.st_mode & S_IFMT == S_IFDIR else {
+                return .refused(info.st_mode & S_IFMT == S_IFLNK
+                    ? "the worktree has a symlink at \(directory.dropFirst(realDestination.count + 1))"
+                    : "the worktree has a file where a folder is needed")
+            }
+        }
+        var existing = stat()
+        return lstat(realDestination + "/" + relative, &existing) == 0 ? .exists : .clear
     }
 
     /// Copies one file. True when it was written.

@@ -997,7 +997,8 @@ base outside the main checkout's history, including an unmerged local branch, `n
 `wait_for_setup` the state is whatever the run has reached when the reply is sent; the outcome
 also appears in the workspace's sidebar log. `done` and `failed` carry a `copy` object
 (`copied_files`, `copied_entries`, `skipped_existing_files`, `missing`, `problems`). `failed`
-carries a `reason` (`exit_status`, `timed_out`, `launch_failed`, `copy_limit_exceeded`), and
+carries a `reason` (`exit_status`, `timed_out`, `launch_failed`, `copy_limit_exceeded`, `ignore_check_failed` when git could not say which files
+the new worktree ignores), and
 `setting_up` and a failed script carry `log_path`. The script's output is never in the reply;
 read it from `log_path`.
 

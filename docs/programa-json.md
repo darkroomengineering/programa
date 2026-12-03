@@ -73,7 +73,7 @@ one of those folders with a symlink in between can still redirect the write. A f
 exists in the worktree is never overwritten. A file is copied only when git ignores it in the new
 worktree, so a branch without the matching `.gitignore` rule never gets a stageable secret. Paths
 missing from the main checkout are reported and skipped. More than 10,000 files or 1 GiB in total
-fails the setup and copies nothing.
+fails the setup and copies nothing, and so does a `git check-ignore` that cannot answer.
 
 Each copied file is then added to the repository's shared `info/exclude` (under
 `git rev-parse --git-common-dir`) as `/<path>`, so checking out a branch without the `.gitignore`

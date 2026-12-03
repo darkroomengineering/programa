@@ -149,6 +149,41 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertEqual(file.commands.count, 1)
     }
 
+    func testFailedIgnoreCheckCopiesNothing() throws {
+        try write("A=1", to: source.appendingPathComponent("kept.txt"))
+        let report = WorktreeIgnoredFileCopier.copy(
+            entries: ["kept.txt"],
+            sourceRoot: source.path,
+            destinationRoot: destination.path,
+            ignoredPaths: { _ in nil }
+        )
+        XCTAssertTrue(report.ignoreCheckFailed)
+        XCTAssertEqual(report.copiedFileCount, 0)
+        XCTAssertFalse(fm.fileExists(atPath: destination.appendingPathComponent("kept.txt").path))
+    }
+
+    func testUnsafeDestinationIsDroppedBeforeTheIgnoreCheck() throws {
+        let elsewhere = root.appendingPathComponent("elsewhere")
+        try fm.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: destination.appendingPathComponent("config"), withDestinationURL: elsewhere)
+        try write("A=1", to: source.appendingPathComponent("config/secret.txt"))
+        try write("B=2", to: source.appendingPathComponent("plain.txt"))
+        var asked: [String] = []
+        let report = WorktreeIgnoredFileCopier.copy(
+            entries: ["config/secret.txt", "plain.txt"],
+            sourceRoot: source.path,
+            destinationRoot: destination.path,
+            ignoredPaths: { paths in
+                asked = paths
+                return Set(paths)
+            }
+        )
+        XCTAssertEqual(asked, ["plain.txt"])
+        XCTAssertEqual(report.copiedPaths, ["plain.txt"])
+        XCTAssertEqual(report.problems.map(\.path), ["config/secret.txt"])
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
+    }
+
     func testCopyOverTheLimitCopiesNothing() throws {
         try write("a", to: source.appendingPathComponent("many/a.txt"))
         try write("b", to: source.appendingPathComponent("many/b.txt"))
