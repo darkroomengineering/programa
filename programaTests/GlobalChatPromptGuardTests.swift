@@ -83,4 +83,9 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         }
         XCTAssertEqual(decoded, promptIDSent)
     }
+
+    func testAutopilotConsidersCodexApprovalsOnly() {
+        XCTAssertEqual(GlobalChatAutopilot.candidate(text: "Permission to run: git status", agent: "codex"), "git status")
+        XCTAssertNil(GlobalChatAutopilot.candidate(text: "Permission to run: git status", agent: "claude-code"))
+    }
 }
