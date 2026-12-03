@@ -23,8 +23,8 @@ struct ProviderUsageWarning: Equatable, Sendable {
 }
 
 /// Which windows already got a warning. Each entry is "warned for the window ending at X" keyed
-/// by provider and window; it stops mattering once X passes, or when usage drops back under the
-/// threshold (an early reset), so a later crossing warns again.
+/// by provider and window; it stops mattering once X passes, or when a reading under the
+/// threshold reports a different reset time (an early reset), so a later crossing warns again.
 struct ProviderUsageWarningLedger: Equatable, Sendable {
     struct Key: Hashable, Sendable {
         let provider: ProviderUsageProvider
@@ -74,7 +74,11 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
                 guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes) else { continue }
                 let key = Key(provider: snapshot.provider, window: window)
                 guard usage.usedPercent >= threshold else {
-                    warnedWindowEnds[key] = nil
+                    // A reading under the threshold only rearms the window when the reset time
+                    // moved, i.e. the provider started a new window early.
+                    if let warnedEnd = warnedWindowEnds[key], abs(warnedEnd.timeIntervalSince(usage.resetsAt)) > 60 {
+                        warnedWindowEnds[key] = nil
+                    }
                     continue
                 }
                 guard usage.resetsAt > now, warnedWindowEnds[key] == nil else { continue }
@@ -113,17 +117,22 @@ final class ProviderUsageWarningMonitor {
     private let defaults: UserDefaults
     private let now: () -> Date
     private let post: (_ title: String, _ body: String) -> Void
+    private let canDeliver: () -> Bool
     private var pollTask: Task<Void, Never>?
 
     init(
         store: ProviderUsageStore? = nil,
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
-        post: ((_ title: String, _ body: String) -> Void)? = nil
+        post: ((_ title: String, _ body: String) -> Void)? = nil,
+        canDeliver: (() -> Bool)? = nil
     ) {
         self.store = store ?? ProviderUsageStore()
         self.defaults = defaults
         self.now = now
+        // Denied permission makes the notification store open a settings sheet that takes key
+        // focus, which a background poll must not do. Skip, and leave the window unwarned.
+        self.canDeliver = canDeliver ?? { TerminalNotificationStore.shared.authorizationState != .denied }
         self.post = post ?? { title, body in
             TerminalNotificationStore.shared.postAppNotification(title: title, body: body)
         }
@@ -141,12 +150,13 @@ final class ProviderUsageWarningMonitor {
 
     func poll() async {
         guard ProviderUsageWarningSettings.isEnabled(defaults: defaults) else { return }
+        TerminalNotificationStore.shared.refreshAuthorizationStatus()
         await store.refresh()
         evaluate(results: store.results)
     }
 
     func evaluate(results: [ProviderUsageResult]) {
-        guard ProviderUsageWarningSettings.isEnabled(defaults: defaults) else { return }
+        guard ProviderUsageWarningSettings.isEnabled(defaults: defaults), canDeliver() else { return }
         let current = now()
         var ledger = ProviderUsageWarningLedger(
             storage: defaults.dictionary(forKey: ProviderUsageWarningSettings.ledgerKey) as? [String: Double] ?? [:]

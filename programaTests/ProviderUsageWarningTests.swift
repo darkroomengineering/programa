@@ -64,11 +64,18 @@ final class ProviderUsageWarningTests: XCTestCase {
         XCTAssertEqual(again.map { "\($0.provider)-\($0.window)" }, ["claude-sevenDay", "codex-fiveHour"])
     }
 
-    func testDroppingBelowThresholdRearmsTheWindow() {
+    func testDipInTheSameWindowDoesNotWarnAgain() {
+        var ledger = ProviderUsageWarningLedger()
+        _ = ledger.claimWarnings(for: [result(fiveHour: 81)], now: now)
+        _ = ledger.claimWarnings(for: [result(fiveHour: 79)], now: now)
+        XCTAssertTrue(ledger.claimWarnings(for: [result(fiveHour: 82)], now: now).isEmpty)
+    }
+
+    func testEarlyResetRearmsTheWindow() {
         var ledger = ProviderUsageWarningLedger()
         _ = ledger.claimWarnings(for: [result(fiveHour: 90)], now: now)
-        _ = ledger.claimWarnings(for: [result(fiveHour: 5)], now: now)
-        XCTAssertEqual(ledger.claimWarnings(for: [result(fiveHour: 80)], now: now).count, 1)
+        _ = ledger.claimWarnings(for: [result(fiveHour: 5, fiveHourResets: 18_000)], now: now)
+        XCTAssertEqual(ledger.claimWarnings(for: [result(fiveHour: 80, fiveHourResets: 18_000)], now: now).count, 1)
     }
 
     func testStaleWindowsFailedReadsAndOtherDurationsAreIgnored() {
@@ -92,12 +99,17 @@ final class ProviderUsageWarningTests: XCTestCase {
         XCTAssertEqual(ProviderUsageWarningLedger(storage: ledger.storage), ledger)
     }
 
-    private func makeMonitor(defaults: UserDefaults, posted: @escaping (String) -> Void) -> ProviderUsageWarningMonitor {
+    private func makeMonitor(
+        defaults: UserDefaults,
+        canDeliver: Bool = true,
+        posted: @escaping (String) -> Void
+    ) -> ProviderUsageWarningMonitor {
         ProviderUsageWarningMonitor(
             store: ProviderUsageStore(fetchers: []),
             defaults: defaults,
             now: { self.now },
-            post: { _, body in posted(body) }
+            post: { _, body in posted(body) },
+            canDeliver: { canDeliver }
         )
     }
 
@@ -128,6 +140,15 @@ final class ProviderUsageWarningTests: XCTestCase {
 
         defaults.set(true, forKey: ProviderUsageWarningSettings.enabledKey)
         monitor.evaluate(results: [result(fiveHour: 99)])
+        XCTAssertEqual(bodies.count, 1)
+    }
+
+    func testDeniedPermissionPostsNothingAndLeavesTheWindowUnwarned() {
+        let defaults = makeDefaults()
+        var bodies: [String] = []
+        makeMonitor(defaults: defaults, canDeliver: false) { bodies.append($0) }.evaluate(results: [result(fiveHour: 90)])
+        XCTAssertTrue(bodies.isEmpty)
+        makeMonitor(defaults: defaults) { bodies.append($0) }.evaluate(results: [result(fiveHour: 90)])
         XCTAssertEqual(bodies.count, 1)
     }
 
