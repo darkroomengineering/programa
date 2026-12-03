@@ -143,6 +143,8 @@
 		NRTM00000004 /* GitMetadataProber.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000003 /* GitMetadataProber.swift */; };
 		WTMG000001 /* GitWorktreeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTMG000002 /* GitWorktreeManager.swift */; };
 		WTST000001 /* WorktreeStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTST000002 /* WorktreeStorage.swift */; };
+		WTPC000001 /* WorktreeProvisioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTPC000002 /* WorktreeProvisioning.swift */; };
+		WTCP000001 /* WorktreeIgnoredFileCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTCP000002 /* WorktreeIgnoredFileCopier.swift */; };
 		SHUB000011 /* StorageHubModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = SHUB000012 /* StorageHubModel.swift */; };
 		SHUB000021 /* StorageHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SHUB000022 /* StorageHubView.swift */; };
 		SHUB000031 /* StorageLowDiskMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = SHUB000032 /* StorageLowDiskMonitor.swift */; };
@@ -388,6 +390,7 @@
 					BEEF50200000000000000004 /* WorkspaceFixSweepWKSPRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF50200000000000000003 /* WorkspaceFixSweepWKSPRegressionTests.swift */; };
 					BEEF5050000000000000A003 /* EscrowFDPassingRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF5050000000000000A004 /* EscrowFDPassingRegressionTests.swift */; };
 				WTST000101 /* WorktreeStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTST000102 /* WorktreeStorageTests.swift */; };
+				WTPT000001 /* WorktreeProvisioningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTPT000002 /* WorktreeProvisioningTests.swift */; };
 				SCCH000101 /* StorageCategoriesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SCCH000102 /* StorageCategoriesTests.swift */; };
 				SHUT000011 /* StorageHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SHUT000012 /* StorageHubTests.swift */; };
 				BEEF5040A1B2C3D4E5F60001 /* ConfigFixSweepCONFTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF5040A1B2C3D4E5F60002 /* ConfigFixSweepCONFTests.swift */; };
@@ -660,6 +663,8 @@
 		NRTM00000003 /* GitMetadataProber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitMetadataProber.swift; sourceTree = "<group>"; };
 		WTMG000002 /* GitWorktreeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitWorktreeManager.swift; sourceTree = "<group>"; };
 		WTST000002 /* WorktreeStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeStorage.swift; sourceTree = "<group>"; };
+		WTPC000002 /* WorktreeProvisioning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeProvisioning.swift; sourceTree = "<group>"; };
+		WTCP000002 /* WorktreeIgnoredFileCopier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeIgnoredFileCopier.swift; sourceTree = "<group>"; };
 		SHUB000012 /* StorageHubModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageHubModel.swift; sourceTree = "<group>"; };
 		SHUB000022 /* StorageHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageHubView.swift; sourceTree = "<group>"; };
 		SHUB000032 /* StorageLowDiskMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageLowDiskMonitor.swift; sourceTree = "<group>"; };
@@ -897,6 +902,7 @@
 				BEEF50200000000000000003 /* WorkspaceFixSweepWKSPRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFixSweepWKSPRegressionTests.swift; sourceTree = "<group>"; };
 				BEEF5050000000000000A004 /* EscrowFDPassingRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EscrowFDPassingRegressionTests.swift; sourceTree = "<group>"; };
 				WTST000102 /* WorktreeStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeStorageTests.swift; sourceTree = "<group>"; };
+				WTPT000002 /* WorktreeProvisioningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeProvisioningTests.swift; sourceTree = "<group>"; };
 				SCCH000102 /* StorageCategoriesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageCategoriesTests.swift; sourceTree = "<group>"; };
 				SHUT000012 /* StorageHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageHubTests.swift; sourceTree = "<group>"; };
 				BEEF5040A1B2C3D4E5F60002 /* ConfigFixSweepCONFTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigFixSweepCONFTests.swift; sourceTree = "<group>"; };
@@ -1223,6 +1229,8 @@
 					NRTM00000003 /* GitMetadataProber.swift */,
 					WTMG000002 /* GitWorktreeManager.swift */,
 					WTST000002 /* WorktreeStorage.swift */,
+					WTPC000002 /* WorktreeProvisioning.swift */,
+					WTCP000002 /* WorktreeIgnoredFileCopier.swift */,
 					SHUB000012 /* StorageHubModel.swift */,
 					SHUB000022 /* StorageHubView.swift */,
 					SHUB000032 /* StorageLowDiskMonitor.swift */,
@@ -1517,6 +1525,7 @@
 					BEEF50200000000000000003 /* WorkspaceFixSweepWKSPRegressionTests.swift */,
 					BEEF5050000000000000A004 /* EscrowFDPassingRegressionTests.swift */,
 					WTST000102 /* WorktreeStorageTests.swift */,
+					WTPT000002 /* WorktreeProvisioningTests.swift */,
 					SCCH000102 /* StorageCategoriesTests.swift */,
 					SHUT000012 /* StorageHubTests.swift */,
 					BEEF5040A1B2C3D4E5F60002 /* ConfigFixSweepCONFTests.swift */,
@@ -1879,6 +1888,8 @@
 						NRTM00000004 /* GitMetadataProber.swift in Sources */,
 						WTMG000001 /* GitWorktreeManager.swift in Sources */,
 						WTST000001 /* WorktreeStorage.swift in Sources */,
+						WTPC000001 /* WorktreeProvisioning.swift in Sources */,
+						WTCP000001 /* WorktreeIgnoredFileCopier.swift in Sources */,
 						SHUB000011 /* StorageHubModel.swift in Sources */,
 						SHUB000021 /* StorageHubView.swift in Sources */,
 						SHUB000031 /* StorageLowDiskMonitor.swift in Sources */,
@@ -2056,6 +2067,7 @@
 					BEEF50200000000000000004 /* WorkspaceFixSweepWKSPRegressionTests.swift in Sources */,
 					BEEF5050000000000000A003 /* EscrowFDPassingRegressionTests.swift in Sources */,
 					WTST000101 /* WorktreeStorageTests.swift in Sources */,
+					WTPT000001 /* WorktreeProvisioningTests.swift in Sources */,
 					SCCH000101 /* StorageCategoriesTests.swift in Sources */,
 					SHUT000011 /* StorageHubTests.swift in Sources */,
 					BEEF5040A1B2C3D4E5F60001 /* ConfigFixSweepCONFTests.swift in Sources */,

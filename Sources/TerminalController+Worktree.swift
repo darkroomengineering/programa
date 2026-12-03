@@ -5,6 +5,11 @@
 // around the final tabManager mutation, per the socket threading policy in CLAUDE.md.
 import Foundation
 
+/// Carries the provisioning job out of the main-actor closure that creates the workspace.
+private final class ProvisionJobBox: @unchecked Sendable {
+    var job: WorktreeProvisionJob?
+}
+
 extension TerminalController {
     // MARK: - V2 Worktree Methods
 
@@ -28,12 +33,6 @@ extension TerminalController {
             return .err(code: "layout_not_found", message: "No saved layout named '\(layoutName)'", data: nil)
         }
 
-        if let existing = GitWorktreeManager.worktreeCheckedOut(branch: branch, repoRoot: repoRoot) {
-            return .err(code: "branch_checked_out", message: "Branch '\(branch)' is already checked out at \(existing.path)", data: [
-                "existing_path": existing.path
-            ])
-        }
-
         let worktreeBaseDirectory = v2MainSync { StorageSettings.read().directory }
         let path = v2ResolveWorktreePath(
             params: params,
@@ -42,15 +41,13 @@ extension TerminalController {
             baseDirectory: worktreeBaseDirectory
         )
 
-        guard let branchExisted = GitWorktreeManager.branchExistsLocally(branch, repoRoot: repoRoot) else {
-            return .err(
-                code: "git_command_failed",
-                message: "Could not determine whether branch '\(branch)' already exists",
-                data: nil
-            )
-        }
-        switch GitWorktreeManager.add(repoRoot: repoRoot, branch: branch, base: base, path: path) {
-        case .success(let entry):
+        switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: base, path: path) {
+        case .branchCheckedOut(let existingPath):
+            return .err(code: "branch_checked_out", message: "Branch '\(branch)' is already checked out at \(existingPath)", data: [
+                "existing_path": existingPath
+            ])
+        case .success(let entry, let branchExisted):
+            let provisionBox = ProvisionJobBox()
             let completion = v2MainSync {
                 v2CompleteWorktreeCreation(
                     windowId: windowId,
@@ -59,7 +56,15 @@ extension TerminalController {
                     layoutName: layoutName,
                     focusRequested: focusRequested,
                     requiredParentWorkspaceId: requiredParentWorkspaceId,
-                    requiredParentDirectory: requiredParentDirectory
+                    requiredParentDirectory: requiredParentDirectory,
+                    onWorkspaceCreated: {
+                        provisionBox.job = $0.beginWorktreeProvisioning(
+                            repoRoot: repoRoot,
+                            worktreePath: entry.path,
+                            checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA),
+                            canPrompt: false
+                        )
+                    }
                 )
             }
             if case .err(let originalCode, let originalMessage, _) = completion {
@@ -78,8 +83,16 @@ extension TerminalController {
                         ]
                     )
                 }
+                return completion
             }
-            return completion
+            guard let job = provisionBox.job, case .ok(let rawPayload) = completion,
+                  var payload = rawPayload as? [String: Any] else { return completion }
+            // Setup can run for minutes; only callers about to start an agent in the worktree wait.
+            let phase = (v2Bool(params, "wait_for_setup") ?? false)
+                ? job.wait(timeout: WorktreeSetupConfig.maxTimeoutSeconds + 60)
+                : job.phase
+            payload["provision"] = phase.payload
+            return .ok(payload)
         case .worktreePathExists:
             return .err(code: "worktree_path_exists", message: "Path already exists: \(path)", data: nil)
         case .gitCommandFailed(let message):
@@ -95,7 +108,8 @@ extension TerminalController {
         layoutName: String?,
         focusRequested: Bool,
         requiredParentWorkspaceId: UUID?,
-        requiredParentDirectory: String?
+        requiredParentDirectory: String?,
+        onWorkspaceCreated: ((Workspace) -> Void)? = nil
     ) -> V2CallResult {
         guard let tabManager = AppDelegate.shared?.tabManagerFor(windowId: windowId) else {
             return .err(code: "unavailable", message: "TabManager not available", data: nil)
@@ -119,6 +133,7 @@ extension TerminalController {
             parentWorkspaceId: requiredParentWorkspaceId,
             select: shouldFocus
         )
+        onWorkspaceCreated?(ws)
         return .ok([
             "worktree": ["path": entry.path, "branch": v2OrNull(entry.branch), "repo": repoRoot],
             "workspace_id": ws.id.uuidString,

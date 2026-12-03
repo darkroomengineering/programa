@@ -95,7 +95,7 @@ enum SidebarTitle {
 }
 
 private enum SidebarWorktreeCreationResult: Sendable {
-    case success(path: String, branch: String)
+    case success(path: String, branch: String, checkout: WorktreeCheckout)
     case branchCheckedOut(path: String)
     case pathExists(path: String)
     case failure(message: String)
@@ -1914,22 +1914,20 @@ struct TabItemView: View, Equatable {
         }
 
         Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                if let existing = GitWorktreeManager.worktreeCheckedOut(branch: branch, repoRoot: repoRoot) {
-                    return SidebarWorktreeCreationResult.branchCheckedOut(path: existing.path)
-                }
+            let result = await Task.detached(priority: .userInitiated) { () -> SidebarWorktreeCreationResult in
                 let baseDirectory = StorageSettings.read().directory
                 let path = (baseDirectory as NSString)
                     .appendingPathComponent(GitWorktreeManager.repoName(forRepoRoot: repoRoot))
                     .appending("/" + GitWorktreeManager.branchSlug(branch))
-                switch GitWorktreeManager.add(
-                    repoRoot: repoRoot,
-                    branch: branch,
-                    base: nil,
-                    path: path
-                ) {
-                case .success(let entry):
-                    return .success(path: entry.path, branch: entry.branch ?? branch)
+                switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: nil, path: path) {
+                case .success(let entry, let branchExisted):
+                    return .success(
+                        path: entry.path,
+                        branch: entry.branch ?? branch,
+                        checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA)
+                    )
+                case .branchCheckedOut(let existingPath):
+                    return .branchCheckedOut(path: existingPath)
                 case .worktreePathExists:
                     return .pathExists(path: path)
                 case .gitCommandFailed(let message):
@@ -1941,17 +1939,18 @@ struct TabItemView: View, Equatable {
                 $0.isWorktreeFolder && $0.worktreeFolderId == folderId
             })
             switch result {
-            case .success(let path, let createdBranch):
+            case .success(let path, let createdBranch, let checkout):
                 if let folder {
                     tabManager.setWorktreeFolderCollapsed(folder, collapsed: false)
                 }
-                _ = tabManager.addWorktreeWorkspace(
+                let workspace = tabManager.addWorktreeWorkspace(
                     path: path,
                     branch: createdBranch,
                     repoRoot: repoRoot,
                     parentWorkspaceId: parentWorkspaceId,
                     select: true
                 )
+                workspace.beginWorktreeProvisioning(repoRoot: repoRoot, worktreePath: path, checkout: checkout, canPrompt: true)
             case .branchCheckedOut(let path):
                 showWorktreeFolderError(
                     title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),

@@ -986,8 +986,21 @@ focus by default — `worktree.create` and `worktree.open` accept an opt-in `foc
 | `path` | string | no | Default `<worktrees.directory>/<repo-name>/<branch-slug>` (`worktrees.directory` setting, default `~/.programa/worktrees`). |
 | `layout` | string | no | Name of a saved layout (`layout.save`) to apply into the new workspace, baseCwd = the worktree root. |
 | `focus` | bool | no | Default `false`. |
+| `wait_for_setup` | bool | no | Default `false`. Hold the reply until the repository's `worktreeSetup` copy and script have finished, so an agent started next finds its files and dependencies. Bounded by the script's `timeoutSeconds` (at most 1800). |
 
-Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref", "window_id", "window_ref"}`.
+Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref", "window_id", "window_ref", "provision": {...}}`.
+
+`provision` reports the [`worktreeSetup`](programa-json.md#worktreesetup) run: `state` is `pending`,
+`copying`, `setting_up`, `done`, `failed` or `skipped`. `skipped` carries a `reason`
+(`not_configured`, `invalid_config`, `not_trusted`, `untrusted_ref` for an existing branch or a
+base outside the main checkout's history, including an unmerged local branch, `no_main_checkout` for a bare repository). Without
+`wait_for_setup` the state is whatever the run has reached when the reply is sent; the outcome
+also appears in the workspace's sidebar log. `done` and `failed` carry a `copy` object
+(`copied_files`, `copied_entries`, `skipped_existing_files`, `missing`, `problems`). `failed`
+carries a `reason` (`exit_status`, `timed_out`, `launch_failed`, `copy_limit_exceeded`, `ignore_check_failed` when git could not say which files
+the new worktree ignores), and
+`setting_up` and a failed script carry `log_path`. The script's output is never in the reply;
+read it from `log_path`.
 
 Errors: `not_a_git_repo`, `branch_checked_out` (pre-detected via `git worktree list --porcelain`,
 not git's error text), `worktree_path_exists`, `layout_not_found`, `git_command_failed`.
@@ -1174,6 +1187,12 @@ Starts an agent in a new workspace. A nested-workspace spawn returns `agent_id`,
 and `agent`; `pane_id` and `pane_ref` identify the pane hosting the spawned terminal, so
 callers can target it without a separate lookup. The new workspace is created without taking
 focus.
+
+A separate-worktree spawn waits for the repository's
+[`worktreeSetup`](programa-json.md#worktreesetup). If it fails, the agent is not started and the
+call fails with `setup_failed`. The worktree and its workspace are kept: the error data holds the
+`provision` fields (`reason`, `log_path` for a failed script) plus `workspace_id`,
+`workspace_ref` and `worktree` (`path`, `branch`, `repo`).
 
 ## `agent.ask` / `agent.ask.close`
 
