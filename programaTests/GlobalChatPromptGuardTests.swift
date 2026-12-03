@@ -56,6 +56,7 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         XCTAssertTrue(GlobalChatAllowGate.allows(approval("Permission to run: swift build")))
         XCTAssertFalse(GlobalChatAllowGate.allows(approval("Permission to run: swift build …")))
         XCTAssertFalse(GlobalChatAllowGate.allows(approval("Permission to run: printf '…' > out")))
+        XCTAssertFalse(GlobalChatAllowGate.allows(approval(GlobalWorkspaceAccess.revealed("Permission to run: rm -rf ./build\u{202E}"))))
         XCTAssertFalse(GlobalChatAllowGate.allows(approval("Permission to use Edit on Sources/App.swift")))
         XCTAssertFalse(GlobalChatAllowGate.allows(approval("Explore: Permission to run: swift build")))
         XCTAssertFalse(GlobalChatAllowGate.allows(GlobalChatPrompt(id: UUID(), kind: .question, text: "Permission to run: ls")))

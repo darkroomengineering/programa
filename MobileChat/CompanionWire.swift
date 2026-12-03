@@ -263,9 +263,10 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     }
 
     /// Whether the hook reported the approval's whole command, which its card shows in full, so Allow may
-    /// answer it from the card. A cut command carries "…".
+    /// answer it from the card. A cut command carries "…"; one with a hidden character carries the Mac's
+    /// visible marker for it ("⟨U+200B⟩"), so the card does not read as the command either.
     var reportsWholeCommand: Bool {
-        command.map { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("…") } ?? false
+        command.map { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("…") && !$0.contains("⟨U+") } ?? false
     }
 }
 
