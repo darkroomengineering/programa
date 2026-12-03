@@ -266,7 +266,7 @@ final class SettingsFileStatusModel: ObservableObject {
 }
 
 extension View {
-    /// Disables a Settings row whose value settings.json controls (the store would revert any
+    /// Disables a setup assistant card row whose value settings.json controls (the store would revert any
     /// edit on its next reapply) and says so under the row.
     @ViewBuilder
     func managedBySettingsFile(_ isManaged: Bool, disablesRow: Bool = true) -> some View {
@@ -281,7 +281,7 @@ extension View {
     }
 }
 
-/// The terminal light/dark theme pickers and font row, shared by Settings and the setup assistant.
+/// The setup assistant's terminal light/dark theme pickers and font row, as card rows.
 struct TerminalThemeAndFontRows: View {
     @ObservedObject var model: TerminalThemeSettingsModel
     let pickerColumnWidth: CGFloat

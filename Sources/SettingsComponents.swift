@@ -5,49 +5,10 @@ import Darwin
 /// The card layout the setup assistant and its shared rows use. The Settings window itself uses
 /// grouped `Form`s (see `SettingsForm`).
 ///
-/// Card rows inset their text by this much; headers, footers and dividers align to it.
+/// Card rows inset their text by this much; dividers align to it.
 enum SettingsCardMetrics {
     static let textInset: CGFloat = 14
     static let cornerRadius: CGFloat = 10
-}
-
-struct SettingsSectionHeader: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.headline)
-            .foregroundStyle(.primary)
-            .padding(.leading, SettingsCardMetrics.textInset)
-            .padding(.top, 10)
-            .padding(.bottom, -2)
-    }
-}
-
-struct SettingsSectionFooter: View {
-    let paragraphs: [String]
-    /// Lands on each paragraph's `Text`, so UI tests find it as a static text.
-    let accessibilityIdentifier: String?
-
-    init(_ paragraphs: String..., accessibilityIdentifier: String? = nil) {
-        self.paragraphs = paragraphs
-        self.accessibilityIdentifier = accessibilityIdentifier
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(paragraphs, id: \.self) { paragraph in
-                Text(paragraph)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .applyIf(accessibilityIdentifier != nil) { $0.accessibilityIdentifier(accessibilityIdentifier!) }
-            }
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, SettingsCardMetrics.textInset)
-        .padding(.top, -4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
 
 struct SettingsCard<Content: View>: View {
@@ -113,17 +74,6 @@ struct SettingsCardRow<Trailing: View>: View {
         .padding(.horizontal, SettingsCardMetrics.textInset)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func applyIf(_ condition: Bool, transform: (Self) -> some View) -> some View {
-        if condition {
-            transform(self)
-        } else {
-            self
-        }
     }
 }
 
