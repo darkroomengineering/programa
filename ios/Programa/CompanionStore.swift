@@ -203,6 +203,13 @@ import Observation
         }
     }
 
+    #if DEBUG
+    func streamTerminal(workspaceID: UUID, surfaceID: UUID) async -> AsyncThrowingStream<TerminalStreamFrame, Error>? {
+        guard let mac = connection.mac else { return nil }
+        return await client.streamTerminal(workspaceID: workspaceID, surfaceID: surfaceID, on: mac)
+    }
+    #endif
+
     func acknowledgedMessage(for jobID: UUID) -> MobileChatMessage? {
         acknowledged[jobID]
     }

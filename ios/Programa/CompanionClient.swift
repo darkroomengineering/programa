@@ -163,6 +163,46 @@ actor CompanionClient {
         }
     }
 
+    #if DEBUG
+    /// INC-2106 spike: opens a live terminal stream. The Mac answers with frames until either side closes.
+    func streamTerminal(workspaceID: UUID, surfaceID: UUID, on mac: PairedMac) -> AsyncThrowingStream<TerminalStreamFrame, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let ticket = try EndpointTicket.fromString(str: mac.ticket)
+                    let data = try JSONEncoder().encode(MobileChatRequest.streamTerminal(workspaceID: workspaceID, surfaceID: surfaceID))
+                    let bound = try await transport("bind") { try await boundEndpoint() }
+                    let connection = try await transport("connect") {
+                        try await Self.withDeadline(.seconds(20)) {
+                            try await bound.connect(addr: ticket.endpointAddr(), alpn: MobileChatWire.alpn)
+                        }
+                    }
+                    defer { try? connection.close(errorCode: 0, reason: Data()) }
+                    let stream = try await connection.openBi()
+                    let send = stream.send()
+                    try await send.writeAll(buf: data)
+                    try await send.finish()
+                    let receive = stream.recv()
+                    var buffer = Data()
+                    while !Task.isCancelled {
+                        let chunk = try await receive.read(sizeLimit: 64 * 1024)
+                        if chunk.isEmpty { break }
+                        buffer.append(chunk)
+                        while let frame = TerminalStreamFrame.next(from: &buffer) {
+                            continuation.yield(frame)
+                            if frame == .end { continuation.finish(); return }
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+    #endif
+
     private func transport<Value>(_ phase: String, operation: () async throws -> Value) async throws -> Value {
         do {
             return try await operation()
