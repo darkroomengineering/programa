@@ -2,7 +2,8 @@ import Foundation
 
 // Provisioning of a freshly created git worktree: copy the ignored files the repository lists,
 // then run its setup script. Both come from the `worktreeSetup` key of the main checkout's
-// `programa.json` and run only when that file is trusted (`ProgramaDirectoryTrust`).
+// `programa.json` and run only once that section is approved on its own
+// (`ProgramaDirectoryTrust.isWorktreeSetupApproved`), separately from the file's commands.
 // Every creation path (socket `worktree.create`, the sidebar's New Worktree Workspace) starts a
 // `WorktreeProvisionJob` through `Workspace.beginWorktreeProvisioning`.
 
@@ -30,8 +31,11 @@ struct WorktreeSetupConfig: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         copyIgnored = try container.decodeIfPresent([String].self, forKey: .copyIgnored) ?? []
+        // Bidi and zero-width scalars are removed here, so the script that runs is exactly the
+        // one the approval dialog shows.
         let rawScript = try container.decodeIfPresent(String.self, forKey: .script)
-        script = rawScript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? rawScript : nil
+            .map(ProgramaConfigExecutor.strippingDangerousScalars)
+        script = rawScript?.isEmpty == false ? rawScript : nil
         let rawTimeout = try container.decodeIfPresent(Double.self, forKey: .timeoutSeconds)
         timeoutSeconds = Self.clampedTimeout(rawTimeout)
     }
@@ -48,26 +52,47 @@ struct WorktreeProvisionPlan: Equatable, Sendable {
     /// Main checkout: where the config is read from and the files are copied from.
     let sourceRoot: String
     let configPath: String
-    /// Digest of the config bytes this plan was decoded from.
+    /// Digest of the `worktreeSetup` section this plan was decoded from.
     let digest: String
     let config: WorktreeSetupConfig
 
-    /// Text for the approval dialog: everything the plan would copy and run.
-    var approvalDetail: String {
-        var lines: [String] = []
+    /// Text for the approval dialog's scrolling view: every listed path and the whole script,
+    /// never shortened. Bidi and zero-width scalars are already gone from the script; any other
+    /// invisible character in a path or the script is written out as `\u{XXXX}`.
+    var approvalText: String {
+        var sections: [String] = []
         if !config.copyIgnored.isEmpty {
-            lines.append(String(
-                localized: "worktree.provision.detail.copy",
-                defaultValue: "Copy: \(config.copyIgnored.joined(separator: ", "))"
-            ))
+            let heading = String(
+                localized: "worktree.provision.detail.copyHeading",
+                defaultValue: "Copy from the main checkout (\(config.copyIgnored.count)):"
+            )
+            sections.append(([heading] + config.copyIgnored.map { "  " + Self.visible($0, keepingLineBreaks: false) })
+                .joined(separator: "\n"))
         }
         if let script = config.script {
-            lines.append(String(
-                localized: "worktree.provision.detail.script",
-                defaultValue: "Run: \(script)"
-            ))
+            let lineCount = script.split(separator: "\n", omittingEmptySubsequences: false).count
+            let heading = String(
+                localized: "worktree.provision.detail.scriptHeading",
+                defaultValue: "Run in the new worktree (\(lineCount) lines, \(script.utf8.count) bytes):"
+            )
+            sections.append(heading + "\n" + Self.visible(script, keepingLineBreaks: true))
         }
-        return lines.joined(separator: "\n")
+        return sections.joined(separator: "\n\n")
+    }
+
+    private static func visible(_ text: String, keepingLineBreaks: Bool) -> String {
+        var result = ""
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            let hidden = value < 0x20 || (0x7F...0x9F).contains(value) || value == 0x2028 || value == 0x2029
+                || ProgramaConfigExecutor.dangerousScalars.contains(scalar)
+            if hidden && !(keepingLineBreaks && (scalar == "\n" || scalar == "\t")) {
+                result += String(format: "\\u{%04X}", value)
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
     }
 }
 
@@ -80,8 +105,7 @@ enum WorktreeProvisionPlanLoad: Equatable, Sendable {
 
     static func load(
         sourceRoot: String,
-        trust: ProgramaDirectoryTrust = .shared,
-        globalConfigPath: String = Self.defaultGlobalConfigPath
+        trust: ProgramaDirectoryTrust = .shared
     ) -> WorktreeProvisionPlanLoad {
         let configPath = (sourceRoot as NSString).appendingPathComponent("programa.json")
         guard let data = FileManager.default.contents(atPath: configPath), !data.isEmpty else {
@@ -98,21 +122,15 @@ enum WorktreeProvisionPlanLoad: Equatable, Sendable {
         }
         if let message = file.worktreeSetupError { return .invalid(message) }
         guard let config = file.worktreeSetup, !config.isEmpty else { return .notConfigured }
-        guard let digest = file.sourceDigest else {
+        guard let digest = file.worktreeSetupDigest else {
             return .invalid(String(
                 localized: "worktree.provision.noDigest",
                 defaultValue: "programa.json could not be verified, so worktree setup was skipped."
             ))
         }
         let plan = WorktreeProvisionPlan(sourceRoot: sourceRoot, configPath: configPath, digest: digest, config: config)
-        let state = trust.trustState(configPath: configPath, globalConfigPath: globalConfigPath, loadedDigest: digest)
-        return state == .trusted ? .approved(plan) : .needsApproval(plan)
+        return trust.isWorktreeSetupApproved(configPath: configPath, digest: digest) ? .approved(plan) : .needsApproval(plan)
     }
-
-    static let defaultGlobalConfigPath: String = {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return (home as NSString).appendingPathComponent(".config/programa/programa.json")
-    }()
 }
 
 /// Where a worktree's provisioning is. One value carries each state's data; the job moves
@@ -367,13 +385,7 @@ extension Workspace {
         if canPrompt {
             approver = { plan in
                 DispatchQueue.main.sync {
-                    MainActor.assumeIsolated {
-                        ProgramaConfigExecutor.confirmWorktreeSetup(
-                            detail: plan.approvalDetail,
-                            configPath: plan.configPath,
-                            digest: plan.digest
-                        )
-                    }
+                    MainActor.assumeIsolated { ProgramaConfigExecutor.confirmWorktreeSetup(plan) }
                 }
             }
         } else {

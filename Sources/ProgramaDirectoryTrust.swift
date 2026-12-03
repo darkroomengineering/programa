@@ -152,6 +152,48 @@ final class ProgramaDirectoryTrust: @unchecked Sendable {
         saveLocked()
     }
 
+    // MARK: - Worktree setup approval
+
+    /// A repository's `worktreeSetup` is approved on its own, under a separate key next to the
+    /// config's command digest. Trusting the file's commands never approves the setup script,
+    /// approving the setup never trusts the commands, and each survives edits to the other.
+    private static func worktreeSetupKey(for configPath: String) -> String {
+        configKey(for: configPath) + "#worktreeSetup"
+    }
+
+    /// True when `digest` (`worktreeSetupDigest(forSanitizedConfig:)` of the bytes the setup was
+    /// decoded from) is the one the user approved for this config.
+    func isWorktreeSetupApproved(configPath: String, digest: String?) -> Bool {
+        guard let digest else { return false }
+        let trustKey = Self.trustKey(for: configPath)
+        let key = Self.worktreeSetupKey(for: configPath)
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return trustedDirectories[trustKey]?[key] == digest
+    }
+
+    /// Records the approved `worktreeSetup` digest. Adds the root to the trusted list, which
+    /// does not trust any command: those still need a digest under the config's own key.
+    func approveWorktreeSetup(configPath: String, digest: String) {
+        let trustKey = Self.trustKey(for: configPath)
+        let key = Self.worktreeSetupKey(for: configPath)
+        stateLock.lock()
+        defer {
+            stateLock.unlock()
+            postDidChangeNotification()
+        }
+        trustedDirectories[trustKey, default: [:]][key] = digest
+        saveLocked()
+    }
+
+    /// Whether the root holding this config is in the trusted list at all.
+    func hasTrustedRoot(configPath: String) -> Bool {
+        let trustKey = Self.trustKey(for: configPath)
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return trustedDirectories[trustKey] != nil
+    }
+
     func revokeTrust(configPath: String) {
         let trustKey = Self.trustKey(for: configPath)
         stateLock.lock()
@@ -223,6 +265,22 @@ final class ProgramaDirectoryTrust: @unchecked Sendable {
             canonical = sanitized
         }
         return Data(SHA256.hash(data: canonical)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Digest of the canonical `worktreeSetup` subtree alone, domain-separated so it can never
+    /// equal a whole-file digest. nil when the section is absent or a key repeats.
+    static func worktreeSetupDigest(forSanitizedConfig sanitized: Data) -> String? {
+        guard !JSONCParser.containsDuplicateObjectKeys(sanitized),
+              let object = try? JSONSerialization.jsonObject(with: sanitized) as? [String: Any],
+              let section = object["worktreeSetup"],
+              let canonical = try? JSONSerialization.data(
+                  withJSONObject: section,
+                  options: [.sortedKeys, .fragmentsAllowed]
+              ) else { return nil }
+        var hasher = SHA256()
+        hasher.update(data: Data("programa.worktreeSetup.v1\n".utf8))
+        hasher.update(data: canonical)
+        return Data(hasher.finalize()).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Private

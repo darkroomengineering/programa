@@ -9769,23 +9769,6 @@
         }
       }
     },
-    "dialog.programaConfig.confirmWorktreeSetup.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This repository asks Programa to prepare each new worktree:\n\n%@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このリポジトリは、新しいワークツリーごとに次の準備を行うよう Programa に求めています:\n\n%@"
-          }
-        }
-      }
-    },
     "dialog.programaConfig.confirmWorktreeSetup.run": {
       "extractionState": "manual",
       "localizations": {
@@ -20881,40 +20864,6 @@
         }
       }
     },
-    "worktree.provision.detail.copy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "コピー: %@"
-          }
-        }
-      }
-    },
-    "worktree.provision.detail.script": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Run: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "実行: %@"
-          }
-        }
-      }
-    },
     "worktree.provision.invalidConfig": {
       "extractionState": "manual",
       "localizations": {
@@ -21183,6 +21132,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "セットアップスクリプトが%@。全出力: %@"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.disclosure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This repository asks Programa to prepare each new worktree as shown below. The script runs whatever code the checked-out branch contains."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリポジトリは、新しいワークツリーごとに以下の準備を Programa に求めています。スクリプトは、チェックアウトしたブランチに含まれるコードをそのまま実行します。"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.alwaysAllow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always allow this setup for this repository"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリポジトリでは常にこのセットアップを許可する"
+          }
+        }
+      }
+    },
+    "worktree.provision.detail.copyHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy from the main checkout (%lld):"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインのチェックアウトからコピー (%lld 件):"
+          }
+        }
+      }
+    },
+    "worktree.provision.detail.scriptHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run in the new worktree (%1$lld lines, %2$lld bytes):"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいワークツリーで実行 (%1$lld 行、%2$lld バイト):"
           }
         }
       }

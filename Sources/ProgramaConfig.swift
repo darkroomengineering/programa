@@ -15,6 +15,8 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
     var worktreeSetup: WorktreeSetupConfig?
     /// Why `worktreeSetup` did not load; the rest of the file still loads.
     var worktreeSetupError: String?
+    /// Approval digest of the `worktreeSetup` subtree alone, set by `ProgramaConfigStore`.
+    var worktreeSetupDigest: String?
 
     private enum CodingKeys: String, CodingKey {
         case commands, recipes, routes, worktreeSetup
@@ -663,6 +665,7 @@ final class ProgramaConfigStore: ObservableObject {
         var config = try JSONDecoder().decode(ProgramaConfigFile.self, from: sanitized)
         let digest = ProgramaDirectoryTrust.executableDigest(forSanitizedConfig: sanitized)
         config.sourceDigest = digest
+        config.worktreeSetupDigest = ProgramaDirectoryTrust.worktreeSetupDigest(forSanitizedConfig: sanitized)
         for index in config.commands.indices {
             config.commands[index].sourceDigest = digest
         }
