@@ -144,7 +144,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// Marks every event up to `through` seen, plus each event in `ids`. A host that predates `ids` ignores them, so
     /// senders still advance `through` as far as the run of seen events allows.
     case markSeen(through: Int64, ids: [Int64]? = nil)
-    case terminal(workspaceID: UUID, surfaceID: UUID)
+    /// `promptID` names the approval the preview is opened for; only a preview that names it can let the phone
+    /// offer Allow. An older companion sends none, and the Mac reports its preview cut off.
+    case terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil)
     /// Starts a granted task, or delivers a follow-up. An older companion sends it for every task, so the Mac
     /// starts only granted tasks this way.
     case deliver(actionID: UUID)
@@ -269,6 +271,12 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     /// The command of an approval that reports one, else nil.
     var command: String? {
         kind == .permission && text.hasPrefix(Self.runPrefix) ? String(text.dropFirst(Self.runPrefix.count)) : nil
+    }
+
+    /// Whether the hook reported the approval's whole command, which its card shows in full, so Allow may
+    /// answer it from the card. A cut command carries "…".
+    var reportsWholeCommand: Bool {
+        command.map { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("…") } ?? false
     }
 }
 

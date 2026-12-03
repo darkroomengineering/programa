@@ -1688,8 +1688,11 @@ struct GlobalChatScreen: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
+                            // A Mac from before previews named their prompt can report `false` for a
+                            // preview that never checked a command, so one must be known here too.
+                            let canAllow = terminal.cutOff == false && prompt.command != nil
                             if prompt.kind == .permission {
-                                if terminal.cutOff != false {
+                                if !canAllow {
                                     Text(String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Approve it on your Mac."))
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
@@ -1698,7 +1701,7 @@ struct GlobalChatScreen: View {
                                 HStack(spacing: 12) {
                                     Button(String(localized: "global.ask.deny", defaultValue: "Deny")) { respond(prompt.id, allow: false) }
                                         .buttonStyle(.bordered)
-                                    if terminal.cutOff == false {
+                                    if canAllow {
                                         Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
                                             .buttonStyle(.borderedProminent)
                                     }
@@ -1721,7 +1724,7 @@ struct GlobalChatScreen: View {
             .task(id: isVisible) {
                 guard isVisible else { response = nil; return }
                 while !Task.isCancelled {
-                    let next = await request(.terminal(workspaceID: target.workspaceID, surfaceID: target.id))
+                    let next = await request(.terminal(workspaceID: target.workspaceID, surfaceID: target.id, promptID: prompt?.id))
                     guard !Task.isCancelled else { return }
                     if case .failure(.disabled) = next { revoked(); return }
                     response = next

@@ -134,8 +134,8 @@ final class GlobalChatController {
         case let .history(before):
             guard let index = history.messages.firstIndex(where: { $0.id == before }) else { return .failure(.stale) }
             return .messages(Self.visibleMessages(history.messages[..<index]))
-        case let .terminal(workspaceID, surfaceID):
-            guard let terminal = workspaces.terminal(workspaceID: workspaceID, surfaceID: surfaceID) else {
+        case let .terminal(workspaceID, surfaceID, promptID):
+            guard let terminal = workspaces.terminal(workspaceID: workspaceID, surfaceID: surfaceID, promptID: promptID) else {
                 return .failure(.unavailable)
             }
             return .terminal(terminal)
