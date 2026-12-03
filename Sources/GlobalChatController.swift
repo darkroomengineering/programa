@@ -176,6 +176,8 @@ final class GlobalChatController {
             GlobalChatUsageLimits.shared.dismiss(actionID)
         case let .answer(promptID, allow):
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
+        case let .pick(promptID, number):
+            guard workspaces.pick(promptID: promptID, number: number) else { return .failure(.stale) }
         case let .stop(turnID):
             // A turn that already ended needs nothing, so a retried Stop still gets a snapshot.
             if case let .running(id, stop?) = turn, id == turnID {
@@ -822,7 +824,7 @@ final class GlobalChatController {
             seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
-            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all
+            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all, supportsPick: true
         )
     }
 

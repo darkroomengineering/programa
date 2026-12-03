@@ -117,6 +117,8 @@ struct GlobalChatScreen: View {
     private struct TerminalTarget: Identifiable {
         let workspaceID: UUID
         let id: UUID
+        /// The prompt waiting in this terminal, answered from the preview where the whole of it is in view.
+        var prompt: GlobalChatPrompt? = nil
     }
 
     private enum Sheet: Identifiable {
@@ -196,7 +198,11 @@ struct GlobalChatScreen: View {
             switch destination {
             case let .terminal(target): TerminalPreview(
                 target: target, isVisible: isVisible && scenePhase == .active, request: request,
-                revoked: clearSharedContent, addToDraft: draft.isEmpty ? { terminal in
+                revoked: clearSharedContent,
+                prompt: target.prompt,
+                answer: { id, allow in await mutate(.answer(promptID: id, allow: allow)) },
+                pick: supportsPick ? { id, number in await mutate(.pick(promptID: id, number: number)) } : nil,
+                addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
                     draftExcerpt = terminal.text
@@ -327,6 +333,11 @@ struct GlobalChatScreen: View {
         )
     }
 
+    private var supportsPick: Bool {
+        if case let .ready(snapshot) = state { return snapshot.supportsPick == true }
+        return false
+    }
+
     /// Every auto-scroll goes through here so a bottom scroll cannot win over a waiting card in the
     /// same update. Scrolling a card's top to the top of the view stops at the end of the
     /// transcript, so when everything below the card fits, the newest items show too; when it does
@@ -353,16 +364,24 @@ struct GlobalChatScreen: View {
     }
 
     private enum TimelineKey: Hashable {
-        case message(UUID), card(UUID)
+        case message(UUID), card(UUID), prompt(UUID)
+    }
+
+    private struct WaitingPrompt {
+        let prompt: GlobalChatPrompt
+        let workspace: GlobalChatWorkspace
+        let surface: GlobalChatSurface
+        let date: Date
     }
 
     private enum TimelineItem {
-        case message(GlobalChatMessage), card(GlobalChatCard)
+        case message(GlobalChatMessage), card(GlobalChatCard), prompt(WaitingPrompt)
 
         var key: TimelineKey {
             switch self {
             case let .message(message): .message(message.id)
             case let .card(card): .card(card.id)
+            case let .prompt(waiting): .prompt(waiting.prompt.id)
             }
         }
 
@@ -370,6 +389,18 @@ struct GlobalChatScreen: View {
             switch self {
             case let .message(message): message.date
             case let .card(card): card.date
+            case let .prompt(waiting): waiting.date
+            }
+        }
+    }
+
+    /// Agents' questions and approvals the Mac dated, so each sits in the conversation where it arrived.
+    /// An older Mac sends no date, and its prompts stay after the transcript.
+    private static func datedPrompts(_ snapshot: GlobalChatSnapshot) -> [WaitingPrompt] {
+        snapshot.workspaces.flatMap { workspace in
+            workspace.surfaces.compactMap { surface in
+                guard let prompt = surface.prompt, let date = prompt.date else { return nil }
+                return WaitingPrompt(prompt: prompt, workspace: workspace, surface: surface, date: date)
             }
         }
     }
@@ -385,18 +416,19 @@ struct GlobalChatScreen: View {
         return legacy
     }
 
-    /// Messages and cards in the order they arrived, so a settled card scrolls up with its conversation.
-    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard]) -> [TimelineItem] {
-        var remaining = cards.sorted { $0.date < $1.date }[...]
+    /// Messages, cards and waiting prompts in the order they arrived, so a settled card scrolls up with
+    /// its conversation and a message sent after a card appears below it.
+    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard], prompts: [WaitingPrompt]) -> [TimelineItem] {
+        var remaining = (cards.map(TimelineItem.card) + prompts.map(TimelineItem.prompt)).sorted { $0.date < $1.date }[...]
         var items: [TimelineItem] = []
         for message in messages {
-            while let card = remaining.first, card.date < message.date {
-                items.append(.card(card))
+            while let item = remaining.first, item.date < message.date {
+                items.append(item)
                 remaining = remaining.dropFirst()
             }
             items.append(.message(message))
         }
-        return items + remaining.map(TimelineItem.card)
+        return items + remaining
     }
 
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
@@ -406,7 +438,7 @@ struct GlobalChatScreen: View {
             messages.append(GlobalChatMessage(id: outgoing.id, role: .user, text: outgoing.text, date: .now, workspaceID: outgoing.workspaceID))
         }
         let cards = Self.cards(snapshot)
-        let timeline = Self.timeline(messages, cards: cards)
+        let timeline = Self.timeline(messages, cards: cards, prompts: Self.datedPrompts(snapshot))
         let anchor = Self.anchorCard(cards, messages: messages)
         let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
@@ -441,6 +473,11 @@ struct GlobalChatScreen: View {
                                 .transition(arrival(outgoing: message.role == .user))
                         case let .card(card):
                             cardView(card, snapshot: snapshot)
+                                .padding(.top, 8)
+                                .id(item.key)
+                                .transition(arrival(outgoing: false))
+                        case let .prompt(waiting):
+                            promptCard(waiting.prompt, workspace: waiting.workspace, surface: waiting.surface, snapshot: snapshot)
                                 .padding(.top, 8)
                                 .id(item.key)
                                 .transition(arrival(outgoing: false))
@@ -552,7 +589,7 @@ struct GlobalChatScreen: View {
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
         snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
-            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
+            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil && $0.prompt?.date == nil } }
             || !catchUpEvents(snapshot).isEmpty
     }
 
@@ -938,10 +975,10 @@ struct GlobalChatScreen: View {
     }
 
     @ViewBuilder
-    private func terminalReply(workspaceID: UUID, surfaceID: UUID?) -> some View {
+    private func terminalReply(workspaceID: UUID, surfaceID: UUID?, prompt: GlobalChatPrompt? = nil) -> some View {
         if let surfaceID {
             Button(String(localized: "global.reply.show", defaultValue: "Show Me")) {
-                sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID))
+                sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID, prompt: prompt))
             }
         }
         if let openWorkspace {
@@ -1182,7 +1219,7 @@ struct GlobalChatScreen: View {
     @ViewBuilder
     private func pendingQuestions(_ snapshot: GlobalChatSnapshot) -> some View {
         ForEach(snapshot.workspaces) { workspace in
-            ForEach(workspace.surfaces.filter { $0.prompt != nil }) { surface in
+            ForEach(workspace.surfaces.filter { $0.prompt != nil && $0.prompt?.date == nil }) { surface in
                 if let prompt = surface.prompt {
                     promptCard(prompt, workspace: workspace, surface: surface, snapshot: snapshot)
                 }
@@ -1199,7 +1236,7 @@ struct GlobalChatScreen: View {
         var canAllow = true
         switch (prompt.kind, request) {
         case let (.permission, .run(command)) where command.hasSuffix("…"):
-            sentence = String(localized: "global.ask.runLong", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Read all of it in the terminal before you allow it.")
+            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Tap Show Me to read all of it, then allow or deny it there.")
             detail = command
             canAllow = false
         case let (.permission, .run(command)):
@@ -1211,9 +1248,11 @@ struct GlobalChatScreen: View {
             sentence = String(localized: "global.ask.approve", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then allow or deny it here.")
         case (.question, _):
             let generic = Self.isGenericPrompt(prompt.text)
-            sentence = generic
-                ? String(localized: "global.ask.waiting", defaultValue: "\(agent) in \(place) is waiting for your answer. Open the terminal to reply.")
-                : String(localized: "global.ask.question", defaultValue: "\(agent) in \(place) asked:")
+            sentence = switch (generic, snapshot.supportsPick == true) {
+            case (true, true): String(localized: "global.ask.waitingPick", defaultValue: "\(agent) in \(place) is waiting for your answer. Tap Show Me to see its options and pick one.")
+            case (true, false): String(localized: "global.ask.waiting", defaultValue: "\(agent) in \(place) is waiting for your answer. Open the terminal to reply.")
+            case (false, _): String(localized: "global.ask.question", defaultValue: "\(agent) in \(place) asked:")
+            }
             detail = generic ? nil : prompt.text
         }
         return fromUltra(snapshot, attention: true) {
@@ -1231,7 +1270,7 @@ struct GlobalChatScreen: View {
                     Task { await mutate(.answer(promptID: prompt.id, allow: false)) }
                 }
             }
-            terminalReply(workspaceID: workspace.id, surfaceID: surface.id)
+            terminalReply(workspaceID: workspace.id, surfaceID: surface.id, prompt: prompt)
         }
     }
 
@@ -1604,8 +1643,13 @@ struct GlobalChatScreen: View {
         let isVisible: Bool
         let request: @MainActor (GlobalChatRequest) async -> GlobalChatResponse
         let revoked: () -> Void
+        /// The prompt the preview was opened for. An approval gets Allow and Deny; with `pick`, a question gets number buttons.
+        let prompt: GlobalChatPrompt?
+        let answer: (UUID, Bool) async -> Bool
+        let pick: ((UUID, Int) async -> Bool)?
         let addToDraft: ((GlobalChatTerminal) -> Void)?
         @Environment(\.dismiss) private var dismiss
+        @State private var answering = false
         @State private var response: GlobalChatResponse?
 
         var body: some View {
@@ -1641,6 +1685,27 @@ struct GlobalChatScreen: View {
                         }
                     }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let prompt, case .terminal = response {
+                        VStack(spacing: 10) {
+                            if prompt.kind == .permission {
+                                HStack(spacing: 12) {
+                                    Button(String(localized: "global.ask.deny", defaultValue: "Deny")) { respond(prompt.id, allow: false) }
+                                        .buttonStyle(.bordered)
+                                    Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                                .controlSize(.large)
+                            }
+                            if prompt.kind == .question, let pick { numbers(prompt.id, pick: pick) }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .disabled(answering)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.bar)
+                    }
+                }
             }
             #if os(macOS)
             .frame(minWidth: 560, idealWidth: 820, minHeight: 320, idealHeight: 540)
@@ -1653,6 +1718,39 @@ struct GlobalChatScreen: View {
                     if case .failure(.disabled) = next { revoked(); return }
                     response = next
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                }
+            }
+        }
+
+        private func respond(_ promptID: UUID, allow: Bool) {
+            answering = true
+            Task {
+                if await answer(promptID, allow) { dismiss() }
+                answering = false
+            }
+        }
+
+        /// Digits 1 to 9, each picking that option in the agent's menu shown above. Only a single
+        /// digit reaches the Mac, never Enter or text, so the phone can answer a menu but can't type.
+        private func numbers(_ promptID: UUID, pick: @escaping (UUID, Int) async -> Bool) -> some View {
+            VStack(spacing: 8) {
+                Text(String(localized: "global.pick.hint", defaultValue: "Pick an option by its number"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                    ForEach(1...9, id: \.self) { number in
+                        Button {
+                            answering = true
+                            Task {
+                                if await pick(promptID, number) { dismiss() }
+                                answering = false
+                            }
+                        } label: {
+                            Text(verbatim: "\(number)").font(.title3.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(String(localized: "global.pick.option", defaultValue: "Option \(number)"))
+                    }
                 }
             }
         }

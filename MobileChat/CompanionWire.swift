@@ -157,6 +157,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case stop(turnID: UUID)
     /// Picks option `option` (an index, never text) on an agent's ask card.
     case choose(cardID: UUID, option: Int)
+    /// Picks option `number` (1 to 9) in the question menu of prompt `promptID`. Sent only when the
+    /// snapshot's `supportsPick` is set, so a Mac that cannot decode it is never asked.
+    case pick(promptID: UUID, number: Int)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -230,6 +233,8 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     let id: UUID
     let kind: Kind
     let text: String
+    /// When the Mac first saw the prompt, so it sits in the conversation where it arrived. Nil from older Macs.
+    var date: Date? = nil
 }
 
 nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
@@ -300,6 +305,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     /// Every card, live and settled. `pendingAction` and `pendingTask` repeat the live follow-up and
     /// task cards for companions that predate this field; a companion that reads `cards` ignores them.
     var cards: [GlobalChatCard]? = nil
+    /// Whether this Mac accepts `.pick(promptID:number:)`. Nil from older Macs.
+    var supportsPick: Bool? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to
