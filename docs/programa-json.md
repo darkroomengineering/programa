@@ -59,7 +59,8 @@ checkout, not from the worktree and not from the folders above it.
 | `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
 
 A script or path that contains an invisible formatting character (Unicode category Cf, such as a
-bidi control, a zero-width character or a tag character) makes the whole section invalid
+bidi control, a zero-width character or a tag character) or a control character other than a
+newline, tab or carriage return makes the whole section invalid
 (`invalid_config`), so what the approval dialog shows is always exactly what runs.
 
 `PROGRAMA_WORKTREE_BRANCH` is whatever branch name the caller chose. Treat it as untrusted input and
