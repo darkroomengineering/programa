@@ -120,7 +120,9 @@ final class GlobalWorkspaceAccess {
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
         return GlobalChatTerminal(
             workspaceID: workspaceID, surfaceID: surfaceID,
-            title: title(panel, in: workspace), text: String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self)
+            title: title(panel, in: workspace),
+            // Revealed like a card, since the owner can allow a long command after reading it here.
+            text: Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
         )
     }
 
@@ -209,6 +211,26 @@ final class GlobalWorkspaceAccess {
         guard sent else { return false }
         TerminalController.shared.v2NoteSocketSubmit(text: "", keys: keys, terminalPanel: panel)
         panel.surface.forceRefresh(reason: "globalChat.answer")
+        return true
+    }
+
+    /// Picks option `number` in an agent's question menu by pressing that digit, the way the owner
+    /// would at the Mac. It is one key with no Enter, sent only while the question is on screen, its
+    /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in is
+    /// open, so it can't reach a shell, an approval menu or a login prompt. The press closes the
+    /// prompt gate, so each question takes one pick.
+    func pick(promptID: UUID, number: Int) -> Bool {
+        guard (1...9).contains(number),
+              let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
+              let (workspace, panel) = resolve(target),
+              shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
+              agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
+              panel.surface.activePromptHold()?.kind != .auth,
+              panel.programStatus.root?.kind != .auth else { return false }
+        let digit = String(number)
+        guard panel.surface.sendInput(digit) else { return false }
+        TerminalController.shared.v2NoteSocketSubmit(text: digit, keys: [], terminalPanel: panel)
+        panel.surface.forceRefresh(reason: "globalChat.pick")
         return true
     }
 
@@ -553,14 +575,14 @@ final class GlobalWorkspaceAccess {
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
     /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
-    private static func revealed(_ text: String) -> String {
+    private static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0
         for scalar in text.unicodeScalars {
             let piece = GlobalChatController.hidesText(scalar) && scalar != "\n" && scalar != "\t"
                 ? String(format: "⟨U+%04X⟩", scalar.value) : String(scalar)
             bytes += piece.utf8.count
-            guard bytes <= 4096 else {
+            guard bytes <= limit else {
                 shown.append("…")
                 break
             }
