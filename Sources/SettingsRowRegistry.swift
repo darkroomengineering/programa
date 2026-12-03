@@ -21,6 +21,7 @@ enum SettingsRow: String, CaseIterable {
     // General > Notifications
     case desktopNotifications
     case notificationSound = "notifications.sound"
+    case usageWarning = "notifications.usageWarning"
 
     // General > Links
     case externalAppOpenAllowlist = "browser.externalAppOpenAllowlist"
@@ -83,6 +84,7 @@ enum SettingsRow: String, CaseIterable {
         case .commandPaletteSearchesAllSurfaces: CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey
         case .reviewDiffRenderer: ReviewDiffRendererSettings.rendererKey
         case .notificationSound: NotificationSoundSettings.key
+        case .usageWarning: ProviderUsageWarningSettings.enabledKey
         case .externalAppOpenAllowlist: ExternalOpenPolicy.allowlistKey
         case .worktreeDirectory: StorageSettings.directoryKey
         case .autoRemoveMergedWorktrees: StorageSettings.autoRemoveMergedKey
