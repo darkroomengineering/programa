@@ -260,6 +260,8 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     let text: String
     /// When the Mac first saw the prompt, so it sits in the conversation where it arrived. Nil from older Macs.
     var date: Date? = nil
+    /// How many numbered options a question has, when the Mac could tell. Nil when unknown.
+    var optionCount: Int? = nil
 
     static let runPrefix = "Permission to run: "
 

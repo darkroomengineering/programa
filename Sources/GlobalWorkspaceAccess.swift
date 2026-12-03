@@ -227,10 +227,12 @@ final class GlobalWorkspaceAccess {
     /// would at the Mac. It is one key with no Enter, sent only while the question is on screen, its
     /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in is
     /// open, so it can't reach a shell, an approval menu or a login prompt. The press closes the
-    /// prompt gate, so each question takes one pick.
+    /// prompt gate, so each question takes one pick. A digit past the question's option count is
+    /// refused, since the agent would ignore it and keep waiting.
     func pick(promptID: UUID, number: Int) -> Bool {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
+              number <= stored.value.optionCount ?? 9,
               let (workspace, panel) = resolve(target),
               shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
               agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
@@ -375,7 +377,11 @@ final class GlobalWorkspaceAccess {
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
-            value: GlobalChatPrompt(id: UUID(), kind: valueKind, text: normalized, date: .now), session: currentSession, shownSince: since
+            value: GlobalChatPrompt(
+                id: UUID(), kind: valueKind, text: normalized, date: .now,
+                optionCount: valueKind == .question ? Self.optionCount(in: raw) : nil
+            ),
+            session: currentSession, shownSince: since
         )
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
@@ -584,6 +590,15 @@ final class GlobalWorkspaceAccess {
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
     /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
+    /// The options of an AskUserQuestion, which the Claude Code hook writes as a last line of
+    /// `[label] [label]` after the question. Nil for any other text, so an unrecognised question keeps
+    /// all nine numbers rather than losing a real one.
+    static func optionCount(in text: String) -> Int? {
+        guard let last = text.split(separator: "\n").last,
+              last.wholeMatch(of: /\[[^\[\]]+\](?: \[[^\[\]]+\])*/) != nil else { return nil }
+        return min(9, last.matches(of: /\[[^\[\]]+\]/).count)
+    }
+
     private static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0

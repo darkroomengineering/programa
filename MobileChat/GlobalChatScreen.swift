@@ -1705,7 +1705,7 @@ struct GlobalChatScreen: View {
                                 }
                                 .controlSize(.large)
                             }
-                            if prompt.kind == .question, let pick { numbers(prompt.id, pick: pick) }
+                            if prompt.kind == .question, let pick { numbers(prompt, pick: pick) }
                         }
                         .buttonBorderShape(.capsule)
                         .disabled(answering)
@@ -1738,19 +1738,21 @@ struct GlobalChatScreen: View {
             }
         }
 
-        /// Digits 1 to 9, each picking that option in the agent's menu shown above. Only a single
-        /// digit reaches the Mac, never Enter or text, so the phone can answer a menu but can't type.
-        private func numbers(_ promptID: UUID, pick: @escaping (UUID, Int) async -> Bool) -> some View {
+        /// Digits 1 to the question's option count (9 when the Mac could not tell), each picking that
+        /// option in the agent's menu shown above. Only a single digit reaches the Mac, never Enter or
+        /// text, so the phone can answer a menu but can't type. The sheet closes only once the Mac
+        /// reports the pick sent; a refused pick leaves the question in place.
+        private func numbers(_ prompt: GlobalChatPrompt, pick: @escaping (UUID, Int) async -> Bool) -> some View {
             VStack(spacing: 8) {
                 Text(String(localized: "global.pick.hint", defaultValue: "Pick an option by its number"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                    ForEach(1...9, id: \.self) { number in
+                    ForEach(1...max(1, min(9, prompt.optionCount ?? 9)), id: \.self) { number in
                         Button {
                             answering = true
                             Task {
-                                if await pick(promptID, number) { dismiss() }
+                                if await pick(prompt.id, number) { dismiss() }
                                 answering = false
                             }
                         } label: {
