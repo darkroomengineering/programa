@@ -500,12 +500,17 @@ extension TerminalController {
                 SettingsWindowController.shared.show(navigationTarget: navigationTarget)
             }
         }
-        let category = navigationTarget?.category ?? SettingsCategory.lastSelected()
-        return .ok([
-            "opened": true,
-            "category": category.rawValue,
-            "target": navigationTarget?.rawValue ?? category.rawValue,
-        ])
+        return .ok(Self.settingsOpenPayload(requested: targetRaw, resolved: navigationTarget))
+    }
+
+    /// `target` is the id the target resolved to, except that the legacy `keyboardShortcuts` id
+    /// (sent by `programa shortcuts`) is echoed as sent; `category` is always the canonical one.
+    nonisolated static func settingsOpenPayload(requested: String?, resolved: SettingsNavigationTarget?) -> [String: Any] {
+        let category = resolved?.category ?? SettingsCategory.lastSelected()
+        let target = requested == SettingsNavigationTarget.keyboardShortcutsAlias
+            ? SettingsNavigationTarget.keyboardShortcutsAlias
+            : resolved?.rawValue ?? category.rawValue
+        return ["opened": true, "category": category.rawValue, "target": target]
     }
 
     /// Read-only and off-main: `KeyboardShortcutSettings.shortcut(for:)` resolves under its own lock.

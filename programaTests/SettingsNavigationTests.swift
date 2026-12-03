@@ -136,6 +136,30 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(SettingsNavigationTarget.keyboardShortcuts.category, .shortcuts)
     }
 
+    func testSettingsOpenEchoesTheLegacyShortcutsTargetWithTheCanonicalCategory() {
+        let payload = TerminalController.settingsOpenPayload(
+            requested: "keyboardShortcuts",
+            resolved: SettingsNavigationTarget(rawValue: "keyboardShortcuts")
+        )
+        XCTAssertEqual(payload["target"] as? String, "keyboardShortcuts")
+        XCTAssertEqual(payload["category"] as? String, "shortcuts")
+        XCTAssertEqual(payload["opened"] as? Bool, true)
+    }
+
+    func testSettingsOpenEchoesTheCanonicalIdForOtherTargets() {
+        let shortcuts = TerminalController.settingsOpenPayload(
+            requested: "shortcuts",
+            resolved: SettingsNavigationTarget(rawValue: "shortcuts")
+        )
+        XCTAssertEqual(shortcuts["target"] as? String, "shortcuts")
+        let alias = TerminalController.settingsOpenPayload(
+            requested: "globalChat.emoji",
+            resolved: SettingsNavigationTarget(rawValue: "globalChat.emoji")
+        )
+        XCTAssertEqual(alias["target"] as? String, SettingsItem.globalChatIdentity.rawValue)
+        XCTAssertEqual(alias["category"] as? String, "agents")
+    }
+
     func testUnknownTargetIsRejected() {
         XCTAssertNil(SettingsNavigationTarget(rawValue: "bogus"))
         XCTAssertNil(SettingsNavigationTarget(rawValue: ""))
