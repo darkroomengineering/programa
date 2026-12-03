@@ -78,7 +78,10 @@ fails the setup and copies nothing, and so does a `git check-ignore` that cannot
 
 Each copied file is then added to the repository's shared `info/exclude` (under
 `git rev-parse --git-common-dir`) as `/<path>`, so checking out a branch without the `.gitignore`
-rule later still cannot stage it.
+rule later does not make it stageable. A branch's own `.gitignore` takes precedence over
+`info/exclude`, though: a negation such as `!/.env` on a branch you switch to un-ignores the copied
+file, and `git add -A` then stages it. Check `git status` after switching to an unfamiliar branch
+in a worktree that holds copied secrets.
 
 The steps run in the background: the workspace opens right away. The sidebar shows the current
 step, and its log records what was copied, then the script's exit status or timeout. The script's
