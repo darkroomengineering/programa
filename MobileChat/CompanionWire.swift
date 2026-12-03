@@ -203,6 +203,31 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
     let surfaceID: UUID
     let title: String
     let text: String
+    /// Whether `text` leaves out part of the screen or part of the approval's command. Nil from older
+    /// Macs, which a companion treats as cut off: it never offers Allow on a preview it cannot vouch for.
+    var cutOff: Bool? = nil
+
+    /// The most recent rows of the screen a preview shows, without the blank rows a TUI pads below its prompt.
+    static let visibleLines = 120
+
+    static func recent(_ text: String) -> String {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+        return lines.suffix(visibleLines).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+            .joined(separator: "\n")
+    }
+
+    /// Whether `command`, the one a "Permission to run: " approval reported, is whole inside the rows
+    /// a preview of `text` shows. Wrapping and box borders add only spaces and line-drawing characters.
+    static func shows(command: String, in text: String) -> Bool {
+        func bare(_ value: String) -> String {
+            String(String.UnicodeScalarView(value.unicodeScalars.filter {
+                !$0.properties.isWhitespace && !(0x2500...0x257F).contains($0.value)
+            }))
+        }
+        let wanted = bare(command)
+        return !wanted.isEmpty && !command.hasSuffix("…") && bare(recent(text)).contains(wanted)
+    }
 }
 
 nonisolated struct GlobalChatWorkspace: Codable, Identifiable, Sendable {
@@ -235,6 +260,13 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     let text: String
     /// When the Mac first saw the prompt, so it sits in the conversation where it arrived. Nil from older Macs.
     var date: Date? = nil
+
+    static let runPrefix = "Permission to run: "
+
+    /// The command of an approval that reports one, else nil.
+    var command: String? {
+        kind == .permission && text.hasPrefix(Self.runPrefix) ? String(text.dropFirst(Self.runPrefix.count)) : nil
+    }
 }
 
 nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {

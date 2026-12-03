@@ -1660,7 +1660,7 @@ struct GlobalChatScreen: View {
                         // Wrapped and pinned to the bottom, so the preview opens on what the agent
                         // is showing now (an approval menu, the last output), not old scrollback.
                         ScrollView(.vertical) {
-                            Text(verbatim: Self.recent(terminal.text))
+                            Text(verbatim: GlobalChatTerminal.recent(terminal.text))
                                 .font(.system(.callout, design: .monospaced))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1686,14 +1686,22 @@ struct GlobalChatScreen: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let prompt, case .terminal = response {
+                    if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
                             if prompt.kind == .permission {
+                                if terminal.cutOff != false {
+                                    Text(String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Approve it on your Mac."))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                }
                                 HStack(spacing: 12) {
                                     Button(String(localized: "global.ask.deny", defaultValue: "Deny")) { respond(prompt.id, allow: false) }
                                         .buttonStyle(.bordered)
-                                    Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
-                                        .buttonStyle(.borderedProminent)
+                                    if terminal.cutOff == false {
+                                        Button(String(localized: "global.ask.allow", defaultValue: "Allow")) { respond(prompt.id, allow: true) }
+                                            .buttonStyle(.borderedProminent)
+                                    }
                                 }
                                 .controlSize(.large)
                             }
@@ -1753,14 +1761,6 @@ struct GlobalChatScreen: View {
                     }
                 }
             }
-        }
-
-        /// The last lines of the screen, without the blank rows a TUI pads below its prompt.
-        static func recent(_ text: String) -> String {
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
-            return lines.suffix(120).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
-                .joined(separator: "\n")
         }
     }
 }

@@ -50,6 +50,9 @@ final class GlobalWorkspaceAccess {
     private var journal: [GlobalChatEvent] = []
     private var sequence = Int64(Date().timeIntervalSince1970 * 1_000_000)
     private var prompts: [Target: Prompt] = [:]
+    /// Approvals whose latest preview left out part of the screen or of the command. `answer` refuses
+    /// to allow them, so an older companion that still offers Allow cannot approve what it never showed.
+    private var cutOffPreviews = Set<UUID>()
     private var hookSessions: [Target: AgentSessionKey] = [:]
     private var leases: [UUID: Lease] = [:]
 
@@ -108,6 +111,7 @@ final class GlobalWorkspaceAccess {
                 )
             }
         prompts = prompts.filter { livePrompts.contains($0.key) }
+        cutOffPreviews.formIntersection(prompts.values.map(\.value.id))
         hookSessions = hookSessions.filter { liveTargets.contains($0.key) }
         return workspaces
     }
@@ -118,11 +122,16 @@ final class GlobalWorkspaceAccess {
               panel.surface.activePromptHold()?.kind != .auth,
               panel.programStatus.root?.kind != .auth,
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
+        // Revealed like a card, since the owner can allow a long command after reading it here.
+        let shown = Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
+        var cutOff = text.utf8.count > 12 * 1024 || shown.hasSuffix("…")
+        let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])
+        if !cutOff, let command = prompt?.command { cutOff = !GlobalChatTerminal.shows(command: command, in: shown) }
+        if let prompt, prompt.kind == .permission {
+            if cutOff { cutOffPreviews.insert(prompt.id) } else { cutOffPreviews.remove(prompt.id) }
+        }
         return GlobalChatTerminal(
-            workspaceID: workspaceID, surfaceID: surfaceID,
-            title: title(panel, in: workspace),
-            // Revealed like a card, since the owner can allow a long command after reading it here.
-            text: Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
+            workspaceID: workspaceID, surfaceID: surfaceID, title: title(panel, in: workspace), text: shown, cutOff: cutOff
         )
     }
 
@@ -192,7 +201,7 @@ final class GlobalWorkspaceAccess {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
-              prompt.kind == .permission else { return false }
+              prompt.kind == .permission, !(allow && cutOffPreviews.contains(promptID)) else { return false }
         let sent: Bool
         let keys: [String]
         if allow {
