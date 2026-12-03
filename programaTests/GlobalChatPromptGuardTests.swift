@@ -46,4 +46,15 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         let whole = "Permission to run: " + String(repeating: "a", count: 4096 - 19)
         XCTAssertEqual(GlobalWorkspaceAccess.revealed(whole), whole)
     }
+
+    @MainActor
+    func testAnOutOfRangeOptionCountIsDroppedNotRefused() {
+        let counts: [Any] = [0, 12, -1, "many"]
+        for count in counts {
+            let result = TerminalController.shared.v2AgentNeedsInput(params: [
+                "workspace_id": UUID().uuidString, "surface_id": UUID().uuidString, "kind": "question", "option_count": count,
+            ])
+            if case let .err(code, message, _) = result { XCTFail("option_count \(count) failed the report: \(code) \(message)") }
+        }
+    }
 }

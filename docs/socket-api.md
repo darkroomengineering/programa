@@ -1315,7 +1315,7 @@ notification panel, and agent supervision disagreeing with each other, because i
 | `provider` / `title` / `subtitle` / `body` | string | no | Notification content; same fields `notification.create_for_target` took. |
 | `session_id` / `pid` | string / integer | no | Same as `agent.event`'s and `surface.report_agent_state`'s new optional fields — keys the report to a hook session and registers the pid for the watchdog. |
 | `kind` | string | no | `"permission"` or `"question"`, for a future richer UI; not required for the tri-state write itself. |
-| `option_count` | integer | no | With `kind: "question"`, how many numbered options the question offers. The phone shows only those numbers, and Programa refuses a pick above it. Omit it when unknown. |
+| `option_count` | integer | no | With `kind: "question"`, how many numbered options the question offers, 1 to 9. The phone shows only those numbers, and Programa refuses a pick above it. Programa ignores a count outside 1 to 9. Omit it when unknown. |
 
 Writes presence `state: "blocked"`, `source: "hooks"` through the same
 `updatePanelAgentState` funnel every other agent-state write uses, then posts the notification and

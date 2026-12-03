@@ -52,9 +52,10 @@ extension ProgramaCLI {
     }
 
     /// How many options the open AskUserQuestion's first question offers, so the phone shows only the numbers that pick one.
+    /// At most 9: a pick is one digit.
     func askUserQuestionOptionCount(_ object: [String: Any]?) -> Int? {
         let options = ((object?["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]])?.first?["options"] as? [[String: Any]]
-        return options?.isEmpty == false ? options?.count : nil
+        return options?.isEmpty == false ? options.map { min($0.count, 9) } : nil
     }
 
     /// Reports a normalized `agent.event` (docs/plans/agent-events.md) alongside the
@@ -289,7 +290,7 @@ extension ProgramaCLI {
         ]
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
-        if let optionCount { params["option_count"] = optionCount }
+        if let optionCount { params["option_count"] = min(max(optionCount, 1), 9) }
         _ = try? client.sendV2(method: V2MethodNames.agentNeedsInput, params: params)
     }
 

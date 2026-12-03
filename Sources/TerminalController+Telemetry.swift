@@ -564,15 +564,8 @@ extension TerminalController {
             kind = nil
         }
 
-        let optionCount: Int?
-        if v2HasNonNullParam(params, "option_count") {
-            guard let rawCount = v2Int(params, "option_count"), (1...Int(Int16.max)).contains(rawCount) else {
-                return .err(code: "invalid_params", message: "option_count must be a positive integer", data: nil)
-            }
-            optionCount = rawCount
-        } else {
-            optionCount = nil
-        }
+        // A question's menu numbers 1 to 9; any other count is dropped rather than failing the report.
+        let optionCount = v2Int(params, "option_count").flatMap { (1...9).contains($0) ? $0 : nil }
 
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]

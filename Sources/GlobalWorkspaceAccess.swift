@@ -379,7 +379,7 @@ final class GlobalWorkspaceAccess {
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
-                optionCount: valueKind == .question ? optionCount.map { min($0, 9) } : nil
+                optionCount: valueKind == .question ? optionCount : nil
             ),
             session: currentSession, shownSince: since
         )

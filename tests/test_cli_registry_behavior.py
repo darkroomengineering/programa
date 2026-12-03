@@ -1339,6 +1339,15 @@ def main() -> int:
                 "notification_type": "idle_prompt", "message": "Claude is waiting for your input"}))
             check(idle == [], f"Claude's idle reminder after a finished turn was reported as needing input: {idle!r}")
 
+            # A pick is one digit, so a question with more than nine options reports nine.
+            saved_hook("prompt-submit", {})
+            saved_hook("pre-tool-use", {"tool_name": "AskUserQuestion", "tool_input": {
+                "questions": [{"question": "Which file?", "options": [{"label": f"f{n}"} for n in range(12)]}]}})
+            many = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use AskUserQuestion"}))
+            check(len(many) == 1 and many[0].get("option_count") == 9,
+                  f"a twelve-option question did not report nine options: {many!r}")
+
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
         for failure in failures:
