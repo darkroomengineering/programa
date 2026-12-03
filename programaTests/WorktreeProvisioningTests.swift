@@ -64,6 +64,15 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: destination.appendingPathComponent("secrets/deep/two.key").path))
     }
 
+    func testCopiesFileAtTheTopOfTheRepository() throws {
+        let name = "." + "env"
+        try write("A=1", to: source.appendingPathComponent(name))
+        let report = copy([name])
+        XCTAssertEqual(report.copiedPaths, [name])
+        XCTAssertTrue(report.problems.isEmpty, "\(report.problems)")
+        XCTAssertEqual(try String(contentsOf: destination.appendingPathComponent(name)), "A=1")
+    }
+
     func testNeverOverwritesExistingFile() throws {
         try write("new", to: source.appendingPathComponent(".env"))
         try write("keep", to: destination.appendingPathComponent(".env"))

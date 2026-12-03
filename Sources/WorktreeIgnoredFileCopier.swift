@@ -252,7 +252,9 @@ enum WorktreeIgnoredFileCopier {
         // and create the file with openat(O_CREAT | O_EXCL | O_NOFOLLOW) when worktrees are
         // created in folders other users or untrusted processes can write.
         let parent = (destination as NSString).deletingLastPathComponent
-        guard let realParent = realPath(parent), isInside(realParent, root: realDestination) else {
+        // A file at the top of the worktree has the root itself as its parent.
+        guard let realParent = realPath(parent),
+              realParent == realDestination || isInside(realParent, root: realDestination) else {
             report.problems.append(Problem(path: relative, reason: "the destination resolves outside the worktree"))
             return false
         }
