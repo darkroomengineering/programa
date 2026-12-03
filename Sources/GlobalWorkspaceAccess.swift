@@ -344,7 +344,7 @@ final class GlobalWorkspaceAccess {
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
-            value: GlobalChatPrompt(id: UUID(), kind: valueKind, text: normalized), session: currentSession, shownSince: since
+            value: GlobalChatPrompt(id: UUID(), kind: valueKind, text: normalized, date: .now), session: currentSession, shownSince: since
         )
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)

@@ -353,16 +353,24 @@ struct GlobalChatScreen: View {
     }
 
     private enum TimelineKey: Hashable {
-        case message(UUID), card(UUID)
+        case message(UUID), card(UUID), prompt(UUID)
+    }
+
+    private struct WaitingPrompt {
+        let prompt: GlobalChatPrompt
+        let workspace: GlobalChatWorkspace
+        let surface: GlobalChatSurface
+        let date: Date
     }
 
     private enum TimelineItem {
-        case message(GlobalChatMessage), card(GlobalChatCard)
+        case message(GlobalChatMessage), card(GlobalChatCard), prompt(WaitingPrompt)
 
         var key: TimelineKey {
             switch self {
             case let .message(message): .message(message.id)
             case let .card(card): .card(card.id)
+            case let .prompt(waiting): .prompt(waiting.prompt.id)
             }
         }
 
@@ -370,6 +378,18 @@ struct GlobalChatScreen: View {
             switch self {
             case let .message(message): message.date
             case let .card(card): card.date
+            case let .prompt(waiting): waiting.date
+            }
+        }
+    }
+
+    /// Agents' questions and approvals the Mac dated, so each sits in the conversation where it arrived.
+    /// An older Mac sends no date, and its prompts stay after the transcript.
+    private static func datedPrompts(_ snapshot: GlobalChatSnapshot) -> [WaitingPrompt] {
+        snapshot.workspaces.flatMap { workspace in
+            workspace.surfaces.compactMap { surface in
+                guard let prompt = surface.prompt, let date = prompt.date else { return nil }
+                return WaitingPrompt(prompt: prompt, workspace: workspace, surface: surface, date: date)
             }
         }
     }
@@ -385,18 +405,19 @@ struct GlobalChatScreen: View {
         return legacy
     }
 
-    /// Messages and cards in the order they arrived, so a settled card scrolls up with its conversation.
-    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard]) -> [TimelineItem] {
-        var remaining = cards.sorted { $0.date < $1.date }[...]
+    /// Messages, cards and waiting prompts in the order they arrived, so a settled card scrolls up with
+    /// its conversation and a message sent after a card appears below it.
+    private static func timeline(_ messages: [GlobalChatMessage], cards: [GlobalChatCard], prompts: [WaitingPrompt]) -> [TimelineItem] {
+        var remaining = (cards.map(TimelineItem.card) + prompts.map(TimelineItem.prompt)).sorted { $0.date < $1.date }[...]
         var items: [TimelineItem] = []
         for message in messages {
-            while let card = remaining.first, card.date < message.date {
-                items.append(.card(card))
+            while let item = remaining.first, item.date < message.date {
+                items.append(item)
                 remaining = remaining.dropFirst()
             }
             items.append(.message(message))
         }
-        return items + remaining.map(TimelineItem.card)
+        return items + remaining
     }
 
     private func transcript(_ snapshot: GlobalChatSnapshot) -> some View {
@@ -406,7 +427,7 @@ struct GlobalChatScreen: View {
             messages.append(GlobalChatMessage(id: outgoing.id, role: .user, text: outgoing.text, date: .now, workspaceID: outgoing.workspaceID))
         }
         let cards = Self.cards(snapshot)
-        let timeline = Self.timeline(messages, cards: cards)
+        let timeline = Self.timeline(messages, cards: cards, prompts: Self.datedPrompts(snapshot))
         let anchor = Self.anchorCard(cards, messages: messages)
         let pendingCards = cards.filter { $0.state.isPending }.map(\.id)
         return ScrollViewReader { scroll in
@@ -441,6 +462,11 @@ struct GlobalChatScreen: View {
                                 .transition(arrival(outgoing: message.role == .user))
                         case let .card(card):
                             cardView(card, snapshot: snapshot)
+                                .padding(.top, 8)
+                                .id(item.key)
+                                .transition(arrival(outgoing: false))
+                        case let .prompt(waiting):
+                            promptCard(waiting.prompt, workspace: waiting.workspace, surface: waiting.surface, snapshot: snapshot)
                                 .padding(.top, 8)
                                 .id(item.key)
                                 .transition(arrival(outgoing: false))
@@ -552,7 +578,7 @@ struct GlobalChatScreen: View {
     /// Whether one of Ultra's live messages (a question, catch-up, typing dots) follows the transcript.
     private func trailsUltra(_ snapshot: GlobalChatSnapshot) -> Bool {
         snapshot.usageLimits?.isEmpty == false || snapshot.busy || issue != nil || snapshot.issue != nil
-            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil } }
+            || snapshot.workspaces.contains { $0.surfaces.contains { $0.prompt != nil && $0.prompt?.date == nil } }
             || !catchUpEvents(snapshot).isEmpty
     }
 
@@ -1182,7 +1208,7 @@ struct GlobalChatScreen: View {
     @ViewBuilder
     private func pendingQuestions(_ snapshot: GlobalChatSnapshot) -> some View {
         ForEach(snapshot.workspaces) { workspace in
-            ForEach(workspace.surfaces.filter { $0.prompt != nil }) { surface in
+            ForEach(workspace.surfaces.filter { $0.prompt != nil && $0.prompt?.date == nil }) { surface in
                 if let prompt = surface.prompt {
                     promptCard(prompt, workspace: workspace, surface: surface, snapshot: snapshot)
                 }

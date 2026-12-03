@@ -230,6 +230,8 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     let id: UUID
     let kind: Kind
     let text: String
+    /// When the Mac first saw the prompt, so it sits in the conversation where it arrived. Nil from older Macs.
+    var date: Date? = nil
 }
 
 nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
