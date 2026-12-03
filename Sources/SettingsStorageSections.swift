@@ -5,6 +5,7 @@ import SwiftUI
 struct ExternalAppAllowlistSettingsSection: View {
     /// Observed so the list refreshes when the prompt or settings.json changes the allowlist.
     @AppStorage(ExternalOpenPolicy.allowlistKey) private var rawAllowlist = ""
+    @EnvironmentObject private var fileStatus: SettingsFileStatusModel
 
     private struct Entry: Identifiable {
         let id: String
@@ -49,6 +50,7 @@ struct ExternalAppAllowlistSettingsSection: View {
                         entry.appName,
                         entry.scheme
                     ))
+                    .disabled(fileStatus.isManaged(.externalAppOpenAllowlist))
                 } label: {
                     Text(entry.appName)
                     Text(String(
