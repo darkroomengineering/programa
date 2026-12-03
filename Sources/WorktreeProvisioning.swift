@@ -314,12 +314,19 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             }
             plan = pending
         case .approved(let approved):
-            // An unattended caller picks the branch, and an approved script runs that branch's
-            // code with the copied secrets in place, so it only runs on code the main checkout
-            // vouches for. The sidebar asks the user instead.
-            guard approver != nil || Self.isVetted(request.checkout, mainCheckout: main.path) else {
-                move(to: .skipped(.untrustedRef))
-                return
+            // The caller picks the branch, and an approved script runs that branch's code with
+            // the copied secrets in place, so an approval covers only code the main checkout
+            // already contains. Anything else is skipped unattended, and asked about again in
+            // the sidebar.
+            if !Self.isVetted(request.checkout, mainCheckout: main.path) {
+                guard let approver else {
+                    move(to: .skipped(.untrustedRef))
+                    return
+                }
+                guard approver(approved) else {
+                    move(to: .skipped(.declined))
+                    return
+                }
             }
             plan = approved
         }

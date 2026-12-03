@@ -89,7 +89,8 @@ setup for this repository" to skip the question next time. That approval covers 
 section only: editing it asks again, editing the rest of the file does not. Socket, CLI and MCP
 creation never ask: until the section is approved, and again after it changes, they skip the step
 and say so in the sidebar log and in the `provision` result of `worktree.create`. Create one
-worktree from the sidebar after adding or editing the section.
+worktree from the sidebar after adding or editing the section. An approved setup is also asked
+about again in the sidebar when the new branch is not vetted (below).
 
 The script runs with the new worktree's files, so a script such as `./scripts/setup.sh` is the
 version on the branch being checked out, and whatever that branch's code does runs with the copied
@@ -97,8 +98,7 @@ files in place. Approval covers what the config says to run, not the code on eve
 an approved setup runs without asking only for a new branch created at a commit the main
 checkout's HEAD already contains. A branch that already exists, or a base outside that history (an
 unmerged local branch, a remote-tracking branch, a tag), is not vetted: socket, CLI and MCP
-creation skip it with `untrusted_ref`; create that worktree from the sidebar to review and run
-the setup. The setup is read from the main checkout, so
+creation skip it with `untrusted_ref`, and the sidebar asks first. The setup is read from the main checkout, so
 a bare repository, which has none, is skipped with `no_main_checkout`.
 
 Env files copied into a worktree keep it from being removed by automatic cleanup

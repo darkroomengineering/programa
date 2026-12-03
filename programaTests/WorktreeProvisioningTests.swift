@@ -334,6 +334,23 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: local.worktree.appendingPathComponent(Self.secretFile)), "SECRET=1")
     }
 
+    func testSidebarAsksAgainForAnApprovedSetupOnAnUnvettedBranch() throws {
+        let trust = makeTrustStore()
+        let repo = try makeRepository(trust: trust)
+        let asked = NSLock()
+        nonisolated(unsafe) var askCount = 0
+        let result = try runUnattended(repo: repo, branch: "review-me", base: "origin/side", trust: trust) { _ in
+            asked.lock()
+            askCount += 1
+            asked.unlock()
+            return false
+        }
+        XCTAssertEqual(result.phase, .skipped(.declined))
+        asked.lock()
+        XCTAssertEqual(askCount, 1)
+        asked.unlock()
+    }
+
     func testCopiedPathsLandInInfoExclude() throws {
         let trust = makeTrustStore()
         let repo = try makeRepository(trust: trust)
