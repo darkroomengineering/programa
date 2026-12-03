@@ -1704,9 +1704,9 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
             XCTFail("Expected TabManager to initialise with at least one workspace")
             return
         }
-        _ = manager.addWorkspace()
-        _ = manager.addWorkspace()
-        let fourth = manager.addWorkspace()
+        _ = manager.addWorkspace(placementOverride: .end)
+        _ = manager.addWorkspace(placementOverride: .end)
+        let fourth = manager.addWorkspace(placementOverride: .end)
         let baselineOrder = manager.tabs.map(\.id)
 
         manager.selectWorkspace(fourth)
@@ -1724,8 +1724,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
         }
 
         manager.setPinned(first, pinned: true)
-        let second = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let second = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(third)
 
         let baselineOrder = manager.tabs.map(\.id)
@@ -1747,8 +1747,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
             return
         }
 
-        let second = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let second = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(third)
 
         manager.afterCaptureWorkspaceCreationSnapshot = {
@@ -1769,8 +1769,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
             return
         }
 
-        let second = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let second = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(third)
 
         manager.afterCaptureWorkspaceCreationSnapshot = {
@@ -1791,8 +1791,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
             return
         }
 
-        let closingWorkspace = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let closingWorkspace = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(third)
 
         let closingWorkspaceId = closingWorkspace.id
@@ -1821,8 +1821,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
         }
 
         manager.setPinned(first, pinned: true)
-        let second = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let second = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(first)
         let baselineOrder = manager.tabs.map(\.id)
 
@@ -1844,8 +1844,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
             return
         }
 
-        let second = manager.addWorkspace()
-        let third = manager.addWorkspace()
+        let second = manager.addWorkspace(placementOverride: .end)
+        let third = manager.addWorkspace(placementOverride: .end)
         manager.selectWorkspace(second)
 
         manager.afterCaptureWorkspaceCreationSnapshot = {
@@ -1867,8 +1867,8 @@ final class WorkspaceCreationPlacementTests: XCTestCase {
 
     private func makeManagerWithThreeWorkspaces() -> TabManager {
         let manager = TabManager()
-        _ = manager.addWorkspace()
-        _ = manager.addWorkspace()
+        _ = manager.addWorkspace(placementOverride: .end)
+        _ = manager.addWorkspace(placementOverride: .end)
         if let first = manager.tabs.first {
             manager.selectWorkspace(first)
         }
