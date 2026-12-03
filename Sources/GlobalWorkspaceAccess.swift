@@ -372,7 +372,7 @@ final class GlobalWorkspaceAccess {
         // Autopilot judges the raw text, so its printable-ASCII check still sees hidden characters;
         // the owner's card shows them as visible markers.
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
-        let normalized = Self.revealed(raw)
+        let normalized = Self.revealed(text)
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
@@ -589,8 +589,9 @@ final class GlobalWorkspaceAccess {
     /// Prompt text as the owner's card shows it: each hidden character becomes a visible marker
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
-    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
-    private static func revealed(_ text: String, limit: Int = 4096) -> String {
+    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot; text past
+    /// the cap ends in "…", so a card never passes a cut command off as whole.
+    nonisolated static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0
         for scalar in text.unicodeScalars {

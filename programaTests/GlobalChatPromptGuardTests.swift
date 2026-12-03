@@ -37,4 +37,13 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         XCTAssertNil(GlobalChatPrompt(id: UUID(), kind: .permission, text: "Permission to use Edit").command)
         XCTAssertNil(GlobalChatPrompt(id: UUID(), kind: .question, text: "Permission to run: ls").command)
     }
+
+    func testPromptTextPastTheCapEndsInAnEllipsis() {
+        let long = "Permission to run: " + String(repeating: "a", count: 5000)
+        XCTAssertTrue(GlobalWorkspaceAccess.revealed(long).hasSuffix("…"))
+        // A cap that falls inside a multi-byte character still marks the cut.
+        XCTAssertTrue(GlobalWorkspaceAccess.revealed(String(repeating: "a", count: 4095) + "é").hasSuffix("…"))
+        let whole = "Permission to run: " + String(repeating: "a", count: 4096 - 19)
+        XCTAssertEqual(GlobalWorkspaceAccess.revealed(whole), whole)
+    }
 }
