@@ -15,6 +15,8 @@ struct SettingsAppearancePane: View {
     @AppStorage(SidebarAppearanceKeys.matchTerminalBackground) private var matchTerminalBackground = false
     @AppStorage(SidebarAppearanceKeys.tintHex) private var sidebarTintHex = SidebarTintDefaults.hex
     @AppStorage(SidebarAppearanceKeys.tintOpacity) private var sidebarTintOpacity = SidebarTintDefaults.opacity
+    @AppStorage(SidebarAppearanceKeys.tintHexLight) private var sidebarTintHexLight: String?
+    @AppStorage(SidebarAppearanceKeys.tintHexDark) private var sidebarTintHexDark: String?
     @AppStorage(ProgramaGlassSettings.windowEnabledKey) private var windowGlassEnabled = false
     @AppStorage(ProgramaGlassSettings.tabBarEnabledKey) private var tabBarGlassEnabled = false
     @AppStorage(ProgramaGlassSettings.overlaysEnabledKey) private var overlayGlassEnabled = false
@@ -44,6 +46,12 @@ struct SettingsAppearancePane: View {
     /// without system glass (macOS 14 and 15), or with Reduce Transparency on.
     private var sidebarBackgroundApplies: Bool {
         !WindowGlassEffect.isAvailable || reduceTransparency
+    }
+
+    /// `SidebarSurface` draws the light or dark tint from the Ghostty config instead of the base
+    /// tint when the config sets one for the current color scheme.
+    private var sidebarTintOverridden: Bool {
+        (colorScheme == .dark ? sidebarTintHexDark : sidebarTintHexLight) != nil
     }
 
     var body: some View {
@@ -110,8 +118,16 @@ struct SettingsAppearancePane: View {
                 } label: {
                     SettingsItem.sidebarTint.label
                 }
-                .disabled(matchTerminalBackground)
+                .disabled(matchTerminalBackground || sidebarTintOverridden)
                 .settingsRow(.sidebarTint)
+                if sidebarTintOverridden {
+                    Text(String(
+                        localized: "settings.sidebar.tint.overriddenByGhostty",
+                        defaultValue: "Your Ghostty config sets the sidebar tint for light/dark mode."
+                    ))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                }
 
                 LabeledContent {
                     HStack(spacing: 8) {
