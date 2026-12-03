@@ -1380,6 +1380,12 @@ def main() -> int:
             piped = approval_body("ls | wc -l")
             check(piped == "Permission to run: ls ¦ wc -l", f"a plain piped command was changed or cut off: {piped!r}")
 
+            # A Claude command's paths, emails and tokens are redacted before they reach the app, and
+            # a redacted command no longer reads as the one Allow would approve, so it is cut off.
+            redacted = approval_body("cat /etc/hosts")
+            check("/etc/hosts" not in redacted and "<path>" in redacted and redacted.endswith("…"),
+                  f"a Claude command's path was sent or the redacted command was not cut off: {redacted!r}")
+
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
         for failure in failures:

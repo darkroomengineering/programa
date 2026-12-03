@@ -5,8 +5,9 @@ import Foundation
 /// normalized `agent.event` socket calls; call sites live in CLI+Hooks.swift.
 extension ProgramaCLI {
     /// A PermissionRequest payload carries the pending tool call but no message; name what
-    /// the agent wants to do so Global chat can ask about it in a sentence.
-    func describePermissionRequest(_ object: [String: Any]) -> String? {
+    /// the agent wants to do so Global chat can ask about it in a sentence. With `redacting`
+    /// (Claude Code), emails, paths and token-like spans in a command are hidden.
+    func describePermissionRequest(_ object: [String: Any], redacting: Bool = false) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
         let argv = input?["command"] as? [String]
@@ -17,10 +18,11 @@ extension ProgramaCLI {
         if let command, !command.isEmpty, ["bash", "shell", "exec", "command", "terminal"].contains(where: lowerTool.contains) {
             // The phone allows a command whose text it shows, so that text must read exactly as the
             // command. The summary is one line and the app gets `|` as `¦`; a command those change (a
-            // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own) or with an
-            // argument that can't be quoted faithfully is marked as cut off ("…"), which is deny-only.
+            // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own, a redacted
+            // span) or with an argument that can't be quoted faithfully is marked as cut off ("…"),
+            // which is deny-only.
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown = normalizedSingleLine(trimmed)
+            let shown = normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(trimmed) : trimmed)
             let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
             return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
@@ -412,7 +414,7 @@ extension ProgramaCLI {
     func saveClaudePendingPermission(_ ctx: AgentHookContext) {
         guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
-        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object).map {
+        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object, redacting: true).map {
             ClaudePendingPermission(owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970)
         }
         try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = pending }

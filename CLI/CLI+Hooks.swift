@@ -1645,7 +1645,7 @@ extension ProgramaCLI {
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
         let message = messageCandidates.compactMap { $0 }.first
-            ?? describePermissionRequest(object)
+            ?? describePermissionRequest(object, redacting: agentName == "Claude")
             ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
@@ -1721,7 +1721,7 @@ extension ProgramaCLI {
             .replacingOccurrences(of: "|", with: "¦")
     }
 
-    private func redactClaudeSensitiveSpans(_ value: String) -> String {
+    func redactClaudeSensitiveSpans(_ value: String) -> String {
         let patterns: [(pattern: String, replacement: String)] = [
             (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"),
             (#"(?:~|/)[^\s\"']+"#, "<path>"),
