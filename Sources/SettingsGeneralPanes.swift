@@ -16,6 +16,7 @@ struct SettingsGeneralPane: View {
     @AppStorage(ReviewDiffRendererSettings.rendererKey)
     private var reviewDiffRenderer = ReviewDiffRendererSettings.defaultRenderer.rawValue
     @State private var isConfirmingReset = false
+    @State private var resetFailure: String?
 
     var body: some View {
         SettingsForm {
@@ -89,7 +90,7 @@ struct SettingsGeneralPane: View {
             isPresented: $isConfirmingReset
         ) {
             Button(String(localized: "settings.reset.confirm.reset", defaultValue: "Reset All Settings"), role: .destructive) {
-                SettingsReset.resetAll()
+                resetFailure = SettingsReset.resetAll()
             }
             Button(String(localized: "settings.reset.confirm.cancel", defaultValue: "Cancel"), role: .cancel) {}
         } message: {
@@ -98,6 +99,14 @@ struct SettingsGeneralPane: View {
                 defaultValue: "Every setting in this window returns to its default, including keyboard shortcuts, workspace and folder colors, and the terminal theme and font. Apps allowed to open links, trusted directories, the socket password, and your iPhone pairing and task access are kept. Values set in settings.json stay in effect."
             ))
         }
+        .alert(
+            String(localized: "settings.reset.failed.title", defaultValue: "The terminal theme and font could not be reset"),
+            isPresented: Binding(get: { resetFailure != nil }, set: { if !$0 { resetFailure = nil } })
+        ) {
+            Button(String(localized: "alert.ok", defaultValue: "OK"), role: .cancel) {}
+        } message: {
+            Text(resetFailure ?? "")
+        }
     }
 }
 
@@ -105,7 +114,9 @@ struct SettingsGeneralPane: View {
 /// the iPhone pairing and task access alone, as the confirmation says; settings.json reapplies anything it sets.
 @MainActor
 enum SettingsReset {
-    static func resetAll(defaults: UserDefaults = .standard) {
+    /// Returns the error message when the terminal theme and font could not be cleared.
+    @discardableResult
+    static func resetAll(defaults: UserDefaults = .standard) -> String? {
         let values: [String: Any] = [
             AppearanceSettings.appearanceModeKey: AppearanceSettings.defaultMode.rawValue,
             SocketControlSettings.appStorageKey: SocketControlSettings.defaultMode.rawValue,
@@ -154,10 +165,12 @@ enum SettingsReset {
         }
         ScrollbackPersistenceSettings.setEnabled(ScrollbackPersistenceSettings.defaultPersistScrollback)
         StorageSettingsSection.resetToDefaults(defaults: defaults)
-        TerminalThemeSettingsModel().clearManagedOverride()
+        let themeModel = TerminalThemeSettingsModel()
+        themeModel.clearManagedOverride()
         KeyboardShortcutSettings.resetAll()
         WorkspaceTabColorSettings.reset()
         WorkspaceTabColorSettings.resetRememberedFolderColors()
+        return themeModel.errorMessage
     }
 }
 
