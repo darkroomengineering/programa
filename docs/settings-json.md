@@ -4,7 +4,7 @@ The Windows frontend reads the `windows` section in
 `%USERPROFILE%\\.config\\programa\\settings.json`; see the
 [Windows configuration guide](../windows/README.md#windows-behavior).
 
-On macOS, Programa reads `~/.config/programa/settings.json` on launch and reloads it whenever the file changes, so edits apply without a restart. Almost every macOS key also has a row in the Settings window, and a key set in the file wins over its row until you remove the key from the file. While the file sets a key, its row is disabled and says "Managed in settings.json". The macOS key without a row is `sidebarAppearance.matchTerminalBackground`. The file may contain `//` comments. The full contract is `Resources/settings.schema.json` in the repository. This page is maintained by hand. `scripts/check-settings-docs.py` fails when a schema key is missing from it (or the reverse), and when a schema key has no Settings row or a Settings row has no key, apart from the exceptions it lists.
+On macOS, Programa reads `~/.config/programa/settings.json` on launch and reloads it whenever the file changes, so edits apply without a restart. Almost every macOS key also has a row in the Settings window, and a key set in the file wins over its row until you remove the key from the file. While the file sets a key, its row is disabled and a note under it names the key, with a button that opens the file. Each key's row is listed below; the search field in the Settings sidebar also finds a row by its key. The file may contain `//` comments. The full contract is `Resources/settings.schema.json` in the repository. This page is maintained by hand. `scripts/check-settings-docs.py` fails when a schema key is missing from it (or the reverse), and when a schema key has no Settings row or a Settings row has no key, apart from the exceptions it lists.
 
 Keys you do not set fall back to the defaults listed below. Keyboard shortcuts live under `shortcuts.bindings` and are documented in [keyboard-shortcuts.md](keyboard-shortcuts.md); terminal theme and font keys are explained in [terminal-themes.md](terminal-themes.md).
 
@@ -31,13 +31,13 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences. Most are in Settings > General > App; `appearance` and `minimalMode` are in Settings > Appearance > Appearance, and `terminalTheme` and `terminalFont` in Settings > Appearance > Terminal.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces` and `reviewDiffRenderer` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents` and `reapLeftoverAgentProcesses` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `appearance` | string | `"system"` | App appearance mode. One of: `system`, `light`, `dark`. |
-| `terminalTheme` | object or null | `null` | Terminal themes from Settings > Appearance. Use null, or null for both variants, to remove Programa's managed theme override and inherit Ghostty configuration. |
-| `terminalFont` | object (`family`, `size`) or null | `null` | Terminal font from Settings > Appearance. Use null to remove Programa's managed override and inherit Ghostty configuration. |
+| `terminalTheme` | object or null | `null` | Terminal themes from Settings > Terminal. Use null, or null for both variants, to remove Programa's managed theme override and inherit Ghostty configuration. |
+| `terminalFont` | object (`family`, `size`) or null | `null` | Terminal font from Settings > Terminal. Use null to remove Programa's managed override and inherit Ghostty configuration. |
 | `newWorkspacePlacement` | string | `"afterCurrent"` | Where new workspaces are inserted in the sidebar. One of: `top`, `afterCurrent`, `end`. |
 | `minimalMode` | boolean | `false` | Hide the workspace title bar so each pane's tab bar sits at the top of the window, next to the toolbar. |
 | `warnBeforeQuit` | boolean | `true` | Show a confirmation before quitting Programa. |
@@ -50,7 +50,7 @@ General app preferences. Most are in Settings > General > App; `appearance` and 
 
 ## `notifications`
 
-Notification behavior. `sound` and `usageWarning` are in Settings > General > Notifications; `showInMenuBar` is the Show in Menu Bar row in Settings > General > App.
+Notification behavior. `sound` and `usageWarning` are in Settings > Notifications; `showInMenuBar` is the Show in Menu Bar row in Settings > General.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -60,7 +60,7 @@ Notification behavior. `sound` and `usageWarning` are in Settings > General > No
 
 ## `sidebarAppearance`
 
-Sidebar settings from Settings > Appearance > Sidebar. `matchTerminalBackground` has no row there; set it in this file.
+Sidebar settings from Settings > Appearance: `showClaudeQuota` in its Sidebar section, `matchTerminalBackground` in Sidebar Background.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -69,7 +69,7 @@ Sidebar settings from Settings > Appearance > Sidebar. `matchTerminalBackground`
 
 ## `automation`
 
-Socket control and agent settings. `socketControlMode` and `socketPassword` are in Settings > Automation > Socket Control; the others are in Settings > Automation > Agents.
+Socket control and agent settings. `socketControlMode` and `socketPassword` are in Settings > Automation > Socket Control; the others are in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Socket control and agent settings. `socketControlMode` and `socketPassword` are 
 
 ## `globalChat`
 
-Global chat settings from Settings > Automation > Agents. The paired iPhone uses the Mac’s selection.
+Global chat settings from Settings > Agents > Global Chat. The paired iPhone uses the Mac’s selection.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -110,7 +110,7 @@ Settings for links that open in other apps, from Settings > General > Links. The
 
 ## `storage`
 
-Developer cache cleanup and low disk space warning settings, from Settings > General > Storage.
+Developer cache cleanup and low disk space warning settings, from Settings > Worktrees & Storage.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -119,7 +119,7 @@ Developer cache cleanup and low disk space warning settings, from Settings > Gen
 
 ## `worktrees`
 
-Native git worktree workflow settings, from Settings > General > Storage.
+Native git worktree workflow settings, from Settings > Worktrees & Storage.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -129,7 +129,7 @@ Native git worktree workflow settings, from Settings > General > Storage.
 
 ## `shortcuts`
 
-Keyboard shortcut settings from Settings > Shortcuts.
+Keyboard shortcut settings from Settings > Shortcuts, where each action has its own row, grouped by area, with Reset to Default and Clear Shortcut. A row whose binding the file sets is disabled and names its `shortcuts.bindings.<action id>` key.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

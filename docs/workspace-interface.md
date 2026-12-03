@@ -196,7 +196,7 @@ Each row shows the percentage left, a bar of what remains, and when the window r
 turns orange once 60% is used and red at 85%. A provider that could not be read shows an error
 line instead of rows. With neither provider available, the popover says "No usage available".
 
-Turn the button off with **Show Provider Usage** in Settings > Sidebar, or
+Turn the button off with **Show Provider Usage** in Settings > Appearance, or
 `sidebarAppearance.showClaudeQuota` in [settings.json](settings-json.md#sidebarappearance).
 Token counts per session are a different feature: see `programa usage` in
 [agent-usage.md](agent-usage.md).
@@ -298,7 +298,7 @@ seconds before the session exits can be missed and keep running. Each exit is lo
 [diagnostics log](diagnostics.md) under `reaper`, with how many processes were stopped and their
 names.
 
-To keep everything a session started, turn off **Settings > App > Stop Leftover Agent Processes**,
+To keep everything a session started, turn off **Settings > Agents > Stop Leftover Agent Processes**,
 or set `app.reapLeftoverAgentProcesses` to `false` in
 [settings.json](settings-json.md#app). With it off, Programa stops checking which processes a
 session started.
