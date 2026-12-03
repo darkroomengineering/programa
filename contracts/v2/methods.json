@@ -283,6 +283,11 @@
               "permission",
               "question"
             ]
+          },
+          "option_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
           }
         },
         "required": [
@@ -5893,6 +5898,9 @@
           "tab_id": {
             "format": "tab:N",
             "type": "string"
+          },
+          "wait_for_setup": {
+            "type": "boolean"
           },
           "window_id": {
             "format": "window:N",

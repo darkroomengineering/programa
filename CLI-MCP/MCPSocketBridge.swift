@@ -208,6 +208,9 @@ struct MCPSocketBridge {
         switch method {
         case V2MethodNames.surfaceWait:
             timeoutMs = timeoutInteger(params["timeout_ms"]) ?? timeoutInteger(params["timeout"]) ?? 30_000
+        case V2MethodNames.agentSpawn:
+            // A spawn into a new worktree waits for the repository's setup script (up to 1800s).
+            timeoutMs = 2_000_000
         default:
             return defaultResponseTimeoutSeconds
         }

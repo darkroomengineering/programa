@@ -224,6 +224,67 @@ struct GitWorktreeManager {
         return result?.exitStatus == 0 && result?.timedOut == false
     }
 
+    /// The subset of `relativePaths` git ignores in the worktree at `worktreePath`, asked in one
+    /// `git check-ignore --stdin -z` run. nil when git cannot answer.
+    nonisolated static func ignoredPaths(_ relativePaths: [String], worktreePath: String) -> Set<String>? {
+        guard !relativePaths.isEmpty else { return [] }
+        let input = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-check-ignore-\(UUID().uuidString)")
+        let joined = relativePaths.map { $0 + "\0" }.joined()
+        guard FileManager.default.createFile(atPath: input.path, contents: Data(joined.utf8), attributes: [.posixPermissions: 0o600]) else {
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: input) }
+        guard let result = runGitCommand(
+            directory: worktreePath,
+            arguments: ["check-ignore", "--stdin", "-z"],
+            stdinPath: input.path
+        ), result.outcome == .exited else { return nil }
+        switch result.exitStatus {
+        case 0: return Set((result.stdout ?? "").split(separator: "\0").map(String.init))
+        case 1: return []
+        default: return nil
+        }
+    }
+
+    /// Absolute path of the repository's shared git directory (`--git-common-dir`), which holds
+    /// `info/exclude` for every worktree.
+    nonisolated static func commonGitDirectory(worktreePath: String) -> String? {
+        guard let result = runGitCommand(
+            directory: worktreePath,
+            arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ), result.exitStatus == 0, !result.timedOut,
+              let path = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines),
+              path.hasPrefix("/") else { return nil }
+        return path
+    }
+
+    // MARK: - Create
+
+    enum CreateOutcome {
+        case success(WorktreeEntry, branchExisted: Bool)
+        case branchCheckedOut(path: String)
+        case worktreePathExists
+        case gitCommandFailed(message: String)
+    }
+
+    /// The one creation path for user-facing worktrees: refuses a branch that is already checked
+    /// out, then adds the worktree. Callers start provisioning (`Workspace.beginWorktreeProvisioning`)
+    /// once the workspace exists.
+    nonisolated static func create(repoRoot: String, branch: String, base: String?, path: String) -> CreateOutcome {
+        if let existing = worktreeCheckedOut(branch: branch, repoRoot: repoRoot) {
+            return .branchCheckedOut(path: existing.path)
+        }
+        guard let branchExisted = branchExistsLocally(branch, repoRoot: repoRoot) else {
+            return .gitCommandFailed(message: "Could not determine whether branch '\(branch)' already exists")
+        }
+        switch add(repoRoot: repoRoot, branch: branch, base: base, path: path) {
+        case .success(let entry): return .success(entry, branchExisted: branchExisted)
+        case .worktreePathExists: return .worktreePathExists
+        case .gitCommandFailed(let message): return .gitCommandFailed(message: message)
+        }
+    }
+
     // MARK: - Remove
 
     /// Removes the worktree at `path`. With `force: false`, git refuses a worktree with
@@ -390,7 +451,8 @@ struct GitWorktreeManager {
     private nonisolated static func runGitCommand(
         directory: String,
         arguments: [String],
-        timeout: TimeInterval = defaultTimeout
+        timeout: TimeInterval = defaultTimeout,
+        stdinPath: String? = nil
     ) -> CanonicalSubprocessResult? {
         CanonicalSubprocessRunner.runAutomaticGit(
             arguments: arguments,
@@ -398,7 +460,8 @@ struct GitWorktreeManager {
             timeout: timeout,
             stdoutLimit: commandStdoutLimit,
             stderrLimit: commandStderrLimit,
-            executableURL: resolvedGitExecutablePath().map { URL(fileURLWithPath: $0) }
+            executableURL: resolvedGitExecutablePath().map { URL(fileURLWithPath: $0) },
+            stdinPath: stdinPath
         )
     }
 

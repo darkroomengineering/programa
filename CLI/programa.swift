@@ -1343,6 +1343,17 @@ struct ProgramaCLI {
         }
     }
 
+    /// Longest `worktreeSetup` timeout (1800s) plus slack for the copy and the workspace.
+    private static let worktreeSetupResponseTimeout: TimeInterval = 2_000
+
+    /// An agent is not started in a worktree whose setup script failed: it would hit the same
+    /// missing dependencies the script was meant to install.
+    private static func requireSetupNotFailed(_ payload: [String: Any]) throws {
+        guard let provision = payload["provision"] as? [String: Any], provision["state"] as? String == "failed" else { return }
+        let log = (provision["log_path"] as? String).map { " See \($0)." } ?? ""
+        throw CLIError(message: "the worktree setup failed, so the agent was not started.\(log)")
+    }
+
     private func runWorktreeCreate(
         args: [String],
         client: SocketClient,
@@ -1382,7 +1393,13 @@ struct ProgramaCLI {
         if let layoutOpt { params["layout"] = layoutOpt }
         if focus { params["focus"] = true }
 
-        var payload = try client.sendV2(method: V2MethodNames.worktreeCreate, params: params)
+        // An agent started right after the create must find its dependencies installed.
+        if agent != nil { params["wait_for_setup"] = true }
+        var payload = try client.sendV2(
+            method: V2MethodNames.worktreeCreate,
+            params: params,
+            minimumReceiveTimeout: agent != nil ? Self.worktreeSetupResponseTimeout : nil
+        )
         var summary = worktreeSummary(payload, idFormat: idFormat)
         if let issue {
             payload["issue"] = ["number": issue.number, "title": issue.title, "url": issue.url]
@@ -1397,6 +1414,7 @@ struct ProgramaCLI {
                 guard let workspaceId = payload["workspace_id"] as? String else {
                     throw CLIError(message: "worktree.create did not return a workspace_id")
                 }
+                try Self.requireSetupNotFailed(payload)
                 _ = try client.sendV2(method: V2MethodNames.surfaceSendText, params: [
                     "workspace_id": workspaceId,
                     "text": worktreeIssueAgentLaunchCommand(agent: agent, issueNumber: issue.number, promptFile: promptFile) + "\n"
@@ -1710,11 +1728,17 @@ struct ProgramaCLI {
                 // CLAUDE.md, so every worktree after the first (and the first) stays
                 // unfocused -- the user's current focus is never stolen.
 
-                let payload = try client.sendV2(method: V2MethodNames.worktreeCreate, params: params)
+                params["wait_for_setup"] = true
+                let payload = try client.sendV2(
+                    method: V2MethodNames.worktreeCreate,
+                    params: params,
+                    minimumReceiveTimeout: Self.worktreeSetupResponseTimeout
+                )
                 guard let workspaceId = payload["workspace_id"] as? String else {
                     throw CLIError(message: "worktree.create did not return a workspace_id")
                 }
                 let workspaceRef = formatHandle(payload, kind: "workspace", idFormat: idFormat) ?? workspaceId
+                try Self.requireSetupNotFailed(payload)
 
                 let launchCommand = raceAgentLaunchCommand(agent: agent, prompt: prompt)
                 _ = try client.sendV2(method: V2MethodNames.surfaceSendText, params: [

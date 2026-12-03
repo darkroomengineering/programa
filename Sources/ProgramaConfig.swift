@@ -11,9 +11,15 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
     /// Trust digest of the exact config bytes, set by `ProgramaConfigStore`. Not part of the
     /// file format.
     var sourceDigest: String?
+    /// The `worktreeSetup` section: files to copy and a script to run for each new worktree.
+    var worktreeSetup: WorktreeSetupConfig?
+    /// Why `worktreeSetup` did not load; the rest of the file still loads.
+    var worktreeSetupError: String?
+    /// Approval digest of the `worktreeSetup` subtree alone, set by `ProgramaConfigStore`.
+    var worktreeSetupDigest: String?
 
     private enum CodingKeys: String, CodingKey {
-        case commands, recipes, routes
+        case commands, recipes, routes, worktreeSetup
     }
 
     init(from decoder: Decoder) throws {
@@ -21,6 +27,21 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
         // A routes-only file must load, so `commands` may be absent.
         commands = try container.decodeIfPresent([ProgramaCommandDefinition].self, forKey: .commands) ?? []
         recipes = try container.decodeIfPresent([ProgramaRecipeDefinition].self, forKey: .recipes)
+        if container.contains(.worktreeSetup) {
+            do {
+                worktreeSetup = try container.decode(WorktreeSetupConfig.self, forKey: .worktreeSetup)
+            } catch is WorktreeSetupConfig.InvisibleCharacterError {
+                worktreeSetupError = String(
+                    localized: "worktree.provision.invisibleCharacters",
+                    defaultValue: "The worktreeSetup section of programa.json contains invisible formatting characters (such as bidi or zero-width characters), so worktree setup was skipped. Remove them and approve the setup again."
+                )
+            } catch {
+                worktreeSetupError = String(
+                    localized: "worktree.provision.invalidSection",
+                    defaultValue: "The worktreeSetup section of programa.json is invalid, so worktree setup was skipped."
+                )
+            }
+        }
         if container.contains(.routes) {
             let decoded = ProgramaRouteDefinition.decodeList(from: try container.superDecoder(forKey: .routes))
             routes = decoded.routes
@@ -649,6 +670,7 @@ final class ProgramaConfigStore: ObservableObject {
         var config = try JSONDecoder().decode(ProgramaConfigFile.self, from: sanitized)
         let digest = ProgramaDirectoryTrust.executableDigest(forSanitizedConfig: sanitized)
         config.sourceDigest = digest
+        config.worktreeSetupDigest = ProgramaDirectoryTrust.worktreeSetupDigest(forSanitizedConfig: sanitized)
         for index in config.commands.indices {
             config.commands[index].sourceDigest = digest
         }

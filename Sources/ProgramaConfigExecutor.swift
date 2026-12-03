@@ -419,6 +419,78 @@ struct ProgramaConfigExecutor {
         return true
     }
 
+    /// Gate for a repository's `worktreeSetup`, shown when the setup is not approved yet. The
+    /// whole copy list and script are in a scrolling, read-only text view (`approvalText`), never
+    /// truncated. "Always allow" records the setup's own digest only, so it trusts no command.
+    /// Cancel holds the Return key, so a stray Return never approves.
+    static func confirmWorktreeSetup(_ plan: WorktreeProvisionPlan) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(
+            localized: "dialog.programaConfig.confirmWorktreeSetup.title",
+            defaultValue: "Set Up New Worktree"
+        )
+        alert.informativeText = String(
+            localized: "dialog.programaConfig.confirmWorktreeSetup.disclosure",
+            defaultValue: "This repository asks Programa to prepare each new worktree as shown below. The script runs whatever code the checked-out branch contains."
+        )
+        alert.alertStyle = .warning
+        let setUp = alert.addButton(withTitle: String(
+            localized: "dialog.programaConfig.confirmWorktreeSetup.run",
+            defaultValue: "Set Up"
+        ))
+        let cancel = alert.addButton(withTitle: String(
+            localized: "dialog.programaConfig.confirmCommand.cancel",
+            defaultValue: "Cancel"
+        ))
+        setUp.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+
+        let width: CGFloat = 480
+        let textHeight: CGFloat = 220
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: textHeight))
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .bezelBorder
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: textHeight))
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.string = plan.approvalText
+        scrollView.documentView = textView
+
+        // Same rule as the command dialog: when settings.json manages the trusted roots, an
+        // approval recorded under a root the file does not list would be dropped on reapply.
+        let trust = ProgramaDirectoryTrust.shared
+        let offerAlwaysAllow = !(KeyboardShortcutSettings.settingsFileStore.isTrustedDirectoriesManagedByFile()
+            && !trust.hasTrustedRoot(configPath: plan.configPath))
+        let checkboxHeight: CGFloat = offerAlwaysAllow ? 28 : 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: textHeight + checkboxHeight))
+        scrollView.frame.origin.y = checkboxHeight
+        container.addSubview(scrollView)
+        var checkbox: NSButton?
+        if offerAlwaysAllow {
+            let box = NSButton(checkboxWithTitle: String(
+                localized: "dialog.programaConfig.confirmWorktreeSetup.alwaysAllow",
+                defaultValue: "Always allow this setup for this repository"
+            ), target: nil, action: nil)
+            box.state = .off
+            box.frame = NSRect(x: 0, y: 0, width: width, height: 22)
+            container.addSubview(box)
+            checkbox = box
+        }
+        alert.accessoryView = container
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        if checkbox?.state == .on {
+            trust.approveWorktreeSetup(configPath: plan.configPath, digest: plan.digest)
+        }
+        return true
+    }
+
     /// Prompts once per declared parameter, in declaration order, via a simple `NSAlert` with an
     /// `NSTextField` accessory. Returns nil (aborting the whole run) if the user cancels at any
     /// point -- a partially-collected set of values must never be used to substitute and run.

@@ -112,17 +112,20 @@ final class GlobalWorkspaceAccess {
         return workspaces
     }
 
-    func terminal(workspaceID: UUID, surfaceID: UUID) -> GlobalChatTerminal? {
+    /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
+    func terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> GlobalChatTerminal? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (workspace, panel) = resolve(target),
               panel.surface.activePromptHold()?.kind != .auth,
               panel.programStatus.root?.kind != .auth,
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
+        // Revealed like a card, so hidden characters show as markers rather than vanish.
+        let shown = Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
+        let cutOff = GlobalChatAllowGate.previewCutOff(
+            requested: promptID, shown: shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])
+        )
         return GlobalChatTerminal(
-            workspaceID: workspaceID, surfaceID: surfaceID,
-            title: title(panel, in: workspace),
-            // Revealed like a card, since the owner can allow a long command after reading it here.
-            text: Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
+            workspaceID: workspaceID, surfaceID: surfaceID, title: title(panel, in: workspace), text: shown, cutOff: cutOff
         )
     }
 
@@ -187,12 +190,14 @@ final class GlobalWorkspaceAccess {
 
     /// Answers an agent's approval prompt with the menu's own allow-once shortcut, so the answer
     /// does not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape
-    /// declines in both. Other agents are answered in their terminal.
+    /// declines in both. Other agents are answered in their terminal. Allow goes through only for
+    /// an approval `GlobalChatAllowGate` lets through.
     func answer(promptID: UUID, allow: Bool) -> Bool {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
               prompt.kind == .permission else { return false }
+        if allow, !GlobalChatAllowGate.allows(prompt) { return false }
         let sent: Bool
         let keys: [String]
         if allow {
@@ -218,10 +223,12 @@ final class GlobalWorkspaceAccess {
     /// would at the Mac. It is one key with no Enter, sent only while the question is on screen, its
     /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in is
     /// open, so it can't reach a shell, an approval menu or a login prompt. The press closes the
-    /// prompt gate, so each question takes one pick.
+    /// prompt gate, so each question takes one pick. A digit past the question's option count is
+    /// refused, since the agent would ignore it and keep waiting.
     func pick(promptID: UUID, number: Int) -> Bool {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
+              number <= stored.value.optionCount ?? 9,
               let (workspace, panel) = resolve(target),
               shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
               agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
@@ -348,7 +355,7 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    func notePrompt(workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String) {
+    func notePrompt(workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         remember(session, for: target)
@@ -361,12 +368,18 @@ final class GlobalWorkspaceAccess {
         // Autopilot judges the raw text, so its printable-ASCII check still sees hidden characters;
         // the owner's card shows them as visible markers.
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
-        let normalized = Self.revealed(raw)
+        let normalized = Self.revealed(text)
+        let options = valueKind == .question ? optionCount : nil
+        // A repeat report changes nothing; one with a corrected option count replaces the prompt.
         if let current = prompts[target], current.session == currentSession, current.shownSince == since,
-           current.value.kind == valueKind, current.value.text == normalized { return }
+           current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options { return }
         let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
-            value: GlobalChatPrompt(id: UUID(), kind: valueKind, text: normalized, date: .now), session: currentSession, shownSince: since
+            value: GlobalChatPrompt(
+                id: UUID(), kind: valueKind, text: normalized, date: .now,
+                optionCount: options
+            ),
+            session: currentSession, shownSince: since
         )
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
@@ -574,8 +587,9 @@ final class GlobalWorkspaceAccess {
     /// Prompt text as the owner's card shows it: each hidden character becomes a visible marker
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
-    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
-    private static func revealed(_ text: String, limit: Int = 4096) -> String {
+    /// marker is up to 12 bytes and every open prompt rides in each companion snapshot; text past
+    /// the cap ends in "…", so a card never passes a cut command off as whole.
+    nonisolated static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0
         for scalar in text.unicodeScalars {
@@ -589,5 +603,22 @@ final class GlobalWorkspaceAccess {
             shown.append(contentsOf: piece.unicodeScalars)
         }
         return String(shown)
+    }
+}
+
+/// Which approvals Allow may answer from the phone: only one whose hook reported its whole command,
+/// which the card shows in full (`GlobalChatPrompt.reportsWholeCommand`). The screen is not read: a
+/// match of the command somewhere on it does not show it is the approval the agent is asking about.
+enum GlobalChatAllowGate {
+    static func allows(_ prompt: GlobalChatPrompt) -> Bool {
+        prompt.kind == .permission && prompt.reportsWholeCommand
+    }
+
+    /// The preview's verdict for the phone: cut off unless the phone asked about the approval `shown`
+    /// on screen and Allow may answer it. A request that names no approval, from an older companion
+    /// or the Mac's own screen reads, is cut off.
+    static func previewCutOff(requested: UUID?, shown: GlobalChatPrompt?) -> Bool {
+        guard let requested, let shown, shown.id == requested else { return true }
+        return !allows(shown)
     }
 }

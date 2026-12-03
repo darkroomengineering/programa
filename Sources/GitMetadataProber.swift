@@ -111,7 +111,8 @@ enum CanonicalSubprocessRunner {
         stdoutLimit: Int,
         stderrLimit: Int,
         executableURL: URL? = nil,
-        environmentOverrides: [String: String] = [:]
+        environmentOverrides: [String: String] = [:],
+        stdinPath: String? = nil
     ) -> CanonicalSubprocessResult {
         let stdout = Pipe()
         let stderr = Pipe()
@@ -133,7 +134,8 @@ enum CanonicalSubprocessRunner {
             currentDirectory: currentDirectory,
             environmentOverrides: environmentOverrides,
             stdout: stdout,
-            stderr: stderr
+            stderr: stderr,
+            stdinPath: stdinPath
         ) {
         case .success(let pid):
             processID = pid
@@ -266,7 +268,8 @@ enum CanonicalSubprocessRunner {
         currentDirectory: String,
         environmentOverrides: [String: String],
         stdout: Pipe,
-        stderr: Pipe
+        stderr: Pipe,
+        stdinPath: String?
     ) -> SpawnResult {
         var fileActions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
@@ -293,6 +296,14 @@ enum CanonicalSubprocessRunner {
         ]
         guard actionResults.allSatisfy({ $0 == 0 }) else {
             return .failure("could not configure subprocess output pipes")
+        }
+        // A file, not a pipe: the child reads it at its own pace, so a large input can never
+        // block on output nobody is draining yet.
+        if let stdinPath {
+            let openResult = stdinPath.withCString { path in
+                posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, path, O_RDONLY, 0)
+            }
+            guard openResult == 0 else { return .failure("could not configure subprocess input") }
         }
         // The _np variant exists in every supported SDK; the non-_np name is
         // missing from the macOS 15 SDK, so referencing it breaks that build.
@@ -680,7 +691,8 @@ extension CanonicalSubprocessRunner {
         stdoutLimit: Int,
         stderrLimit: Int,
         executableURL: URL? = nil,
-        environmentOverrides: [String: String] = [:]
+        environmentOverrides: [String: String] = [:],
+        stdinPath: String? = nil
     ) -> CanonicalSubprocessResult {
         guard let baseEnvironment = automaticGitEnvironment(directory: currentDirectory, executableURL: executableURL) else {
             return filterConfigUnavailableResult
@@ -697,7 +709,8 @@ extension CanonicalSubprocessRunner {
             stdoutLimit: stdoutLimit,
             stderrLimit: stderrLimit,
             executableURL: executableURL,
-            environmentOverrides: environment
+            environmentOverrides: environment,
+            stdinPath: stdinPath
         )
     }
 }

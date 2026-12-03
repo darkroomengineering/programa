@@ -160,12 +160,13 @@
     "global.caughtUp.dismiss" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Dismiss"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "閉じる"}}}},
     "global.ask.agent" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "An agent"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェント"}}}},
     "global.ask.run" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants to run this command. Allow it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ がこのコマンドを実行しようとしています。許可しますか？"}}}},
-    "global.ask.use" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants permission to use %3$@. Allow it?"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が %3$@ を使う許可を求めています。許可しますか？"}}}},
-    "global.ask.approve" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ is waiting for your approval. Check the terminal to see what it wants, then allow or deny it here."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が承認を待っています。ターミナルで内容を確認してから、ここで許可または拒否してください。"}}}},
+    "global.ask.useOnMac" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants permission to use %3$@. Approve it on your Mac, or deny it here."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が %3$@ を使う許可を求めています。Mac で承認するか、ここで拒否してください。"}}}},
+    "global.ask.approveOnMac" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ is waiting for your approval. Check the terminal to see what it wants, then approve it on your Mac or deny it here."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が承認を待っています。ターミナルで内容を確認してから、Mac で承認するか、ここで拒否してください。"}}}},
     "global.ask.waiting" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ is waiting for your answer. Open the terminal to reply."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が返答を待っています。ターミナルを開いて返信してください。"}}}},
-    "global.ask.runLongPreview" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants to run a command too long to show here. Tap Show Me to read all of it, then allow or deny it there."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が、ここに表示しきれない長いコマンドを実行しようとしています。「見せて」をタップして全体を確認してから、そこで許可または拒否してください。"}}}},
+    "global.ask.runLongPreview" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ wants to run a command this card can’t show exactly. Read it on your Mac and approve it there, or deny it here."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が、ここでは正確に表示できないコマンドを実行しようとしています。Mac で確認して承認するか、ここで拒否してください。"}}}},
     "global.ask.waitingPick" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ is waiting for your answer. Tap Show Me to see its options and pick one."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ が返答を待っています。「見せて」をタップして選択肢を確認し、1つ選んでください。"}}}},
     "global.pick.hint" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Pick an option by its number"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "番号で選択肢を選んでください"}}}},
+    "global.ask.cutOff" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Part of this is out of view here. Approve it on your Mac."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "一部がここでは見えていません。Mac で承認してください。"}}}},
     "global.pick.option" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Option %lld"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "選択肢 %lld"}}}},
     "global.ask.question" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "%1$@ in %2$@ asked:"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "%2$@ の %1$@ からの質問："}}}},
     "global.ask.allow" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Allow"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "許可"}}}},
@@ -9763,6 +9764,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "ワークスペースはすでに存在します"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up New Worktree"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいワークツリーをセットアップ"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップ"
           }
         }
       }
@@ -20382,6 +20417,431 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 秒以内に実行枠が空かなかったため、コマンドは開始されませんでした。"
+          }
+        }
+      }
+    },
+    "worktree.provision.invalidConfig": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json could not be read, so worktree setup was skipped."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json を読み込めなかったため、ワークツリーのセットアップをスキップしました。"
+          }
+        }
+      }
+    },
+    "worktree.provision.noDigest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json could not be verified, so worktree setup was skipped."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json を検証できなかったため、ワークツリーのセットアップをスキップしました。"
+          }
+        }
+      }
+    },
+    "worktree.provision.invalidSection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The worktreeSetup section of programa.json is invalid, so worktree setup was skipped."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json の worktreeSetup セクションが無効なため、ワークツリーのセットアップをスキップしました。"
+          }
+        }
+      }
+    },
+    "worktree.provision.copy.problem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not copied: %@ (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーしませんでした: %@ (%@)"
+          }
+        }
+      }
+    },
+    "worktree.provision.copy.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found in the main checkout: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインのチェックアウトに見つかりません: %@"
+          }
+        }
+      }
+    },
+    "worktree.provision.copy.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied %lld ignored files (%lld already present)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視対象ファイルを %lld 個コピーしました (既存: %lld 個)。"
+          }
+        }
+      }
+    },
+    "worktree.provision.skipped.notTrusted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped: programa.json is not trusted. Create a worktree from the sidebar once to review and trust it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップをスキップしました: programa.json は信頼されていません。サイドバーからワークツリーを一度作成して内容を確認し、信頼してください。"
+          }
+        }
+      }
+    },
+    "worktree.provision.skipped.declined": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped at your request."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ご要望によりワークツリーのセットアップをスキップしました。"
+          }
+        }
+      }
+    },
+    "worktree.provision.status.copying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copying ignored files"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視対象ファイルをコピー中"
+          }
+        }
+      }
+    },
+    "worktree.provision.status.settingUp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running setup script"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップスクリプトを実行中"
+          }
+        }
+      }
+    },
+    "worktree.provision.status.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップに失敗"
+          }
+        }
+      }
+    },
+    "worktree.provision.setup.started": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running setup script: %@. Output: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップスクリプトを実行中: %@。出力: %@"
+          }
+        }
+      }
+    },
+    "worktree.provision.setup.finished": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup script finished in %llds."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップスクリプトが %lld 秒で完了しました。"
+          }
+        }
+      }
+    },
+    "worktree.provision.failed.exit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "exited with status %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータス %lld で終了しました"
+          }
+        }
+      }
+    },
+    "worktree.provision.failed.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "timed out after %llds"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒でタイムアウトしました"
+          }
+        }
+      }
+    },
+    "worktree.provision.setup.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup script %@. Full output: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セットアップスクリプトが%@。全出力: %@"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.disclosure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This repository asks Programa to prepare each new worktree as shown below. The script runs whatever code the checked-out branch contains."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリポジトリは、新しいワークツリーごとに以下の準備を Programa に求めています。スクリプトは、チェックアウトしたブランチに含まれるコードをそのまま実行します。"
+          }
+        }
+      }
+    },
+    "dialog.programaConfig.confirmWorktreeSetup.alwaysAllow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always allow this setup for this repository"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリポジトリでは常にこのセットアップを許可する"
+          }
+        }
+      }
+    },
+    "worktree.provision.detail.copyHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy from the main checkout (%lld):"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインのチェックアウトからコピー (%lld 件):"
+          }
+        }
+      }
+    },
+    "worktree.provision.detail.scriptHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run in the new worktree (%1$lld lines, %2$lld bytes):"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいワークツリーで実行 (%1$lld 行、%2$lld バイト):"
+          }
+        }
+      }
+    },
+    "worktree.provision.skipped.untrustedRef": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped: the branch is not part of the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップをスキップしました: ブランチがメインのチェックアウトの履歴に含まれていないため、そのコードは確認されていません。サイドバーからワークツリーを作成して内容を確認し、セットアップを実行してください。"
+          }
+        }
+      }
+    },
+    "worktree.provision.skipped.noMainCheckout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup skipped: the repository has no main checkout to read programa.json from."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップをスキップしました: このリポジトリには programa.json を読み込むメインのチェックアウトがありません。"
+          }
+        }
+      }
+    },
+    "worktree.provision.failed.beforeScript": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup failed: %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップに失敗しました: %@。"
+          }
+        }
+      }
+    },
+    "worktree.provision.invisibleCharacters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The worktreeSetup section of programa.json contains invisible formatting characters (such as bidi or zero-width characters), so worktree setup was skipped. Remove them and approve the setup again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa.json の worktreeSetup セクションに不可視の書式文字 (双方向制御文字やゼロ幅文字など) が含まれているため、ワークツリーのセットアップをスキップしました。これらを削除し、もう一度セットアップを承認してください。"
+          }
+        }
+      }
+    },
+    "worktree.provision.failed.ignoreCheck": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git could not tell which files the new worktree ignores, so nothing was copied"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいワークツリーで git が無視するファイルを判定できなかったため、何もコピーしませんでした"
           }
         }
       }

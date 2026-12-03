@@ -15,7 +15,8 @@ trailing commas are accepted (JSONC).
 {
   "commands": [ /* ... */ ],
   "recipes": [ /* ... */ ],
-  "routes": [ /* ... */ ]
+  "routes": [ /* ... */ ],
+  "worktreeSetup": { /* ... */ }
 }
 ```
 
@@ -28,6 +29,90 @@ until the user explicitly trusts the directory it came from (the "Always trust c
 this folder" checkbox on the confirmation dialog). Until then, every command and every recipe
 is confirmed before it runs or sends anything, regardless of what the file itself says. See
 `ProgramaConfigExecutor.requiresConfirmation` for the exact rule.
+
+`worktreeSetup` is approved separately (see [below](#worktreesetup)). Trusting a folder's
+commands never approves its worktree setup, and approving the setup never trusts its commands.
+Editing only the `worktreeSetup` section keeps the commands trusted.
+
+## `worktreeSetup`
+
+Prepares every new git worktree Programa creates for the repository: `programa worktree create`
+(including `--from-issue`, `race` and agent spawns), the `worktree.create` socket method and the
+MCP `worktree_create` tool, and New Worktree Workspace in the sidebar. Opening an existing
+worktree does not run it. Read from the `programa.json` at the root of the repository's main
+checkout, not from the worktree and not from the folders above it.
+
+```jsonc
+{
+  "worktreeSetup": {
+    "copyIgnored": [".env", "apps/web/.env.local", "certs"],
+    "script": "bun install",
+    "timeoutSeconds": 300
+  }
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `copyIgnored` | string[]? | Files or folders, relative to the main checkout, copied into the new worktree. Nothing is copied unless listed. No globs. |
+| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
+| `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
+
+A script or path that contains an invisible formatting character (Unicode category Cf, such as a
+bidi control, a zero-width character or a tag character) or a control character other than a
+newline, tab or carriage return makes the whole section invalid
+(`invalid_config`), so what the approval dialog shows is always exactly what runs.
+
+`PROGRAMA_WORKTREE_BRANCH` is whatever branch name the caller chose. Treat it as untrusted input and
+always quote it (`"$PROGRAMA_WORKTREE_BRANCH"`).
+
+Copy rules. A path is refused when it is empty, absolute, starts with `~`, contains `..`, enters
+`.git`, or contains a control character. A listed symlink is followed only when its target is
+inside the repository. Symlinks found inside a listed folder are skipped. Before each file is
+written, the folders on its way are checked: a symlink among them, or one that resolves outside the
+worktree, refuses the file. The check and the write are separate steps, so a process that replaces
+one of those folders with a symlink in between can still redirect the write. A file that already
+exists in the worktree is never overwritten. A file is copied only when git ignores it in the new
+worktree, so a branch without the matching `.gitignore` rule never gets a stageable secret. Paths
+missing from the main checkout are reported and skipped. More than 10,000 files or 1 GiB in total
+fails the setup and copies nothing, and so does a `git check-ignore` that cannot answer.
+
+Each copied file is then added to the repository's shared `info/exclude` (under
+`git rev-parse --git-common-dir`) as `/<path>`, so checking out a branch without the `.gitignore`
+rule later does not make it stageable. A branch's own `.gitignore` takes precedence over
+`info/exclude`, though: a negation such as `!/.env` on a branch you switch to un-ignores the copied
+file, and `git add -A` then stages it. Check `git status` after switching to an unfamiliar branch
+in a worktree that holds copied secrets.
+
+The steps run in the background: the workspace opens right away. The sidebar shows the current
+step, and its log records what was copied, then the script's exit status or timeout. The script's
+output goes only to its log file in `~/Library/Logs/Programa/worktree-setup/`, which keeps the
+newest 50 logs. A failed script does not remove the worktree. Callers that start an agent right
+after creating the worktree (`worktree create --agent`, `race`, `agent_spawn`) wait for the script
+to finish first. Programa waits for the script itself, not for processes it starts in the
+background (`cmd &`, `nohup`); those keep running and are not managed or stopped.
+
+Approval. Creating a worktree from the sidebar shows every file to copy and the whole script, with
+its line and byte count, and asks. Return cancels; click Set Up to run it. Tick "Always allow this
+setup for this repository" to skip the question next time. That approval covers the `worktreeSetup`
+section only: editing it asks again, editing the rest of the file does not. Socket, CLI and MCP
+creation never ask: until the section is approved, and again after it changes, they skip the step
+and say so in the sidebar log and in the `provision` result of `worktree.create`. Create one
+worktree from the sidebar after adding or editing the section. An approved setup is also asked
+about again in the sidebar when the new branch is not vetted (below).
+
+The script runs with the new worktree's files, so a script such as `./scripts/setup.sh` is the
+version on the branch being checked out, and whatever that branch's code does runs with the copied
+files in place. Approval covers what the config says to run, not the code on every branch. So
+an approved setup runs without asking only for a new branch created at a commit the main
+checkout's HEAD already contains. A branch that already exists, or a base outside that history (an
+unmerged local branch, a remote-tracking branch, a tag), is not vetted: socket, CLI and MCP
+creation skip it with `untrusted_ref`, and the sidebar asks first. The setup is read from the main checkout, so
+a bare repository, which has none, is skipped with `no_main_checkout`.
+
+Env files copied into a worktree keep it from being removed by automatic cleanup
+(`worktrees.autoRemoveMerged`) and `programa storage clean`, which never delete a worktree that
+holds ignored env files.
 
 ## `commands`
 

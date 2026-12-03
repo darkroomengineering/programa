@@ -76,7 +76,7 @@ commands left by a turn that already finished. A process that detached itself (a
 started with `setsid`), and anything left running after Programa crashes or is force-quit, can
 keep running. Replies are capped at 16 KB.
 
-When Global answers an agent's approval prompt by itself (`globalChat.autoApprove`), that check
+When Global answers a Codex approval prompt by itself (`globalChat.autoApprove`), that check
 runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
 has no **Stop** button.
 

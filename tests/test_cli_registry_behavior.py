@@ -1321,6 +1321,23 @@ def main() -> int:
             check(len(declined) == 1 and declined[0].get("kind") == "permission",
                   f"a Bash approval after a declined question was not a permission: {declined!r}")
 
+            # Claude's Notification names only the tool; the PermissionRequest before it supplies the
+            # command, so the phone can show what it would allow. The saved command is read once, and
+            # never while another agent's request is also open in the terminal.
+            check(declined and declined[0].get("body") == "Permission to run: ls",
+                  f"a Claude approval did not carry its PermissionRequest's command: {declined!r}")
+            repeated = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+            check(len(repeated) == 1 and "Permission to run" not in repeated[0].get("body", ""),
+                  f"a second Notification reused an approval's saved command: {repeated!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("permission-request", {"tool_name": "Bash", "agent_id": HELPER_AGENT_ID,
+                                              "tool_input": {"command": "rm -rf build"}})
+            queued = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+            check(len(queued) == 1 and "Permission to run" not in queued[0].get("body", ""),
+                  f"an approval named a command while two agents' requests were open: {queued!r}")
+
             saved_hook("stop", {})
             stale = needs_input(saved_hook("notification", {
                 "notification_type": "permission_prompt", "message": "Claude needs your attention"}))
@@ -1338,6 +1355,62 @@ def main() -> int:
             idle = needs_input(saved_hook("notification", {
                 "notification_type": "idle_prompt", "message": "Claude is waiting for your input"}))
             check(idle == [], f"Claude's idle reminder after a finished turn was reported as needing input: {idle!r}")
+
+            # A pick is one digit, so a question with more than nine options reports nine.
+            saved_hook("prompt-submit", {})
+            saved_hook("pre-tool-use", {"tool_name": "AskUserQuestion", "tool_input": {
+                "questions": [{"question": "Which file?", "options": [{"label": f"f{n}"} for n in range(12)]}]}})
+            many = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use AskUserQuestion"}))
+            check(len(many) == 1 and many[0].get("option_count") == 9,
+                  f"a twelve-option question did not report nine options: {many!r}")
+
+            # The phone allows the command its card shows, so a command the one-line summary or the
+            # `|` to `¦` swap would change is marked cut off, and a plain pipe is not.
+            def approval_body(command: str) -> str:
+                saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": command}})
+                sent = needs_input(saved_hook("notification", {
+                    "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+                return sent[0].get("body", "") if len(sent) == 1 else repr(sent)
+
+            for label, command in [("a double space", "ls  -la"), ("a tab", "ls\t-la"),
+                                   ("a no-break space", "ls\u00a0-la"), ("a literal broken bar", "echo a\u00a6b")]:
+                body = approval_body(command)
+                check(body.endswith("…"), f"a command with {label} was not marked cut off: {body!r}")
+            piped = approval_body("ls | wc -l")
+            check(piped == "Permission to run: ls ¦ wc -l", f"a plain piped command was changed or cut off: {piped!r}")
+
+            # A Claude command's paths, emails and tokens are redacted before they reach the app, and
+            # a redacted command no longer reads as the one Allow would approve, so it is cut off.
+            redacted = approval_body("cat /etc/hosts")
+            check("/etc/hosts" not in redacted and "<path>" in redacted and redacted.endswith("…"),
+                  f"a Claude command's path was sent or the redacted command was not cut off: {redacted!r}")
+
+            # Saved approval text whose Notification never came is dropped once the agent moves on: its
+            # next tool starting or the turn ending. A late PreToolUse for the same call keeps it.
+            def bash_notification() -> str:
+                sent = needs_input(saved_hook("notification", {
+                    "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+                return sent[0].get("body", "") if len(sent) == 1 else repr(sent)
+
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+            moved_on = bash_notification()
+            check("Permission to run" not in moved_on, f"a later tool's approval took a stale saved command: {moved_on!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            late = bash_notification()
+            check(late == "Permission to run: make deploy", f"a late PreToolUse for the same call dropped its command: {late!r}")
+            stored = (Path(directory) / "sessions.json").read_text()
+            check("make deploy" not in stored, f"the session store kept an approval's command: {stored!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("stop", {})
+            ended = bash_notification()
+            check("Permission to run" not in ended, f"an approval after the turn ended took a stale saved command: {ended!r}")
+
+            # The session store holds prompts and commands, so only its owner may read it.
+            store_mode = (Path(directory) / "sessions.json").stat().st_mode & 0o777
+            check(store_mode == 0o600, f"the hook session store is not owner-only: {oct(store_mode)}")
 
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")

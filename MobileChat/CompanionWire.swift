@@ -144,7 +144,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// Marks every event up to `through` seen, plus each event in `ids`. A host that predates `ids` ignores them, so
     /// senders still advance `through` as far as the run of seen events allows.
     case markSeen(through: Int64, ids: [Int64]? = nil)
-    case terminal(workspaceID: UUID, surfaceID: UUID)
+    /// `promptID` names the approval the preview is opened for; only a preview that names it can let the phone
+    /// offer Allow. An older companion sends none, and the Mac reports its preview cut off.
+    case terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil)
     /// Starts a granted task, or delivers a follow-up. An older companion sends it for every task, so the Mac
     /// starts only granted tasks this way.
     case deliver(actionID: UUID)
@@ -203,6 +205,21 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
     let surfaceID: UUID
     let title: String
     let text: String
+    /// False only when the request named the approval on screen and the Mac lets Allow through for it,
+    /// that is, its hook reported the whole command. True for a request that names no approval or
+    /// another one. Nil from older Macs, which a companion treats as cut off: it never offers Allow on
+    /// a preview it cannot vouch for.
+    var cutOff: Bool? = nil
+
+    /// The most recent rows of the screen a preview shows, without the blank rows a TUI pads below its prompt.
+    static let visibleLines = 120
+
+    static func recent(_ text: String) -> String {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+        return lines.suffix(visibleLines).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+            .joined(separator: "\n")
+    }
 }
 
 nonisolated struct GlobalChatWorkspace: Codable, Identifiable, Sendable {
@@ -235,6 +252,22 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     let text: String
     /// When the Mac first saw the prompt, so it sits in the conversation where it arrived. Nil from older Macs.
     var date: Date? = nil
+    /// How many numbered options a question has, when the Mac could tell. Nil when unknown.
+    var optionCount: Int? = nil
+
+    static let runPrefix = "Permission to run: "
+
+    /// The command of an approval that reports one, else nil.
+    var command: String? {
+        kind == .permission && text.hasPrefix(Self.runPrefix) ? String(text.dropFirst(Self.runPrefix.count)) : nil
+    }
+
+    /// Whether the hook reported the approval's whole command, which its card shows in full, so Allow may
+    /// answer it from the card. A cut command carries "…"; one with a hidden character carries the Mac's
+    /// visible marker for it ("⟨U+200B⟩"), so the card does not read as the command either.
+    var reportsWholeCommand: Bool {
+        command.map { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("…") && !$0.contains("⟨U+") } ?? false
+    }
 }
 
 nonisolated struct GlobalChatAction: Codable, Identifiable, Sendable {
