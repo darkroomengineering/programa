@@ -224,6 +224,32 @@ struct GitWorktreeManager {
         return result?.exitStatus == 0 && result?.timedOut == false
     }
 
+    // MARK: - Create
+
+    enum CreateOutcome {
+        case success(WorktreeEntry, branchExisted: Bool)
+        case branchCheckedOut(path: String)
+        case worktreePathExists
+        case gitCommandFailed(message: String)
+    }
+
+    /// The one creation path for user-facing worktrees: refuses a branch that is already checked
+    /// out, then adds the worktree. Callers start provisioning (`Workspace.beginWorktreeProvisioning`)
+    /// once the workspace exists.
+    nonisolated static func create(repoRoot: String, branch: String, base: String?, path: String) -> CreateOutcome {
+        if let existing = worktreeCheckedOut(branch: branch, repoRoot: repoRoot) {
+            return .branchCheckedOut(path: existing.path)
+        }
+        guard let branchExisted = branchExistsLocally(branch, repoRoot: repoRoot) else {
+            return .gitCommandFailed(message: "Could not determine whether branch '\(branch)' already exists")
+        }
+        switch add(repoRoot: repoRoot, branch: branch, base: base, path: path) {
+        case .success(let entry): return .success(entry, branchExisted: branchExisted)
+        case .worktreePathExists: return .worktreePathExists
+        case .gitCommandFailed(let message): return .gitCommandFailed(message: message)
+        }
+    }
+
     // MARK: - Remove
 
     /// Removes the worktree at `path`. With `force: false`, git refuses a worktree with

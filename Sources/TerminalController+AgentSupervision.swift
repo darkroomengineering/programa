@@ -360,6 +360,7 @@ extension TerminalController {
                     "branch": branch,
                     "window_id": parentWindowId.uuidString,
                     "focus": false,
+                    "wait_for_setup": true,
                     "required_parent_workspace_id": parentWorkspaceId.uuidString,
                     "required_parent_directory": latestParentDirectory,
                 ]

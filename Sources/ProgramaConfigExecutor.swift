@@ -157,6 +157,21 @@ struct ProgramaConfigExecutor {
     private enum ConfirmationKind {
         case command
         case recipe
+        case worktreeSetup
+    }
+
+    /// Gate for a repository's `worktreeSetup` (files to copy and a script to run in a new
+    /// worktree). True when the config is already trusted or the user approves it; "Always
+    /// trust" records the config's digest, so later worktrees run without asking.
+    static func confirmWorktreeSetup(detail: String, configPath: String, digest: String) -> Bool {
+        confirmIfUntrusted(
+            kind: .worktreeSetup,
+            confirmFlag: false,
+            detail: detail,
+            configSourcePath: configPath,
+            loadedDigest: digest,
+            globalConfigPath: WorktreeProvisionPlanLoad.defaultGlobalConfigPath
+        )
     }
 
     /// The single gate in front of everything a `programa.json` can run or send. Returns false
@@ -223,6 +238,19 @@ struct ProgramaConfigExecutor {
             affirmativeButtonTitle = String(
                 localized: "dialog.programaConfig.confirmCommand.run",
                 defaultValue: "Run"
+            )
+        case .worktreeSetup:
+            title = String(
+                localized: "dialog.programaConfig.confirmWorktreeSetup.title",
+                defaultValue: "Set Up New Worktree"
+            )
+            messageFormat = String(
+                localized: "dialog.programaConfig.confirmWorktreeSetup.message",
+                defaultValue: "This repository asks Programa to prepare each new worktree:\n\n%@"
+            )
+            affirmativeButtonTitle = String(
+                localized: "dialog.programaConfig.confirmWorktreeSetup.run",
+                defaultValue: "Set Up"
             )
         case .recipe:
             title = String(

@@ -1343,6 +1343,9 @@ struct ProgramaCLI {
         }
     }
 
+    /// Longest `worktreeSetup` timeout (1800s) plus slack for the copy and the workspace.
+    private static let worktreeSetupResponseTimeout: TimeInterval = 1_950
+
     private func runWorktreeCreate(
         args: [String],
         client: SocketClient,
@@ -1382,7 +1385,13 @@ struct ProgramaCLI {
         if let layoutOpt { params["layout"] = layoutOpt }
         if focus { params["focus"] = true }
 
-        var payload = try client.sendV2(method: V2MethodNames.worktreeCreate, params: params)
+        // An agent started right after the create must find its dependencies installed.
+        if agent != nil { params["wait_for_setup"] = true }
+        var payload = try client.sendV2(
+            method: V2MethodNames.worktreeCreate,
+            params: params,
+            minimumReceiveTimeout: agent != nil ? Self.worktreeSetupResponseTimeout : nil
+        )
         var summary = worktreeSummary(payload, idFormat: idFormat)
         if let issue {
             payload["issue"] = ["number": issue.number, "title": issue.title, "url": issue.url]
@@ -1710,7 +1719,12 @@ struct ProgramaCLI {
                 // CLAUDE.md, so every worktree after the first (and the first) stays
                 // unfocused -- the user's current focus is never stolen.
 
-                let payload = try client.sendV2(method: V2MethodNames.worktreeCreate, params: params)
+                params["wait_for_setup"] = true
+                let payload = try client.sendV2(
+                    method: V2MethodNames.worktreeCreate,
+                    params: params,
+                    minimumReceiveTimeout: Self.worktreeSetupResponseTimeout
+                )
                 guard let workspaceId = payload["workspace_id"] as? String else {
                     throw CLIError(message: "worktree.create did not return a workspace_id")
                 }

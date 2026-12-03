@@ -1914,22 +1914,16 @@ struct TabItemView: View, Equatable {
         }
 
         Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                if let existing = GitWorktreeManager.worktreeCheckedOut(branch: branch, repoRoot: repoRoot) {
-                    return SidebarWorktreeCreationResult.branchCheckedOut(path: existing.path)
-                }
+            let result = await Task.detached(priority: .userInitiated) { () -> SidebarWorktreeCreationResult in
                 let baseDirectory = StorageSettings.read().directory
                 let path = (baseDirectory as NSString)
                     .appendingPathComponent(GitWorktreeManager.repoName(forRepoRoot: repoRoot))
                     .appending("/" + GitWorktreeManager.branchSlug(branch))
-                switch GitWorktreeManager.add(
-                    repoRoot: repoRoot,
-                    branch: branch,
-                    base: nil,
-                    path: path
-                ) {
-                case .success(let entry):
+                switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: nil, path: path) {
+                case .success(let entry, _):
                     return .success(path: entry.path, branch: entry.branch ?? branch)
+                case .branchCheckedOut(let existingPath):
+                    return .branchCheckedOut(path: existingPath)
                 case .worktreePathExists:
                     return .pathExists(path: path)
                 case .gitCommandFailed(let message):
@@ -1945,13 +1939,14 @@ struct TabItemView: View, Equatable {
                 if let folder {
                     tabManager.setWorktreeFolderCollapsed(folder, collapsed: false)
                 }
-                _ = tabManager.addWorktreeWorkspace(
+                let workspace = tabManager.addWorktreeWorkspace(
                     path: path,
                     branch: createdBranch,
                     repoRoot: repoRoot,
                     parentWorkspaceId: parentWorkspaceId,
                     select: true
                 )
+                workspace.beginWorktreeProvisioning(repoRoot: repoRoot, canPrompt: true)
             case .branchCheckedOut(let path):
                 showWorktreeFolderError(
                     title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),

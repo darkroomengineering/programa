@@ -5892,6 +5892,9 @@
             "format": "tab:N",
             "type": "string"
           },
+          "wait_for_setup": {
+            "type": "boolean"
+          },
           "window_id": {
             "format": "window:N",
             "type": "string"
