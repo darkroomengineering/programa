@@ -104,6 +104,20 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertTrue(try fm.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
     }
 
+    func testLeavesOutFilesTheWorktreeDoesNotIgnore() throws {
+        try write("A=1", to: source.appendingPathComponent("kept.txt"))
+        try write("B=2", to: source.appendingPathComponent("loose.txt"))
+        let report = WorktreeIgnoredFileCopier.copy(
+            entries: ["kept.txt", "loose.txt"],
+            sourceRoot: source.path,
+            destinationRoot: destination.path,
+            isIgnored: { $0 == "kept.txt" }
+        )
+        XCTAssertEqual(report.copiedFileCount, 1)
+        XCTAssertEqual(report.problems.map(\.path), ["loose.txt"])
+        XCTAssertFalse(fm.fileExists(atPath: destination.appendingPathComponent("loose.txt").path))
+    }
+
     func testDecodesWorktreeSetupSection() throws {
         let json = #"{"worktreeSetup": {"copyIgnored": [".env"], "script": "bun install", "timeoutSeconds": 99999}}"#
         let file = try ProgramaConfigStore.decodeConfig(Data(json.utf8))
