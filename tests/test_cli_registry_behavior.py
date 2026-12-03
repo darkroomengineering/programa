@@ -1365,6 +1365,21 @@ def main() -> int:
             check(len(many) == 1 and many[0].get("option_count") == 9,
                   f"a twelve-option question did not report nine options: {many!r}")
 
+            # The phone allows the command its card shows, so a command the one-line summary or the
+            # `|` to `¦` swap would change is marked cut off, and a plain pipe is not.
+            def approval_body(command: str) -> str:
+                saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": command}})
+                sent = needs_input(saved_hook("notification", {
+                    "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+                return sent[0].get("body", "") if len(sent) == 1 else repr(sent)
+
+            for label, command in [("a double space", "ls  -la"), ("a tab", "ls\t-la"),
+                                   ("a no-break space", "ls\u00a0-la"), ("a literal broken bar", "echo a\u00a6b")]:
+                body = approval_body(command)
+                check(body.endswith("…"), f"a command with {label} was not marked cut off: {body!r}")
+            piped = approval_body("ls | wc -l")
+            check(piped == "Permission to run: ls ¦ wc -l", f"a plain piped command was changed or cut off: {piped!r}")
+
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
         for failure in failures:

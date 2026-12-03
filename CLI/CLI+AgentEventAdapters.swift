@@ -15,10 +15,14 @@ extension ProgramaCLI {
             ?? (input?["cmd"] as? String)
         let lowerTool = tool.lowercased()
         if let command, !command.isEmpty, ["bash", "shell", "exec", "command", "terminal"].contains(where: lowerTool.contains) {
-            // The summary is one line. A multi-line script or an argument that can't be quoted
-            // faithfully would read as something else once flattened, so it is marked as cut off ("…").
-            let unfaithful = command.contains(where: \.isNewline) || argv?.contains(where: { $0.contains("'") }) == true
-            return "Permission to run: \(normalizedSingleLine(command))\(unfaithful ? " …" : "")"
+            // The phone allows a command whose text it shows, so that text must read exactly as the
+            // command. The summary is one line and the app gets `|` as `¦`; a command those change (a
+            // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own) or with an
+            // argument that can't be quoted faithfully is marked as cut off ("…"), which is deny-only.
+            let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = normalizedSingleLine(trimmed)
+            let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
+            return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
             return "Permission to use \(tool) on \(shortenPath(path))"
