@@ -57,6 +57,7 @@ struct SettingsView: View {
     @AppStorage(ApprovalGuardSettings.enabledKey)
     private var protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
     @AppStorage(NotificationSoundSettings.key) private var notificationSound = NotificationSoundSettings.defaultValue
+    @AppStorage(ProviderUsageWarningSettings.enabledKey) private var usageWarningEnabled = ProviderUsageWarningSettings.defaultEnabled
     @AppStorage(MenuBarExtraSettings.showInMenuBarKey) private var showMenuBarExtra = MenuBarExtraSettings.defaultShowInMenuBar
     @AppStorage(QuitWarningSettings.warnBeforeQuitKey) private var warnBeforeQuitShortcut = QuitWarningSettings.defaultWarnBeforeQuit
     @AppStorage(LastPaneCloseWarningSettings.confirmCloseLastPaneKey)
@@ -572,6 +573,21 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .managedBySettingsFile(settingsFileStatus.isManaged(.notificationSound))
+
+            SettingsCardDivider()
+
+            SettingsCardRow(
+                String(localized: "settings.notifications.usageWarning.title", defaultValue: "Usage Warnings"),
+                subtitle: String(localized: "settings.notifications.usageWarning.subtitle", defaultValue: "Notify when a Claude or Codex 5-hour or 7-day usage window reaches 80%.")
+            ) {
+                Toggle("", isOn: $usageWarningEnabled)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityLabel(
+                        String(localized: "settings.notifications.usageWarning.title", defaultValue: "Usage Warnings")
+                    )
+            }
+            .managedBySettingsFile(settingsFileStatus.isManaged(.usageWarning))
         }
     }
 
@@ -998,6 +1014,7 @@ struct SettingsView: View {
         holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
         protectApprovalPrompts = ApprovalGuardSettings.defaultEnabled
         notificationSound = NotificationSoundSettings.defaultValue
+        usageWarningEnabled = ProviderUsageWarningSettings.defaultEnabled
         showMenuBarExtra = MenuBarExtraSettings.defaultShowInMenuBar
         warnBeforeQuitShortcut = QuitWarningSettings.defaultWarnBeforeQuit
         confirmCloseLastPane = LastPaneCloseWarningSettings.defaultConfirmCloseLastPane

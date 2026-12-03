@@ -148,6 +148,11 @@
           "enum": ["default", "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink", "none"],
           "default": "default",
           "description": "Notification sound preset."
+        },
+        "usageWarning": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post one notification when a Claude or Codex 5-hour or 7-day usage window reaches 80%, and not again until that window resets."
         }
       }
     },

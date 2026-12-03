@@ -642,6 +642,9 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["showInMenuBar"]) {
             snapshot.managedUserDefaults[MenuBarExtraSettings.showInMenuBarKey] = .bool(value)
         }
+        if let value = jsonBool(section["usageWarning"]) {
+            snapshot.managedUserDefaults[ProviderUsageWarningSettings.enabledKey] = .bool(value)
+        }
         if let raw = jsonString(section["sound"]) {
             let allowed = Set(NotificationSoundSettings.systemSounds.map(\.value))
             if allowed.contains(raw) {
@@ -1326,6 +1329,7 @@ final class ProgramaSettingsFileStore {
                 "notifications": [
                     "showInMenuBar": MenuBarExtraSettings.defaultShowInMenuBar,
                     "sound": NotificationSoundSettings.defaultValue,
+                    "usageWarning": ProviderUsageWarningSettings.defaultEnabled,
                 ],
             ],
             [
