@@ -126,6 +126,40 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    #if DEBUG
+    /// INC-2106 spike: a live raw-byte subscription to one terminal. Raw bytes cannot be redacted, so
+    /// the same refusals as `terminal` apply, and `liveStreamAllowed` re-checks them on every tick.
+    struct LiveStream {
+        let tap: SessionWALRingBuffer
+        let columns: Int
+        let rows: Int
+        let seed: String?
+    }
+
+    func liveStream(workspaceID: UUID, surfaceID: UUID) -> LiveStream? {
+        guard liveStreamAllowed(workspaceID: workspaceID, surfaceID: surfaceID),
+              let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
+              let handle = panel.surface.surface, let tap = panel.surface.phoneStreamTap else { return nil }
+        // Enabling clears the ring, so everything the tee sees from here on is replayed after the seed.
+        tap.transition(to: SessionScrollbackPolicy(enabled: true, generation: UUID()))
+        let size = ghostty_surface_size(handle)
+        return LiveStream(
+            tap: tap, columns: Int(size.columns), rows: Int(size.rows),
+            seed: TerminalController.shared.captureSessionWALFrameText(forSurfaceId: panel.surface.id.uuidString)
+        )
+    }
+
+    func liveStreamAllowed(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind != .auth && panel.programStatus.root?.kind != .auth
+    }
+
+    func endLiveStream(workspaceID: UUID, surfaceID: UUID) {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return }
+        panel.surface.phoneStreamTap?.transition(to: SessionScrollbackPolicy(enabled: false, generation: UUID()))
+    }
+    #endif
+
     /// A terminal Ultra may act on, named, and whether its agent is working; nil once it is gone.
     func agentTerminal(workspaceID: UUID, surfaceID: UUID) -> (workspaceTitle: String, surfaceTitle: String, working: Bool)? {
         guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return nil }

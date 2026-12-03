@@ -15,7 +15,64 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     case history(jobID: UUID, before: UUID?)
     case closeWorkspace(jobID: UUID, referenceID: UUID)
     case global(GlobalChatRequest)
+    #if DEBUG
+    /// INC-2106 spike: keeps the stream open and answers with `TerminalStreamFrame`s, not a response.
+    case streamTerminal(workspaceID: UUID, surfaceID: UUID)
+    #endif
 }
+
+#if DEBUG
+/// INC-2106 spike framing for the live terminal stream: kind (1 byte), length (4 bytes, big endian), payload.
+nonisolated enum TerminalStreamFrame: Sendable, Equatable {
+    /// The Mac's grid. The bytes that follow are laid out for it.
+    case hello(columns: Int, rows: Int)
+    case bytes(Data)
+    case end
+
+    static let maximumPayload = 64 * 1024
+
+    var encoded: Data {
+        var payload = Data()
+        let kind: UInt8
+        switch self {
+        case let .hello(columns, rows):
+            kind = 1
+            payload = Data([UInt8(columns >> 8 & 0xff), UInt8(columns & 0xff), UInt8(rows >> 8 & 0xff), UInt8(rows & 0xff)])
+        case let .bytes(data): kind = 2; payload = data
+        case .end: kind = 3
+        }
+        let count = UInt32(payload.count)
+        return Data([kind, UInt8(count >> 24), UInt8(count >> 16 & 0xff), UInt8(count >> 8 & 0xff), UInt8(count & 0xff)]) + payload
+    }
+
+    /// Removes and returns the next whole frame from `buffer`; nil when more bytes are needed or the frame is malformed.
+    static func next(from buffer: inout Data) -> TerminalStreamFrame? {
+        guard buffer.count >= 5 else { return nil }
+        let base = buffer.startIndex
+        let length = Int(buffer[base + 1]) << 24 | Int(buffer[base + 2]) << 16 | Int(buffer[base + 3]) << 8 | Int(buffer[base + 4])
+        guard length <= maximumPayload, buffer.count >= 5 + length else { return nil }
+        let kind = buffer[base]
+        let payload = Data(buffer[(base + 5)..<(base + 5 + length)])
+        buffer = Data(buffer[(base + 5 + length)...])
+        switch kind {
+        case 1 where payload.count == 4:
+            return .hello(columns: Int(payload[0]) << 8 | Int(payload[1]), rows: Int(payload[2]) << 8 | Int(payload[3]))
+        case 2: return .bytes(payload)
+        default: return .end
+        }
+    }
+}
+#endif
+
+#if DEBUG
+import SwiftUI
+
+/// Set by the iPhone app; the shared chat screen shows a live view only when it is.
+@MainActor
+enum PhoneTerminalStreamHook {
+    static var makeView: ((UUID, UUID) -> AnyView)?
+}
+#endif
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
     case paired

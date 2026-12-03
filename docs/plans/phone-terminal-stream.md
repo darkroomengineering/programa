@@ -108,7 +108,7 @@ DEBUG builds only; the Mac needs `PROGRAMA_PHONE_STREAM=1`.
 - What it does not do: exact seed offset, resize frames, gap detection and resync, priorities, a second ALPN, or reconnect.
 - Not exercised: neither app was run end to end on a device or simulator against a live Mac in this spike. Both builds compile (see the results below); the behavior above is untested at runtime.
 
-Build status: the iOS command from the task (`xcodebuild -project Programa.xcodeproj -scheme Programa -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/programa-stream-spike-ios build`, after `xcodegen generate`) ended with BUILD SUCCEEDED. The Mac Debug build: MAC_STATUS.
+Build status: the iOS command from the task (`xcodebuild -project Programa.xcodeproj -scheme Programa -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/programa-stream-spike-ios build`, after `xcodegen generate`) ended with BUILD SUCCEEDED. The Mac Debug build command from the task also ended with BUILD SUCCEEDED. Environment note: the shared `GhosttyKit.xcframework` cache (`/private/tmp/programa-slack-bot-ghostty/cache/<sha>/`) has no `Info.plist`, so the symlinked xcframework fails with "There is no Info.plist found". Building here needed a local directory holding a real copy of the slice plus an `Info.plist` copied from `ghostty/macos/GhosttyKit.xcframework/` with its extended attributes stripped (`xattr -c`). That directory is git-ignored and not part of this branch.
 
 ## 6. Phases and effort (estimates)
 

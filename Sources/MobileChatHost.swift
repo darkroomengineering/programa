@@ -180,6 +180,13 @@ actor MobileChatHost {
             let stream = try await connection.acceptBi()
             let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
             let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
+            #if DEBUG
+            if case let .streamTerminal(workspaceID, surfaceID) = request {
+                deadline.cancel()
+                await serveTerminalStream(stream, workspaceID: workspaceID, surfaceID: surfaceID, peerID: peerID, admission: id)
+                return
+            }
+            #endif
             let response = await response(for: request, peerID: peerID)
             guard accepting, admissions.contains(id) else { return }
             let encoded = try JSONEncoder().encode(response)
@@ -194,6 +201,45 @@ actor MobileChatHost {
             // Connection failures can contain dial strings and peer identifiers.
         }
     }
+
+    #if DEBUG
+    /// INC-2106 spike: writes `TerminalStreamFrame`s until the phone leaves, the pairing is revoked, an auth
+    /// prompt appears, or ten minutes pass. Set `PROGRAMA_PHONE_STREAM=1` in the Mac app's environment to enable it.
+    private func serveTerminalStream(_ stream: BiStream, workspaceID: UUID, surfaceID: UUID, peerID: String, admission: UUID) async {
+        guard ProcessInfo.processInfo.environment["PROGRAMA_PHONE_STREAM"] == "1", isAuthorized(peerID),
+              let live = await GlobalWorkspaceAccess.shared.liveStream(workspaceID: workspaceID, surfaceID: surfaceID) else { return }
+        let writer = stream.send()
+        do {
+            try await writer.writeAll(buf: TerminalStreamFrame.hello(columns: live.columns, rows: live.rows).encoded)
+            if let seed = live.seed {
+                // The VT export separates rows with bare newlines; the phone's emulator needs carriage returns too.
+                let text = seed.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
+                try await writeBytes(Data(text.utf8), to: writer)
+            }
+            let deadline = ContinuousClock.now + .seconds(600)
+            while ContinuousClock.now < deadline, !Task.isCancelled, isAuthorized(peerID), admissions.contains(admission) {
+                guard await GlobalWorkspaceAccess.shared.liveStreamAllowed(workspaceID: workspaceID, surfaceID: surfaceID) else { break }
+                if let bytes = live.tap.drain() { try await writeBytes(Data(bytes), to: writer) }
+                try await Task.sleep(for: .milliseconds(33))
+            }
+            try await writer.writeAll(buf: TerminalStreamFrame.end.encoded)
+            try await writer.finish()
+            _ = try await writer.stopped()
+        } catch {
+            // The phone left or the connection failed; both end the subscription.
+        }
+        await GlobalWorkspaceAccess.shared.endLiveStream(workspaceID: workspaceID, surfaceID: surfaceID)
+    }
+
+    private func writeBytes(_ data: Data, to writer: SendStream) async throws {
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + TerminalStreamFrame.maximumPayload, data.count)
+            try await writer.writeAll(buf: TerminalStreamFrame.bytes(data.subdata(in: offset..<end)).encoded)
+            offset = end
+        }
+    }
+    #endif
 
     private func response(for request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
         guard accepting else { return .failure(.unavailable) }
