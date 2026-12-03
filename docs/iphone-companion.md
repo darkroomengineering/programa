@@ -21,7 +21,7 @@ the iPhone inbox needs a Mac for now. See [windows/README.md](../windows/README.
 
 ## Use Global on both devices
 
-Choose Global’s reply style on the Mac in **Settings → Automation → Agents → Global Chat Persona**.
+Choose Global’s reply style on the Mac in **Settings → Agents → Global Chat Persona**.
 New turns from either device use this selection.
 
 1. Open **Global** above Workspaces on the Mac. Choose Codex or Claude Code. Before switching,

@@ -478,32 +478,39 @@ extension TerminalController {
         return .ok(["opened": true])
     }
 
+    /// Off-main: the target resolves without touching the window, and only the open hops to main.
+    /// `activate:false` shows the window without activating the app (socket focus policy).
     nonisolated func v2SettingsOpen(params: [String: Any]) -> V2CallResult {
         let targetRaw = v2String(params, "target")
         let shouldActivate = v2FocusAllowed(requested: v2Bool(params, "activate") ?? true)
-        let keyboardShortcutsTarget = SettingsNavigationTarget.keyboardShortcuts.rawValue
-
-        switch targetRaw {
-        case nil:
-            break
-        case keyboardShortcutsTarget:
-            break
-        default:
-            return .err(code: "invalid_params", message: "Unknown settings target", data: ["target": targetRaw ?? ""])
+        let navigationTarget: SettingsNavigationTarget?
+        if let targetRaw {
+            guard let resolved = SettingsNavigationTarget(rawValue: targetRaw) else {
+                return .err(code: "invalid_params", message: "Unknown settings target", data: ["target": targetRaw])
+            }
+            navigationTarget = resolved
+        } else {
+            navigationTarget = nil
         }
 
         DispatchQueue.main.async { @MainActor in
-            let navigationTarget = targetRaw.flatMap { SettingsNavigationTarget(rawValue: $0) }
             if shouldActivate {
                 AppDelegate.presentPreferencesWindow(navigationTarget: navigationTarget)
             } else {
                 SettingsWindowController.shared.show(navigationTarget: navigationTarget)
             }
         }
-        return .ok([
-            "opened": true,
-            "target": targetRaw ?? "general",
-        ])
+        return .ok(Self.settingsOpenPayload(requested: targetRaw, resolved: navigationTarget))
+    }
+
+    /// `target` is the id the target resolved to, except that the legacy `keyboardShortcuts` id
+    /// (sent by `programa shortcuts`) is echoed as sent; `category` is always the canonical one.
+    nonisolated static func settingsOpenPayload(requested: String?, resolved: SettingsNavigationTarget?) -> [String: Any] {
+        let category = resolved?.category ?? SettingsCategory.lastSelected()
+        let target = requested == SettingsNavigationTarget.keyboardShortcutsAlias
+            ? SettingsNavigationTarget.keyboardShortcutsAlias
+            : resolved?.rawValue ?? category.rawValue
+        return ["opened": true, "category": category.rawValue, "target": target]
     }
 
     /// Read-only and off-main: `KeyboardShortcutSettings.shortcut(for:)` resolves under its own lock.

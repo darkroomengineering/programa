@@ -173,7 +173,9 @@ struct ShortcutAnnotation: View {
 
     @ViewBuilder
     var body: some View {
-        if let accessibilityIdentifier {
+        if text.isEmpty {
+            EmptyView()
+        } else if let accessibilityIdentifier {
             badge.accessibilityIdentifier(accessibilityIdentifier)
         } else {
             badge

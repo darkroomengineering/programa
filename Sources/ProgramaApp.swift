@@ -1134,9 +1134,9 @@ struct SettingsAboutTitlebarDebugOptions: Equatable {
                 closable: true,
                 miniaturizable: true,
                 resizable: true,
-                fullSizeContentView: SettingsWindowMetrics.contentScrollsUnderToolbar,
+                fullSizeContentView: true,
                 showToolbar: true,
-                toolbarStyle: .preference
+                toolbarStyle: .unified
             )
         case .about:
             return SettingsAboutTitlebarDebugOptions(
@@ -1244,8 +1244,8 @@ final class SettingsAboutTitlebarStyleStore: ObservableObject {
 
     private func apply(_ options: SettingsAboutTitlebarDebugOptions, to window: NSWindow, for kind: SettingsAboutWindowKind) {
         let effective = options.overridesEnabled ? options : SettingsAboutTitlebarDebugOptions.defaults(for: kind)
-        // The Settings window owns its tab toolbar, its title (the selected tab's name) and
-        // its size limits (SettingsWindowHeightFitter, SettingsView.swift); this store must not
+        // The Settings window owns its toolbar and title (the selected category's name, both set
+        // by its split view) and its size limits (SettingsWindowController); this store must not
         // replace them.
         let ownsWindowChrome = kind == .settings
         let resolvedTitle = effective.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1399,31 +1399,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
     private var focusRestore: FocusRestore = .idle
 
+    let navigation: SettingsNavigationModel
+
     private init() {
+        let navigation = SettingsNavigationModel()
+        self.navigation = navigation
         let window = NSWindow(
-            contentRect: NSRect(
-                x: 0,
-                y: 0,
-                width: SettingsWindowMetrics.contentWidth,
-                height: SettingsWindowMetrics.defaultContentHeight
-            ),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(origin: .zero, size: SettingsWindowMetrics.defaultContentSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(
-            width: SettingsWindowMetrics.minContentWidth,
-            height: SettingsWindowMetrics.minContentHeight
-        )
-        window.contentMaxSize = NSSize(
-            width: SettingsWindowMetrics.maxContentWidth,
-            height: SettingsWindowMetrics.maxContentHeight
-        )
+        window.contentMinSize = SettingsWindowMetrics.minContentSize
         window.identifier = NSUserInterfaceItemIdentifier("programa.settings")
-        window.center()
-        window.contentView = NSHostingView(rootView: SettingsRootView())
+        let hostingView = NSHostingView(rootView: SettingsRootView(navigation: navigation))
+        // Lets the split view put its sidebar toggle in the toolbar and the category in the title.
+        hostingView.sceneBridgingOptions = [.title, .toolbars]
+        window.contentView = hostingView
         SettingsAboutTitlebarStyleStore.shared.applyCurrentOptions(to: window, for: .settings)
+        if !window.setFrameUsingName(SettingsWindowMetrics.frameAutosaveName) {
+            window.center()
+        }
+        window.setFrameAutosaveName(SettingsWindowMetrics.frameAutosaveName)
         super.init(window: window)
         window.delegate = self
     }
@@ -1439,15 +1437,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dlog("settings.window.show requested isVisible=\(window.isVisible ? 1 : 0) isKey=\(window.isKeyWindow ? 1 : 0)")
 #endif
         SettingsAboutTitlebarStyleStore.shared.applyCurrentOptions(to: window, for: .settings)
-        if !window.isVisible {
-            window.center()
+        if let navigationTarget {
+            navigation.open(navigationTarget)
         }
         window.makeKeyAndOrderFront(nil)
-        if let navigationTarget {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                SettingsNavigationRequest.post(navigationTarget)
-            }
-        }
 #if DEBUG
         dlog("settings.window.show completed isVisible=\(window.isVisible ? 1 : 0) isKey=\(window.isKeyWindow ? 1 : 0)")
 #endif
@@ -1558,28 +1551,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             return [:]
         }
         return object
-    }
-}
-
-enum SettingsNavigationTarget: String {
-    case keyboardShortcuts
-}
-
-enum SettingsNavigationRequest {
-    static let notificationName = Notification.Name("programa.settings.navigate")
-    private static let targetKey = "target"
-
-    static func post(_ target: SettingsNavigationTarget) {
-        NotificationCenter.default.post(
-            name: notificationName,
-            object: nil,
-            userInfo: [targetKey: target.rawValue]
-        )
-    }
-
-    static func target(from notification: Notification) -> SettingsNavigationTarget? {
-        guard let rawValue = notification.userInfo?[targetKey] as? String else { return nil }
-        return SettingsNavigationTarget(rawValue: rawValue)
     }
 }
 

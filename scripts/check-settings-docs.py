@@ -28,9 +28,6 @@ ROW_REGISTRY = ROOT / "Sources" / "SettingsRowRegistry.swift"
 
 # settings.json keys with no Settings window row, on purpose.
 FILE_ONLY_KEYS = {
-    "sidebarAppearance.matchTerminalBackground": (
-        "Only affects macOS 14 and 15, where the sidebar has no system glass; set it in the file."
-    ),
     "windows.shortcuts": "Read by the Windows app only.",
     "windows.shell": "Read by the Windows app only.",
     "windows.startingDirectory": "Read by the Windows app only.",

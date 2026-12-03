@@ -2802,7 +2802,7 @@
     "settings.open": {
       "auth_required": true,
       "debug_only": false,
-      "description": "App settings surface. (open).",
+      "description": "Opens the Settings window on a category or row. Returns the category and target it opened. (open).",
       "errors": [
         "invalid_params"
       ],
@@ -2812,9 +2812,11 @@
         "additionalProperties": false,
         "properties": {
           "activate": {
+            "description": "Bring Programa to the front. Defaults to true; false shows the window without activating the app.",
             "type": "boolean"
           },
           "target": {
+            "description": "A category id (general, appearance, terminal, notifications, agents, storage, automation, integrations, shortcuts), a row id such as automation.socketControlMode (the row's settings.json key where it has one), a shortcut row such as shortcuts.bindings.splitRight, or keyboardShortcuts. Unknown targets return invalid_params.",
             "type": "string"
           }
         },

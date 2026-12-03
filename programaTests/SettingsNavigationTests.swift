@@ -1,0 +1,308 @@
+import XCTest
+
+#if canImport(Programa_DEV)
+@testable import Programa_DEV
+#elseif canImport(Programa)
+@testable import Programa
+#endif
+
+/// The Settings window's search index, `settings.open` target resolution, and keyboard shortcut
+/// conflict detection and filtering. All pure: no window, socket or UserDefaults writes.
+final class SettingsNavigationTests: XCTestCase {
+    private typealias Action = KeyboardShortcutSettings.Action
+
+    // MARK: - Search
+
+    private func ids(_ query: String, in entries: [SettingsSearchEntry] = SettingsSearchIndex.entries()) -> [String] {
+        SettingsSearchIndex.search(query, in: entries).map(\.id)
+    }
+
+    func testSearchFindsRowByTitleWordsInAnyOrderAndCase() {
+        XCTAssertEqual(ids("QUIT warn").first, SettingsItem.warnBeforeQuit.rawValue)
+    }
+
+    func testSearchFindsRowBySettingsFileKey() {
+        XCTAssertEqual(ids("automation.socketControlMode").first, SettingsItem.socketControlMode.rawValue)
+        XCTAssertTrue(ids("globalChat.emoji").contains(SettingsItem.globalChatIdentity.rawValue))
+    }
+
+    func testSearchFindsRowsWithoutSettingsFileKey() {
+        XCTAssertTrue(ids("Desktop Notifications").contains(SettingsItem.desktopNotifications.rawValue))
+        XCTAssertTrue(ids("Reset All Settings").contains(SettingsItem.resetAll.rawValue))
+        XCTAssertTrue(ids("liquid glass").contains(SettingsItem.overlayGlass.rawValue))
+    }
+
+    func testSearchFindsKeyboardShortcutActionsInTheShortcutsCategory() {
+        let results = SettingsSearchIndex.search("split right", in: SettingsSearchIndex.entries())
+        let entry = results.first { $0.id == SettingsItem.shortcutAnchor(for: .splitRight) }
+        XCTAssertEqual(entry?.category, .shortcuts)
+    }
+
+    func testSearchIgnoresDiacriticsAndRanksTitleMatchesFirst() {
+        let entries = [
+            SettingsSearchEntry(id: "b", category: .general, title: "Other", detail: "Mentions the café", settingsKeys: [], keywords: []),
+            SettingsSearchEntry(id: "a", category: .general, title: "Café Mode", detail: "", settingsKeys: [], keywords: []),
+        ]
+        XCTAssertEqual(ids("cafe", in: entries), ["a", "b"])
+        XCTAssertEqual(ids("CAFÉ mode", in: entries), ["a"])
+    }
+
+    func testSearchMatchesJapaneseText() {
+        let entries = [
+            SettingsSearchEntry(id: "quit", category: .general, title: "終了前に警告", detail: "", settingsKeys: ["app.warnBeforeQuit"], keywords: []),
+            SettingsSearchEntry(id: "other", category: .general, title: "メニューバーに表示", detail: "", settingsKeys: [], keywords: []),
+        ]
+        XCTAssertEqual(ids("終了", in: entries), ["quit"])
+    }
+
+    func testSearchFindsRowByLocalizedJapaneseTitle() throws {
+        let jaBundle = try XCTUnwrap(
+            Bundle.main.path(forResource: "ja", ofType: "lproj").flatMap(Bundle.init(path:)),
+            "Expected the app to ship a Japanese localization"
+        )
+        let expected = jaBundle.localizedString(forKey: "settings.app.warnBeforeQuit", value: nil, table: nil)
+        XCTAssertNotEqual(expected, "Warn Before Quit", "Expected a Japanese title in ja.lproj")
+        // Whichever way Foundation resolves an explicit localization, the index must carry it.
+        let japanese = Locale(identifier: "ja")
+        let candidates = [
+            (Bundle.main, japanese),
+            (jaBundle, japanese),
+            (jaBundle, Locale.current),
+        ]
+        let localized = candidates.lazy
+            .map { SettingsSearchIndex.entries(bundle: $0.0, locale: $0.1) }
+            .first { entries in entries.contains { $0.title == expected } }
+        let entries = try XCTUnwrap(localized, "Expected the index to use Japanese titles")
+        XCTAssertEqual(
+            SettingsSearchIndex.search(expected, in: entries, bundle: jaBundle, locale: japanese).first?.id,
+            SettingsItem.warnBeforeQuit.rawValue
+        )
+    }
+
+    func testIndexHasOneEntryPerRowAndShortcut() {
+        let entries = SettingsSearchIndex.entries()
+        XCTAssertEqual(Set(entries.map(\.id)).count, entries.count, "Entry ids must be unique")
+        XCTAssertEqual(entries.count, SettingsItem.allCases.count + Action.allCases.count)
+    }
+
+    func testEmptyQueryMatchesNothing() {
+        XCTAssertEqual(ids("   "), [])
+    }
+
+    // MARK: - settings.open targets
+
+    func testTargetResolvesCategoryIds() {
+        for category in SettingsCategory.allCases {
+            XCTAssertEqual(SettingsNavigationTarget(rawValue: category.rawValue), .category(category))
+        }
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: "agents")?.category, .agents)
+    }
+
+    func testTargetResolvesRowIdsToTheirCategory() {
+        XCTAssertEqual(
+            SettingsNavigationTarget(rawValue: "automation.socketControlMode"),
+            .row(anchor: "automation.socketControlMode", category: .automation)
+        )
+        XCTAssertEqual(
+            SettingsNavigationTarget(rawValue: "notifications.desktopNotifications"),
+            .row(anchor: "notifications.desktopNotifications", category: .notifications)
+        )
+        XCTAssertEqual(
+            SettingsNavigationTarget(rawValue: "app.autoResumeAgents")?.category,
+            .agents
+        )
+        for item in SettingsItem.allCases {
+            XCTAssertEqual(SettingsNavigationTarget(rawValue: item.rawValue)?.category, item.category, item.rawValue)
+        }
+    }
+
+    func testTargetResolvesSecondSettingsFileKeyOfARowToThatRow() {
+        XCTAssertEqual(
+            SettingsNavigationTarget(rawValue: "globalChat.emoji"),
+            .row(anchor: SettingsItem.globalChatIdentity.rawValue, category: .agents)
+        )
+    }
+
+    func testTargetResolvesShortcutRows() {
+        XCTAssertEqual(
+            SettingsNavigationTarget(rawValue: "shortcuts.bindings.splitRight"),
+            .row(anchor: "shortcuts.bindings.splitRight", category: .shortcuts)
+        )
+        XCTAssertNil(SettingsNavigationTarget(rawValue: "shortcuts.bindings.notAnAction"))
+    }
+
+    func testTargetKeepsAcceptingKeyboardShortcuts() {
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: "keyboardShortcuts"), .keyboardShortcuts)
+        XCTAssertEqual(SettingsNavigationTarget.keyboardShortcuts.category, .shortcuts)
+    }
+
+    func testSettingsOpenEchoesTheLegacyShortcutsTargetWithTheCanonicalCategory() {
+        let payload = TerminalController.settingsOpenPayload(
+            requested: "keyboardShortcuts",
+            resolved: SettingsNavigationTarget(rawValue: "keyboardShortcuts")
+        )
+        XCTAssertEqual(payload["target"] as? String, "keyboardShortcuts")
+        XCTAssertEqual(payload["category"] as? String, "shortcuts")
+        XCTAssertEqual(payload["opened"] as? Bool, true)
+    }
+
+    func testSettingsOpenEchoesTheCanonicalIdForOtherTargets() {
+        let shortcuts = TerminalController.settingsOpenPayload(
+            requested: "shortcuts",
+            resolved: SettingsNavigationTarget(rawValue: "shortcuts")
+        )
+        XCTAssertEqual(shortcuts["target"] as? String, "shortcuts")
+        let alias = TerminalController.settingsOpenPayload(
+            requested: "globalChat.emoji",
+            resolved: SettingsNavigationTarget(rawValue: "globalChat.emoji")
+        )
+        XCTAssertEqual(alias["target"] as? String, SettingsItem.globalChatIdentity.rawValue)
+        XCTAssertEqual(alias["category"] as? String, "agents")
+    }
+
+    func testUnknownTargetIsRejected() {
+        XCTAssertNil(SettingsNavigationTarget(rawValue: "bogus"))
+        XCTAssertNil(SettingsNavigationTarget(rawValue: ""))
+        XCTAssertNil(SettingsNavigationTarget(rawValue: "General"))
+    }
+
+    @MainActor
+    func testSettingsOpenRejectsUnknownTargetWithInvalidParams() {
+        let result = TerminalController.shared.v2SettingsOpen(params: ["target": "bogus", "activate": false])
+        guard case .err(let code, _, _) = result else {
+            return XCTFail("Expected an error for an unknown target, got \(result)")
+        }
+        XCTAssertEqual(code, "invalid_params")
+    }
+
+    // MARK: - Reveal
+
+    private func scratchDefaults() throws -> UserDefaults {
+        let suite = "SettingsNavigationTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+
+    @MainActor
+    func testRevealingAShortcutRowClearsAFilterThatWouldHideIt() throws {
+        let model = SettingsNavigationModel(defaults: try scratchDefaults())
+        model.setShortcutsFilter("zoom")
+        model.open(try XCTUnwrap(SettingsNavigationTarget(rawValue: "shortcuts.bindings.splitRight")))
+        XCTAssertEqual(model.state.category, .shortcuts)
+        XCTAssertEqual(model.state.shortcutsFilter, "")
+        XCTAssertEqual(model.state.reveal?.anchor, "shortcuts.bindings.splitRight")
+    }
+
+    @MainActor
+    func testOpeningAShortcutsCategoryOrChordsRowKeepsTheFilter() throws {
+        let model = SettingsNavigationModel(defaults: try scratchDefaults())
+        model.setShortcutsFilter("zoom")
+        model.open(.keyboardShortcuts)
+        XCTAssertEqual(model.state.shortcutsFilter, "zoom")
+        model.open(.row(anchor: SettingsItem.shortcutChords.rawValue, category: .shortcuts))
+        XCTAssertEqual(model.state.shortcutsFilter, "zoom")
+    }
+
+    @MainActor
+    func testSocketPasswordRevealLandsOnTheModeRowOutsidePasswordMode() throws {
+        let defaults = try scratchDefaults()
+        let model = SettingsNavigationModel(defaults: defaults)
+        let target = try XCTUnwrap(SettingsNavigationTarget(rawValue: "automation.socketPassword"))
+        XCTAssertEqual(target.category, .automation)
+
+        defaults.set(SocketControlMode.off.rawValue, forKey: SocketControlSettings.appStorageKey)
+        model.open(target)
+        XCTAssertEqual(model.state.reveal?.anchor, SettingsItem.socketControlMode.rawValue)
+
+        defaults.set(SocketControlMode.password.rawValue, forKey: SocketControlSettings.appStorageKey)
+        model.open(target)
+        XCTAssertEqual(model.state.reveal?.anchor, SettingsItem.socketPassword.rawValue)
+    }
+
+    // MARK: - Shortcut conflicts
+
+    private func defaults(with overrides: [Action: StoredShortcut] = [:]) -> [Action: StoredShortcut] {
+        var shortcuts = Dictionary(uniqueKeysWithValues: Action.allCases.map { ($0, $0.defaultShortcut) })
+        shortcuts.merge(overrides) { _, new in new }
+        return shortcuts
+    }
+
+    private func shortcut(_ key: String, command: Bool = false, shift: Bool = false, control: Bool = false) -> StoredShortcut {
+        StoredShortcut(key: key, command: command, shift: shift, option: false, control: control)
+    }
+
+    func testDefaultShortcutsHaveNoConflicts() {
+        XCTAssertEqual(KeyboardShortcutConflicts.find(in: defaults()), [:])
+    }
+
+    func testTwoActionsWithTheSameShortcutBothConflict() {
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.splitDown: shortcut("d", command: true)]))
+        XCTAssertEqual(conflicts[.splitRight], [.splitDown])
+        XCTAssertEqual(conflicts[.splitDown], [.splitRight])
+        XCTAssertEqual(conflicts.count, 2)
+    }
+
+    func testShortcutKeyCaseDoesNotHideAConflict() {
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.splitDown: shortcut("D", command: true)]))
+        XCTAssertEqual(conflicts[.splitRight], [.splitDown])
+    }
+
+    func testUnboundShortcutsNeverConflict() {
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.splitRight: .unbound, .splitDown: .unbound]))
+        XCTAssertEqual(conflicts, [:])
+    }
+
+    func testDigitShortcutConflictsWithNumberedAction() {
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.openFolder: shortcut("5", command: true)]))
+        XCTAssertEqual(conflicts[.openFolder], [.selectWorkspaceByNumber])
+        XCTAssertEqual(conflicts[.selectWorkspaceByNumber], [.openFolder])
+    }
+
+    func testChordStartingWithAnotherShortcutConflicts() {
+        let chord = StoredShortcut(key: "d", command: true, shift: false, option: false, control: false, chordKey: "x")
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.openReview: chord]))
+        XCTAssertEqual(conflicts[.openReview], [.splitRight])
+    }
+
+    func testChordsWithDifferentSecondStrokesDoNotConflict() {
+        let first = StoredShortcut(key: "k", command: true, shift: false, option: false, control: false, chordKey: "t")
+        let second = StoredShortcut(key: "k", command: true, shift: false, option: false, control: false, chordKey: "w")
+        let conflicts = KeyboardShortcutConflicts.find(in: defaults(with: [.newSurface: first, .openReview: second]))
+        XCTAssertNil(conflicts[.newSurface])
+        XCTAssertNil(conflicts[.openReview])
+    }
+
+    // MARK: - Shortcut filter
+
+    func testFilterMatchesActionNameAndShortcutText() {
+        let splitRight = Action.splitRight.defaultShortcut
+        XCTAssertTrue(ShortcutFilter.matches(.splitRight, shortcut: splitRight, query: "split"))
+        XCTAssertTrue(ShortcutFilter.matches(.splitRight, shortcut: splitRight, query: "cmd+d"))
+        XCTAssertTrue(ShortcutFilter.matches(.splitRight, shortcut: splitRight, query: "⌘D"))
+        XCTAssertFalse(ShortcutFilter.matches(.splitRight, shortcut: splitRight, query: "cmd shift d"))
+        XCTAssertTrue(ShortcutFilter.matches(.splitDown, shortcut: Action.splitDown.defaultShortcut, query: "cmd shift d"))
+        XCTAssertFalse(ShortcutFilter.matches(.openReview, shortcut: .unbound, query: "cmd"))
+    }
+
+    func testFilterMatchesAnyDigitForANumberedAction() {
+        let numbered = Action.selectWorkspaceByNumber
+        let commandOne = shortcut("1", command: true)
+        XCTAssertTrue(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "cmd+5"))
+        XCTAssertTrue(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "⌘9"))
+        XCTAssertFalse(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "cmd+0"))
+        XCTAssertFalse(ShortcutFilter.matches(numbered, shortcut: commandOne, query: "ctrl+5"))
+        XCTAssertFalse(ShortcutFilter.matches(.splitRight, shortcut: commandOne, query: "cmd+5"))
+    }
+
+    func testFilterMatchesModifiersAndKeyWithinOneStrokeOfAChord() {
+        let chord = StoredShortcut(
+            first: ShortcutStroke(key: "k", command: true, shift: false, option: false, control: false),
+            second: ShortcutStroke(key: "d", command: false, shift: false, option: false, control: true)
+        )
+        XCTAssertFalse(ShortcutFilter.matches(.openReview, shortcut: chord, query: "cmd+d"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "ctrl+d"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "cmd+k"))
+        XCTAssertTrue(ShortcutFilter.matches(.openReview, shortcut: chord, query: "⌃"))
+    }
+}

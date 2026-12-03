@@ -30,6 +30,13 @@
 		NRPA00007 /* SettingsComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRPA00008 /* SettingsComponents.swift */; };
 		SRRG00001 /* SettingsRowRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = SRRG00002 /* SettingsRowRegistry.swift */; };
 		STSS00001 /* SettingsStorageSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = STSS00002 /* SettingsStorageSections.swift */; };
+		B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */; };
+		2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */; };
+		48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */; };
+		5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */; };
+		48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */; };
+		5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */; };
+		675D1E9D7D62225AA4CFA733 /* SettingsNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 832F15518CCF7C155AF72EE5 /* SettingsNavigation.swift */; };
 		NRPA00009 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRPA00010 /* SettingsView.swift */; };
 		THTM0002 /* TerminalThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = THTM0001 /* TerminalThemeStore.swift */; };
 		THTM0003 /* TerminalThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = THTM0001 /* TerminalThemeStore.swift */; };
@@ -404,6 +411,7 @@
 					C7A4000001A1B2C3D4E5F607 /* SessionEscrowWakeRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A4000002A1B2C3D4E5F607 /* SessionEscrowWakeRecoveryTests.swift */; };
 					F6000000A1B2C3D4E5F60718 /* AppDelegateShortcutRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6000001A1B2C3D4E5F60718 /* AppDelegateShortcutRoutingTests.swift */; };
 				E57B23C339CE9F1226BC4478 /* ShortcutRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C838E51ABC8DBDCC2040D56 /* ShortcutRoutingTests.swift */; };
+				37C5D1A059DF111318029CE2 /* SettingsNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C12FE7C6AC80B370A42A97 /* SettingsNavigationTests.swift */; };
 					F7000000A1B2C3D4E5F60718 /* WorkspaceContentViewVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7000001A1B2C3D4E5F60718 /* WorkspaceContentViewVisibilityTests.swift */; };
 					F8000000A1B2C3D4E5F60718 /* SocketControlPasswordStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8000001A1B2C3D4E5F60718 /* SocketControlPasswordStoreTests.swift */; };
 					F9000000A1B2C3D4E5F60718 /* GhosttyEnsureFocusWindowActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9000001A1B2C3D4E5F60718 /* GhosttyEnsureFocusWindowActivationTests.swift */; };
@@ -553,6 +561,13 @@
 		NRPA00008 /* SettingsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsComponents.swift; sourceTree = "<group>"; };
 		SRRG00002 /* SettingsRowRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRowRegistry.swift; sourceTree = "<group>"; };
 		STSS00002 /* SettingsStorageSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStorageSections.swift; sourceTree = "<group>"; };
+		102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsShortcutsPane.swift; sourceTree = "<group>"; };
+		AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAutomationPane.swift; sourceTree = "<group>"; };
+		F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAgentsPane.swift; sourceTree = "<group>"; };
+		BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAppearancePane.swift; sourceTree = "<group>"; };
+		54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsGeneralPanes.swift; sourceTree = "<group>"; };
+		EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchIndex.swift; sourceTree = "<group>"; };
+		832F15518CCF7C155AF72EE5 /* SettingsNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsNavigation.swift; sourceTree = "<group>"; };
 		NRPA00010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		THTM0001 /* TerminalThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThemeStore.swift; sourceTree = "<group>"; };
 		REND0001A1B2C3D4E5F60719 /* RendererRealization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererRealization.swift; sourceTree = "<group>"; };
@@ -916,6 +931,7 @@
 				C7A4000002A1B2C3D4E5F607 /* SessionEscrowWakeRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionEscrowWakeRecoveryTests.swift; sourceTree = "<group>"; };
 				F6000001A1B2C3D4E5F60718 /* AppDelegateShortcutRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegateShortcutRoutingTests.swift; sourceTree = "<group>"; };
 				6C838E51ABC8DBDCC2040D56 /* ShortcutRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRoutingTests.swift; sourceTree = "<group>"; };
+				99C12FE7C6AC80B370A42A97 /* SettingsNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsNavigationTests.swift; sourceTree = "<group>"; };
 				F7000001A1B2C3D4E5F60718 /* WorkspaceContentViewVisibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentViewVisibilityTests.swift; sourceTree = "<group>"; };
 					F8000001A1B2C3D4E5F60718 /* SocketControlPasswordStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocketControlPasswordStoreTests.swift; sourceTree = "<group>"; };
 					F9000001A1B2C3D4E5F60718 /* GhosttyEnsureFocusWindowActivationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyEnsureFocusWindowActivationTests.swift; sourceTree = "<group>"; };
@@ -1126,6 +1142,13 @@
 					NRPA00008 /* SettingsComponents.swift */,
 					SRRG00002 /* SettingsRowRegistry.swift */,
 					STSS00002 /* SettingsStorageSections.swift */,
+					102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */,
+					AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */,
+					F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */,
+					BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */,
+					54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */,
+					EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */,
+					832F15518CCF7C155AF72EE5 /* SettingsNavigation.swift */,
 				NRPA00010 /* SettingsView.swift */,
 				THTM0001 /* TerminalThemeStore.swift */,
 				A1D000000000000000000003 /* PaneHandoffFormatter.swift */,
@@ -1539,6 +1562,7 @@
 					C7A4000002A1B2C3D4E5F607 /* SessionEscrowWakeRecoveryTests.swift */,
 					F6000001A1B2C3D4E5F60718 /* AppDelegateShortcutRoutingTests.swift */,
 					6C838E51ABC8DBDCC2040D56 /* ShortcutRoutingTests.swift */,
+					99C12FE7C6AC80B370A42A97 /* SettingsNavigationTests.swift */,
 					F7000001A1B2C3D4E5F60718 /* WorkspaceContentViewVisibilityTests.swift */,
 					F8000001A1B2C3D4E5F60718 /* SocketControlPasswordStoreTests.swift */,
 					F9000001A1B2C3D4E5F60718 /* GhosttyEnsureFocusWindowActivationTests.swift */,
@@ -1784,6 +1808,13 @@
 					NRPA00007 /* SettingsComponents.swift in Sources */,
 					SRRG00001 /* SettingsRowRegistry.swift in Sources */,
 					STSS00001 /* SettingsStorageSections.swift in Sources */,
+					B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */,
+					2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */,
+					48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */,
+					5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */,
+					48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */,
+					5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */,
+					675D1E9D7D62225AA4CFA733 /* SettingsNavigation.swift in Sources */,
 					NRPA00009 /* SettingsView.swift in Sources */,
 					THTM0002 /* TerminalThemeStore.swift in Sources */,
 					A1D000000000000000000004 /* PaneHandoffFormatter.swift in Sources */,
@@ -2081,6 +2112,7 @@
 					C7A4000001A1B2C3D4E5F607 /* SessionEscrowWakeRecoveryTests.swift in Sources */,
 					F6000000A1B2C3D4E5F60718 /* AppDelegateShortcutRoutingTests.swift in Sources */,
 					E57B23C339CE9F1226BC4478 /* ShortcutRoutingTests.swift in Sources */,
+					37C5D1A059DF111318029CE2 /* SettingsNavigationTests.swift in Sources */,
 					F7000000A1B2C3D4E5F60718 /* WorkspaceContentViewVisibilityTests.swift in Sources */,
 					F8000000A1B2C3D4E5F60718 /* SocketControlPasswordStoreTests.swift in Sources */,
 					F9000000A1B2C3D4E5F60718 /* GhosttyEnsureFocusWindowActivationTests.swift in Sources */,
