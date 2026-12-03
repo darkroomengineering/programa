@@ -224,6 +224,16 @@ struct GitWorktreeManager {
         return result?.exitStatus == 0 && result?.timedOut == false
     }
 
+    /// Whether git ignores `relativePath` in the worktree at `worktreePath`. False when git
+    /// cannot answer.
+    nonisolated static func isIgnored(relativePath: String, worktreePath: String) -> Bool {
+        guard let result = runGitCommand(
+            directory: worktreePath,
+            arguments: ["check-ignore", "-q", "--", relativePath]
+        ) else { return false }
+        return result.exitStatus == 0 && !result.timedOut
+    }
+
     // MARK: - Create
 
     enum CreateOutcome {

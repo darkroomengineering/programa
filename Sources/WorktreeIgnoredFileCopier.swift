@@ -69,7 +69,15 @@ enum WorktreeIgnoredFileCopier {
         return .success(components.joined(separator: "/"))
     }
 
-    static func copy(entries: [String], sourceRoot: String, destinationRoot: String) -> Report {
+    /// `isIgnored` is asked, with the worktree-relative path, before each file is written. A file
+    /// the new worktree's branch does not ignore is left out, since it would show up as an
+    /// untracked file that `git add -A` stages.
+    static func copy(
+        entries: [String],
+        sourceRoot: String,
+        destinationRoot: String,
+        isIgnored: ((String) -> Bool)? = nil
+    ) -> Report {
         var report = Report()
         guard let realSource = realPath(sourceRoot), let realDestination = realPath(destinationRoot) else {
             for entry in entries {
@@ -85,7 +93,7 @@ enum WorktreeIgnoredFileCopier {
             case .success(let relative):
                 guard seen.insert(relative).inserted else { continue }
                 let before = report.copiedFileCount
-                copyListedEntry(relative, realSource: realSource, realDestination: realDestination, report: &report)
+                copyListedEntry(relative, realSource: realSource, realDestination: realDestination, isIgnored: isIgnored, report: &report)
                 if report.copiedFileCount > before { report.copiedEntries.append(relative) }
             }
         }
@@ -98,6 +106,7 @@ enum WorktreeIgnoredFileCopier {
         _ relative: String,
         realSource: String,
         realDestination: String,
+        isIgnored: ((String) -> Bool)?,
         report: inout Report
     ) {
         let listed = realSource + "/" + relative
@@ -119,6 +128,7 @@ enum WorktreeIgnoredFileCopier {
             sourcePath: resolved,
             relative: relative,
             realDestination: realDestination,
+            isIgnored: isIgnored,
             report: &report
         )
     }
@@ -127,6 +137,7 @@ enum WorktreeIgnoredFileCopier {
         sourcePath: String,
         relative: String,
         realDestination: String,
+        isIgnored: ((String) -> Bool)?,
         report: inout Report
     ) {
         var info = stat()
@@ -136,7 +147,7 @@ enum WorktreeIgnoredFileCopier {
         }
         switch info.st_mode & S_IFMT {
         case S_IFREG:
-            copyFile(sourcePath: sourcePath, relative: relative, realDestination: realDestination, report: &report)
+            copyFile(sourcePath: sourcePath, relative: relative, realDestination: realDestination, isIgnored: isIgnored, report: &report)
         case S_IFDIR:
             let children: [String]
             do {
@@ -158,6 +169,7 @@ enum WorktreeIgnoredFileCopier {
                     sourcePath: childSource,
                     relative: childRelative,
                     realDestination: realDestination,
+                    isIgnored: isIgnored,
                     report: &report
                 )
             }
@@ -170,6 +182,7 @@ enum WorktreeIgnoredFileCopier {
         sourcePath: String,
         relative: String,
         realDestination: String,
+        isIgnored: ((String) -> Bool)?,
         report: inout Report
     ) {
         let destination = realDestination + "/" + relative
@@ -199,6 +212,10 @@ enum WorktreeIgnoredFileCopier {
         var existing = stat()
         if lstat(destination, &existing) == 0 {
             report.skippedExistingCount += 1
+            return
+        }
+        if let isIgnored, !isIgnored(relative) {
+            report.problems.append(Problem(path: relative, reason: "the new worktree's branch does not git-ignore it"))
             return
         }
         do {

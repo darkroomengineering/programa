@@ -57,7 +57,8 @@ checkout, not from the worktree and not from the folders above it.
 Copy rules. A path is refused when it is empty, absolute, starts with `~`, contains `..`, or enters
 `.git`. A listed symlink is followed only when its target is inside the repository. Symlinks found
 inside a listed folder are skipped. A symlink in the worktree is never written through. A file that
-already exists in the worktree is never overwritten. Paths missing from the main checkout are
+already exists in the worktree is never overwritten. A file is copied only when git ignores it in
+the new worktree, so a branch without the matching `.gitignore` rule never gets a stageable secret. Paths missing from the main checkout are
 reported and skipped.
 
 Both steps run only when the config is trusted (see [Trust](#trust)). They run in the background:
@@ -72,6 +73,10 @@ and asks, with the usual "Always trust" box. Socket, CLI and MCP creation never 
 config is trusted, and again after it changes, they skip the step and say so in the sidebar log and
 in the `provision` result of `worktree.create`. Create one worktree from the sidebar after adding
 or editing the section.
+
+The script runs with the new worktree's files, so a script such as `./scripts/setup.sh` is the
+version on the branch being checked out. Trust covers what the config says to run, not the code on
+every branch. The listed copies and the script's `timeoutSeconds` are the only limits.
 
 Env files copied into a worktree keep it from being removed by automatic cleanup
 (`worktrees.autoRemoveMerged`) and `programa storage clean`, which never delete a worktree that

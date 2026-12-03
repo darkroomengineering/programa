@@ -82,7 +82,7 @@ extension TerminalController {
                   var payload = rawPayload as? [String: Any] else { return completion }
             // Setup can run for minutes; only callers about to start an agent in the worktree wait.
             let phase = (v2Bool(params, "wait_for_setup") ?? false)
-                ? job.wait(timeout: WorktreeSetupConfig.maxTimeoutSeconds + 120)
+                ? job.wait(timeout: WorktreeSetupConfig.maxTimeoutSeconds + 60)
                 : job.phase
             payload["provision"] = phase.payload
             return .ok(payload)

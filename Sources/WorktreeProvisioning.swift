@@ -281,7 +281,8 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             report = WorktreeIgnoredFileCopier.copy(
                 entries: plan.config.copyIgnored,
                 sourceRoot: plan.sourceRoot,
-                destinationRoot: request.worktreePath
+                destinationRoot: request.worktreePath,
+                isIgnored: { GitWorktreeManager.isIgnored(relativePath: $0, worktreePath: request.worktreePath) }
             )
         }
         guard let script = plan.config.script else {

@@ -385,6 +385,14 @@ extension TerminalController {
                             data: ["workspace_id": workspaceId.uuidString]
                         )
                     }
+                    if let provision = payload["provision"] as? [String: Any], provision["state"] as? String == "failed" {
+                        AgentSupervisionRegistry.shared.discard(id: agentId)
+                        return .err(
+                            code: "setup_failed",
+                            message: "The worktree setup script failed, so the helper was not started",
+                            data: provision
+                        )
+                    }
                     let automaticTitle = agentAutomaticTitle(task: task, role: role, siblingNumber: 1)
                     workspace.automaticAgentTitle = automaticTitle
                     workspace.agentParentWorkspaceId = parentWorkspaceId
