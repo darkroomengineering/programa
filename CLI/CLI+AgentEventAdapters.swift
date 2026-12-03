@@ -139,6 +139,7 @@ extension ProgramaCLI {
     /// could land after the helper's own prompt marked that record blocked.
     func runClaudePostToolUse(_ ctx: AgentHookContext) {
         clearClaudePendingQuestion(ctx)
+        forgetClaudePendingPermission(ctx)
         guard claudeToolEndsStop(rawInput: ctx.rawInput) else { return }
         emitClaudeSubagentStatus(ctx.parsed, scope: ctx.workspaceArg, state: "working")
         let client = ctx.client
@@ -399,6 +400,48 @@ extension ProgramaCLI {
     func runClaudePermissionRequest(_ ctx: AgentHookContext) {
         if ctx.parsed.object?["tool_name"] as? String != "AskUserQuestion" { clearClaudePendingQuestion(ctx) }
         recordClaudePermissionRequest(rawInput: ctx.rawInput)
+        saveClaudePendingPermission(ctx)
+    }
+
+    /// Saves what this approval asks for the Notification that follows, which names only the tool.
+    /// A request with nothing to describe clears the slot, so an earlier request never stands in for it.
+    func saveClaudePendingPermission(_ ctx: AgentHookContext) {
+        guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
+              let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
+        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object).map {
+            ClaudePendingPermission(owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970)
+        }
+        try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = pending }
+    }
+
+    /// Claude's approval Notification says only "Claude needs your permission to use Bash"; the
+    /// PermissionRequest just before it saved the command. A wrong command on the phone is worse than
+    /// none, since its Allow trusts that text, so the saved text replaces the message only when it is
+    /// surely this dialog's: the one request open in the terminal, the notifying agent's, for the tool
+    /// the message names, saved within the last minute. It is read once either way.
+    func claudeApprovalNotification(_ notification: AgentHookNotification, _ ctx: AgentHookContext) -> AgentHookNotification {
+        guard notification.classifiedSubtitle == "Permission", let sessionId = ctx.parsed.sessionId,
+              ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return notification }
+        var taken: ClaudePendingPermission?
+        try? ctx.store.update(sessionId: sessionId) { taken = $0.pendingPermission; $0.pendingPermission = nil }
+        guard let saved = taken,
+              let request = ClaudePermissionRequest(rawInput: ctx.rawInput), request.owner == saved.owner,
+              abs(Date().timeIntervalSince1970 - saved.savedAt) < 60,
+              let message = ctx.parsed.object?["message"] as? String,
+              message.split(separator: " ").contains(where: { $0.trimmingCharacters(in: .punctuationCharacters) == saved.tool }),
+              case .trusted(let directory) = ClaudePermissionRequest.openDirectory(create: false) else { return notification }
+        defer { close(directory) }
+        guard ClaudePermissionRequest.recordNames(in: directory) == [request.fileName] else { return notification }
+        var described = notification
+        described.body = truncate(saved.body, maxLength: saved.body.hasPrefix("Permission to run: ") ? 900 : 180)
+        return described
+    }
+
+    /// The agent's tool ran, so its approval is answered; its saved text must not describe a later one.
+    func forgetClaudePendingPermission(_ ctx: AgentHookContext) {
+        guard let sessionId = ctx.parsed.sessionId, let saved = ctx.store.lookup(sessionId: sessionId)?.pendingPermission,
+              saved.owner == ClaudePermissionRequest(rawInput: ctx.rawInput)?.owner else { return }
+        try? ctx.store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
     }
 
     /// Lock-free read first: these hooks run on every tool, and most have no question to clear.
@@ -457,6 +500,15 @@ extension ProgramaCLI {
             unlinkat(directory, name, 0)
         }
     }
+}
+
+/// A Claude Code tool approval as its PermissionRequest described it (`describePermissionRequest`).
+struct ClaudePendingPermission: Codable, Equatable {
+    /// `ClaudePermissionRequest.owner` of the agent that asked.
+    let owner: String
+    let tool: String
+    let body: String
+    let savedAt: TimeInterval
 }
 
 /// An open Claude Code permission request, kept as one small file per (session, agent) in a

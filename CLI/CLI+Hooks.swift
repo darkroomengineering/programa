@@ -24,6 +24,8 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     /// tell a question from a tool-approval prompt.
     var pendingQuestion: String? = nil
     var pendingQuestionOptions: Int? = nil
+    /// The open tool approval, from its PermissionRequest until its Notification reads it.
+    var pendingPermission: ClaudePendingPermission? = nil
     var startedAt: TimeInterval
     var updatedAt: TimeInterval
     var transcriptPath: String? = nil
@@ -136,6 +138,16 @@ final class ClaudeHookSessionStore {
             guard state.sessions[normalized] != nil else { return }
             state.sessions[normalized]?.pendingQuestion = nil
             state.sessions[normalized]?.pendingQuestionOptions = nil
+        }
+    }
+
+    /// Changes an existing record under the lock; a session with no record is left alone.
+    func update(sessionId: String, _ change: (inout ClaudeHookSessionRecord) -> Void) throws {
+        let normalized = normalizeSessionId(sessionId)
+        try withLockedState { state in
+            guard var record = state.sessions[normalized] else { return }
+            change(&record)
+            state.sessions[normalized] = record
         }
     }
 
@@ -688,6 +700,7 @@ extension ProgramaCLI {
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
         var notification = hook.notification(ctx.parsed, mapped)
+        if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
         if hook.provider == "claude-code", let helper = claudeSubagentTitle(ctx.parsed) {
             emitClaudeSubagentBlocked(ctx.parsed, scope: workspaceId, classifiedSubtitle: notification.classifiedSubtitle, body: notification.body)
             notification.body = "\(helper): \(notification.body)"
@@ -1697,7 +1710,7 @@ extension ProgramaCLI {
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func truncate(_ value: String, maxLength: Int) -> String {
+    func truncate(_ value: String, maxLength: Int) -> String {
         guard value.count > maxLength else { return value }
         let index = value.index(value.startIndex, offsetBy: max(0, maxLength - 1))
         return String(value[..<index]) + "…"

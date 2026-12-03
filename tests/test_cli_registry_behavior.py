@@ -1321,6 +1321,23 @@ def main() -> int:
             check(len(declined) == 1 and declined[0].get("kind") == "permission",
                   f"a Bash approval after a declined question was not a permission: {declined!r}")
 
+            # Claude's Notification names only the tool; the PermissionRequest before it supplies the
+            # command, so the phone can show what it would allow. The saved command is read once, and
+            # never while another agent's request is also open in the terminal.
+            check(declined and declined[0].get("body") == "Permission to run: ls",
+                  f"a Claude approval did not carry its PermissionRequest's command: {declined!r}")
+            repeated = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+            check(len(repeated) == 1 and "Permission to run" not in repeated[0].get("body", ""),
+                  f"a second Notification reused an approval's saved command: {repeated!r}")
+            saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+            saved_hook("permission-request", {"tool_name": "Bash", "agent_id": HELPER_AGENT_ID,
+                                              "tool_input": {"command": "rm -rf build"}})
+            queued = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
+            check(len(queued) == 1 and "Permission to run" not in queued[0].get("body", ""),
+                  f"an approval named a command while two agents' requests were open: {queued!r}")
+
             saved_hook("stop", {})
             stale = needs_input(saved_hook("notification", {
                 "notification_type": "permission_prompt", "message": "Claude needs your attention"}))
