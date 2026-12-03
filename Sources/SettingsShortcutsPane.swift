@@ -4,10 +4,11 @@ import SwiftUI
 struct SettingsShortcutsPane: View {
     private let chordDocsURL = URL(string: "https://github.com/darkroomengineering/programa/blob/main/docs/keyboard-shortcuts.md#action-ids-and-chord-syntax")!
     @ObservedObject private var shortcutsObserver = KeyboardShortcutSettingsObserver.shared
-    @State private var filter = ""
+    @EnvironmentObject private var navigation: SettingsNavigationModel
 
     var body: some View {
         let _ = shortcutsObserver.revision
+        let filter = navigation.state.shortcutsFilter
         let shortcuts = Dictionary(uniqueKeysWithValues: KeyboardShortcutSettings.Action.allCases.map {
             ($0, KeyboardShortcutSettings.shortcut(for: $0))
         })
@@ -18,7 +19,10 @@ struct SettingsShortcutsPane: View {
         SettingsForm {
             Section {
                 SettingsSearchField(
-                    text: $filter,
+                    text: Binding(
+                        get: { navigation.state.shortcutsFilter },
+                        set: { navigation.setShortcutsFilter($0) }
+                    ),
                     prompt: String(localized: "settings.shortcuts.filter", defaultValue: "Filter by action or shortcut"),
                     accessibilityIdentifier: "SettingsShortcutsFilter"
                 )

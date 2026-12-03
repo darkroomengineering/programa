@@ -151,6 +151,51 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(code, "invalid_params")
     }
 
+    // MARK: - Reveal
+
+    private func scratchDefaults() throws -> UserDefaults {
+        let suite = "SettingsNavigationTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+
+    @MainActor
+    func testRevealingAShortcutRowClearsAFilterThatWouldHideIt() throws {
+        let model = SettingsNavigationModel(defaults: try scratchDefaults())
+        model.setShortcutsFilter("zoom")
+        model.open(try XCTUnwrap(SettingsNavigationTarget(rawValue: "shortcuts.bindings.splitRight")))
+        XCTAssertEqual(model.state.category, .shortcuts)
+        XCTAssertEqual(model.state.shortcutsFilter, "")
+        XCTAssertEqual(model.state.reveal?.anchor, "shortcuts.bindings.splitRight")
+    }
+
+    @MainActor
+    func testOpeningAShortcutsCategoryOrChordsRowKeepsTheFilter() throws {
+        let model = SettingsNavigationModel(defaults: try scratchDefaults())
+        model.setShortcutsFilter("zoom")
+        model.open(.keyboardShortcuts)
+        XCTAssertEqual(model.state.shortcutsFilter, "zoom")
+        model.open(.row(anchor: SettingsItem.shortcutChords.rawValue, category: .shortcuts))
+        XCTAssertEqual(model.state.shortcutsFilter, "zoom")
+    }
+
+    @MainActor
+    func testSocketPasswordRevealLandsOnTheModeRowOutsidePasswordMode() throws {
+        let defaults = try scratchDefaults()
+        let model = SettingsNavigationModel(defaults: defaults)
+        let target = try XCTUnwrap(SettingsNavigationTarget(rawValue: "automation.socketPassword"))
+        XCTAssertEqual(target.category, .automation)
+
+        defaults.set(SocketControlMode.off.rawValue, forKey: SocketControlSettings.appStorageKey)
+        model.open(target)
+        XCTAssertEqual(model.state.reveal?.anchor, SettingsItem.socketControlMode.rawValue)
+
+        defaults.set(SocketControlMode.password.rawValue, forKey: SocketControlSettings.appStorageKey)
+        model.open(target)
+        XCTAssertEqual(model.state.reveal?.anchor, SettingsItem.socketPassword.rawValue)
+    }
+
     // MARK: - Shortcut conflicts
 
     private func defaults(with overrides: [Action: StoredShortcut] = [:]) -> [Action: StoredShortcut] {

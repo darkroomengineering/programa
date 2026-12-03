@@ -98,8 +98,9 @@ enum SettingsNavigationTarget: Hashable, Sendable {
     }
 }
 
-/// What the Settings window shows: the selected category, the sidebar search text, and the row a
-/// deep link or search result is revealing. One value, so the three can never disagree.
+/// What the Settings window shows: the selected category, the sidebar search text, the Shortcuts
+/// filter, and the row a deep link or search result is revealing. One value, so they can never
+/// disagree: revealing a shortcut row clears the filter that would hide it.
 struct SettingsNavigationState: Equatable {
     struct Reveal: Equatable {
         let anchor: String
@@ -108,6 +109,7 @@ struct SettingsNavigationState: Equatable {
 
     var category: SettingsCategory
     var query = ""
+    var shortcutsFilter = ""
     var reveal: Reveal?
 }
 
@@ -132,11 +134,27 @@ final class SettingsNavigationModel: ObservableObject {
         state.query = query
     }
 
+    func setShortcutsFilter(_ filter: String) {
+        state.shortcutsFilter = filter
+    }
+
     func open(_ target: SettingsNavigationTarget) {
         select(target.category)
-        if let anchor = target.anchor {
-            state.reveal = SettingsNavigationState.Reveal(anchor: anchor)
+        guard let anchor = target.anchor else { return }
+        if SettingsItem.shortcutAction(forAnchor: anchor) != nil {
+            state.shortcutsFilter = ""
         }
+        state.reveal = SettingsNavigationState.Reveal(anchor: revealAnchor(for: anchor))
+    }
+
+    /// The socket password row exists only in Password mode; in any other mode the reveal lands on
+    /// the mode row, where the user can switch to it.
+    private func revealAnchor(for anchor: String) -> String {
+        guard anchor == SettingsItem.socketPassword.rawValue else { return anchor }
+        let mode = SocketControlSettings.migrateMode(
+            defaults.string(forKey: SocketControlSettings.appStorageKey) ?? SocketControlSettings.defaultMode.rawValue
+        )
+        return mode == .password ? anchor : SettingsItem.socketControlMode.rawValue
     }
 
     /// Ends the highlight of a finished reveal, unless a newer one replaced it.
