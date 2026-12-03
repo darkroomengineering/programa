@@ -1233,19 +1233,19 @@ struct GlobalChatScreen: View {
         let request = Self.permissionRequest(prompt.text)
         let sentence: String
         var detail: String?
-        var canAllow = true
+        // The Mac lets Allow through from a card only for a command the card shows whole.
+        let canAllow = prompt.reportsWholeCommand
         switch (prompt.kind, request) {
-        case let (.permission, .run(command)) where command.hasSuffix("…"):
-            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Tap Show Me to read all of it, then allow or deny it there.")
+        case let (.permission, .run(command)) where !canAllow:
+            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command too long to show here. Read all of it on your Mac and approve it there, or deny it here.")
             detail = command
-            canAllow = false
         case let (.permission, .run(command)):
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
             detail = command
         case let (.permission, .use(tool)):
-            sentence = String(localized: "global.ask.use", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Allow it?")
+            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Approve it on your Mac, or deny it here.")
         case (.permission, nil):
-            sentence = String(localized: "global.ask.approve", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then allow or deny it here.")
+            sentence = String(localized: "global.ask.approveOnMac", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then approve it on your Mac or deny it here.")
         case (.question, _):
             let generic = Self.isGenericPrompt(prompt.text)
             sentence = switch (generic, snapshot.supportsPick == true) {
