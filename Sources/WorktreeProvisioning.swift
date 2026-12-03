@@ -54,10 +54,7 @@ enum WorktreeCheckout: Equatable, Sendable {
     /// A branch that already existed, so its code is whatever the caller pointed it at.
     case existingBranch
     /// A branch created by this request, whose worktree now sits at commit `head`.
-    /// `localBaseTip` is the commit of the local branch it was created from, read before the
-    /// new branch existed (`WorktreeProvisionJob.localBranchTip`); nil when the base was not a
-    /// local branch.
-    case newBranch(localBaseTip: String?, head: String?)
+    case newBranch(head: String?)
 }
 
 struct WorktreeProvisionPlan: Equatable, Sendable {
@@ -387,23 +384,14 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         }
     }
 
-    /// Whether unattended setup may run on `checkout`: a branch created here at the tip of the
-    /// local branch it was made from, or at a commit the main checkout's HEAD already contains.
-    /// An existing branch, a tag or remote-tracking base outside that history, and anything git
-    /// cannot confirm all fail closed.
+    /// Whether an approved setup may run on `checkout` without asking: a branch created here at
+    /// a commit the main checkout's HEAD already contains (resolved in the main checkout, not in
+    /// the checkout the request came from). An existing branch, an unmerged local branch, a tag
+    /// or remote-tracking base outside that history, and anything git cannot confirm all fail
+    /// closed.
     static func isVetted(_ checkout: WorktreeCheckout, mainCheckout: String) -> Bool {
-        guard case .newBranch(let localBaseTip, let head?) = checkout else { return false }
-        if head == localBaseTip { return true }
+        guard case .newBranch(let head?) = checkout else { return false }
         return GitWorktreeManager.isAncestor(head, of: "HEAD", repoRoot: mainCheckout) == true
-    }
-
-    /// Commit of the local branch `base` names (nil `base`: the branch checked out in
-    /// `repoRoot`). Callers read it before creating the new branch: afterwards a new branch
-    /// named like its base (`-b origin/x` from `origin/x`) would vouch for itself.
-    static func localBranchTip(base: String?, repoRoot: String) -> String? {
-        let branch = base.map { $0.hasPrefix("refs/heads/") ? String($0.dropFirst("refs/heads/".count)) : $0 }
-            ?? GitWorktreeManager.currentBranch(repoRoot: repoRoot)
-        return branch.flatMap { GitWorktreeManager.commit(of: "refs/heads/" + $0, repoRoot: repoRoot) }
     }
 
     /// Adds each copied file to the repository's shared `info/exclude`, anchored with a leading
@@ -569,7 +557,7 @@ extension Workspace {
         case .skipped(.untrustedRef):
             log(String(
                 localized: "worktree.provision.skipped.untrustedRef",
-                defaultValue: "Worktree setup skipped: the branch was not created from a local branch or from the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
+                defaultValue: "Worktree setup skipped: the branch is not part of the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
             ), .warning)
         case .skipped(.noMainCheckout):
             log(String(

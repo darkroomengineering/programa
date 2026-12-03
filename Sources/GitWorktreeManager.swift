@@ -247,25 +247,6 @@ struct GitWorktreeManager {
         }
     }
 
-    /// The commit `ref` names, or nil when it does not resolve to one.
-    nonisolated static func commit(of ref: String, repoRoot: String) -> String? {
-        guard let result = runGitCommand(
-            directory: repoRoot,
-            arguments: ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]
-        ), result.exitStatus == 0, !result.timedOut else { return nil }
-        let sha = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return sha.isEmpty ? nil : sha
-    }
-
-    /// The local branch checked out in `repoRoot` (without `refs/heads/`), nil when detached.
-    nonisolated static func currentBranch(repoRoot: String) -> String? {
-        guard let result = runGitCommand(directory: repoRoot, arguments: ["symbolic-ref", "--quiet", "HEAD"]),
-              result.exitStatus == 0, !result.timedOut,
-              let ref = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines),
-              ref.hasPrefix("refs/heads/") else { return nil }
-        return String(ref.dropFirst("refs/heads/".count))
-    }
-
     /// Absolute path of the repository's shared git directory (`--git-common-dir`), which holds
     /// `info/exclude` for every worktree.
     nonisolated static func commonGitDirectory(worktreePath: String) -> String? {

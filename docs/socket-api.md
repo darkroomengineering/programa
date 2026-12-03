@@ -993,7 +993,7 @@ Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref
 `provision` reports the [`worktreeSetup`](programa-json.md#worktreesetup) run: `state` is `pending`,
 `copying`, `setting_up`, `done`, `failed` or `skipped`. `skipped` carries a `reason`
 (`not_configured`, `invalid_config`, `not_trusted`, `untrusted_ref` for an existing branch or a
-base outside the main checkout's history, `no_main_checkout` for a bare repository). Without
+base outside the main checkout's history, including an unmerged local branch, `no_main_checkout` for a bare repository). Without
 `wait_for_setup` the state is whatever the run has reached when the reply is sent; the outcome
 also appears in the workspace's sidebar log. `done` and `failed` carry a `copy` object
 (`copied_files`, `copied_entries`, `skipped_existing_files`, `missing`, `problems`). `failed`

@@ -21210,13 +21210,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Worktree setup skipped: the branch was not created from a local branch or from the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
+            "value": "Worktree setup skipped: the branch is not part of the main checkout's history, so its code is not vetted. Create the worktree from the sidebar to review and run the setup."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ワークツリーのセットアップをスキップしました: ブランチがローカルブランチまたはメインのチェックアウトの履歴から作成されていないため、そのコードは確認されていません。サイドバーからワークツリーを作成して内容を確認し、セットアップを実行してください。"
+            "value": "ワークツリーのセットアップをスキップしました: ブランチがメインのチェックアウトの履歴に含まれていないため、そのコードは確認されていません。サイドバーからワークツリーを作成して内容を確認し、セットアップを実行してください。"
           }
         }
       }

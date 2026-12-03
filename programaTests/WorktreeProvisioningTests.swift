@@ -279,15 +279,16 @@ final class WorktreeProvisioningTests: XCTestCase {
         return repo
     }
 
-    /// Creates a worktree the way `worktree.create` does and runs its setup without a prompt.
+    /// Creates a worktree the way `worktree.create` does and runs its setup, without a prompt
+    /// unless `approver` is given (the sidebar flow).
     private func runUnattended(
         repo: URL,
         branch: String,
         base: String,
-        trust: ProgramaDirectoryTrust
+        trust: ProgramaDirectoryTrust,
+        approver: WorktreeProvisionJob.Approver? = nil
     ) throws -> (phase: WorktreeProvisionPhase, worktree: URL) {
         let path = root.appendingPathComponent("wt-\(GitWorktreeManager.branchSlug(branch))").path
-        let localBaseTip = WorktreeProvisionJob.localBranchTip(base: base, repoRoot: repo.path)
         guard case .success(let entry, let branchExisted) = GitWorktreeManager.create(
             repoRoot: repo.path, branch: branch, base: base, path: path
         ) else {
@@ -297,9 +298,9 @@ final class WorktreeProvisioningTests: XCTestCase {
             repoRoot: repo.path,
             worktreePath: entry.path,
             branch: branch,
-            checkout: branchExisted ? .existingBranch : .newBranch(localBaseTip: localBaseTip, head: entry.headSHA)
+            checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA)
         )
-        let job = WorktreeProvisionJob.start(request, approver: nil, trust: trust) { _ in }
+        let job = WorktreeProvisionJob.start(request, approver: approver, trust: trust) { _ in }
         return (job.wait(timeout: 60), URL(fileURLWithPath: entry.path))
     }
 
@@ -315,9 +316,19 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertEqual(sameName.phase, .skipped(.untrustedRef))
         XCTAssertFalse(fm.fileExists(atPath: sameName.worktree.appendingPathComponent(Self.secretFile).path))
 
+        // An unmerged local branch is not vetted either.
+        try configFixtureGit(["checkout", "-q", "-b", "feature"], in: repo)
+        try write("feature", to: repo.appendingPathComponent("feature.txt"))
+        try configFixtureGit(["add", "feature.txt"], in: repo)
+        try configFixtureGit(["commit", "-q", "-m", "feature"], in: repo)
+        try configFixtureGit(["checkout", "-q", "main"], in: repo)
+        let unmerged = try runUnattended(repo: repo, branch: "from-feature", base: "feature", trust: trust)
+        XCTAssertEqual(unmerged.phase, .skipped(.untrustedRef))
+        XCTAssertFalse(fm.fileExists(atPath: unmerged.worktree.appendingPathComponent(Self.secretFile).path))
+
         let local = try runUnattended(repo: repo, branch: "from-main", base: "main", trust: trust)
         guard case .done(let copy, _) = local.phase else {
-            return XCTFail("a local-branch base must run setup, got \(local.phase)")
+            return XCTFail("a base in the main checkout's history must run setup, got \(local.phase)")
         }
         XCTAssertEqual(copy.copiedPaths, [Self.secretFile])
         XCTAssertEqual(try String(contentsOf: local.worktree.appendingPathComponent(Self.secretFile)), "SECRET=1")

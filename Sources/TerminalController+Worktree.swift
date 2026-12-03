@@ -41,7 +41,6 @@ extension TerminalController {
             baseDirectory: worktreeBaseDirectory
         )
 
-        let localBaseTip = WorktreeProvisionJob.localBranchTip(base: base, repoRoot: repoRoot)
         switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: base, path: path) {
         case .branchCheckedOut(let existingPath):
             return .err(code: "branch_checked_out", message: "Branch '\(branch)' is already checked out at \(existingPath)", data: [
@@ -62,7 +61,7 @@ extension TerminalController {
                         provisionBox.job = $0.beginWorktreeProvisioning(
                             repoRoot: repoRoot,
                             worktreePath: entry.path,
-                            checkout: branchExisted ? .existingBranch : .newBranch(localBaseTip: localBaseTip, head: entry.headSHA),
+                            checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA),
                             canPrompt: false
                         )
                     }

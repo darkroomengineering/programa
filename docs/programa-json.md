@@ -94,10 +94,11 @@ worktree from the sidebar after adding or editing the section.
 The script runs with the new worktree's files, so a script such as `./scripts/setup.sh` is the
 version on the branch being checked out, and whatever that branch's code does runs with the copied
 files in place. Approval covers what the config says to run, not the code on every branch. So
-socket, CLI and MCP creation run the setup only for a new branch made from a local branch, or from
-a commit the main checkout's HEAD already contains. A branch that already exists, or a base such as
-a remote-tracking branch or tag outside that history, is skipped with `untrusted_ref`; create that
-worktree from the sidebar to review and run the setup. The setup is read from the main checkout, so
+an approved setup runs without asking only for a new branch created at a commit the main
+checkout's HEAD already contains. A branch that already exists, or a base outside that history (an
+unmerged local branch, a remote-tracking branch, a tag), is not vetted: socket, CLI and MCP
+creation skip it with `untrusted_ref`; create that worktree from the sidebar to review and run
+the setup. The setup is read from the main checkout, so
 a bare repository, which has none, is skipped with `no_main_checkout`.
 
 Env files copied into a worktree keep it from being removed by automatic cleanup

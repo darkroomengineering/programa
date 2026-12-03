@@ -1924,7 +1924,7 @@ struct TabItemView: View, Equatable {
                     return .success(
                         path: entry.path,
                         branch: entry.branch ?? branch,
-                        checkout: branchExisted ? .existingBranch : .newBranch(localBaseTip: nil, head: entry.headSHA)
+                        checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA)
                     )
                 case .branchCheckedOut(let existingPath):
                     return .branchCheckedOut(path: existingPath)
