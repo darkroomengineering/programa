@@ -986,8 +986,16 @@ focus by default — `worktree.create` and `worktree.open` accept an opt-in `foc
 | `path` | string | no | Default `<worktrees.directory>/<repo-name>/<branch-slug>` (`worktrees.directory` setting, default `~/.programa/worktrees`). |
 | `layout` | string | no | Name of a saved layout (`layout.save`) to apply into the new workspace, baseCwd = the worktree root. |
 | `focus` | bool | no | Default `false`. |
+| `wait_for_setup` | bool | no | Default `false`. Hold the reply until the repository's `worktreeSetup` copy and script have finished, so an agent started next finds its files and dependencies. Bounded by the script's `timeoutSeconds` (at most 1800). |
 
-Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref", "window_id", "window_ref"}`.
+Result: `{"worktree": {"path", "branch", "repo"}, "workspace_id", "workspace_ref", "window_id", "window_ref", "provision": {...}}`.
+
+`provision` reports the [`worktreeSetup`](programa-json.md#worktreesetup) run: `state` is `pending`,
+`copying`, `setting_up`, `done`, `failed` or `skipped`. `skipped` carries a `reason`
+(`not_configured`, `invalid_config`, `not_trusted`). Without `wait_for_setup` the state is
+whatever the run has reached when the reply is sent; the outcome also appears in the workspace's
+sidebar log. `done` and `failed` carry a `copy` object (`copied_files`, `copied_entries`,
+`skipped_existing_files`, `missing`, `problems`), and `setting_up` and `failed` carry `log_path`.
 
 Errors: `not_a_git_repo`, `branch_checked_out` (pre-detected via `git worktree list --porcelain`,
 not git's error text), `worktree_path_exists`, `layout_not_found`, `git_command_failed`.

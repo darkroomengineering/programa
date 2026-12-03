@@ -15,7 +15,8 @@ trailing commas are accepted (JSONC).
 {
   "commands": [ /* ... */ ],
   "recipes": [ /* ... */ ],
-  "routes": [ /* ... */ ]
+  "routes": [ /* ... */ ],
+  "worktreeSetup": { /* ... */ }
 }
 ```
 
@@ -28,6 +29,53 @@ until the user explicitly trusts the directory it came from (the "Always trust c
 this folder" checkbox on the confirmation dialog). Until then, every command and every recipe
 is confirmed before it runs or sends anything, regardless of what the file itself says. See
 `ProgramaConfigExecutor.requiresConfirmation` for the exact rule.
+
+## `worktreeSetup`
+
+Prepares every new git worktree Programa creates for the repository: `programa worktree create`
+(including `--from-issue`, `race` and agent spawns), the `worktree.create` socket method and the
+MCP `worktree_create` tool, and New Worktree Workspace in the sidebar. Opening an existing
+worktree does not run it. Read from the `programa.json` at the root of the repository's main
+checkout, not from the worktree and not from the folders above it.
+
+```jsonc
+{
+  "worktreeSetup": {
+    "copyIgnored": [".env", "apps/web/.env.local", "certs"],
+    "script": "bun install",
+    "timeoutSeconds": 300
+  }
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `copyIgnored` | string[]? | Files or folders, relative to the main checkout, copied into the new worktree. Nothing is copied unless listed. No globs. |
+| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
+| `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
+
+Copy rules. A path is refused when it is empty, absolute, starts with `~`, contains `..`, or enters
+`.git`. A listed symlink is followed only when its target is inside the repository. Symlinks found
+inside a listed folder are skipped. A symlink in the worktree is never written through. A file that
+already exists in the worktree is never overwritten. Paths missing from the main checkout are
+reported and skipped.
+
+Both steps run only when the config is trusted (see [Trust](#trust)). They run in the background:
+the workspace opens right away. The sidebar shows the current step, and its log records what was
+copied, then the script's exit status or timeout with the tail of its output. The full output goes
+to `~/Library/Logs/Programa/worktree-setup/`. A failed script does not remove the worktree.
+Callers that start an agent right after creating the worktree (`worktree create --agent`, `race`,
+`agent_spawn`) wait for the script to finish first.
+
+Trust works as for commands. Creating a worktree from the sidebar shows the files and the script
+and asks, with the usual "Always trust" box. Socket, CLI and MCP creation never ask: until the
+config is trusted, and again after it changes, they skip the step and say so in the sidebar log and
+in the `provision` result of `worktree.create`. Create one worktree from the sidebar after adding
+or editing the section.
+
+Env files copied into a worktree keep it from being removed by automatic cleanup
+(`worktrees.autoRemoveMerged`) and `programa storage clean`, which never delete a worktree that
+holds ignored env files.
 
 ## `commands`
 
