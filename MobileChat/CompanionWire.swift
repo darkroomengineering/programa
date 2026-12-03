@@ -205,7 +205,9 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
     let surfaceID: UUID
     let title: String
     let text: String
-    /// Whether `text` leaves out part of the screen or part of the approval's command. Nil from older
+    /// False only when the request named the approval on screen and `text` holds the whole screen and
+    /// the approval's whole command; the Mac then lets Allow through for it. True for a request that
+    /// names no approval or another one, and for an approval with no known command. Nil from older
     /// Macs, which a companion treats as cut off: it never offers Allow on a preview it cannot vouch for.
     var cutOff: Bool? = nil
 
