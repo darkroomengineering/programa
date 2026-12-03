@@ -170,7 +170,9 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
     case copying
     case settingUp(script: String, logPath: String)
     case done(copy: WorktreeIgnoredFileCopier.Report, setupSeconds: Int?)
-    case failed(Failure, copy: WorktreeIgnoredFileCopier.Report, logPath: String, outputTail: String)
+    /// Script output stays in the file at `logPath`; it is never put in the payload, which
+    /// socket and MCP callers can read.
+    case failed(Failure, copy: WorktreeIgnoredFileCopier.Report, logPath: String)
 
     var isTerminal: Bool {
         switch self {
@@ -210,13 +212,8 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
             var payload: [String: Any] = ["state": "done", "copy": copyPayload(copy)]
             if let seconds { payload["setup_seconds"] = seconds }
             return payload
-        case .failed(let failure, let copy, let logPath, let tail):
-            var payload: [String: Any] = [
-                "state": "failed",
-                "copy": copyPayload(copy),
-                "log_path": logPath,
-                "output_tail": tail,
-            ]
+        case .failed(let failure, let copy, let logPath):
+            var payload: [String: Any] = ["state": "failed", "copy": copyPayload(copy), "log_path": logPath]
             switch failure {
             case .exitStatus(let status): payload["reason"] = "exit_status"; payload["exit_status"] = Int(status)
             case .timedOut(let seconds): payload["reason"] = "timed_out"; payload["timeout_seconds"] = seconds
@@ -247,7 +244,7 @@ final class WorktreeProvisionJob: @unchecked Sendable {
     private let sink: @Sendable (WorktreeProvisionPhase) -> Void
 
     private static let queue = DispatchQueue(label: "com.darkroom.programa.worktree-provision", qos: .utility, attributes: .concurrent)
-    private static let outputTailBytes = 2048
+    private static let keptLogCount = 50
 
     var phase: WorktreeProvisionPhase {
         lock.lock()
@@ -360,19 +357,18 @@ final class WorktreeProvisionJob: @unchecked Sendable {
             ]
         )
         let seconds = Int(Date().timeIntervalSince(started).rounded())
-        let tail = Self.outputTail(of: logURL)
         switch result.outcome {
         case .timedOut:
-            move(to: .failed(.timedOut(seconds: Int(plan.config.timeoutSeconds)), copy: report, logPath: logURL.path, outputTail: tail))
+            move(to: .failed(.timedOut(seconds: Int(plan.config.timeoutSeconds)), copy: report, logPath: logURL.path))
         case .launchError(let message):
-            move(to: .failed(.launch(message), copy: report, logPath: logURL.path, outputTail: tail))
+            move(to: .failed(.launch(message), copy: report, logPath: logURL.path))
         default:
             // Output goes to the log file, so overflowing the pipes (shell startup noise) does
             // not change the script's own exit status.
             if let status = result.exitStatus, status == 0 {
                 move(to: .done(copy: report, setupSeconds: seconds))
             } else {
-                move(to: .failed(.exitStatus(result.exitStatus ?? -1), copy: report, logPath: logURL.path, outputTail: tail))
+                move(to: .failed(.exitStatus(result.exitStatus ?? -1), copy: report, logPath: logURL.path))
             }
         }
     }
@@ -408,17 +404,24 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         let name = "\(GitWorktreeManager.repoName(forRepoRoot: repoRoot))-\(GitWorktreeManager.branchSlug(branch ?? "worktree"))-\(stamp).log"
         let url = directory.appendingPathComponent(name)
         FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        pruneLogs(in: directory)
         return url
     }
 
-    private static func outputTail(of url: URL) -> String {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? handle.close() }
-        let size = (try? handle.seekToEnd()) ?? 0
-        let offset = size > UInt64(outputTailBytes) ? size - UInt64(outputTailBytes) : 0
-        try? handle.seek(toOffset: offset)
-        let data = (try? handle.readToEnd()) ?? Data()
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Keeps the newest `keptLogCount` logs.
+    private static func pruneLogs(in directory: URL) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let logs = urls.filter { $0.pathExtension == "log" }.map { url in
+            (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        }
+        for (url, _) in logs.sorted(by: { $0.1 > $1.1 }).dropFirst(keptLogCount) {
+            try? fm.removeItem(at: url)
+        }
     }
 }
 
@@ -538,7 +541,7 @@ extension Workspace {
                     defaultValue: "Setup script finished in \(seconds)s."
                 ), .success)
             }
-        case .failed(let failure, let copy, let logPath, let tail):
+        case .failed(let failure, let copy, let logPath):
             if !copy.isEmpty { log(copySummary(copy), .info) }
             copyWarnings(copy)
             let reason: String
@@ -555,11 +558,10 @@ extension Workspace {
                 icon: "exclamationmark.triangle",
                 color: "#E5484D"
             )
-            let tailText = tail.isEmpty ? "" : "\n" + tail
             log(String(
                 localized: "worktree.provision.setup.failed",
                 defaultValue: "Setup script \(reason). Full output: \(logPath)"
-            ) + tailText, .error)
+            ), .error)
         }
     }
 }
