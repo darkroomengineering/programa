@@ -116,17 +116,17 @@ final class ProviderUsageWarningMonitor {
     private var pollTask: Task<Void, Never>?
 
     init(
-        store: ProviderUsageStore = ProviderUsageStore(),
+        store: ProviderUsageStore? = nil,
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
-        post: @escaping (_ title: String, _ body: String) -> Void = { title, body in
-            TerminalNotificationStore.shared.postAppNotification(title: title, body: body)
-        }
+        post: ((_ title: String, _ body: String) -> Void)? = nil
     ) {
-        self.store = store
+        self.store = store ?? ProviderUsageStore()
         self.defaults = defaults
         self.now = now
-        self.post = post
+        self.post = post ?? { title, body in
+            TerminalNotificationStore.shared.postAppNotification(title: title, body: body)
+        }
     }
 
     func start() {
