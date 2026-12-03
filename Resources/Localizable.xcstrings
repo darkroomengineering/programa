@@ -21237,6 +21237,23 @@
           }
         }
       }
+    },
+    "worktree.provision.failed.beforeScript": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree setup failed: %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークツリーのセットアップに失敗しました: %@。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

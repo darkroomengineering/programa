@@ -1351,7 +1351,7 @@ struct ProgramaCLI {
     private static func requireSetupNotFailed(_ payload: [String: Any]) throws {
         guard let provision = payload["provision"] as? [String: Any], provision["state"] as? String == "failed" else { return }
         let log = (provision["log_path"] as? String).map { " See \($0)." } ?? ""
-        throw CLIError(message: "the worktree setup script failed, so the agent was not started.\(log)")
+        throw CLIError(message: "the worktree setup failed, so the agent was not started.\(log)")
     }
 
     private func runWorktreeCreate(

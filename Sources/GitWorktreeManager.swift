@@ -224,14 +224,27 @@ struct GitWorktreeManager {
         return result?.exitStatus == 0 && result?.timedOut == false
     }
 
-    /// Whether git ignores `relativePath` in the worktree at `worktreePath`. False when git
-    /// cannot answer.
-    nonisolated static func isIgnored(relativePath: String, worktreePath: String) -> Bool {
+    /// The subset of `relativePaths` git ignores in the worktree at `worktreePath`, asked in one
+    /// `git check-ignore --stdin -z` run. nil when git cannot answer.
+    nonisolated static func ignoredPaths(_ relativePaths: [String], worktreePath: String) -> Set<String>? {
+        guard !relativePaths.isEmpty else { return [] }
+        let input = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-check-ignore-\(UUID().uuidString)")
+        let joined = relativePaths.map { $0 + "\0" }.joined()
+        guard FileManager.default.createFile(atPath: input.path, contents: Data(joined.utf8), attributes: [.posixPermissions: 0o600]) else {
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: input) }
         guard let result = runGitCommand(
             directory: worktreePath,
-            arguments: ["check-ignore", "-q", "--", relativePath]
-        ) else { return false }
-        return result.exitStatus == 0 && !result.timedOut
+            arguments: ["check-ignore", "--stdin", "-z"],
+            stdinPath: input.path
+        ), result.outcome == .exited else { return nil }
+        switch result.exitStatus {
+        case 0: return Set((result.stdout ?? "").split(separator: "\0").map(String.init))
+        case 1: return []
+        default: return nil
+        }
     }
 
     /// The commit `ref` names, or nil when it does not resolve to one.
@@ -251,6 +264,18 @@ struct GitWorktreeManager {
               let ref = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines),
               ref.hasPrefix("refs/heads/") else { return nil }
         return String(ref.dropFirst("refs/heads/".count))
+    }
+
+    /// Absolute path of the repository's shared git directory (`--git-common-dir`), which holds
+    /// `info/exclude` for every worktree.
+    nonisolated static func commonGitDirectory(worktreePath: String) -> String? {
+        guard let result = runGitCommand(
+            directory: worktreePath,
+            arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ), result.exitStatus == 0, !result.timedOut,
+              let path = result.stdout?.trimmingCharacters(in: .whitespacesAndNewlines),
+              path.hasPrefix("/") else { return nil }
+        return path
     }
 
     // MARK: - Create
@@ -445,7 +470,8 @@ struct GitWorktreeManager {
     private nonisolated static func runGitCommand(
         directory: String,
         arguments: [String],
-        timeout: TimeInterval = defaultTimeout
+        timeout: TimeInterval = defaultTimeout,
+        stdinPath: String? = nil
     ) -> CanonicalSubprocessResult? {
         CanonicalSubprocessRunner.runAutomaticGit(
             arguments: arguments,
@@ -453,7 +479,8 @@ struct GitWorktreeManager {
             timeout: timeout,
             stdoutLimit: commandStdoutLimit,
             stderrLimit: commandStderrLimit,
-            executableURL: resolvedGitExecutablePath().map { URL(fileURLWithPath: $0) }
+            executableURL: resolvedGitExecutablePath().map { URL(fileURLWithPath: $0) },
+            stdinPath: stdinPath
         )
     }
 

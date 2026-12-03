@@ -389,7 +389,7 @@ extension TerminalController {
                         AgentSupervisionRegistry.shared.discard(id: agentId)
                         return .err(
                             code: "setup_failed",
-                            message: "The worktree setup script failed, so the helper was not started",
+                            message: "The worktree setup failed, so the helper was not started",
                             data: provision
                         )
                     }

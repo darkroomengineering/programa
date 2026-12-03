@@ -117,7 +117,7 @@ final class WorktreeProvisioningTests: XCTestCase {
             entries: ["kept.txt", "loose.txt"],
             sourceRoot: source.path,
             destinationRoot: destination.path,
-            isIgnored: { $0 == "kept.txt" }
+            ignoredPaths: { Set($0.filter { $0 == "kept.txt" }) }
         )
         XCTAssertEqual(report.copiedFileCount, 1)
         XCTAssertEqual(report.problems.map(\.path), ["loose.txt"])
@@ -138,6 +138,20 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertNil(file.worktreeSetup)
         XCTAssertNotNil(file.worktreeSetupError)
         XCTAssertEqual(file.commands.count, 1)
+    }
+
+    func testCopyOverTheLimitCopiesNothing() throws {
+        try write("a", to: source.appendingPathComponent("many/a.txt"))
+        try write("b", to: source.appendingPathComponent("many/b.txt"))
+        let report = WorktreeIgnoredFileCopier.copy(
+            entries: ["many"],
+            sourceRoot: source.path,
+            destinationRoot: destination.path,
+            limits: .init(files: 1, bytes: 1 << 30)
+        )
+        XCTAssertNotNil(report.limitExceeded)
+        XCTAssertEqual(report.copiedFileCount, 0)
+        XCTAssertFalse(fm.fileExists(atPath: destination.appendingPathComponent("many").path))
     }
 
     // MARK: - Approval
@@ -218,6 +232,12 @@ final class WorktreeProvisioningTests: XCTestCase {
         XCTAssertTrue(text.contains("301"), "the approval text reports the script's line count")
     }
 
+    func testExcludePatternIsAnchoredAndEscaped() {
+        XCTAssertEqual(WorktreeProvisionJob.excludePattern(for: "secrets/key.pem"), "/secrets/key.pem")
+        XCTAssertEqual(WorktreeProvisionJob.excludePattern(for: "a*b/[c]?"), #"/a\*b/\[c]\?"#)
+        XCTAssertEqual(WorktreeProvisionJob.excludePattern(for: "trailing  "), #"/trailing\ \ "#)
+    }
+
     // MARK: - Unattended runs against a real repository
 
     private static let secretFile = "." + "env"
@@ -290,8 +310,18 @@ final class WorktreeProvisioningTests: XCTestCase {
         guard case .done(let copy, _) = local.phase else {
             return XCTFail("a local-branch base must run setup, got \(local.phase)")
         }
-        XCTAssertEqual(copy.copiedFileCount, 1)
+        XCTAssertEqual(copy.copiedPaths, [Self.secretFile])
         XCTAssertEqual(try String(contentsOf: local.worktree.appendingPathComponent(Self.secretFile)), "SECRET=1")
+    }
+
+    func testCopiedPathsLandInInfoExclude() throws {
+        let trust = makeTrustStore()
+        let repo = try makeRepository(trust: trust)
+        _ = try runUnattended(repo: repo, branch: "one", base: "main", trust: trust)
+        _ = try runUnattended(repo: repo, branch: "two", base: "main", trust: trust)
+        let exclude = try String(contentsOf: repo.appendingPathComponent(".git/info/exclude"))
+        let lines = exclude.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.filter { $0 == "/" + Self.secretFile }.count, 1, "each copied file is excluded once: \(exclude)")
     }
 
     func testBareLayoutIsRefused() throws {

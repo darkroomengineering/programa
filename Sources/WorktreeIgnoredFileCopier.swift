@@ -10,7 +10,8 @@ import Darwin
 ///  - its destination, and every directory created on the way, stays inside the real
 ///    destination root, which a tracked symlink in the new worktree could otherwise redirect.
 /// Nothing in the destination is ever overwritten. Symlinks found while walking a listed
-/// directory are skipped, never followed.
+/// directory are skipped, never followed. The destination checks are path-based; see the
+/// `SHORTCUT:` in `copyFile` for the race they leave open.
 enum WorktreeIgnoredFileCopier {
     struct Problem: Equatable, Sendable {
         let path: String
@@ -18,8 +19,8 @@ enum WorktreeIgnoredFileCopier {
     }
 
     struct Report: Equatable, Sendable {
-        /// Files written into the worktree.
-        var copiedFileCount = 0
+        /// Worktree-relative paths of the files written into the worktree.
+        var copiedPaths: [String] = []
         /// Listed entries that produced at least one copied file.
         var copiedEntries: [String] = []
         /// Files left alone because the worktree already had something at that path.
@@ -28,10 +29,19 @@ enum WorktreeIgnoredFileCopier {
         var missing: [String] = []
         /// Listed entries (or files below them) that were refused or could not be copied.
         var problems: [Problem] = []
+        /// Set when the listed entries exceed `Limits`; nothing is copied then.
+        var limitExceeded: String?
+
+        var copiedFileCount: Int { copiedPaths.count }
 
         var isEmpty: Bool {
-            copiedFileCount == 0 && skippedExistingCount == 0 && missing.isEmpty && problems.isEmpty
+            copiedPaths.isEmpty && skippedExistingCount == 0 && missing.isEmpty && problems.isEmpty && limitExceeded == nil
         }
+    }
+
+    struct Limits: Sendable {
+        var files = 10_000
+        var bytes: Int64 = 1 << 30
     }
 
     enum PathError: Error, Equatable {
@@ -56,9 +66,7 @@ enum WorktreeIgnoredFileCopier {
     static func normalizedRelativePath(_ raw: String) -> Result<String, PathError> {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return .failure(.empty) }
-        guard !trimmed.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
-            return .failure(.invalidCharacter)
-        }
+        guard !containsControlCharacter(trimmed) else { return .failure(.invalidCharacter) }
         guard !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"), !trimmed.hasPrefix("\\") else {
             return .failure(.absolute)
         }
@@ -69,14 +77,16 @@ enum WorktreeIgnoredFileCopier {
         return .success(components.joined(separator: "/"))
     }
 
-    /// `isIgnored` is asked, with the worktree-relative path, before each file is written. A file
-    /// the new worktree's branch does not ignore is left out, since it would show up as an
-    /// untracked file that `git add -A` stages.
+    /// Collects every file first, refuses the whole copy past `limits`, asks `ignoredPaths` once
+    /// with all worktree-relative paths, then copies. A file the new worktree's branch does not
+    /// ignore is left out, since it would show up as an untracked file that `git add -A` stages.
+    /// `ignoredPaths` returning nil (git could not answer) leaves every file out.
     static func copy(
         entries: [String],
         sourceRoot: String,
         destinationRoot: String,
-        isIgnored: ((String) -> Bool)? = nil
+        limits: Limits = Limits(),
+        ignoredPaths: (([String]) -> Set<String>?)? = nil
     ) -> Report {
         var report = Report()
         guard let realSource = realPath(sourceRoot), let realDestination = realPath(destinationRoot) else {
@@ -85,6 +95,7 @@ enum WorktreeIgnoredFileCopier {
             }
             return report
         }
+        var walk = Walk(limits: limits)
         var seen = Set<String>()
         for entry in entries {
             switch normalizedRelativePath(entry) {
@@ -92,21 +103,57 @@ enum WorktreeIgnoredFileCopier {
                 report.problems.append(Problem(path: entry, reason: error.message))
             case .success(let relative):
                 guard seen.insert(relative).inserted else { continue }
-                let before = report.copiedFileCount
-                copyListedEntry(relative, realSource: realSource, realDestination: realDestination, isIgnored: isIgnored, report: &report)
-                if report.copiedFileCount > before { report.copiedEntries.append(relative) }
+                collectListedEntry(relative, realSource: realSource, walk: &walk, report: &report)
+            }
+            if walk.overLimit { break }
+        }
+        if walk.overLimit {
+            report.limitExceeded = "the listed files exceed \(limits.files) files or \(ByteCountFormatter.string(fromByteCount: limits.bytes, countStyle: .file)), so nothing was copied"
+            return report
+        }
+
+        let ignored: Set<String>? = ignoredPaths.map { $0(walk.files.map(\.relative)) } ?? nil
+        var entriesWithCopies = Set<String>()
+        for file in walk.files {
+            if ignoredPaths != nil, ignored?.contains(file.relative) != true {
+                report.problems.append(Problem(path: file.relative, reason: "the new worktree's branch does not git-ignore it"))
+                continue
+            }
+            if copyFile(sourcePath: file.source, relative: file.relative, realDestination: realDestination, report: &report) {
+                entriesWithCopies.insert(file.entry)
             }
         }
+        report.copiedEntries = walk.entryOrder.filter { entriesWithCopies.contains($0) }
         return report
     }
 
     // MARK: - Walking
 
-    private static func copyListedEntry(
+    private struct Walk {
+        struct File {
+            let source: String
+            let relative: String
+            /// The listed entry this file came from.
+            let entry: String
+        }
+
+        let limits: Limits
+        var files: [File] = []
+        var entryOrder: [String] = []
+        var bytes: Int64 = 0
+        var overLimit = false
+
+        mutating func add(_ file: File, size: Int64) {
+            files.append(file)
+            bytes += size
+            overLimit = files.count > limits.files || bytes > limits.bytes
+        }
+    }
+
+    private static func collectListedEntry(
         _ relative: String,
         realSource: String,
-        realDestination: String,
-        isIgnored: ((String) -> Bool)?,
+        walk: inout Walk,
         report: inout Report
     ) {
         let listed = realSource + "/" + relative
@@ -124,22 +171,18 @@ enum WorktreeIgnoredFileCopier {
             report.problems.append(Problem(path: relative, reason: "the path resolves outside the repository"))
             return
         }
-        copyResolved(
-            sourcePath: resolved,
-            relative: relative,
-            realDestination: realDestination,
-            isIgnored: isIgnored,
-            report: &report
-        )
+        walk.entryOrder.append(relative)
+        collectResolved(sourcePath: resolved, relative: relative, entry: relative, walk: &walk, report: &report)
     }
 
-    private static func copyResolved(
+    private static func collectResolved(
         sourcePath: String,
         relative: String,
-        realDestination: String,
-        isIgnored: ((String) -> Bool)?,
+        entry: String,
+        walk: inout Walk,
         report: inout Report
     ) {
+        guard !walk.overLimit else { return }
         var info = stat()
         guard stat(sourcePath, &info) == 0 else {
             report.missing.append(relative)
@@ -147,7 +190,7 @@ enum WorktreeIgnoredFileCopier {
         }
         switch info.st_mode & S_IFMT {
         case S_IFREG:
-            copyFile(sourcePath: sourcePath, relative: relative, realDestination: realDestination, isIgnored: isIgnored, report: &report)
+            walk.add(Walk.File(source: sourcePath, relative: relative, entry: entry), size: Int64(info.st_size))
         case S_IFDIR:
             let children: [String]
             do {
@@ -159,32 +202,31 @@ enum WorktreeIgnoredFileCopier {
             for child in children where child.lowercased() != ".git" {
                 let childSource = sourcePath + "/" + child
                 let childRelative = relative + "/" + child
+                // A name with a newline would forge lines in `info/exclude` and the dialog.
+                guard !containsControlCharacter(child) else {
+                    report.problems.append(Problem(path: relative, reason: PathError.invalidCharacter.message))
+                    continue
+                }
                 var childInfo = stat()
                 guard lstat(childSource, &childInfo) == 0 else { continue }
                 if childInfo.st_mode & S_IFMT == S_IFLNK {
                     report.problems.append(Problem(path: childRelative, reason: "symlinks inside a folder are skipped"))
                     continue
                 }
-                copyResolved(
-                    sourcePath: childSource,
-                    relative: childRelative,
-                    realDestination: realDestination,
-                    isIgnored: isIgnored,
-                    report: &report
-                )
+                collectResolved(sourcePath: childSource, relative: childRelative, entry: entry, walk: &walk, report: &report)
             }
         default:
             report.problems.append(Problem(path: relative, reason: "not a regular file or folder"))
         }
     }
 
+    /// Copies one file. True when it was written.
     private static func copyFile(
         sourcePath: String,
         relative: String,
         realDestination: String,
-        isIgnored: ((String) -> Bool)?,
         report: inout Report
-    ) {
+    ) -> Bool {
         let destination = realDestination + "/" + relative
         let parentComponents = relative.split(separator: "/").dropLast()
         var directory = realDestination
@@ -197,37 +239,44 @@ enum WorktreeIgnoredFileCopier {
                         ? "the worktree has a symlink at \(directory.dropFirst(realDestination.count + 1))"
                         : "the worktree has a file where a folder is needed"
                     report.problems.append(Problem(path: relative, reason: reason))
-                    return
+                    return false
                 }
             } else if mkdir(directory, 0o755) != 0 && errno != EEXIST {
                 report.problems.append(Problem(path: relative, reason: String(cString: strerror(errno))))
-                return
+                return false
             }
         }
+        // SHORTCUT: path-based checks, then a path-based copy. ceiling: a process that swaps a
+        // checked folder for a symlink between the realpath below and copyItem can redirect the
+        // write. upgrade: walk with openat(O_NOFOLLOW | O_DIRECTORY) from the destination root
+        // and create the file with openat(O_CREAT | O_EXCL | O_NOFOLLOW) when worktrees are
+        // created in folders other users or untrusted processes can write.
         let parent = (destination as NSString).deletingLastPathComponent
         guard let realParent = realPath(parent), isInside(realParent, root: realDestination) else {
             report.problems.append(Problem(path: relative, reason: "the destination resolves outside the worktree"))
-            return
+            return false
         }
         var existing = stat()
         if lstat(destination, &existing) == 0 {
             report.skippedExistingCount += 1
-            return
-        }
-        if let isIgnored, !isIgnored(relative) {
-            report.problems.append(Problem(path: relative, reason: "the new worktree's branch does not git-ignore it"))
-            return
+            return false
         }
         do {
             // copyItem fails when the destination appeared in the meantime, so a file created
             // between the check above and this call is never replaced.
             try FileManager.default.copyItem(atPath: sourcePath, toPath: destination)
-            report.copiedFileCount += 1
+            report.copiedPaths.append(relative)
+            return true
         } catch let error as NSError where error.code == NSFileWriteFileExistsError {
             report.skippedExistingCount += 1
         } catch {
             report.problems.append(Problem(path: relative, reason: error.localizedDescription))
         }
+        return false
+    }
+
+    private static func containsControlCharacter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.value < 0x20 || (0x7F...0x9F).contains($0.value) }
     }
 
     // MARK: - Paths

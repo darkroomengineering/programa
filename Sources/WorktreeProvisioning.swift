@@ -163,6 +163,7 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
         case exitStatus(Int32)
         case timedOut(seconds: Int)
         case launch(String)
+        case copyLimit(String)
     }
 
     case pending
@@ -170,9 +171,9 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
     case copying
     case settingUp(script: String, logPath: String)
     case done(copy: WorktreeIgnoredFileCopier.Report, setupSeconds: Int?)
-    /// Script output stays in the file at `logPath`; it is never put in the payload, which
-    /// socket and MCP callers can read.
-    case failed(Failure, copy: WorktreeIgnoredFileCopier.Report, logPath: String)
+    /// `logPath` is nil when the run failed before the script started. Script output stays in
+    /// that file; it is never put in the payload, which socket and MCP callers can read.
+    case failed(Failure, copy: WorktreeIgnoredFileCopier.Report, logPath: String?)
 
     var isTerminal: Bool {
         switch self {
@@ -213,11 +214,13 @@ enum WorktreeProvisionPhase: Equatable, Sendable {
             if let seconds { payload["setup_seconds"] = seconds }
             return payload
         case .failed(let failure, let copy, let logPath):
-            var payload: [String: Any] = ["state": "failed", "copy": copyPayload(copy), "log_path": logPath]
+            var payload: [String: Any] = ["state": "failed", "copy": copyPayload(copy)]
+            if let logPath { payload["log_path"] = logPath }
             switch failure {
             case .exitStatus(let status): payload["reason"] = "exit_status"; payload["exit_status"] = Int(status)
             case .timedOut(let seconds): payload["reason"] = "timed_out"; payload["timeout_seconds"] = seconds
             case .launch(let message): payload["reason"] = "launch_failed"; payload["message"] = message
+            case .copyLimit(let message): payload["reason"] = "copy_limit_exceeded"; payload["message"] = message
             }
             return payload
         }
@@ -245,6 +248,7 @@ final class WorktreeProvisionJob: @unchecked Sendable {
 
     private static let queue = DispatchQueue(label: "com.darkroom.programa.worktree-provision", qos: .utility, attributes: .concurrent)
     private static let keptLogCount = 50
+    private static let excludeLock = NSLock()
 
     var phase: WorktreeProvisionPhase {
         lock.lock()
@@ -330,8 +334,18 @@ final class WorktreeProvisionJob: @unchecked Sendable {
                 entries: plan.config.copyIgnored,
                 sourceRoot: plan.sourceRoot,
                 destinationRoot: request.worktreePath,
-                isIgnored: { GitWorktreeManager.isIgnored(relativePath: $0, worktreePath: request.worktreePath) }
+                ignoredPaths: { GitWorktreeManager.ignoredPaths($0, worktreePath: request.worktreePath) }
             )
+            if let limit = report.limitExceeded {
+                move(to: .failed(.copyLimit(limit), copy: report, logPath: nil))
+                return
+            }
+            if !Self.excludeFromGit(report.copiedPaths, worktreePath: request.worktreePath) {
+                report.problems.append(WorktreeIgnoredFileCopier.Problem(
+                    path: "info/exclude",
+                    reason: "the copied files could not be added to the repository's info/exclude"
+                ))
+            }
         }
         guard let script = plan.config.script else {
             move(to: .done(copy: report, setupSeconds: nil))
@@ -390,6 +404,51 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         let branch = base.map { $0.hasPrefix("refs/heads/") ? String($0.dropFirst("refs/heads/".count)) : $0 }
             ?? GitWorktreeManager.currentBranch(repoRoot: repoRoot)
         return branch.flatMap { GitWorktreeManager.commit(of: "refs/heads/" + $0, repoRoot: repoRoot) }
+    }
+
+    /// Adds each copied file to the repository's shared `info/exclude`, anchored with a leading
+    /// `/`, so a later checkout of a branch without the matching `.gitignore` rule cannot stage
+    /// it. Lines already present are not added again.
+    static func excludeFromGit(_ relativePaths: [String], worktreePath: String) -> Bool {
+        guard !relativePaths.isEmpty else { return true }
+        guard let commonDirectory = GitWorktreeManager.commonGitDirectory(worktreePath: worktreePath) else { return false }
+        let infoDirectory = (commonDirectory as NSString).appendingPathComponent("info")
+        let excludePath = (infoDirectory as NSString).appendingPathComponent("exclude")
+        excludeLock.lock()
+        defer { excludeLock.unlock() }
+        do {
+            try FileManager.default.createDirectory(atPath: infoDirectory, withIntermediateDirectories: true)
+            var text = FileManager.default.contents(atPath: excludePath).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            var present = Set(text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init))
+            var added = ""
+            for path in relativePaths {
+                let line = excludePattern(for: path)
+                guard present.insert(line).inserted else { continue }
+                added += line + "\n"
+            }
+            guard !added.isEmpty else { return true }
+            if !text.isEmpty, !text.hasSuffix("\n") { text += "\n" }
+            try Data((text + added).utf8).write(to: URL(fileURLWithPath: excludePath), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// `relative` as a gitignore pattern matching only that path from the worktree root.
+    static func excludePattern(for relative: String) -> String {
+        var pattern = "/"
+        for character in relative {
+            if "\\*?[".contains(character) { pattern.append("\\") }
+            pattern.append(character)
+        }
+        // git drops trailing spaces from a pattern unless each is escaped.
+        var trailingSpaces = 0
+        while pattern.hasSuffix(" ") {
+            pattern.removeLast()
+            trailingSpaces += 1
+        }
+        return pattern + String(repeating: "\\ ", count: trailingSpaces)
     }
 
     private static func makeLogURL(repoRoot: String, branch: String?) -> URL {
@@ -552,16 +611,25 @@ extension Workspace {
                 reason = String(localized: "worktree.provision.failed.timeout", defaultValue: "timed out after \(seconds)s")
             case .launch(let message):
                 reason = message
+            case .copyLimit(let message):
+                reason = message
             }
             status(
                 String(localized: "worktree.provision.status.failed", defaultValue: "Setup failed"),
                 icon: "exclamationmark.triangle",
                 color: "#E5484D"
             )
-            log(String(
-                localized: "worktree.provision.setup.failed",
-                defaultValue: "Setup script \(reason). Full output: \(logPath)"
-            ), .error)
+            if let logPath {
+                log(String(
+                    localized: "worktree.provision.setup.failed",
+                    defaultValue: "Setup script \(reason). Full output: \(logPath)"
+                ), .error)
+            } else {
+                log(String(
+                    localized: "worktree.provision.failed.beforeScript",
+                    defaultValue: "Worktree setup failed: \(reason)."
+                ), .error)
+            }
         }
     }
 }
