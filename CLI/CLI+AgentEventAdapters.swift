@@ -26,6 +26,37 @@ extension ProgramaCLI {
         return "Permission to use \(tool)"
     }
 
+    func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
+        guard let object,
+              let input = object["tool_input"] as? [String: Any],
+              let questions = input["questions"] as? [[String: Any]],
+              let first = questions.first else { return nil }
+
+        var parts: [String] = []
+
+        if let question = first["question"] as? String, !question.isEmpty {
+            parts.append(question)
+        } else if let header = first["header"] as? String, !header.isEmpty {
+            parts.append(header)
+        }
+
+        if let options = first["options"] as? [[String: Any]] {
+            let labels = options.compactMap { $0["label"] as? String }
+            if !labels.isEmpty {
+                parts.append(labels.map { "[\($0)]" }.joined(separator: " "))
+            }
+        }
+
+        if parts.isEmpty { return "Asking a question" }
+        return parts.joined(separator: "\n")
+    }
+
+    /// How many options the open AskUserQuestion's first question offers, so the phone shows only the numbers that pick one.
+    func askUserQuestionOptionCount(_ object: [String: Any]?) -> Int? {
+        let options = ((object?["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]])?.first?["options"] as? [[String: Any]]
+        return options?.isEmpty == false ? options?.count : nil
+    }
+
     /// Reports a normalized `agent.event` (docs/plans/agent-events.md) alongside the
     /// existing three-state `surface.report_agent_state` calls in CLI+Hooks.swift.
     /// Best-effort like `reportAgentState`/`clearAgentState`: a hook must
@@ -244,7 +275,8 @@ extension ProgramaCLI {
         body: String,
         sessionId: String? = nil,
         pid: Int? = nil,
-        kind: String
+        kind: String,
+        optionCount: Int? = nil
     ) {
         var params: [String: Any] = [
             "workspace_id": workspaceId,
@@ -257,6 +289,7 @@ extension ProgramaCLI {
         ]
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
+        if let optionCount { params["option_count"] = optionCount }
         _ = try? client.sendV2(method: V2MethodNames.agentNeedsInput, params: params)
     }
 
@@ -312,7 +345,8 @@ extension ProgramaCLI {
         body: String,
         classifiedSubtitle: String,
         sessionId: String?,
-        pid: Int?
+        pid: Int?,
+        optionCount: Int? = nil
     ) {
         emitProgramStatusForNotification(app: provider, classifiedSubtitle: classifiedSubtitle, body: body)
         if agentStateForClassifiedNotificationSubtitle(classifiedSubtitle) == .blocked {
@@ -326,7 +360,8 @@ extension ProgramaCLI {
                 body: body,
                 sessionId: sessionId,
                 pid: pid,
-                kind: classifiedSubtitle == "Permission" ? "permission" : "question"
+                kind: classifiedSubtitle == "Permission" ? "permission" : "question",
+                optionCount: optionCount
             )
         } else {
             // Claude's idle reminder asks nothing; posting it would also replace the turn's completion notice.

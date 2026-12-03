@@ -359,7 +359,7 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    func notePrompt(workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String) {
+    func notePrompt(workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         remember(session, for: target)
@@ -379,7 +379,7 @@ final class GlobalWorkspaceAccess {
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
-                optionCount: valueKind == .question ? Self.optionCount(in: raw) : nil
+                optionCount: valueKind == .question ? optionCount.map { min($0, 9) } : nil
             ),
             session: currentSession, shownSince: since
         )
@@ -590,15 +590,6 @@ final class GlobalWorkspaceAccess {
     /// such as ⟨U+200B⟩ instead of vanishing, so the card never reads as a different command than
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
     /// marker is up to 12 bytes and every open prompt rides in each companion snapshot.
-    /// The options of an AskUserQuestion, which the Claude Code hook writes as a last line of
-    /// `[label] [label]` after the question. Nil for any other text, so an unrecognised question keeps
-    /// all nine numbers rather than losing a real one.
-    static func optionCount(in text: String) -> Int? {
-        guard let last = text.split(separator: "\n").last,
-              last.wholeMatch(of: /\[[^\[\]]+\](?: \[[^\[\]]+\])*/) != nil else { return nil }
-        return min(9, last.matches(of: /\[[^\[\]]+\]/).count)
-    }
-
     private static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0

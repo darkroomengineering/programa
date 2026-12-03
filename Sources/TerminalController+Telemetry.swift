@@ -564,6 +564,16 @@ extension TerminalController {
             kind = nil
         }
 
+        let optionCount: Int?
+        if v2HasNonNullParam(params, "option_count") {
+            guard let rawCount = v2Int(params, "option_count"), (1...Int(Int16.max)).contains(rawCount) else {
+                return .err(code: "invalid_params", message: "option_count must be a positive integer", data: nil)
+            }
+            optionCount = rawCount
+        } else {
+            optionCount = nil
+        }
+
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]
 
@@ -576,7 +586,7 @@ extension TerminalController {
             let resolvedTitle = TerminalController.v2ResolveNotificationTitle(title: title, workspace: tab, surfaceId: sid)
             GlobalWorkspaceAccess.shared.notePrompt(
                 workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
-                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body
+                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount
             )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move

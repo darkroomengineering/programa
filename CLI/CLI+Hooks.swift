@@ -23,6 +23,7 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     /// reports that dialog as a generic `permission_prompt`, so this is the only way to
     /// tell a question from a tool-approval prompt.
     var pendingQuestion: String? = nil
+    var pendingQuestionOptions: Int? = nil
     var startedAt: TimeInterval
     var updatedAt: TimeInterval
     var transcriptPath: String? = nil
@@ -82,6 +83,7 @@ final class ClaudeHookSessionStore {
         lastSubtitle: String? = nil,
         lastBody: String? = nil,
         pendingQuestion: String? = nil,
+        pendingQuestionOptions: Int? = nil,
         transcriptPath: String? = nil
     ) throws {
         let normalized = normalizeSessionId(sessionId)
@@ -117,6 +119,7 @@ final class ClaudeHookSessionStore {
             }
             if let pendingQuestion = normalizeOptional(pendingQuestion) {
                 record.pendingQuestion = pendingQuestion
+                record.pendingQuestionOptions = pendingQuestionOptions
             }
             if let transcriptPath = normalizeOptional(transcriptPath) {
                 record.transcriptPath = transcriptPath
@@ -132,6 +135,7 @@ final class ClaudeHookSessionStore {
         try withLockedState { state in
             guard state.sessions[normalized] != nil else { return }
             state.sessions[normalized]?.pendingQuestion = nil
+            state.sessions[normalized]?.pendingQuestionOptions = nil
         }
     }
 
@@ -272,6 +276,8 @@ struct AgentHookNotification {
     /// Decides whether the notification blocks the agent ("Permission"/"Waiting" do).
     /// Equals `subtitle` except for providers whose notification event is always one kind.
     let classifiedSubtitle: String
+    /// The options of the open AskUserQuestion, when the notification is for one.
+    var optionCount: Int? = nil
 }
 
 /// Completion notice a provider adapter derives from its `stop` payload, plus what the
@@ -511,7 +517,9 @@ extension ProgramaCLI {
     ) -> AgentHookNotification {
         var summary = summary
         if let question = session?.pendingQuestion {
-            summary = (subtitle: "Waiting", body: question)
+            return AgentHookNotification(
+                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionCount: session?.pendingQuestionOptions
+            )
         } else if summary.subtitle != "Permission", let session,
            let savedBody = session.lastBody, !savedBody.isEmpty,
            summary.body.contains("needs your attention") || summary.body.contains("needs your input") {
@@ -714,7 +722,8 @@ extension ProgramaCLI {
             body: sanitizeNotificationField(notification.body),
             classifiedSubtitle: notification.classifiedSubtitle,
             sessionId: ctx.parsed.sessionId,
-            pid: pid
+            pid: pid,
+            optionCount: notification.optionCount
         )
     }
 
@@ -829,7 +838,8 @@ extension ProgramaCLI {
                 cwd: ctx.parsed.cwd,
                 lastSubtitle: "Waiting",
                 lastBody: question,
-                pendingQuestion: question
+                pendingQuestion: question,
+                pendingQuestionOptions: askUserQuestionOptionCount(ctx.parsed.object)
             )
             // Don't clear notifications or set status here.
             // The Notification hook fires right after and will use the saved question.
@@ -1131,31 +1141,6 @@ extension ProgramaCLI {
             "not connected"
         ]
         return benignFragments.contains { message.contains($0) }
-    }
-
-    private func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
-        guard let object,
-              let input = object["tool_input"] as? [String: Any],
-              let questions = input["questions"] as? [[String: Any]],
-              let first = questions.first else { return nil }
-
-        var parts: [String] = []
-
-        if let question = first["question"] as? String, !question.isEmpty {
-            parts.append(question)
-        } else if let header = first["header"] as? String, !header.isEmpty {
-            parts.append(header)
-        }
-
-        if let options = first["options"] as? [[String: Any]] {
-            let labels = options.compactMap { $0["label"] as? String }
-            if !labels.isEmpty {
-                parts.append(labels.map { "[\($0)]" }.joined(separator: " "))
-            }
-        }
-
-        if parts.isEmpty { return "Asking a question" }
-        return parts.joined(separator: "\n")
     }
 
     private func describeToolUse(_ object: [String: Any]?) -> String? {

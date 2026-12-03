@@ -283,6 +283,9 @@
               "permission",
               "question"
             ]
+          },
+          "option_count": {
+            "type": "integer"
           }
         },
         "required": [
