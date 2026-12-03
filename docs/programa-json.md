@@ -32,6 +32,7 @@ is confirmed before it runs or sends anything, regardless of what the file itsel
 
 `worktreeSetup` is approved separately (see [below](#worktreesetup)). Trusting a folder's
 commands never approves its worktree setup, and approving the setup never trusts its commands.
+Editing only the `worktreeSetup` section keeps the commands trusted.
 
 ## `worktreeSetup`
 

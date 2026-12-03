@@ -258,13 +258,21 @@ final class ProgramaDirectoryTrust: @unchecked Sendable {
         // digest and the command decoder could disagree about which value is real.
         guard !JSONCParser.containsDuplicateObjectKeys(sanitized) else { return nil }
         let canonical: Data
+        // `worktreeSetup` has its own approval (`worktreeSetupDigest`), so editing only that
+        // section keeps the commands trusted. A config without the section digests as before.
         if let object = try? JSONSerialization.jsonObject(with: sanitized),
-           let encoded = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+           let encoded = try? JSONSerialization.data(withJSONObject: withoutWorktreeSetup(object), options: [.sortedKeys]) {
             canonical = encoded
         } else {
             canonical = sanitized
         }
         return Data(SHA256.hash(data: canonical)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func withoutWorktreeSetup(_ object: Any) -> Any {
+        guard var dictionary = object as? [String: Any] else { return object }
+        dictionary.removeValue(forKey: "worktreeSetup")
+        return dictionary
     }
 
     /// Digest of the canonical `worktreeSetup` subtree alone, domain-separated so it can never

