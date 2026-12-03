@@ -54,8 +54,10 @@ struct WorktreeSetupConfig: Decodable, Equatable, Sendable {
     var isEmpty: Bool { copyIgnored.isEmpty && script == nil }
 
     static func containsInvisibleFormatting(_ text: String) -> Bool {
+        // A NUL also cuts the script short when it becomes a C string argument for zsh.
         text.unicodeScalars.contains {
             $0.properties.generalCategory == .format || (0xE0000...0xE007F).contains($0.value)
+                || ($0.properties.generalCategory == .control && !["\n", "\t", "\r"].contains($0))
         }
     }
 }
@@ -387,7 +389,7 @@ final class WorktreeProvisionJob: @unchecked Sendable {
         let started = Date()
         let result = CanonicalSubprocessRunner.run(
             executable: "/bin/zsh",
-            arguments: ["-l", "-c", "exec >\"$PROGRAMA_SETUP_LOG\" 2>&1\n" + script],
+            arguments: ["-l", "-c", "exec >|\"$PROGRAMA_SETUP_LOG\" 2>&1\n" + script],
             currentDirectory: request.worktreePath,
             timeout: plan.config.timeoutSeconds,
             stdoutLimit: 64 * 1024,
