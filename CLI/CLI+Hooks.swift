@@ -196,7 +196,9 @@ final class ClaudeHookSessionStore {
 
     func withLockedState<T>(_ body: (inout ClaudeHookSessionStoreFile) throws -> T) throws -> T {
         let parentURL = URL(fileURLWithPath: statePath).deletingLastPathComponent()
-        try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true, attributes: nil)
+        try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Records hold prompts, commands and paths. Nothing else in ~/.programa (worktrees, other agents' state) is for other users.
+        if parentURL.path == NSString(string: "~/.programa").expandingTildeInPath { try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parentURL.path) }
         let lockPath = statePath + ".lock"
         let fd = open(lockPath, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
         if fd < 0 {
@@ -242,6 +244,7 @@ final class ClaudeHookSessionStore {
         let stateURL = URL(fileURLWithPath: statePath)
         let data = try encoder.encode(state)
         try data.write(to: stateURL, options: .atomic)
+        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: statePath)
     }
 
     private func pruneExpired(_ state: inout ClaudeHookSessionStoreFile) {

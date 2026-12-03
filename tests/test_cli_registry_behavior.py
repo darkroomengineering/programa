@@ -1406,6 +1406,10 @@ def main() -> int:
             ended = bash_notification()
             check("Permission to run" not in ended, f"an approval after the turn ended took a stale saved command: {ended!r}")
 
+            # The session store holds prompts and commands, so only its owner may read it.
+            store_mode = (Path(directory) / "sessions.json").stat().st_mode & 0o777
+            check(store_mode == 0o600, f"the hook session store is not owner-only: {oct(store_mode)}")
+
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
         for failure in failures:
