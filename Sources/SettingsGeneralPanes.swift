@@ -95,14 +95,14 @@ struct SettingsGeneralPane: View {
         } message: {
             Text(String(
                 localized: "settings.reset.confirm.message",
-                defaultValue: "Every setting in this window returns to its default, including keyboard shortcuts, workspace and folder colors, and the terminal theme and font. Apps allowed to open links, trusted directories and the socket password are kept. Values set in settings.json stay in effect."
+                defaultValue: "Every setting in this window returns to its default, including keyboard shortcuts, workspace and folder colors, and the terminal theme and font. Apps allowed to open links, trusted directories, the socket password, and your iPhone pairing and task access are kept. Values set in settings.json stay in effect."
             ))
         }
     }
 }
 
-/// Reset All Settings. Leaves the link allowlist, trusted directories and the socket password
-/// alone, as the confirmation says; settings.json reapplies anything it sets.
+/// Reset All Settings. Leaves the link allowlist, trusted directories, the socket password and
+/// the iPhone pairing and task access alone, as the confirmation says; settings.json reapplies anything it sets.
 @MainActor
 enum SettingsReset {
     static func resetAll(defaults: UserDefaults = .standard) {
