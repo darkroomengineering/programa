@@ -743,10 +743,10 @@ final class GlobalChatDispatchTests: XCTestCase {
 
     @MainActor
     func testAMovedShipCardStopsRefreshingOnceItsPullRequestEnds() {
-        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .merged))
-        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .closed))
-        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: .open))
-        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: nil), "a probe that has not answered yet is not an end")
+        XCTAssertTrue(GlobalChatCards.endsShipRefresh(status: .merged))
+        XCTAssertTrue(GlobalChatCards.endsShipRefresh(status: .closed))
+        XCTAssertFalse(GlobalChatCards.endsShipRefresh(status: .open))
+        XCTAssertFalse(GlobalChatCards.endsShipRefresh(status: nil), "a probe that has not answered yet is not an end")
     }
 
     private let shipWorkspace = UUID()
@@ -813,5 +813,57 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(GlobalChatCards.holdsShipOffer(state: .failed(.checksNotPassing), recheck: .probeSawChecksFail))
         XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .failed(.checksNotPassing), recheck: .awaitingProbe))
         XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .pending, recheck: nil))
+    }
+
+    func testShipPressDistinguishesDraftCheckoutMismatchAndMovedHead() throws {
+        let open = try shipReadiness(state: "OPEN")
+        let draft = try shipReadiness(state: "OPEN", isDraft: true)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "a", readiness: draft), .temporarilyUnavailable)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "b", pullRequestHead: nil, readiness: nil), .temporarilyUnavailable)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "b", readiness: open), .headMoved)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "b", readiness: draft), .headMoved)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "a", readiness: open), .ready)
+    }
+
+    func testShipPressDistinguishesMergedClosedAndChecksNotPassing() throws {
+        let merged = try shipReadiness(state: "MERGED")
+        let closed = try shipReadiness(state: "CLOSED")
+        let pending = try shipReadiness(state: "OPEN", check: #"{"status":"IN_PROGRESS"}"#)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "a", readiness: merged), .merged)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "a", readiness: closed), .closed)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: "a", readiness: pending), .checksNotPassing)
+        XCTAssertEqual(GitMetadataProber.classifyShip(headSHA: "a", checkedOut: "a", pullRequestHead: nil, readiness: nil), .unverified)
+    }
+
+    func testOnlyAReadyPullRequestAtTheCheckoutIsEligibleForAnOffer() {
+        var pullRequest = GitMetadataProber.GitHubPullRequestProbeItem(
+            number: 102, state: "OPEN", url: "https://github.com/acme/api/pull/102", updatedAt: nil,
+            headRefOid: "a", isCrossRepository: false, isDraft: true
+        )
+        XCTAssertNil(GitMetadataProber.shippableHead(pullRequest, checkedOut: "a"))
+        pullRequest.isDraft = false
+        XCTAssertNil(GitMetadataProber.shippableHead(pullRequest, checkedOut: "b"))
+        XCTAssertEqual(GitMetadataProber.shippableHead(pullRequest, checkedOut: "a"), "a")
+    }
+
+    func testTemporarilyUnavailableShipOfferWaitsForANewerProbe() {
+        let press = ContinuousClock.now
+        let recheck = GlobalChatCards.ShipRecheck.temporarilyUnavailable(since: press)
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: recheck))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: recheck, probedAt: press - .seconds(1)))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: recheck, probedAt: press))
+        XCTAssertFalse(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: recheck, probedAt: press + .seconds(1)))
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .superseded, recheck: recheck))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: .headMoved, probedAt: press + .seconds(1)))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .dismissed, recheck: nil, probedAt: press + .seconds(1)))
+    }
+
+    private func shipReadiness(
+        state: String, isDraft: Bool = false, check: String = #"{"status":"COMPLETED","conclusion":"SUCCESS"}"#
+    ) throws -> ReviewMergeReadiness {
+        let json = """
+            {"state":"\(state)","isDraft":\(isDraft),"statusCheckRollup":[\(check)]}
+            """
+        return try XCTUnwrap(ReviewMergeReadinessProber.parse(pullRequestJSON: json, reviewThreadsJSON: nil))
     }
 }
