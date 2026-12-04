@@ -54,6 +54,22 @@ Rules that follow from the diagram:
 
 ## Security and discovery
 
+### Mesinyer agent status
+
+**Share Programa agent status with Mesinyer** in **Settings → Integrations → Darkroom Apps**
+is off by default. It opens a separate owner-only socket at
+`/tmp/programa-agent-status-v1-<effective UID>/status.sock` (directory mode `0700`, socket
+mode `0600`). Admission requires the same effective user and a running Mesinyer process
+signed by the Darkroom team with identifier `engineering.darkroom.mesinyer`. Turning off
+sharing closes active subscriptions.
+
+The server sends newline-delimited JSON. Each frame replaces the previous snapshot. It
+contains `contract: 1` and an `agents` array of records with just `workspace_id`,
+`surface_id`, and `state` (`working`, `blocked`, or `idle`). The server sends a snapshot on
+connect and after changes. More than 256 agents or a frame over 64 KiB closes the
+connection without sending a partial snapshot. Client input closes the connection.
+This stream has no RPC dispatch and requires no change to the control socket settings.
+
 ### Socket modes
 
 The mode is `automation.socketControlMode` in `settings.json` or **Settings > Automation**.

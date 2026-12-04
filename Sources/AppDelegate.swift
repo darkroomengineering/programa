@@ -450,6 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()
+        if !isRunningUnderXCTest { ScopedAgentStatusPublisher.shared.applyPreference() }
         AgentInterruptionTracker.install()
         PaneLaunchdSpawner.sweepStaleJobs()
 
@@ -670,6 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ScopedAgentStatusPublisher.shared.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
         saveSessionSnapshot(includeScrollback: true, removeWhenEmpty: false, cleanShutdown: true)
