@@ -31,18 +31,24 @@ public struct RemoteTerminalSize: Sendable, Equatable {
     }
 }
 
+public enum RemoteSSHAuthentication: Sendable {
+    case password(String)
+    case privateKey(RemoteSSHPrivateKey)
+}
+
 public enum RemoteSSHError: LocalizedError, Equatable {
-    case invalidEndpoint, invalidCredentials, invalidFingerprint, hostKeyMismatch, invalidSize, passwordRejected
+    case invalidEndpoint, invalidCredentials, invalidFingerprint, hostKeyMismatch, invalidSize, passwordRejected, keyRejected
     case handshakeTimeout, terminalRefused, disconnected, inputTooLarge, inputBackpressure, outputBackpressure
 
     public var errorDescription: String? {
         switch self {
         case .invalidEndpoint: "Enter a host and a port from 1 through 65535."
-        case .invalidCredentials: "Enter a username and password for the remote host."
+        case .invalidCredentials: "Enter a username and the selected credential for the remote host."
         case .invalidFingerprint: "Enter the server’s OpenSSH SHA256 host key fingerprint."
         case .hostKeyMismatch: "The server’s SSH host key does not match the fingerprint you entered."
         case .invalidSize: "The remote terminal needs at least one row and one column."
         case .passwordRejected: "The SSH server rejected or does not support password authentication."
+        case .keyRejected: "The SSH server rejected or does not support authentication with this key."
         case .handshakeTimeout: "The SSH server did not open the terminal in time."
         case .terminalRefused: "The SSH server refused the terminal or shell request."
         case .disconnected: "The SSH connection closed."
@@ -74,25 +80,40 @@ public final class RemoteSSHSession: Sendable {
         hostKeyFingerprint: String,
         size: RemoteTerminalSize
     ) async throws -> RemoteSSHSession {
+        try await connect(host: host, port: port, username: username, authentication: .password(password),
+                          hostKeyFingerprint: hostKeyFingerprint, size: size)
+    }
+
+    public static func connect(
+        host: String,
+        port: Int = 22,
+        username: String,
+        authentication: RemoteSSHAuthentication,
+        hostKeyFingerprint: String,
+        size: RemoteTerminalSize
+    ) async throws -> RemoteSSHSession {
         guard !host.isEmpty, host.utf8.count <= 253, (1...65535).contains(port),
               host.unicodeScalars.allSatisfy({ !CharacterSet.whitespacesAndNewlines.contains($0)
                   && !CharacterSet.controlCharacters.contains($0) && !"/@?#".unicodeScalars.contains($0) })
         else { throw RemoteSSHError.invalidEndpoint }
-        return try await connect(username: username, password: password, hostKeyFingerprint: hostKeyFingerprint,
+        return try await connect(username: username, authentication: authentication, hostKeyFingerprint: hostKeyFingerprint,
                                  size: size) { $0.connect(host: host, port: port) }
     }
 
     static func connect(
         username: String,
-        password: String,
+        authentication: RemoteSSHAuthentication,
         hostKeyFingerprint: String,
         size: RemoteTerminalSize,
         opening: (ClientBootstrap) -> EventLoopFuture<any Channel>
     ) async throws -> RemoteSSHSession {
-        guard !username.isEmpty, username.utf8.count <= 256, !password.isEmpty, password.utf8.count <= 4096,
+        guard !username.isEmpty, username.utf8.count <= 256,
               username.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
         else { throw RemoteSSHError.invalidCredentials }
         guard size.columns > 0, size.rows > 0 else { throw RemoteSSHError.invalidSize }
+        if case .password(let password) = authentication, password.isEmpty || password.utf8.count > 4096 {
+            throw RemoteSSHError.invalidCredentials
+        }
         let identity = try PinnedHostKey(hostKeyFingerprint)
         let failure = ConnectionFailure()
         let bootstrap = ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
@@ -102,7 +123,7 @@ public final class RemoteSSHSession: Sendable {
                     let pipeline = channel.pipeline.syncOperations
                     try pipeline.addHandler(NIOSSHHandler(
                         role: .client(.init(
-                            userAuthDelegate: EnteredPassword(username: username, password: password),
+                            userAuthDelegate: EnteredCredential(username: username, authentication: authentication),
                             serverAuthDelegate: identity
                         )),
                         allocator: channel.allocator,
@@ -214,11 +235,22 @@ struct PinnedHostKey: NIOSSHClientServerAuthenticationDelegate, Sendable {
 }
 
 /// Event-loop confined. Clear the offer on its first use and finish promptly if the server refuses it.
-private final class EnteredPassword: NIOSSHClientUserAuthenticationDelegate {
+private final class EnteredCredential: NIOSSHClientUserAuthenticationDelegate {
     private var offer: NIOSSHUserAuthenticationOffer?
+    private let method: NIOSSHAvailableUserAuthenticationMethods
+    private let rejection: RemoteSSHError
 
-    init(username: String, password: String) {
-        offer = .init(username: username, serviceName: "", offer: .password(.init(password: password)))
+    init(username: String, authentication: RemoteSSHAuthentication) {
+        switch authentication {
+        case .password(let password):
+            offer = .init(username: username, serviceName: "", offer: .password(.init(password: password)))
+            method = .password
+            rejection = .passwordRejected
+        case .privateKey(let key):
+            offer = .init(username: username, serviceName: "", offer: .privateKey(.init(privateKey: key.key)))
+            method = .publicKey
+            rejection = .keyRejected
+        }
     }
 
     func nextAuthenticationType(
@@ -227,8 +259,8 @@ private final class EnteredPassword: NIOSSHClientUserAuthenticationDelegate {
     ) {
         let entered = offer
         offer = nil
-        guard availableMethods.contains(.password), let entered else {
-            nextChallengePromise.fail(RemoteSSHError.passwordRejected)
+        guard availableMethods.contains(method), let entered else {
+            nextChallengePromise.fail(rejection)
             return
         }
         nextChallengePromise.succeed(entered)
