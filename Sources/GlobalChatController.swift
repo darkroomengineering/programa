@@ -1140,6 +1140,8 @@ final class GlobalChatController {
     }
 
     private func store(_ state: History) -> Bool {
+        // History unreadable at launch is still on disk; any save would replace it with an empty conversation.
+        guard !storage.gatesRequests else { return false }
         var updated = state
         updated.events = Array(updated.events.suffix(200))
         updated.operations = Array(updated.operations.suffix(1_024))
