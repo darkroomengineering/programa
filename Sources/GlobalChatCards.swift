@@ -208,9 +208,10 @@ final class GlobalChatCards {
 
     /// Whether a Ship card keeps its commit from being offered again. A card that ended because the
     /// terminal moved on, because GitHub could not be asked, or on checks the probe has since seen
-    /// fail, does not.
+    /// fail, does not. One GitHub found at another commit does, since the probe may still show the
+    /// old commit until its next lookup.
     nonisolated static func holdsShipOffer(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
-        state != .superseded && state != .failed(.unverified) && recheck != .probeSawChecksFail
+        (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
     }
 
     /// Asks each terminal behind an open Ship card to re-probe its pull request, which the sidebar's
@@ -317,7 +318,11 @@ final class GlobalChatCards {
         }
         switch verdict {
         case .ready: break
-        case .changed: settle(id, as: .failed(.pullRequestChanged)); return .settled
+        case .changed:
+            settle(id, as: .superseded)
+            if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .headMoved }
+            workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+            return .settled
         case .checksNotPassing:
             settle(id, as: .failed(.checksNotPassing))
             if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .awaitingProbe }
