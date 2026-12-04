@@ -303,6 +303,9 @@
   <data name="CompanionIdentityUnverified" xml:space="preserve"><value>登録済み · ID 未確認</value></data>
   <data name="CompanionClosed" xml:space="preserve"><value>インストール済み · 停止中</value></data>
   <data name="CompanionUnavailable" xml:space="preserve"><value>実行中 · 連携状態を確認できません</value></data>
+  <data name="CompanionRunning" xml:space="preserve"><value>実行中</value></data>
+  <data name="CompanionBrowseeOutsideAccessEnabled" xml:space="preserve"><value>Browsee の外部アクセスは有効です</value></data>
+  <data name="CompanionBrowseeOutsideAccessDisabled" xml:space="preserve"><value>Browsee の外部アクセスは無効です</value></data>
   <data name="CompanionRunningUnknown" xml:space="preserve"><value>インストール済み · 実行状態は不明</value></data>
   <data name="CompanionCheckFailed" xml:space="preserve"><value>連携アプリを確認できませんでした。更新して再試行してください。</value></data>
 </root>
