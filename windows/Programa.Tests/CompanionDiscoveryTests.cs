@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static Programa.CompanionDiscovery;
+using static Darkroom.AppLink.Windows.CompanionDiscovery;
 
 namespace Programa.Tests;
 
@@ -71,10 +71,16 @@ public sealed class CompanionDiscoveryTests
     }
 
     [TestMethod]
-    public void CatalogNamesTheCurrentReleaseInstallers()
+    public void ExcludesTheCurrentAppBeforeProbingPeers()
     {
-        var report = Read(new Fixture());
-        CollectionAssert.AreEqual(new[] { "browsee", "mesinyer" }, report.Apps.Select(app => app.App).ToArray());
+        foreach (var host in new[] { "browsee", "mesinyer", "programa" })
+        {
+            var fixture = new Fixture();
+            var expected = new[] { "browsee", "mesinyer", "programa" }.Where(app => app != host).ToArray();
+            var report = Read(fixture, host);
+            CollectionAssert.AreEqual(expected, report.Apps.Select(app => app.App).ToArray());
+            CollectionAssert.AreEqual(expected, fixture.ProbedApps);
+        }
     }
 
     private sealed class Fixture : Platform
@@ -84,7 +90,13 @@ public sealed class CompanionDiscoveryTests
         internal bool UnknownRunningState { get; set; }
         internal int RunningChecks { get; private set; }
 
-        public IEnumerable<Candidate> Candidates(Identity app) => Installs;
+        internal List<string> ProbedApps { get; } = [];
+
+        public IEnumerable<Candidate> Candidates(Identity app)
+        {
+            ProbedApps.Add(app.App);
+            return Installs;
+        }
 
         public bool? Running(Candidate candidate)
         {

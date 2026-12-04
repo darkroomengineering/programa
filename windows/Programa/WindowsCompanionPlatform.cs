@@ -6,7 +6,7 @@ using Microsoft.Win32;
 using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 
-namespace Programa;
+namespace Darkroom.AppLink.Windows;
 
 internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
 {
