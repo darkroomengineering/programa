@@ -273,7 +273,7 @@ Do not reach for a Chrome extension. Programa has no built-in browser; browser w
 
 - **Previews, smoke tests, screenshots, DOM checks, console errors, logged-in sites, private dashboards, CI logs:** use the tools of the `browsee` MCP server if it is registered. They open tabs in browsee, read them and click. You see only the tabs you opened, and browsee asks the user before purchases, deletes, sign-ins and closing their tabs. A closed browsee starts in the background.
 - If browsee refuses the connection, ask the user to turn on "Let other apps control my tabs" in browsee > Settings > Agents.
-- `programa browsee status` says whether browsee is installed, running and registered; `programa browsee install-mcp` registers it with Claude Code and Codex. Do not run the installer yourself unless the user asks, it edits their agent config.
+- `programa apps status --json` reports whether Browsee and Mesinyer are installed, running and accessible. Claude Code and Codex launched through Programa discover the apps when they start. The separate `programa browsee install-mcp` command writes a persistent registration for use outside Programa. Run it only when the user requests a config edit.
 
 ## Reference
 
