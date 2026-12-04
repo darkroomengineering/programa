@@ -57,7 +57,7 @@ nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
     case codex, claude
 
     func canSelect(_ provider: Self, ownerChoice: Bool?) -> Bool {
-        provider != self
+        provider != self || ownerChoice == false
     }
 
     var title: String {
@@ -330,6 +330,7 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     /// Events above `seenThrough` that are already seen. Nil from a host that only keeps the cursor.
     var seenIDs: [Int64]? = nil
     let provider: GlobalChatProvider
+    var providerChoice: Bool? = nil
     let providerRevision: UUID
     let persona: GlobalChatPersona?
     var identity: GlobalChatIdentity? = nil

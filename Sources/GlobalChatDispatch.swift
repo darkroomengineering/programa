@@ -166,25 +166,37 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
 /// request until Programa restarts: answering from it would overwrite the stored conversation or resume a provider
 /// session started under older rules. A save that fails later is reported, without refusing anything, until a later
 /// save succeeds.
-nonisolated struct GlobalChatStorageHealth: Equatable {
-    private enum State: Equatable { case healthy, failedAtLaunch, saveFailed }
+nonisolated struct GlobalChatStorageHealth {
+    private enum State { case healthy, failedAtLaunch, saveFailed([GlobalChatMessage]) }
     private var state: State
 
     init(failedAtLaunch: Bool = false) {
         state = failedAtLaunch ? .failedAtLaunch : .healthy
     }
 
-    mutating func saveFailed() {
-        if state != .failedAtLaunch { state = .saveFailed }
+    mutating func saveFailed(retaining replies: [GlobalChatMessage] = []) {
+        guard !gatesRequests else { return }
+        state = .saveFailed(pendingReplies + replies)
     }
 
     mutating func saveSucceeded() {
-        if state == .saveFailed { state = .healthy }
+        if case .saveFailed = state { state = .healthy }
     }
 
-    var gatesRequests: Bool { state == .failedAtLaunch }
+    var pendingReplies: [GlobalChatMessage] {
+        if case let .saveFailed(replies) = state { return replies }
+        return []
+    }
 
-    var issue: GlobalChatIssue? { state == .healthy ? nil : .storage }
+    var gatesRequests: Bool {
+        if case .failedAtLaunch = state { return true }
+        return false
+    }
+
+    var issue: GlobalChatIssue? {
+        if case .healthy = state { return nil }
+        return .storage
+    }
 }
 
 /// Starts a task's agent in its new workspace's shell.

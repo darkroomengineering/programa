@@ -338,7 +338,7 @@ final class GlobalChatCards {
     /// the keystrokes, with nothing awaited in between.
     func ship(
         _ id: UUID, isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool,
-        record: (String, UUID, UUID) -> Bool
+        record: (GlobalChatAction) -> Bool
     ) async -> Choice {
         guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
@@ -376,11 +376,9 @@ final class GlobalChatCards {
         let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
         guard allowsTyping() else { return .stale }
         guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply) else { return .stale }
-        return Self.submit(prepared, record: { _ in record(reply, ship.workspaceID, ship.surfaceID) }) { action in
-            guard workspaces.deliver(action) else { return false }
-            settle(id, as: .answered(choice: Self.shipChoice))
-            return true
-        }
+        let result = Self.submit(prepared, record: record, deliver: workspaces.deliver)
+        if case .sent = result { settle(id, as: .answered(choice: Self.shipChoice)) }
+        return result
     }
 
     private static func isSameAgent(_ lhs: AgentSessionKey, _ rhs: AgentSessionKey) -> Bool {
@@ -470,7 +468,7 @@ final class GlobalChatCards {
 
     /// The owner picked an option. It is typed only into the same terminal, to the same agent
     /// session, while that agent waits at its prompt; otherwise the card says why it was not sent.
-    func choose(_ id: UUID, option: Int, record: (String, UUID, UUID) -> Bool) -> Choice {
+    func choose(_ id: UUID, option: Int, record: (GlobalChatAction) -> Bool) -> Choice {
         guard let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ask(ask) = entry.card.content, ask.options.indices.contains(option) else { return .stale }
         let choice = ask.options[option]
@@ -487,20 +485,21 @@ final class GlobalChatCards {
         guard let prepared = workspaces.prepare(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID, text: choice) else {
             return reject(.notWaiting)
         }
-        let result = Self.submit(prepared, record: { _ in record(choice, ask.workspaceID, ask.surfaceID) }) { action in
-            guard workspaces.deliver(action) else { return false }
+        switch Self.submit(prepared, record: record, deliver: workspaces.deliver) {
+        case .stale: return reject(.notWaiting)
+        case .sent:
             settle(id, as: .answered(choice: choice))
-            return true
+            return .sent
+        case .storageFailed: return .storageFailed
+        case .settled: return .settled
         }
-        if case .stale = result { return reject(.notWaiting) }
-        return result
     }
 
     nonisolated static func submit(
         _ action: GlobalChatAction, record: (GlobalChatAction) -> Bool, deliver: (GlobalChatAction) -> Bool
     ) -> Choice {
-        guard deliver(action) else { return .stale }
-        return record(action) ? .sent : .storageFailed
+        guard record(action) else { return .storageFailed }
+        return deliver(action) ? .sent : .stale
     }
 
     /// Drops the oldest settled cards past the count and size limits. Open cards are never dropped.
