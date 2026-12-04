@@ -30,6 +30,19 @@ enum AppReference: String {
         return item
     }
 
+    static func mesinyerConversationURL(fromClipboard text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "mesinyer://conversation/"
+        guard value.hasPrefix(prefix) else { return nil }
+        let ids = value.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        guard ids.count == 2, ids.allSatisfy({ id in
+            (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { byte in
+                (65...90).contains(byte) || (48...57).contains(byte)
+            }
+        }) else { return nil }
+        return URL(string: value)
+    }
+
     static func chatURL(fromClipboard text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let id = chat.id(from: trimmed) ?? chat.id(from: chat.rawValue + trimmed) else { return nil }
