@@ -184,9 +184,11 @@ final class GlobalChatDispatchTests: XCTestCase {
     }
 
     func testALaunchPathTheQuotingCannotHoldIsRefused() {
-        for path in ["/tmp/it's", "/tmp/a\\b", "/tmp/$HOME", "/tmp/a`b`", "/tmp/a!b", "relative/path"] {
+        for path in ["/tmp/it's", "/tmp/a\\b", "/tmp/$HOME", "/tmp/a`b`", "/tmp/a!b"] {
             XCTAssertNil(GlobalChatTaskLaunch.line(provider: .claude, promptFile: URL(fileURLWithPath: path)), path)
         }
+        let relative = URL(string: "relative/path")!
+        XCTAssertNil(GlobalChatTaskLaunch.line(provider: .claude, promptFile: relative))
     }
 
     /// Runs the launch line in real shells with a stand-in agent, and checks the prompt arrives as one argument,
