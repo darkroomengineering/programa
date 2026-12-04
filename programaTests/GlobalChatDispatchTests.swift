@@ -245,17 +245,24 @@ final class GlobalChatDispatchTests: XCTestCase {
         let reply = GlobalChatMessage(id: messages[1].id, role: .assistant, text: "Reply", date: messages[1].date)
         let note = messages[2]
         var storage = GlobalChatStorageHealth()
-        var completed = GlobalChatController.History()
+        var previous = GlobalChatController.History()
+        previous.messages = [owner]
+        previous.sessionID = "old-session"
+        previous.interruptedTurn = owner.id
+        var completed = previous
         completed.messages = [owner, reply, note]
-        XCTAssertNil(GlobalChatController.persist(completed, retaining: [reply, note], storage: &storage) { _ in
+        completed.sessionID = "completed-session"
+        completed.interruptedTurn = nil
+        XCTAssertNil(GlobalChatController.persist(completed, completing: previous, storage: &storage) { _ in
             throw CocoaError(.fileWriteNoPermission)
         })
         XCTAssertEqual(storage.issue, .storage)
 
-        var latest = GlobalChatController.History()
+        var latest = previous
         let recorded = GlobalChatMessage(id: note.id, role: .assistant, text: "Recorded note", date: note.date)
         latest.messages = [owner, recorded, newer]
         latest.sessionID = "newer-session"
+        latest.interruptedTurn = newer.id
         XCTAssertNil(GlobalChatController.persist(latest, storage: &storage) { candidate in
             XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
             throw CocoaError(.fileWriteNoPermission)
@@ -266,31 +273,105 @@ final class GlobalChatDispatchTests: XCTestCase {
             XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
             XCTAssertEqual(candidate.messages.map(\.text), [owner.text, reply.text, recorded.text, newer.text])
             XCTAssertEqual(candidate.sessionID, latest.sessionID)
+            XCTAssertEqual(candidate.interruptedTurn, newer.id)
         })
         XCTAssertEqual(saved.messages.map(\.id), messages.map(\.id))
         XCTAssertNil(storage.issue)
     }
 
-    @MainActor
+    func testARetryRestoresCompletionOnlyWhileTheSameTurnOwnsTheSession() throws {
+        let messages = conversation(2)
+        var running = GlobalChatController.History()
+        running.messages = [messages[0]]
+        running.interruptedTurn = messages[0].id
+        running.sessionID = "old-session"
+        var completed = running
+        completed.messages = messages
+        completed.interruptedTurn = nil
+        completed.sessionID = "completed-session"
+        var storage = GlobalChatStorageHealth()
+        XCTAssertNil(GlobalChatController.persist(completed, completing: running, storage: &storage) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        })
+
+        var replacedSession = running
+        replacedSession.sessionID = "newer-session"
+        var replacedTurn = running
+        replacedTurn.interruptedTurn = UUID()
+        for latest in [running, replacedSession, replacedTurn] {
+            var retryStorage = storage
+            let stillOwnsSession = latest.interruptedTurn == running.interruptedTurn && latest.sessionID == running.sessionID
+            let saved = try XCTUnwrap(GlobalChatController.persist(latest, storage: &retryStorage) { candidate in
+                XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
+                XCTAssertEqual(candidate.sessionID, stillOwnsSession ? completed.sessionID : latest.sessionID)
+                XCTAssertEqual(candidate.interruptedTurn, stillOwnsSession ? nil : latest.interruptedTurn)
+            })
+            XCTAssertEqual(saved.messages.map(\.id), messages.map(\.id))
+            XCTAssertNil(retryStorage.issue)
+        }
+    }
+
+    func testAnOversizePendingReplyDoesNotBlockOtherHistoryWrites() throws {
+        let messages = conversation(2)
+        var running = GlobalChatController.History()
+        running.messages = [messages[0]]
+        running.interruptedTurn = messages[0].id
+        var completed = running
+        completed.messages = messages
+        completed.interruptedTurn = nil
+        completed.sessionID = "completed-session"
+        var storage = GlobalChatStorageHealth()
+        XCTAssertNil(GlobalChatController.persist(completed, completing: running, storage: &storage) { _ in
+            throw GlobalChatController.StorageError.archiveRequired
+        })
+
+        running.seenThrough = 12
+        var attempts: [[UUID]] = []
+        let saved = try XCTUnwrap(GlobalChatController.persist(running, storage: &storage) { candidate in
+            attempts.append(candidate.messages.map(\.id))
+            XCTAssertEqual(candidate.seenThrough, 12)
+            if candidate.messages.count > 1 { throw GlobalChatController.StorageError.archiveRequired }
+            XCTAssertEqual(candidate.interruptedTurn, running.interruptedTurn)
+            XCTAssertEqual(candidate.sessionID, running.sessionID)
+        })
+        XCTAssertEqual(attempts, [messages.map(\.id), [messages[0].id]])
+        XCTAssertEqual(saved.seenThrough, 12)
+        XCTAssertEqual(storage.pendingReplies.map(\.id), [messages[1].id])
+        XCTAssertEqual(storage.issue, .storage)
+
+        XCTAssertNotNil(GlobalChatController.persist(saved, storage: &storage) { candidate in
+            XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
+            XCTAssertEqual(candidate.sessionID, completed.sessionID)
+            XCTAssertNil(candidate.interruptedTurn)
+        })
+        XCTAssertNil(storage.issue)
+    }
+
     func testAnAutomaticFallbackLeavesTheNextTurnFreeToFallBack() {
         let history = GlobalChatController.History()
         XCTAssertTrue(GlobalChatController.canFallBack(history))
         let answered = GlobalChatController.answered(history, by: .claude)
         XCTAssertEqual(answered.provider, .claude, "the history records the provider that answered")
+        XCTAssertNotEqual(answered.providerRevision, history.providerRevision)
+        XCTAssertEqual(GlobalChatController.answered(answered, by: .claude).providerRevision, answered.providerRevision)
         XCTAssertTrue(GlobalChatController.canFallBack(answered), "a fallback is not the owner's choice")
     }
 
-    func testAClaudeHistorySavedWithoutAnOwnerChoiceUsesTheDefaultProvider() throws {
+    func testAClaudeHistorySavedWithoutAnOwnerChoiceKeepsItsSessionAndCanBeConfirmed() throws {
         var old = GlobalChatController.History()
         old.provider = .claude
         old.sessionID = "claude-session"
         old.messages = conversation(1)
         let legacy = try GlobalChatController.decodeHistory(JSONEncoder().encode(old))
-        XCTAssertEqual(legacy.provider, .codex)
+        XCTAssertEqual(legacy.provider, .claude)
         XCTAssertNil(legacy.providerChosen)
-        XCTAssertNil(legacy.sessionID)
+        XCTAssertEqual(legacy.sessionID, old.sessionID)
         XCTAssertEqual(legacy.messages.map(\.id), old.messages.map(\.id))
         XCTAssertTrue(GlobalChatController.canFallBack(legacy))
+        let confirmed = try XCTUnwrap(GlobalChatController.selectingProvider(.claude, handoff: "", in: legacy))
+        XCTAssertEqual(confirmed.providerChosen, true)
+        XCTAssertEqual(confirmed.sessionID, old.sessionID)
+        XCTAssertFalse(GlobalChatController.canFallBack(confirmed))
 
         old.providerChosen = true
         let chosen = try GlobalChatController.decodeHistory(JSONEncoder().encode(old))
@@ -324,6 +405,8 @@ final class GlobalChatDispatchTests: XCTestCase {
         }, deliver: { _ in
             calls.append("deliver")
             return true
+        }, unrecord: { _ in
+            calls.append("unrecord")
         })
         guard case .storageFailed = failed else { return XCTFail("Expected a storage failure") }
         XCTAssertEqual(calls, ["record"])
@@ -337,9 +420,41 @@ final class GlobalChatDispatchTests: XCTestCase {
             XCTAssertEqual($0.id, action.id)
             calls.append("deliver")
             return true
+        }, unrecord: { _ in
+            calls.append("unrecord")
         })
         guard case .sent = sent else { return XCTFail("Expected delivery after the save") }
         XCTAssertEqual(calls, ["record", "deliver"])
+    }
+
+    func testAFailedCardDeliveryRollsBackTheActivityBeforeRetrying() {
+        let workspace = UUID(), surface = UUID()
+        let first = GlobalChatAction(
+            id: UUID(), workspaceID: workspace, surfaceID: surface,
+            workspaceTitle: "Workspace", surfaceTitle: "Agent", text: "Yes"
+        )
+        let retry = GlobalChatAction(
+            id: UUID(), workspaceID: workspace, surfaceID: surface,
+            workspaceTitle: "Workspace", surfaceTitle: "Agent", text: first.text
+        )
+        var transcript: [UUID] = []
+        func record(_ action: GlobalChatAction) -> Bool {
+            transcript.append(action.id)
+            return true
+        }
+        func unrecord(_ action: GlobalChatAction) {
+            transcript.removeAll { $0 == action.id }
+        }
+        let failed = GlobalChatCards.submit(first, record: record, deliver: { action in
+            XCTAssertEqual(transcript, [action.id])
+            return false
+        }, unrecord: unrecord)
+        guard case .stale = failed else { return XCTFail("Expected a failed delivery") }
+        XCTAssertTrue(transcript.isEmpty)
+
+        let sent = GlobalChatCards.submit(retry, record: record, deliver: { _ in true }, unrecord: unrecord)
+        guard case .sent = sent else { return XCTFail("Expected the retry to deliver") }
+        XCTAssertEqual(transcript, [retry.id])
     }
 
     private func conversation(_ count: Int) -> [GlobalChatMessage] {
