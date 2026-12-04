@@ -386,6 +386,26 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .failed(.checksNotPassing), recheck: .awaitingProbe))
     }
 
+    @MainActor
+    func testAWaitingShipCardWhoseCommitMovedKeepsItsTerminalRefreshedForTheNextCommit() {
+        let settled = GlobalChatCards.settleOnMovedHead(state: .pending)
+        XCTAssertEqual(settled?.state, .superseded)
+        XCTAssertEqual(settled?.recheck, .headMoved)
+    }
+
+    @MainActor
+    func testAShipCardTheOwnerPressedKeepsWaitingForTheMergeWhenItsCommitMoves() {
+        XCTAssertNil(GlobalChatCards.settleOnMovedHead(state: .answered(choice: "Ship")))
+    }
+
+    @MainActor
+    func testAMovedShipCardStopsRefreshingOnceItsPullRequestEnds() {
+        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .merged))
+        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .closed))
+        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: .open))
+        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: nil), "a probe that has not answered yet is not an end")
+    }
+
     private let shipWorkspace = UUID()
 
     private func shipCard(
