@@ -119,7 +119,9 @@ private final class RemoteStoreConnection {
         }
         surface.onInput = { [weak self] bytes in self?.enqueue(.bytes(bytes)) }
         surface.onResize = { [weak self] columns, rows in
-            self?.enqueue(.size(RemoteTerminalSize(columns: columns, rows: rows, pixelWidth: 0, pixelHeight: 0)))
+            guard let columns = UInt16(exactly: columns), let rows = UInt16(exactly: rows),
+                  columns > 0, rows > 0 else { return }
+            self?.enqueue(.size(RemoteTerminalSize(columns: columns, rows: rows)))
         }
         terminal = surface
         isConnecting = true
