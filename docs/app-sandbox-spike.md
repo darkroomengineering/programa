@@ -19,6 +19,10 @@ Two disposable app bundles from that binary verified with `codesign --verify --d
 | Selected repo in `~/Developer` and worktrees | The app did not reach folder selection. The current Open Folder action passes a path string to workspace creation. There is no bookmark handling at that entry point. | Opening a folder in the app, using the same path in a child shell, and reopening it after restart require separate verification. |
 | Detached panes, escrow and restore | Startup did not reach terminal pane creation. Current panes use a `launchctl bootstrap` path with a direct Ghostty fallback. Escrow starts a second copy of Programa and passes its PTY over a Unix socket. | Neither path demonstrated App Store-compatible behavior. |
 
+The native repeat used the same ad hoc bundles on macOS 27.2.1 with working desktop access. Both Programa fixtures stayed running. The control created its tagged socket in `/tmp`. App Sandbox denied that bind with `EPERM`. With a unique short path inside the app’s container, the sandboxed copy bound the socket and answered a read-only `system.ping` from the observer. This proves startup and the diagnostic socket path. In-pane tools, app-to-app authorization, and restore still need separate checks.
+
+The headless boundary fixture also reached `main` once packaged as a signed app bundle. Its system shell started successfully. The app and child shell both failed to read the same synthetic unselected file, and the app could not spawn the synthetic executable in that external directory. The control read the file, its child shell read it, and the executable returned success. Selected-folder grants and team-signed release packaging remain separate tests.
+
 A store comparator exposes the distinction to users. Shell Pilot documents a sandboxed local shell with limits on installed tools, git, and job control, and a separate SSH mode. This documents a shipped product's scope. It does not establish review approval for Programa's process, tools or architecture. [Shell Pilot listing](https://apps.apple.com/us/app/shell-pilot-terminal/id6816260816?mt=12)
 
 ## Reproduce without publishing
@@ -28,6 +32,7 @@ Use a disposable macOS desktop session or VM account. Use the private Shipit Dar
 ```bash
 scripts/app-sandbox-spike/package.sh /path/to/Programa.app
 python3 scripts/app-sandbox-spike/observe-startup.py /tmp/programa-mas-spike.XXXXXXXX
+python3 scripts/app-sandbox-spike/observe-startup.py /tmp/programa-mas-spike.XXXXXXXX --container-socket
 ```
 
 The package script creates both app bundles in the printed scratch directory. The startup observer uses direct Ghostty spawning and disables session restore to isolate initial startup. It disables Sparkle checks and removes handler declarations in the copies. It reads the signed entitlements back and checks the sandbox entitlement values. Set `PROGRAMA_SANDBOX_SPIKE_SIGN_IDENTITY` to the keychain identity on the private runner to use a common signing team and retain Hardened Runtime. This is a diagnostic fixture with separate bundle identifiers. It has no upload or submission path.
@@ -39,7 +44,7 @@ Use Activity Monitor's Sandbox column to confirm the app and its shell actually 
 3. From the pane run `programa ping` against the tagged fixture. Exercise the bundled `programa-mcp` over stdio with an initialize exchange and a read-only workspace-list call. Repeat from a separate terminal and record the transport/access outcome separately. Exercise worktree creation within the disposable repo, and check what changes when the destination is outside the selected folder.
 4. Exercise the normal pane spawn path and the direct Ghostty fallback in separate runs. Confirm whether launchd created a job. Test persistence with the existing scrollback journey, then independently confirm process survival with a shell PID and a marker printed while Programa is quit. Ordinary scrollback restoration does not establish live PTY recovery.
 
-To isolate the launch environment without AppKit, compile `scripts/app-sandbox-spike/boundary.c` twice and sign one copy ad hoc with `app.entitlements`. Pass both copies the path to a synthetic external file. Record whether each reaches `main`, reads the file and spawns the system shell before comparing the actual apps.
+To isolate the launch environment without AppKit, run `bash scripts/app-sandbox-spike/probe-boundary.sh` from a writable, non-container directory. It signs two headless app bundles and observes parent and child reads, system shell startup and the external executable. The probe creates its own synthetic file and tool and removes them at exit.
 
 ## Rework for INC-992
 
