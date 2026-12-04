@@ -129,6 +129,38 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// The end of what a terminal shows, at most `bytes` long, with hidden characters made visible. Nil for a
+    /// private or gone terminal and while a sign-in prompt is up, the same terminals the preview refuses.
+    func outputTail(workspaceID: UUID, surfaceID: UUID, bytes: Int) -> String? {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
+              panel.surface.activePromptHold()?.kind != .auth,
+              panel.programStatus.root?.kind != .auth,
+              let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return Self.revealed(String(decoding: trimmed.utf8.suffix(bytes), as: UTF8.self), limit: bytes * 2)
+    }
+
+    /// Told of each new event after the hook that caused it has been handled.
+    var onEvent: (@MainActor (GlobalChatEvent) -> Void)?
+
+    /// The id the next event will be above.
+    var lastEventID: Int64 { sequence }
+
+    /// Whether the terminal shows a question, approval or sign-in, whose screen text Ultra never relays.
+    func hasPromptUp(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (_, panel) = resolve(target) else { return false }
+        if prompts[target] != nil || panel.surface.activePromptHold() != nil || panel.programStatus.root?.kind == .auth { return true }
+        if case .promptShowing = panel.surface.draftGate { return true }
+        return false
+    }
+
+    /// The terminal showing prompt `promptID`.
+    func surface(promptID: UUID) -> (workspaceID: UUID, surfaceID: UUID)? {
+        prompts.first { $0.value.value.id == promptID }.map { ($0.key.workspaceID, $0.key.surfaceID) }
+    }
+
     /// A terminal Ultra may act on, named, and whether its agent is working; nil once it is gone.
     func agentTerminal(workspaceID: UUID, surfaceID: UUID) -> (workspaceTitle: String, surfaceTitle: String, working: Bool)? {
         guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return nil }
@@ -147,12 +179,18 @@ final class GlobalWorkspaceAccess {
         return AgentBinding(session: session, process: process)
     }
 
+    /// Text a follow-up may type: up to 4 KiB, no slash command or shell escape, no control character but a line break.
+    nonisolated static func acceptsFollowUp(_ text: String) -> Bool {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !input.isEmpty && input.utf8.count <= 4 * 1024
+            && !input.hasPrefix("/") && !input.hasPrefix("!")
+            && !input.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) && $0 != "\n" })
+    }
+
     func prepare(workspaceID: UUID, surfaceID: UUID, text: String) -> GlobalChatAction? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, input.utf8.count <= 4 * 1024,
-              !input.hasPrefix("/"), !input.hasPrefix("!"),
-              !input.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) && $0 != "\n" }),
+        guard Self.acceptsFollowUp(input),
               let (workspace, panel) = resolve(target),
               let agent = runnableAgent(in: workspace, panel: panel) else { return nil }
         let action = GlobalChatAction(
@@ -445,6 +483,7 @@ final class GlobalWorkspaceAccess {
             workspaceTitle: bounded(workspace.title, bytes: 256), surfaceTitle: title(panel, in: workspace), text: nil
         ))
         if journal.count > Self.maximumEvents { journal.removeFirst(journal.count - Self.maximumEvents) }
+        if let onEvent, let event = journal.last { Task { onEvent(event) } }
     }
 
     private func resolve(_ target: Target) -> (Workspace, TerminalPanel)? {

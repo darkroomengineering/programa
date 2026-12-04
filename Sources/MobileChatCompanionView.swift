@@ -345,12 +345,6 @@ final class MobileChatCompanionModel {
     /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
     var taskRepositories: [MobileChatRepositoryConfiguration] { Self.jobConfigurations(configuration.repositories) }
 
-    /// The jobs runner for the granted repositories, opened even while the iPhone connection is off.
-    func taskJobs() async throws -> MobileChatJobs? {
-        guard let primary = configuration.repository else { return nil }
-        return try await legacyJobs(for: primary, repositories: configuration.repositories)
-    }
-
     enum TaskGrantRefusal {
         /// Task Access is being changed in Settings, or the iPhone connection is starting or stopping.
         case busy
@@ -722,7 +716,7 @@ struct MobileChatCompanionSettings: View {
                 }
                 Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
                     Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
-                    Text(String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, and have Global run commands on this Mac with full access, as you."))
+                    Text(String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, send messages to the agents in them, and start tasks that run agents on this Mac."))
                 }
             }
             if let issue = model.issue {

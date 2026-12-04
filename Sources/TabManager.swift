@@ -1388,7 +1388,8 @@ class TabManager: ObservableObject {
         layoutName: String? = nil,
         parentWorkspaceId: UUID? = nil,
         select: Bool,
-        eagerLoadTerminal: Bool = true
+        eagerLoadTerminal: Bool = true,
+        initialTerminalInput: String? = nil
     ) -> Workspace {
         let parent: Workspace?
         if let parentWorkspaceId {
@@ -1403,6 +1404,7 @@ class TabManager: ObservableObject {
         }
         let workspace = addWorkspace(
             workingDirectory: path,
+            initialTerminalInput: initialTerminalInput,
             select: select,
             eagerLoadTerminal: !select && eagerLoadTerminal
         )

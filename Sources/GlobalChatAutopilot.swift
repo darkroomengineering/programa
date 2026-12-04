@@ -20,10 +20,12 @@ final class GlobalChatAutopilot {
 
     /// Called when a new approval prompt is verified on screen.
     func consider(promptID: UUID, text: String, agent: String, workspaceID: UUID, surfaceID: UUID) {
-        guard isEnabled, let command = Self.candidate(text: text, agent: agent) else { return }
+        let controller = GlobalChatController.shared
+        // A turn Ultra started by forwarding a message waits for the owner, so its approvals never go unseen.
+        guard isEnabled, !controller.isForwardedTurn(workspaceID: workspaceID, surfaceID: surfaceID),
+              let command = Self.candidate(text: text, agent: agent) else { return }
         if considered.count > 512 { considered.removeAll() }
         guard considered.insert(promptID).inserted else { return }
-        let controller = GlobalChatController.shared
         let provider = controller.autopilotProvider
         guard let directory = try? controller.freshJudgeDirectory() else { return }
         let prompt = Self.judgePrompt(command: command)
@@ -36,6 +38,7 @@ final class GlobalChatAutopilot {
             // and record the message before answering so the owner is always told.
             let access = GlobalWorkspaceAccess.shared
             guard let self, self.isEnabled, access.isLive(promptID: promptID),
+                  !controller.isForwardedTurn(workspaceID: workspaceID, surfaceID: surfaceID),
                   let message = controller.recordAutopilotDecision(
                       command: command, reason: verdict.reason, workspaceID: workspaceID, surfaceID: surfaceID, provider: provider
                   ) else { return }
