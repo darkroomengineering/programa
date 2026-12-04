@@ -1215,7 +1215,13 @@ final class GlobalChatController {
     nonisolated static func importing(
         _ imported: [GlobalChatMessage], into messages: [GlobalChatMessage], after mark: UUID?
     ) -> [GlobalChatMessage] {
-        imported + messages
+        var insertionIndex = 0
+        if let mark, let cut = messages.firstIndex(where: { $0.id == mark }) {
+            insertionIndex = cut + 1
+        }
+        var updated = messages
+        updated.insert(contentsOf: imported, at: insertionIndex)
+        return updated
     }
 
     /// The history after Clear `id` ran at `now`, or nil when that Clear already ran. Messages, session and
