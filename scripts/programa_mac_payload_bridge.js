@@ -1,6 +1,8 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { createReadStream, lstatSync, readFileSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
@@ -38,18 +40,61 @@ function validateRequest(request) {
   return { sourceRunId, sourceAttempt, ciRunId, ciAttempt, sha, version, build };
 }
 
-function validatedShipitRun(run, id) {
+function checkShipitRun(run, id, workflowId) {
+  const validPath = [SHIPIT_WORKFLOW, `${SHIPIT_WORKFLOW}@main`, `${SHIPIT_WORKFLOW}@refs/heads/main`];
   if (
     typeof id !== "string" || !decimal.test(id) ||
+    typeof workflowId !== "string" || !decimal.test(workflowId) ||
     String(run.id) !== id ||
-    run.path !== SHIPIT_WORKFLOW ||
+    String(run.workflow_id) !== workflowId ||
+    !validPath.includes(run.path) ||
     run.event !== "workflow_dispatch" ||
     run.head_branch !== "main" ||
-    run.head_repository?.full_name !== SHIPIT_REPOSITORY ||
-    run.status !== "completed" ||
-    run.conclusion !== "success"
-  ) throw new Error("Shipit run is not the successful protected preview dispatch");
+    run.head_repository?.full_name !== SHIPIT_REPOSITORY
+  ) throw new Error("Shipit run is not the protected preview dispatch");
   return validateShipitIdentity({ runId: id, attempt: String(run.run_attempt) });
+}
+
+function validatedShipitRun(run, id, workflowId) {
+  const identity = checkShipitRun(run, id, workflowId);
+  if (run.status !== "completed" || run.conclusion !== "success")
+    throw new Error(`Shipit preview did not succeed: ${run.conclusion || run.status}`);
+  return identity;
+}
+
+async function waitForShipitRun(fetchRun, id, workflowId, {
+  timeoutMs = 90 * 60_000,
+  intervalMs = 15_000,
+  maxConsecutiveErrors = 5,
+  now = () => performance.now(),
+  pause = sleep,
+} = {}) {
+  if (typeof id !== "string" || !decimal.test(id) || typeof workflowId !== "string" || !decimal.test(workflowId))
+    throw new Error("Invalid Shipit run or workflow ID");
+  const deadline = now() + timeoutMs;
+  let failures = 0;
+  const pending = new Set(["queued", "in_progress", "requested", "waiting", "pending"]);
+  while (now() < deadline) {
+    let run;
+    try {
+      run = await fetchRun(Math.min(15_000, Math.ceil(deadline - now())));
+      failures = 0;
+    } catch (error) {
+      if (++failures >= maxConsecutiveErrors) throw new Error("Could not poll Shipit via Actions REST", { cause: error });
+    }
+    if (run !== undefined) {
+      checkShipitRun(run, id, workflowId);
+      if (run.status === "completed") {
+        validatedShipitRun(run, id, workflowId);
+        return run;
+      }
+      if (!pending.has(run.status)) throw new Error(`Unexpected Shipit workflow status: ${run.status}`);
+    }
+    const next = failures ? Math.min(intervalMs * 2 ** (failures - 1), 30_000) : intervalMs;
+    const remaining = deadline - now();
+    if (remaining > 0) await pause(Math.min(remaining, next));
+  }
+  throw new Error(`Timed out waiting for Shipit preview ${id}`);
 }
 
 function validateShipitIdentity({ runId, attempt }) {
@@ -97,33 +142,44 @@ async function createHandoff(request, shipit, directory) {
   return { schemaVersion: 1, request, shipit, manifest };
 }
 
-async function verifyHandoff(request, shipitRun, shipitRunId, directory, received) {
-  const shipit = validatedShipitRun(shipitRun, shipitRunId);
+async function verifyHandoff(request, shipitRun, shipitRunId, workflowId, directory, received) {
+  const shipit = validatedShipitRun(shipitRun, shipitRunId, workflowId);
   const rebuilt = await createHandoff(request, shipit, directory);
   if (!isDeepStrictEqual(received, rebuilt))
     throw new Error("Shipit handoff provenance or immutable payload digest differs");
 }
 
-module.exports = { validateRequest, validatedShipitRun, createHandoff, verifyHandoff };
+module.exports = { validateRequest, validatedShipitRun, waitForShipitRun, createHandoff, verifyHandoff };
 
 if (require.main === module) {
-  const [mode, requestPath, runID, attemptOrRunFile, directory, manifestPath] = process.argv.slice(2);
+  const [mode, ...args] = process.argv.slice(2);
   const json = (path) => JSON.parse(readFileSync(path, "utf8"));
   (async () => {
-    if (mode === "request" && !requestPath) {
+    if (mode === "request" && args.length === 0) {
       const {
         SOURCE_RUN_ID: sourceRunId, SOURCE_ATTEMPT: sourceAttempt, CI_RUN_ID: ciRunId, CI_ATTEMPT: ciAttempt,
         TARGET_SHA: sha, EFFECTIVE_VERSION: version, EFFECTIVE_BUILD: build,
       } = process.env;
       console.log(JSON.stringify(validateRequest({ sourceRunId, sourceAttempt, ciRunId, ciAttempt, sha, version, build })));
-    } else if (mode === "seal" && directory && !manifestPath) {
-      const result = await createHandoff(json(requestPath), { runId: runID, attempt: attemptOrRunFile }, directory);
+    } else if (mode === "seal" && args.length === 4) {
+      const [requestPath, runID, attempt, directory] = args;
+      const result = await createHandoff(json(requestPath), { runId: runID, attempt }, directory);
       console.log(JSON.stringify(result));
-    } else if (mode === "verify" && directory && manifestPath) {
-      await verifyHandoff(json(requestPath), json(attemptOrRunFile), runID, directory, json(manifestPath));
+    } else if (mode === "wait" && args.length === 2) {
+      const [runID, workflowId] = args;
+      const run = await waitForShipitRun(
+        (timeout) => JSON.parse(execFileSync("gh", ["api", `repos/${SHIPIT_REPOSITORY}/actions/runs/${runID}`], {
+          encoding: "utf8", timeout, stdio: ["ignore", "pipe", "ignore"],
+        })),
+        runID, workflowId,
+      );
+      console.log(JSON.stringify(run));
+    } else if (mode === "verify" && args.length === 6) {
+      const [requestPath, runID, workflowId, runFile, directory, manifestPath] = args;
+      await verifyHandoff(json(requestPath), json(runFile), runID, workflowId, directory, json(manifestPath));
       console.log("Verified the exact Shipit run and all four Mac payload digests");
     } else {
-      throw new Error("Expected request, seal REQUEST RUN ATTEMPT PAYLOAD_DIR, or verify REQUEST RUN RUN_JSON PAYLOAD_DIR MANIFEST");
+      throw new Error("Expected request, wait RUN WORKFLOW, seal REQUEST RUN ATTEMPT PAYLOAD_DIR, or verify REQUEST RUN WORKFLOW RUN_JSON PAYLOAD_DIR MANIFEST");
     }
   })().catch((error) => {
     console.error(error.message);
