@@ -66,6 +66,25 @@ section. If the variable is unset or empty, the section says the beta is invite-
 directs readers to ask in the team channel for an invitation.
 [Apple's guide to inviting external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)
 
+### iPhone App Store preparation
+
+`ship.ios.json` is the Shipit manifest for the iPhone companion. It keeps the iPhone
+marketing version independent of the desktop version. Its `githubRunAttempt` policy
+matches the TestFlight build number above, including reruns. Use a Shipit revision
+that supports this policy.
+
+Before switching internal TestFlight to Shipit, export an internal-only build on the
+protected release runner and compare it with the current workflow. Compare the same
+commit, bundle ID, version, build number, Apple team, signing entitlements and embedded
+provisioning profile. Install the result through internal TestFlight and verify QR
+pairing and a round trip with a running Mac. Keep one publisher for the internal track.
+
+The public listing uses a separate review build from `ship --config ship.ios.json release ios`
+on protected release CI. Share a working review pairing experience without relying on a
+Darkroom member’s computer or credentials. Confirm the App Store Connect record, privacy
+and support metadata, and review access before submission. Keep manual release in App
+Store Connect until review and the intended availability have been confirmed.
+
 ## ship (shipit)
 
 `ship.json` at the repository root describes Programa for
