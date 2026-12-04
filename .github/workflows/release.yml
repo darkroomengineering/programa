@@ -751,6 +751,7 @@ jobs:
       github.repository == 'darkroomengineering/programa' &&
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.conclusion == 'success' &&
       needs.release-identity.outputs.target_sha == github.event.workflow_run.head_sha &&
@@ -759,6 +760,7 @@ jobs:
       contents: read
     # Programa is public. The current Darky Body Windows runner group excludes public repositories.
     runs-on: windows-latest
+    environment: shipit-preview
     timeout-minutes: 25
     env:
       EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}
