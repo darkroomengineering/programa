@@ -1288,10 +1288,29 @@ final class TerminalControllerSocketSecurityTests: XCTestCase {
             isSuccessfulV2Authentication(oldAuthentication),
             "The persistent client must authenticate with the credential active when it connects"
         )
-        XCTAssertTrue(
-            isSuccessfulV2Ping(try sendV2Ping(to: oldClientFD, id: 2)),
-            "An authenticated password-mode client must be able to execute commands before rotation"
+        let subscription = try sendV2Request(
+            method: "subscribe",
+            params: ["classes": ["agent_state"]],
+            id: 2,
+            to: oldClientFD
         )
+        XCTAssertEqual(subscription["ok"] as? Bool, true)
+
+        let surfaceID = UUID()
+        SocketEventBroadcaster.shared.publishAgentState(
+            workspaceId: UUID(),
+            surfaceId: surfaceID,
+            state: nil,
+            previousState: nil,
+            toRoutes: false,
+            trusted: true
+        )
+        let frame = try readLine(from: oldClientFD)
+        let event = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(frame.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(event["event"] as? String, "agent_state")
+        XCTAssertEqual(event["surface_id"] as? String, surfaceID.uuidString)
 
         credentials.update(password: newPassword)
         NotificationCenter.default.post(
@@ -1299,11 +1318,13 @@ final class TerminalControllerSocketSecurityTests: XCTestCase {
             object: nil
         )
 
-        let revokedClientResponse = try? sendV2Ping(to: oldClientFD, id: 3, timeout: 1.0)
-        XCTAssertFalse(
-            revokedClientResponse.map(isSuccessfulV2Ping) ?? false,
-            "Rotating the socket password must revoke clients authenticated with the previous credential"
-        )
+        // The subscriber sends nothing after rotation. A stale client must be
+        // disconnected even when it is only listening for events.
+        XCTAssertThrowsError(try readLine(from: oldClientFD, timeout: 1.0)) { error in
+            let socketError = error as NSError
+            XCTAssertEqual(socketError.domain, NSPOSIXErrorDomain)
+            XCTAssertEqual(socketError.code, Int(ECONNRESET))
+        }
 
         let newClientFD = try connectPersistentClient(to: socketPath)
         defer { Darwin.close(newClientFD) }
