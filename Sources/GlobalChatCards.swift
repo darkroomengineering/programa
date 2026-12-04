@@ -203,7 +203,14 @@ final class GlobalChatCards {
     nonisolated static func droppedShipIDs(
         replacedBy offered: PullRequestKey, among cards: [(card: GlobalChatCard, repoSlug: String?)]
     ) -> Set<UUID> {
-        []
+        Set(cards.compactMap { entry in
+            guard case let .ship(ship) = entry.card.content, ship.workspaceID == offered.workspaceID,
+                  entry.repoSlug == offered.repoSlug, ship.number == offered.number else { return nil }
+            switch entry.card.state {
+            case .superseded, .failed: return entry.card.id
+            case .pending, .answered, .replaced, .closed, .shipped, .dismissed: return nil
+            }
+        })
     }
 
     /// Whether a Ship card keeps its commit from being offered again. A card that ended because the
