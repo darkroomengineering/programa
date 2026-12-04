@@ -1187,6 +1187,7 @@ final class Workspace: Identifiable, ObservableObject {
         let panelEntries = Array(panels)
         for (panelId, panel) in panelEntries {
             panelSubscriptions.removeValue(forKey: panelId)
+            GlobalWorkspaceAccess.shared.noteShipProbe(workspaceID: id, surfaceID: panelId, probedAt: nil)
             PortsHubStore.shared.panelClosed(workspaceId: id, panelId: panelId)
             PortScanner.shared.unregisterPanel(workspaceId: id, panelId: panelId)
             panel.close()

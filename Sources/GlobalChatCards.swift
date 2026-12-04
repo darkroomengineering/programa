@@ -32,10 +32,11 @@ final class GlobalChatCards {
     /// only after the probe has seen them not passing too, and then passing. A press that found the
     /// pull request at another commit keeps the old commit from being offered while the probe still
     /// shows it.
-    enum ShipRecheck {
+    enum ShipRecheck: Equatable {
         case awaitingProbe
         case probeSawChecksFail
         case headMoved
+        case temporarilyUnavailable(since: ContinuousClock.Instant)
     }
 
     private struct Terminal: Hashable {
@@ -183,7 +184,7 @@ final class GlobalChatCards {
                         entries[index].recheck = recheck
                     }
                 } else if entry.recheck == .headMoved, let repoSlug = entry.repoSlug,
-                          Self.endsHeadMovedRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
+                          Self.endsShipRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
                           let index = entries.firstIndex(where: { $0.card.id == card.id }) {
                     entries[index].recheck = nil
                 }
@@ -225,7 +226,9 @@ final class GlobalChatCards {
     /// terminal moved on, because GitHub could not be asked, or on checks the probe has since seen
     /// fail, does not. One GitHub found at another commit does, since the probe may still show the
     /// old commit until its next lookup.
-    nonisolated static func holdsShipOffer(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
+    nonisolated static func holdsShipOffer(
+        state: GlobalChatCardState, recheck: ShipRecheck?, probedAt: ContinuousClock.Instant? = nil
+    ) -> Bool {
         (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
     }
 
@@ -251,8 +254,12 @@ final class GlobalChatCards {
     /// Whether a Ship card GitHub found at another commit stops keeping its terminal refreshed,
     /// given the pull request's status as last probed. A missing status is a probe that has not
     /// answered, not an end.
-    nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
+    nonisolated static func endsShipRefresh(status: SidebarPullRequestStatus?) -> Bool {
         status == .merged || status == .closed
+    }
+
+    nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
+        endsShipRefresh(status: status)
     }
 
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
@@ -310,10 +317,10 @@ final class GlobalChatCards {
 
     /// Offered only for a terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
-        for (surfaceID, binding) in workspaces.shipCandidates(workspaceID: workspace.id) {
+        for (surfaceID, binding, probedAt) in workspaces.shipCandidates(workspaceID: workspace.id) {
             let offered = entries.contains { entry in
                 guard case let .ship(ship) = entry.card.content,
-                      Self.holdsShipOffer(state: entry.card.state, recheck: entry.recheck) else { return false }
+                      Self.holdsShipOffer(state: entry.card.state, recheck: entry.recheck, probedAt: probedAt) else { return false }
                 return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
                     && ship.number == binding.number && ship.headSHA == binding.headSHA
             }
@@ -362,7 +369,7 @@ final class GlobalChatCards {
         }
         switch verdict {
         case .ready: break
-        case .changed:
+        case .merged, .closed, .temporarilyUnavailable, .headMoved:
             settle(id, as: .superseded)
             if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .headMoved }
             workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)

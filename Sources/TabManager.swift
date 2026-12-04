@@ -927,6 +927,9 @@ class TabManager: ObservableObject {
 
         switch snapshot.pullRequest {
         case .resolved(let pullRequest):
+            GlobalWorkspaceAccess.shared.noteShipProbe(
+                workspaceID: probeKey.workspaceId, surfaceID: probeKey.panelId, probedAt: snapshot.pullRequestProbedAt
+            )
             workspace.updatePanelPullRequest(
                 panelId: probeKey.panelId,
                 number: pullRequest.number,
@@ -938,6 +941,7 @@ class TabManager: ObservableObject {
                 source: pullRequest.source
             )
         case .notFound:
+            GlobalWorkspaceAccess.shared.noteShipProbe(workspaceID: probeKey.workspaceId, surfaceID: probeKey.panelId, probedAt: nil)
             if workspace.panelPullRequests[probeKey.panelId] != nil {
                 workspace.clearPanelPullRequest(panelId: probeKey.panelId)
             }
