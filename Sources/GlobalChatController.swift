@@ -1220,7 +1220,8 @@ final class GlobalChatController {
     nonisolated static func cards(
         _ cards: [GlobalChatCard], after mark: UUID?, in messages: [GlobalChatMessage]
     ) -> [GlobalChatCard] {
-        cards
+        guard let mark, let hidden = messages.first(where: { $0.id == mark }) else { return cards }
+        return cards.filter { $0.state.isPending || $0.date > hidden.date }
     }
 
     /// The newest page of what is shown, and whether shown messages remain above it.
