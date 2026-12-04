@@ -938,7 +938,7 @@ struct GitMetadataProber {
                 "--repo", repoSlug,
                 "--state", "all",
                 "--head", branch,
-                "--json", "number,state,url,updatedAt,headRefOid,isCrossRepository",
+                "--json", "number,state,url,updatedAt,headRefOid,isCrossRepository,isDraft",
             ],
             timeout: workspacePullRequestProbeTimeout
         )
@@ -1070,9 +1070,15 @@ struct GitMetadataProber {
     nonisolated static func classifyShip(
         headSHA: String, checkedOut: String, pullRequestHead: String?, readiness: ReviewMergeReadiness?
     ) -> ShipVerdict {
-        guard checkedOut == headSHA else { return .headMoved }
+        guard checkedOut == headSHA else { return .temporarilyUnavailable }
         guard let readiness else { return .unverified }
-        guard readiness.state == .open, pullRequestHead == headSHA else { return .headMoved }
+        switch readiness.state {
+        case .merged: return .merged
+        case .closed: return .closed
+        case .open, .draft: break
+        }
+        guard pullRequestHead == headSHA else { return .headMoved }
+        guard readiness.state == .open else { return .temporarilyUnavailable }
         guard readiness.failingCheckNames.isEmpty, readiness.pendingCheckCount == 0, readiness.passingCheckCount > 0 else {
             return .checksNotPassing
         }
@@ -1083,8 +1089,8 @@ struct GitMetadataProber {
     /// cross-repository pull request (or one whose origin `gh` did not report) is never shippable,
     /// though the sidebar still shows it; nor is one whose head is not the checked-out commit.
     nonisolated static func shippableHead(_ pullRequest: GitHubPullRequestProbeItem, checkedOut: @autoclosure () -> String?) -> String? {
-        guard pullRequest.isCrossRepository == false, let head = pullRequest.headRefOid,
-              head == checkedOut() else { return nil }
+        guard pullRequest.isDraft != true, pullRequest.isCrossRepository == false,
+              let head = pullRequest.headRefOid, head == checkedOut() else { return nil }
         return head
     }
 

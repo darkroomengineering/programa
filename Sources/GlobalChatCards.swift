@@ -58,7 +58,6 @@ final class GlobalChatCards {
         /// The `owner/name` a Ship card was offered for. Its pull request is checked, merged and
         /// looked up only there.
         var repoSlug: String?
-        /// Set when the card failed with `.checksNotPassing`.
         var recheck: ShipRecheck?
     }
 
@@ -183,7 +182,8 @@ final class GlobalChatCards {
                     if let recheck = outcome.recheck, let index = entries.firstIndex(where: { $0.card.id == card.id }) {
                         entries[index].recheck = recheck
                     }
-                } else if entry.recheck == .headMoved, let repoSlug = entry.repoSlug,
+                } else if card.state == .superseded, Self.wantsShipRefresh(state: card.state, recheck: entry.recheck),
+                          let repoSlug = entry.repoSlug,
                           Self.endsShipRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
                           let index = entries.firstIndex(where: { $0.card.id == card.id }) {
                     entries[index].recheck = nil
@@ -229,7 +229,10 @@ final class GlobalChatCards {
     nonisolated static func holdsShipOffer(
         state: GlobalChatCardState, recheck: ShipRecheck?, probedAt: ContinuousClock.Instant? = nil
     ) -> Bool {
-        (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
+        if case let .temporarilyUnavailable(since: press) = recheck {
+            return probedAt.map { $0 <= press } ?? true
+        }
+        return (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
     }
 
     /// Whether a Ship card keeps its terminal's pull request state refreshed while the app is in the
@@ -238,7 +241,11 @@ final class GlobalChatCards {
     nonisolated static func wantsShipRefresh(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
         switch state {
         case .pending, .answered: true
-        case .superseded: recheck == .headMoved
+        case .superseded:
+            switch recheck {
+            case .headMoved, .temporarilyUnavailable: true
+            default: false
+            }
         case .replaced, .closed, .shipped, .dismissed, .failed: false
         }
     }
@@ -251,15 +258,8 @@ final class GlobalChatCards {
         state.isPending ? (.superseded, .headMoved) : nil
     }
 
-    /// Whether a Ship card GitHub found at another commit stops keeping its terminal refreshed,
-    /// given the pull request's status as last probed. A missing status is a probe that has not
-    /// answered, not an end.
     nonisolated static func endsShipRefresh(status: SidebarPullRequestStatus?) -> Bool {
         status == .merged || status == .closed
-    }
-
-    nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
-        endsShipRefresh(status: status)
     }
 
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
@@ -294,15 +294,19 @@ final class GlobalChatCards {
         default: return nil
         }
         guard visible, let repoSlug = entry.repoSlug else { return (.superseded, nil) }
+        let canSupersede = state.isPending && !shipsInFlight.contains(entry.card.id)
         guard let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number) else {
-            return state.isPending ? (.superseded, nil) : nil
+            return canSupersede ? (.superseded, nil) : nil
         }
         switch pullRequest.status {
         case .merged: return (.shipped, nil)
         case .closed: return (.closed, nil)
         case .open:
-            if pullRequest.headSHA != ship.headSHA { return Self.settleOnMovedHead(state: state) }
-            return state.isPending && binding(for: entry, ship: ship) == nil ? (.superseded, nil) : nil
+            guard let probedHead = pullRequest.headSHA else {
+                return canSupersede ? (.superseded, .temporarilyUnavailable(since: .now)) : nil
+            }
+            if probedHead != ship.headSHA { return Self.settleOnMovedHead(state: state) }
+            return canSupersede && binding(for: entry, ship: ship) == nil ? (.superseded, nil) : nil
         }
     }
 
@@ -355,6 +359,7 @@ final class GlobalChatCards {
         }
         shipsInFlight.insert(id)
         defer { shipsInFlight.remove(id) }
+        let pressedAt = ContinuousClock.now
         let number = ship.number, headSHA = ship.headSHA, directory = binding.directory
         let verdict = await Task.detached(priority: .userInitiated) {
             GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
@@ -363,7 +368,7 @@ final class GlobalChatCards {
         // Nothing awaits from here to the keystrokes. The card or the terminal may have moved while
         // GitHub answered.
         guard let current = entries.first(where: { $0.card.id == id }), current.card.state.isPending else { return .stale }
-        guard self.binding(for: current, ship: ship) == binding else {
+        guard verdict == .temporarilyUnavailable || verdict == .headMoved || self.binding(for: current, ship: ship) == binding else {
             settle(id, as: .superseded)
             return .settled
         }
@@ -371,7 +376,9 @@ final class GlobalChatCards {
         case .ready: break
         case .merged, .closed, .temporarilyUnavailable, .headMoved:
             settle(id, as: .superseded)
-            if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .headMoved }
+            if let index = entries.firstIndex(where: { $0.card.id == id }) {
+                entries[index].recheck = verdict == .temporarilyUnavailable ? .temporarilyUnavailable(since: pressedAt) : .headMoved
+            }
             workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             return .settled
         case .checksNotPassing:
