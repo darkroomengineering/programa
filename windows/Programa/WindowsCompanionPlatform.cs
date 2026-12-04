@@ -1,0 +1,113 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security;
+using Microsoft.Win32;
+using Windows.ApplicationModel;
+using Windows.Management.Deployment;
+
+namespace Programa;
+
+internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
+{
+    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    public IEnumerable<CompanionDiscovery.Candidate> Candidates(CompanionDiscovery.Identity app)
+    {
+        var candidates = new List<CompanionDiscovery.Candidate>();
+        foreach (var store in app.StorePackages)
+        {
+            try
+            {
+                foreach (var package in new PackageManager().FindPackagesForUser(string.Empty, store.Family))
+                {
+                    if (package.Id.FamilyName != store.Family || !package.Status.VerifyIsOK()
+                        || package.IsFramework || package.IsResourcePackage || package.SignatureKind != PackageSignatureKind.Store)
+                        continue;
+                    var path = ExecutableUnder(package.InstalledLocation.Path, store.Executable);
+                    if (path is null) continue;
+                    var version = package.Id.Version;
+                    candidates.Add(new("store", path, new Version(version.Major, version.Minor, version.Build, version.Revision),
+                        true, package.Id.FullName));
+                }
+            }
+            catch (Exception error) when (error is COMException or UnauthorizedAccessException) { }
+        }
+
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var install = root.OpenSubKey($@"{UninstallKey}\{app.DirectInstallId}");
+                if (install?.GetValue("InstallLocation", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string folder)
+                    continue;
+                var path = ExecutableUnder(folder, "current", app.DirectExecutable);
+                if (path is null) continue;
+                var info = FileVersionInfo.GetVersionInfo(path);
+                var version = new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
+                var verified = string.Equals(app.DirectProduct, info.ProductName, StringComparison.Ordinal)
+                    && WindowsCompanionTrust.HasPinnedSignature(path, app.DirectSigners);
+                candidates.Add(new("direct", path, version, verified));
+            }
+            catch (Exception error) when (error is IOException or SecurityException or UnauthorizedAccessException or Win32Exception) { }
+        }
+        return candidates;
+    }
+
+    public bool? Running(CompanionDiscovery.Candidate candidate)
+    {
+        var unknown = false;
+        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(candidate.Executable));
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    var path = process.MainModule?.FileName;
+                    if (!string.Equals(path, candidate.Executable, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    // An OS package process has a full package name. A direct process
+                    // must explicitly have no package. An unreadable process proves neither.
+                    var name = new char[256];
+                    uint length = (uint)name.Length;
+                    var code = GetPackageFullName(process.SafeHandle, ref length, name);
+                    if (code == 0 && string.Equals(candidate.PackageFullName, new string(name, 0, (int)length - 1),
+                            StringComparison.OrdinalIgnoreCase)) return true;
+                    if (code == 15700 && candidate.PackageFullName is null) return true; // APPMODEL_ERROR_NO_PACKAGE
+                    unknown |= code is not 0 and not 15700;
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException)
+                {
+                    unknown = true;
+                }
+            }
+            return unknown ? null : false;
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+    }
+
+    // Registry roots are hints only. Read a known file on a local drive; never
+    // parse display strings, execute an uninstall command or open a remote path.
+    private static string? ExecutableUnder(string directory, params string[] relative)
+    {
+        if (directory.Length < 3 || directory[1] != ':' || directory[2] is not ('\\' or '/') ||
+            !Path.IsPathFullyQualified(directory))
+            return null;
+        var full = Path.GetFullPath(directory);
+        var volume = new DriveInfo(Path.GetPathRoot(full)!);
+        if (volume.DriveType != DriveType.Fixed) return null;
+        var executable = Path.GetFullPath(Path.Combine([full, .. relative]));
+        var prefix = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
+        return executable.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(executable)
+            ? executable : null;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFullName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, ref uint length, [Out] char[] packageFullName);
+}
