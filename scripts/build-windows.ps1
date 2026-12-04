@@ -12,6 +12,8 @@ param(
     # Optional fresh or empty folder that receives the whole published app, for packers such
     # as Velopack (ship.json windows.publish) that need the folder rather than the exe copies.
     [string]$PublishDirectory = '',
+    # Best-effort evidence for the release's isolated Shipit shadow job.
+    [string]$PreviewPublishDirectory = '',
     # Prepare the self-contained, multi-file MSIX payload and skip the standalone executable copies.
     [switch]$StorePackage
 )
@@ -193,6 +195,23 @@ try {
     Write-Output "Windows executable: $RollingExecutable"
     Write-Output "Archived executable: $ArchivedExecutable"
     Write-Output "SHA-256: $RollingHash"
+
+    if ($PreviewPublishDirectory) {
+        $StagedPreview = ''
+        try {
+            $Preview = [System.IO.Path]::GetFullPath($PreviewPublishDirectory)
+            if (Test-Path -LiteralPath $Preview) { throw "Preview directory already exists: $Preview" }
+            $StagedPreview = "$Preview.partial-$([Guid]::NewGuid().ToString('N'))"
+            Copy-Item -LiteralPath $PublishRoot -Destination $StagedPreview -Recurse
+            Move-Item -LiteralPath $StagedPreview -Destination $Preview
+        } catch {
+            Write-Warning "Could not retain optional Windows preview input: $_"
+        } finally {
+            if ($StagedPreview -and (Test-Path -LiteralPath $StagedPreview)) {
+                Remove-Item -LiteralPath $StagedPreview -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
 
     if ($ResolvedPublish) {
         Copy-Item -Path (Join-Path $PublishRoot '*') -Destination $ResolvedPublish -Recurse

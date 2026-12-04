@@ -607,6 +607,7 @@ jobs:
       EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}
       EFFECTIVE_MARKETING_VERSION: ${{ needs.release-identity.outputs.effective_version }}
       TARGET_SHA: ${{ needs.release-identity.outputs.target_sha }}
+      WINDOWS_SHIPIT_PREVIEW: ${{ github.repository == 'darkroomengineering/programa' && github.event_name == 'workflow_run' && vars.PROGRAMA_WINDOWS_SHIPIT_REV != '' }}
     steps:
       - name: Checkout release revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -676,11 +677,15 @@ jobs:
           $ErrorActionPreference = "Stop"
           $output = Join-Path $env:RUNNER_TEMP "programa-windows-payload"
           New-Item -ItemType Directory -Path $output | Out-Null
+          $preview = @{}
+          if ($env:WINDOWS_SHIPIT_PREVIEW -eq 'true') {
+            $preview.PreviewPublishDirectory = Join-Path $env:RUNNER_TEMP "programa-windows-ready-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          }
           & ./scripts/build-windows.ps1 `
             -Version $env:EFFECTIVE_MARKETING_VERSION `
             -Build $env:EFFECTIVE_BUILD `
             -Commit $env:TARGET_SHA `
-            -OutputDirectory $output
+            -OutputDirectory $output @preview
 
           $stableName = "programa-windows.exe"
           $immutableName = "programa-windows-$($env:EFFECTIVE_BUILD).exe"
@@ -726,6 +731,103 @@ jobs:
           # build job from an earlier attempt, and assemble-release must still find it.
           overwrite: true
           path: ${{ runner.temp }}/programa-windows-payload/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the ready Windows build for the Shipit comparison
+        if: env.WINDOWS_SHIPIT_PREVIEW == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: programa-windows-ready-${{ github.run_id }}
+          overwrite: true
+          path: ${{ runner.temp }}/programa-windows-ready-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  shadow-shipit-windows:
+    needs: [release-identity, build-windows]
+    if: >-
+      github.repository == 'darkroomengineering/programa' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      needs.release-identity.outputs.target_sha == github.event.workflow_run.head_sha &&
+      vars.PROGRAMA_WINDOWS_SHIPIT_REV != ''
+    permissions:
+      contents: read
+    # Programa is public. The current Darky Body Windows runner group excludes public repositories.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}
+      EFFECTIVE_MARKETING_VERSION: ${{ needs.release-identity.outputs.effective_version }}
+      TARGET_SHA: ${{ needs.release-identity.outputs.target_sha }}
+      SHIPIT_REV: ${{ vars.PROGRAMA_WINDOWS_SHIPIT_REV }}
+    steps:
+      - name: Validate the Shipit pin
+        shell: pwsh
+        run: |
+          if ($env:SHIPIT_REV -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected an immutable Shipit commit SHA.' }
+
+      - name: Check out the verified Programa release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-identity.outputs.target_sha }}
+          persist-credentials: false
+
+      - name: Check out the pinned Shipit staging code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: darkroomengineering/shipit
+          ref: ${{ vars.PROGRAMA_WINDOWS_SHIPIT_REV }}
+          ssh-key: ${{ secrets.SHIPIT_SSH_KEY }}
+          path: .shipit-windows-preview
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: programa-windows-${{ github.run_id }}
+          path: ${{ runner.temp }}/programa-windows-legacy
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: programa-windows-ready-${{ github.run_id }}
+          path: ${{ runner.temp }}/programa-windows-ready
+
+      - name: Stage and verify the installer from the canonical executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne $env:TARGET_SHA) { throw 'Programa source checkout differs from the release revision.' }
+          if ((git -C .shipit-windows-preview rev-parse HEAD) -cne $env:SHIPIT_REV) {
+            throw 'Shipit source checkout differs from the release pin.'
+          }
+          $legacy = Join-Path $env:RUNNER_TEMP programa-windows-legacy
+          $stable = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $legacy 'programa-windows.exe')
+          $immutable = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $legacy "programa-windows-$env:EFFECTIVE_BUILD.exe")
+          if ($stable.Hash -cne $immutable.Hash) { throw 'The canonical release executables differ.' }
+          bun .shipit-windows-preview/src/cli.ts stage-windows-package `
+            --input (Join-Path $env:RUNNER_TEMP 'programa-windows-ready') `
+            --output (Join-Path $env:RUNNER_TEMP 'programa-windows-shipit-preview') `
+            --version $env:EFFECTIVE_MARKETING_VERSION --build $env:EFFECTIVE_BUILD `
+            --commit $env:TARGET_SHA --sha256 ($stable.Hash.ToLowerInvariant())
+          if ($LASTEXITCODE -ne 0) { throw 'Shipit could not verify the ready Windows payload.' }
+
+      - name: Keep the verified Windows Shipit preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: programa-windows-shipit-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/programa-windows-shipit-preview/
           if-no-files-found: error
           retention-days: 7
 
