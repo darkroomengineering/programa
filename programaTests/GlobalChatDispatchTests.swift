@@ -355,4 +355,120 @@ final class GlobalChatDispatchTests: XCTestCase {
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "\(shell) leaves the prompt file")
         }
     }
+
+    @MainActor
+    func testATerminalThatWasNeverRefreshedIsDueARefresh() {
+        XCTAssertTrue(GlobalChatCards.isShipRefreshDue(lastRequest: nil, now: .now))
+    }
+
+    @MainActor
+    func testATerminalBehindAShipCardIsRefreshedAtMostOncePerThirtySeconds() {
+        let now = ContinuousClock.now
+        XCTAssertFalse(GlobalChatCards.isShipRefreshDue(lastRequest: now, now: now))
+        XCTAssertFalse(GlobalChatCards.isShipRefreshDue(lastRequest: now - .seconds(29), now: now))
+        XCTAssertTrue(GlobalChatCards.isShipRefreshDue(lastRequest: now - .seconds(30), now: now))
+        XCTAssertTrue(GlobalChatCards.isShipRefreshDue(lastRequest: now - .seconds(600), now: now))
+    }
+
+    @MainActor
+    func testShipCardsWaitingOnThePullRequestKeepItsTerminalRefreshed() {
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .pending, recheck: nil))
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .answered(choice: "Ship"), recheck: nil))
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .superseded, recheck: .headMoved))
+    }
+
+    @MainActor
+    func testShipCardsThatEndedStopRefreshingTheirTerminal() {
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .superseded, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .shipped, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .closed, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .dismissed, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .failed(.checksNotPassing), recheck: .awaitingProbe))
+    }
+
+    @MainActor
+    func testAWaitingShipCardWhoseCommitMovedKeepsItsTerminalRefreshedForTheNextCommit() {
+        let settled = GlobalChatCards.settleOnMovedHead(state: .pending)
+        XCTAssertEqual(settled?.state, .superseded)
+        XCTAssertEqual(settled?.recheck, .headMoved)
+    }
+
+    @MainActor
+    func testAShipCardTheOwnerPressedKeepsWaitingForTheMergeWhenItsCommitMoves() {
+        XCTAssertNil(GlobalChatCards.settleOnMovedHead(state: .answered(choice: "Ship")))
+    }
+
+    @MainActor
+    func testAMovedShipCardStopsRefreshingOnceItsPullRequestEnds() {
+        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .merged))
+        XCTAssertTrue(GlobalChatCards.endsHeadMovedRefresh(status: .closed))
+        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: .open))
+        XCTAssertFalse(GlobalChatCards.endsHeadMovedRefresh(status: nil), "a probe that has not answered yet is not an end")
+    }
+
+    private let shipWorkspace = UUID()
+
+    private func shipCard(
+        _ state: GlobalChatCardState, number: Int = 102, workspace: UUID? = nil, repoSlug: String? = "acme/api", head: String = "a"
+    ) -> (card: GlobalChatCard, repoSlug: String?) {
+        let ship = GlobalChatShip(
+            workspaceID: workspace ?? shipWorkspace, surfaceID: UUID(), workspaceTitle: "api",
+            number: number, label: "#\(number)", headSHA: String(repeating: head, count: 40)
+        )
+        return (GlobalChatCard(id: UUID(), date: Date(), state: state, content: .ship(ship)), repoSlug)
+    }
+
+    private var offeredPullRequest: GlobalChatCards.PullRequestKey {
+        GlobalChatCards.PullRequestKey(workspaceID: shipWorkspace, repoSlug: "acme/api", number: 102)
+    }
+
+    @MainActor
+    func testANewShipCardReplacesEarlierOnesThatEndedWithoutAnAnswer() {
+        let cards = [
+            shipCard(.superseded, head: "1"), shipCard(.failed(.pullRequestChanged), head: "2"),
+            shipCard(.failed(.checksNotPassing), head: "3"), shipCard(.failed(.unverified), head: "4"),
+        ]
+        XCTAssertEqual(
+            GlobalChatCards.droppedShipIDs(replacedBy: offeredPullRequest, among: cards), Set(cards.map(\.card.id))
+        )
+    }
+
+    @MainActor
+    func testShipCardsThatRecordWhatTheOwnerDidOrHowThePullRequestEndedStay() {
+        let ended = shipCard(.superseded, head: "1")
+        let kept = [
+            shipCard(.pending, head: "2"), shipCard(.answered(choice: GlobalChatCards.shipChoice), head: "3"),
+            shipCard(.shipped, head: "4"), shipCard(.closed, head: "5"), shipCard(.dismissed, head: "6"),
+        ]
+        XCTAssertEqual(
+            GlobalChatCards.droppedShipIDs(replacedBy: offeredPullRequest, among: kept + [ended]), [ended.card.id]
+        )
+    }
+
+    @MainActor
+    func testAShipCardForAnotherPullRequestOrAnotherKindOfCardStays() {
+        let ended = shipCard(.superseded)
+        let ask = GlobalChatAsk(
+            workspaceID: shipWorkspace, surfaceID: UUID(), workspaceTitle: "api", surfaceTitle: "Claude Code",
+            provider: nil, question: "Which one?", options: ["A", "B"]
+        )
+        let others = [
+            shipCard(.superseded, number: 103), shipCard(.superseded, workspace: UUID()),
+            shipCard(.superseded, repoSlug: "acme/web"), shipCard(.superseded, repoSlug: nil),
+            (card: GlobalChatCard(id: UUID(), date: Date(), state: .superseded, content: .ask(ask)), repoSlug: "acme/api"),
+        ]
+        XCTAssertEqual(
+            GlobalChatCards.droppedShipIDs(replacedBy: offeredPullRequest, among: others + [ended]), [ended.card.id]
+        )
+    }
+
+    @MainActor
+    func testAShipCardGitHubFoundMovedKeepsItsCommitFromBeingOfferedAgain() {
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: .headMoved))
+        XCTAssertFalse(GlobalChatCards.holdsShipOffer(state: .superseded, recheck: nil), "the terminal moved on")
+        XCTAssertFalse(GlobalChatCards.holdsShipOffer(state: .failed(.unverified), recheck: nil))
+        XCTAssertFalse(GlobalChatCards.holdsShipOffer(state: .failed(.checksNotPassing), recheck: .probeSawChecksFail))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .failed(.checksNotPassing), recheck: .awaitingProbe))
+        XCTAssertTrue(GlobalChatCards.holdsShipOffer(state: .pending, recheck: nil))
+    }
 }
