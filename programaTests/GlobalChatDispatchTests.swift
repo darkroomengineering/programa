@@ -183,6 +183,110 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "a failure ends the forwarded turn")
     }
 
+    func testAForwardTheAgentNeverStartedStopsGuardingWhenItExpires() {
+        var relays = GlobalChatRelays<String>()
+        let id = UUID(), workspace = UUID(), surface = UUID()
+        relays.add(id: id, workspaceID: workspace, surfaceID: surface, agent: "a", after: 10)
+        XCTAssertEqual(relays.expire(id)?.id, id)
+        XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "nothing else would ever remove it")
+    }
+
+    func testAForwardedTurnStillRunningKeepsItsGuardPastExpiry() {
+        var relays = GlobalChatRelays<String>()
+        let id = UUID(), workspace = UUID(), surface = UUID()
+        relays.add(id: id, workspaceID: workspace, surfaceID: surface, agent: "a", after: 10)
+        XCTAssertNil(relays.take(.working, eventID: 11, workspaceID: workspace, surfaceID: surface, agent: "a"))
+        XCTAssertEqual(relays.expire(id)?.id, id)
+        XCTAssertTrue(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "autopilot never acts on a forwarded turn")
+        XCTAssertNil(relays.take(.completed, eventID: 12, workspaceID: workspace, surfaceID: surface, agent: "a"))
+        XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "the agent finished the turn")
+    }
+
+    func testAForwardedQuestionKeepsItsGuardPastExpiry() {
+        var relays = GlobalChatRelays<String>()
+        let id = UUID(), workspace = UUID(), surface = UUID()
+        relays.add(id: id, workspaceID: workspace, surfaceID: surface, agent: "a", after: 0)
+        XCTAssertEqual(relays.take(.needsInput, eventID: 1, workspaceID: workspace, surfaceID: surface, agent: "a")?.id, id)
+        XCTAssertNil(relays.expire(id))
+        XCTAssertTrue(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "the question waits for the owner")
+    }
+
+    func testAStorageFailureAtLaunchRefusesRequestsUntilRestart() {
+        var storage = GlobalChatStorageHealth(failedAtLaunch: true)
+        XCTAssertTrue(storage.gatesRequests)
+        XCTAssertEqual(storage.issue, .storage)
+        storage.saveSucceeded()
+        XCTAssertTrue(storage.gatesRequests, "a save made outside a request must not lift the launch gate")
+        XCTAssertFalse(GlobalChatStorageHealth().gatesRequests)
+    }
+
+    func testAFailedSaveIsReportedWithoutRefusingRequests() {
+        var storage = GlobalChatStorageHealth()
+        storage.saveFailed()
+        XCTAssertEqual(storage.issue, .storage)
+        XCTAssertFalse(storage.gatesRequests)
+    }
+
+    func testASuccessfulSaveClearsAFailedSave() {
+        var storage = GlobalChatStorageHealth()
+        storage.saveFailed()
+        storage.saveSucceeded()
+        XCTAssertNil(storage.issue)
+        XCTAssertFalse(storage.gatesRequests)
+    }
+
+    @MainActor
+    func testAnAutomaticFallbackLeavesTheNextTurnFreeToFallBack() {
+        let history = GlobalChatController.History()
+        XCTAssertTrue(GlobalChatController.canFallBack(history))
+        let answered = GlobalChatController.answered(history, by: .claude)
+        XCTAssertEqual(answered.provider, .claude, "the history records the provider that answered")
+        XCTAssertTrue(GlobalChatController.canFallBack(answered), "a fallback is not the owner's choice")
+    }
+
+    @MainActor
+    func testAClaudeHistorySavedWithoutTheFlagStaysTheOwnersChoice() throws {
+        var old = GlobalChatController.History()
+        old.provider = .claude
+        old.providerChosen = nil
+        let data = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("providerChosen"))
+        let decoded = try JSONDecoder().decode(GlobalChatController.History.self, from: data)
+        XCTAssertFalse(GlobalChatController.canFallBack(decoded))
+        let answered = GlobalChatController.answered(decoded, by: .claude)
+        XCTAssertNil(answered.providerChosen, "a turn the stored provider answered changes nothing")
+        XCTAssertFalse(GlobalChatController.canFallBack(answered))
+    }
+
+    @MainActor
+    func testAGoodPollClearsAPollFailureAndAGoodActionClearsEither() {
+        let poll = GlobalChatScreen.BannerIssue(issue: .unavailable, origin: .poll)
+        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
+        XCTAssertNil(GlobalChatScreen.banner(poll, afterSuccessFrom: .poll))
+        XCTAssertNil(GlobalChatScreen.banner(poll, afterSuccessFrom: .action))
+        XCTAssertNil(GlobalChatScreen.banner(action, afterSuccessFrom: .action))
+    }
+
+    @MainActor
+    func testAGoodPollKeepsTheBannerForTheOwnersFailedAction() {
+        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
+        XCTAssertEqual(GlobalChatScreen.banner(action, afterSuccessFrom: .poll), action)
+    }
+
+    @MainActor
+    func testClearingDraftedOutputDetachesItsWorkspace() {
+        let workspace = UUID()
+        XCTAssertNil(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: true, sending: false))
+    }
+
+    @MainActor
+    func testAPickedWorkspaceOrASendKeepsTheWorkspace() {
+        let workspace = UUID()
+        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: false, sending: false), workspace)
+        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: true, sending: true), workspace)
+        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "fix", hasExcerpt: true, sending: false), workspace)
+    }
+
     func testALaunchPathTheQuotingCannotHoldIsRefused() {
         for path in ["/tmp/it's", "/tmp/a\\b", "/tmp/$HOME", "/tmp/a`b`", "/tmp/a!b"] {
             XCTAssertNil(GlobalChatTaskLaunch.line(provider: .claude, promptFile: URL(fileURLWithPath: path)), path)
