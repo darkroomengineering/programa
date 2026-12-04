@@ -238,7 +238,7 @@ final class ScopedAgentStatusTransport: @unchecked Sendable {
         let flags = SecCSFlags(rawValue: 0)
         var code: SecCode?
         var requirement: SecRequirement?
-        let rule = #"anchor apple generic and certificate leaf[subject.OU] = "ZNHHMX2RP6" and identifier "engineering.darkroom.mesinyer""#
+        let rule = #"anchor apple generic and certificate leaf[subject.OU] = "ZNHHMX2RP6" and identifier "engineering.darkroom.mesinyer" and info[CFBundleIdentifier] = "engineering.darkroom.mesinyer""#
         guard SecCodeCopyGuestWithAttributes(nil, attributes, flags, &code) == errSecSuccess,
               SecRequirementCreateWithString(rule as CFString, flags, &requirement) == errSecSuccess,
               let code, let requirement else { return false }
