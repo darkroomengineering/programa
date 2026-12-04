@@ -16,6 +16,7 @@
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
 		1C2013000000000000000001 /* GlobalChatCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000002 /* GlobalChatCards.swift */; };
+		1C2150000000000000000001 /* GlobalChatDispatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2150000000000000000002 /* GlobalChatDispatch.swift */; };
 		1C2013000000000000000003 /* TerminalController+GlobalChatAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */; };
 			AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000112 /* GlobalChatProvider.swift */; };
 			AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */; };
@@ -81,6 +82,7 @@
 			CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */; };
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
+		GCDT000001 /* GlobalChatDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCDT000002 /* GlobalChatDispatchTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
 			NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */; };
@@ -548,6 +550,7 @@
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
 		1C2013000000000000000002 /* GlobalChatCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatCards.swift; sourceTree = "<group>"; };
+		1C2150000000000000000002 /* GlobalChatDispatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatch.swift; sourceTree = "<group>"; };
 		1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+GlobalChatAsk.swift"; sourceTree = "<group>"; };
 			AB1C00000000000000000112 /* GlobalChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatProvider.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalWorkspaceAccess.swift; sourceTree = "<group>"; };
@@ -610,6 +613,7 @@
 			CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaSnapshotParserTests.swift; sourceTree = "<group>"; };
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
+		GCDT000002 /* GlobalChatDispatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatchTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
 			NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTerminalHostView.swift; sourceTree = "<group>"; };
@@ -1129,6 +1133,7 @@
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
 					1C2013000000000000000002 /* GlobalChatCards.swift */,
+					1C2150000000000000000002 /* GlobalChatDispatch.swift */,
 					1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
@@ -1595,6 +1600,7 @@
 					CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */,
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
+					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
 					EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */,
@@ -1795,6 +1801,7 @@
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
 					1C2013000000000000000001 /* GlobalChatCards.swift in Sources */,
+					1C2150000000000000000001 /* GlobalChatDispatch.swift in Sources */,
 					1C2013000000000000000003 /* TerminalController+GlobalChatAsk.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
@@ -2145,6 +2152,7 @@
 					CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */,
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
+					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,

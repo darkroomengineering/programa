@@ -12,14 +12,15 @@ nonisolated enum GlobalProviderRunError: Error, Equatable {
     case executableUnavailable, authenticationRequired, policyConflict, sessionUnavailable, failed, timedOut
 }
 
-/// Chat turns act for the owner with the owner's own tools, MCP servers and settings, without permission
-/// prompts. The autopilot judge reads an untrusted command and only returns a verdict, so it runs with no tools.
+/// Chat turns only read and answer: they can read files and search, but never write, run a state-changing
+/// command, use an MCP server or reach Programa's socket. Work goes to agents in workspaces instead. The
+/// autopilot judge reads an untrusted command and only returns a verdict, so it runs with no tools at all.
 nonisolated enum GlobalProviderAccess: Sendable {
-    case full, toolless
+    case readOnly, toolless
 
     var timeLimit: Duration {
         switch self {
-        case .full: .seconds(15 * 60)
+        case .readOnly: .seconds(5 * 60)
         case .toolless: .seconds(100)
         }
     }
@@ -31,8 +32,10 @@ nonisolated enum GlobalChatProviderRunner {
         GlobalProviderProcesses.observeQuit()
     }
 
+    /// `readable` are the folders a read-only turn may read besides `directory`.
     static func run(
-        provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL
+        provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL,
+        readable: [URL] = []
     ) async throws -> GlobalProviderReply {
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
@@ -41,11 +44,13 @@ nonisolated enum GlobalChatProviderRunner {
             switch provider {
             case .codex:
                 return try runCodex(
-                    executable: executable, access: access, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline
+                    executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
+                    sessionID: sessionID, deadline: deadline
                 )
             case .claude:
                 return try runClaude(
-                    executable: executable, access: access, directory: directory, prompt: prompt, sessionID: sessionID, deadline: deadline
+                    executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
+                    sessionID: sessionID, deadline: deadline
                 )
             }
         }
@@ -81,11 +86,12 @@ nonisolated enum GlobalChatProviderRunner {
     private struct ClaudeAccount: Decodable { let loggedIn: Bool }
 
     private static func runClaude(
-        executable: URL, access: GlobalProviderAccess, directory: URL, prompt: String, sessionID: String?, deadline: ContinuousClock.Instant
+        executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
+        deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
-            executable: executable, arguments: ["auth", "status", "--json"], access: access, directory: directory, deadline: deadline
+            executable: executable, arguments: ["auth", "status", "--json"], directory: directory, deadline: deadline
         )
         account.closeInput()
         let status = try account.readToEnd()
@@ -94,21 +100,11 @@ nonisolated enum GlobalChatProviderRunner {
             throw GlobalProviderRunError.failed
         }
         guard auth.loggedIn else { throw GlobalProviderRunError.authenticationRequired }
-        let policy: [String] = switch access {
-        case .full:
-            ["--permission-mode", "bypassPermissions"]
-        case .toolless:
-            [
-                "--safe-mode", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
-                "--permission-prompts", "none",
-            ]
-        }
         let worker = try GlobalProviderProcess(
             executable: executable,
-            arguments: ["--print", "--input-format", "text", "--output-format", "json"] + policy + [
+            arguments: ["--print", "--input-format", "text", "--output-format", "json"] + claudePolicy(access, readable: readable) + [
                 sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased(),
             ],
-            access: access,
             directory: directory,
             deadline: deadline
         )
@@ -122,49 +118,105 @@ nonisolated enum GlobalChatProviderRunner {
         return try reply(text, sessionID: requestedID.uuidString.lowercased())
     }
 
-    private static let disabledCodexFeatures = [
-        "apps", "browser_use", "computer_use", "hooks", "image_generation", "multi_agent", "multi_agent_v2",
-        "plugins", "remote_control", "remote_plugin", "shell_snapshot", "shell_tool", "tool_suggest", "unified_exec",
-    ]
+    /// Claude's flags for each level. `--restricted` removes every tool that runs commands or code and confines the
+    /// file tools to the working directory and `--add-dir`; `--tools` then leaves only reading and searching, and no
+    /// MCP server loads. Nothing prompts, so anything else is denied.
+    static func claudePolicy(_ access: GlobalProviderAccess, readable: [URL]) -> [String] {
+        switch access {
+        case .readOnly:
+            let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
+            return [
+                "--safe-mode", "--restricted", "--permission-prompts", "none", "--tools", "Read,Glob,Grep",
+                "--disallowedTools", "mcp__*", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+            ] + (folders.isEmpty ? [] : ["--add-dir"] + folders)
+        case .toolless:
+            return [
+                "--safe-mode", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+                "--permission-prompts", "none",
+            ]
+        }
+    }
+
+    /// Codex features each level turns off. A read-only turn keeps the shell, its only way to read files; the
+    /// read-only sandbox refuses every write, network connection and the Programa socket.
+    static func disabledCodexFeatures(_ access: GlobalProviderAccess) -> [String] {
+        let common = [
+            "apps", "browser_use", "computer_use", "hooks", "image_generation", "multi_agent", "multi_agent_v2",
+            "plugins", "remote_control", "remote_plugin", "shell_snapshot", "tool_suggest",
+        ]
+        return access == .toolless ? common + ["shell_tool", "unified_exec"] : common
+    }
+
+    static func codexArguments(_ access: GlobalProviderAccess, profile: [String: String]? = nil) -> [String] {
+        let base = [
+            "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
+            "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
+        ] + disabledCodexFeatures(access).flatMap { ["--disable", $0] }
+        guard let profile, let table = permissionsTable(profile) else { return base }
+        return base + ["-c", "default_permissions=\"\(readProfile)\"", "-c", table]
+    }
+
+    /// The permissions profile a read-only Codex turn runs under. Codex's `read-only` sandbox alone reads the whole
+    /// disk (keys, tokens, other sessions' scrollback), so the profile lists what it may read instead.
+    static let readProfile = "programa_global_chat"
+
+    /// What a read-only Codex turn may read: the system files commands need (`:minimal`), its own install folder (its
+    /// sandbox helper runs from there), the turn's folder and the given repositories. Nil for a path that is not
+    /// absolute. `executable` has its links resolved.
+    static func codexReadable(executable: URL, directory: URL, readable: [URL]) -> [String: String]? {
+        let install = executable.deletingLastPathComponent().deletingLastPathComponent()
+        let paths = [install, directory] + readable
+        guard paths.allSatisfy({ $0.path.hasPrefix("/") }) else { return nil }
+        return Dictionary(paths.map { ($0.path, "read") }, uniquingKeysWith: { first, _ in first })
+            .merging([":minimal": "read"]) { first, _ in first }
+    }
+
+    /// `permissions={<profile>={filesystem={…}}}` as TOML. Nil when a path holds a control character, which a TOML
+    /// basic string can't carry as is; Codex would then read the whole value as a plain string and apply nothing.
+    static func permissionsTable(_ filesystem: [String: String]) -> String? {
+        var entries: [String] = []
+        for (path, access) in filesystem.sorted(by: { $0.key < $1.key }) {
+            guard !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+            let key = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            entries.append("\"\(key)\"=\"\(access)\"")
+        }
+        return "permissions={\(readProfile)={filesystem={\(entries.joined(separator: ","))}}}"
+    }
 
     private static func runCodex(
-        executable: URL, access: GlobalProviderAccess, directory: URL, prompt: String, sessionID: String?,
+        executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
         deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID)
-        let client: CodexClient
-        let settings: CodexThreadSettings
-        switch access {
-        case .full:
-            let arguments = [
-                "app-server", "--stdio", "-c", "model_provider=\"openai\"",
-                "-c", "sandbox_mode=\"danger-full-access\"", "-c", "approval_policy=\"never\"",
-            ]
-            client = try CodexClient(
-                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
-            )
-            // Omitted environments select Codex's default execution environment; an empty list disables the shell.
-            settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "danger-full-access", environments: nil)
-        case .toolless:
-            let arguments = [
-                "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
-                "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
-            ] + disabledCodexFeatures.flatMap { ["--disable", $0] }
-            var restricted = try CodexClient(
-                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
-            )
-            let enabled = try restricted.enabledServers(in: directory)
-            if !enabled.isEmpty {
-                guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
-                restricted = try CodexClient(
-                    executable: executable, arguments: arguments + ["-c", table], access: access, directory: directory,
-                    deadline: deadline
-                )
-                guard try restricted.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+        // Its sandbox helper can't start Codex through a link, so a read-only turn runs the file the link points to.
+        let executable = access == .readOnly ? executable.resolvingSymlinksInPath() : executable
+        let profile: [String: String]?
+        if access == .readOnly {
+            guard let readable = codexReadable(executable: executable, directory: directory, readable: readable) else {
+                throw GlobalProviderRunError.policyConflict
             }
-            client = restricted
-            settings = CodexThreadSettings(cwd: directory.path, approvalPolicy: "never", sandbox: "read-only", environments: [])
+            profile = readable
+        } else {
+            profile = nil
         }
+        let arguments = codexArguments(access, profile: profile)
+        if profile != nil, !arguments.contains("default_permissions=\"\(readProfile)\"") { throw GlobalProviderRunError.policyConflict }
+        var client = try CodexClient(
+            executable: executable, arguments: arguments, access: access, profile: profile, directory: directory, deadline: deadline
+        )
+        let enabled = try client.enabledServers(in: directory)
+        if !enabled.isEmpty {
+            guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
+            client = try CodexClient(
+                executable: executable, arguments: arguments + ["-c", table], access: access, profile: profile,
+                directory: directory, deadline: deadline
+            )
+            guard try client.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+        }
+        // Omitted environments select Codex's default execution environment; an empty list disables the shell.
+        let settings = CodexThreadSettings(
+            cwd: directory.path, approvalPolicy: "never", sandbox: "read-only", environments: access == .toolless ? [] : nil
+        )
 
         let account: CodexAccount = try client.request("account/read", id: 2, params: ["refreshToken": false])
         if account.requiresOpenaiAuth && account.account == nil { throw GlobalProviderRunError.authenticationRequired }
@@ -192,7 +244,7 @@ nonisolated enum GlobalChatProviderRunner {
         return try reply(answer, sessionID: threadID)
     }
 
-    private static func disabledMCPTable(for names: [String]) -> String? {
+    static func disabledMCPTable(for names: [String]) -> String? {
         // Codex merges tables recursively. Override each enabled server; an empty table leaves all of them enabled.
         guard names.count <= 128, names.allSatisfy({ name in
             !name.isEmpty && name.utf8.count <= 100 && name.utf8.allSatisfy {
@@ -265,8 +317,16 @@ nonisolated enum GlobalChatProviderRunner {
     private struct CodexConfigEnvelope: Decodable {
         struct Config: Decodable {
             struct MCPServer: Decodable { let enabled: Bool }
+            struct Profile: Decodable { let filesystem: [String: Loose]? }
+            /// A string, or nil for any other value, such as the `glob_scan_max_depth` Codex lists among the paths.
+            struct Loose: Decodable {
+                let value: String?
+                init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(String.self) }
+            }
             let mcp_servers: [String: MCPServer]?
             let model_provider: String?
+            let default_permissions: String?
+            let permissions: [String: Profile]?
             let approval_policy: String?
             let sandbox_mode: String?
             let web_search: String?
@@ -400,15 +460,20 @@ nonisolated enum GlobalChatProviderRunner {
         private let decoder = JSONDecoder()
         private let encoder = JSONEncoder()
 
-        /// Full-access turns answer every server request so a turn never stops partway; the judge treats any as a conflict.
+        /// Read-only turns refuse every approval and question so a turn never stops partway; the judge treats any
+        /// server request as a conflict.
         private let access: GlobalProviderAccess
+        /// The read profile's paths, which the loaded configuration must match exactly.
+        private let profile: [String: String]?
 
         init(
-            executable: URL, arguments: [String], access: GlobalProviderAccess, directory: URL, deadline: ContinuousClock.Instant
+            executable: URL, arguments: [String], access: GlobalProviderAccess, profile: [String: String]? = nil, directory: URL,
+            deadline: ContinuousClock.Instant
         ) throws {
             self.access = access
+            self.profile = profile
             worker = try GlobalProviderProcess(
-                executable: executable, arguments: arguments, access: access, directory: directory, deadline: deadline
+                executable: executable, arguments: arguments, directory: directory, deadline: deadline
             )
             let _: Empty = try request("initialize", id: 0, params: CodexInitialize())
             try send("initialized", id: nil, params: Empty())
@@ -422,8 +487,13 @@ nonisolated enum GlobalChatProviderRunner {
             let response: CodexConfigEnvelope = try request("config/read", id: 1, params: ["cwd": directory.path])
             let config = response.config
             guard config.model_provider == "openai", config.approval_policy == "never", config.sandbox_mode == "read-only",
-                  config.web_search == "disabled", disabledCodexFeatures.allSatisfy({ config.features?[$0] == .some(false) }) else {
+                  config.web_search == "disabled",
+                  disabledCodexFeatures(access).allSatisfy({ config.features?[$0] == .some(false) }) else {
                 throw GlobalProviderRunError.policyConflict
+            }
+            if let profile {
+                let loaded = (config.permissions?[readProfile]?.filesystem ?? [:]).compactMapValues(\.value)
+                guard config.default_permissions == readProfile, loaded == profile else { throw GlobalProviderRunError.policyConflict }
             }
             return (config.mcp_servers ?? [:]).compactMap { $0.value.enabled ? $0.key : nil }
         }
@@ -490,16 +560,16 @@ nonisolated enum GlobalChatProviderRunner {
             throw GlobalProviderRunError.failed
         }
 
-        /// Shapes follow the app-server schema for each request. Approvals are accepted, since the owner chose full
-        /// access and `approval_policy=never` should not send them; questions to a person are declined or left
-        /// unanswered, and anything else gets a JSON-RPC error, so the turn carries on either way.
+        /// Shapes follow the app-server schema for each request. `approval_policy=never` should not send approvals;
+        /// any that arrive are declined, questions to a person are declined or left unanswered, and anything else
+        /// gets a JSON-RPC error, so the turn carries on either way.
         private func answer(_ id: CodexRequestID, method: String) throws {
-            guard access == .full else { throw GlobalProviderRunError.policyConflict }
+            guard access == .readOnly else { throw GlobalProviderRunError.policyConflict }
             switch method {
             case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-                try reply(id, result: ["decision": "accept"])
+                try reply(id, result: ["decision": "decline"])
             case "execCommandApproval", "applyPatchApproval":
-                try reply(id, result: ["decision": "approved"])
+                try reply(id, result: ["decision": ["denied": ["rejection": "Global Chat only reads."]]])
             case "mcpServer/elicitation/request":
                 try reply(id, result: ["action": "decline"])
             case "item/permissions/requestApproval":
@@ -553,9 +623,7 @@ nonisolated private final class GlobalProviderProcess {
     /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
-    init(
-        executable: URL, arguments: [String], access: GlobalProviderAccess, directory: URL, deadline: ContinuousClock.Instant
-    ) throws {
+    init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
         self.deadline = deadline
         process.executableURL = executable
         process.currentDirectoryURL = directory
@@ -565,16 +633,13 @@ nonisolated private final class GlobalProviderProcess {
         process.standardError = FileHandle.nullDevice
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let system = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        // A full-access turn gets what the owner's tools need (gh, git over SSH, bun, cargo): the agent socket, the
-        // login shell and their install directories. The judge keeps the minimal set. Programa's own variables stay
-        // out of both, so a provider does not act as one of Programa's terminals. That does not keep it off the
-        // socket: the provider is a Programa descendant, so in programaOnly mode it passes `isDescendant` and a
-        // full-access turn can control Programa through the socket at its default path.
-        let inherited = access == .full ? ["USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "SSH_AUTH_SOCK"] : ["USER", "LOGNAME", "LANG", "LC_ALL"]
+        // The system PATH only, so the programa CLI in ~/.local/bin is not found, and no SSH agent. Programa's own
+        // variables stay out too, so a provider does not act as one of Programa's terminals. Codex's read-only
+        // sandbox also refuses a connection to the socket by absolute path; Claude has no tool that could make one.
+        let inherited = ["USER", "LOGNAME", "LANG", "LC_ALL"]
         process.environment = environment.filter { inherited.contains($0.key) }.merging([
             "HOME": home,
-            "PATH": access == .full ? "\(home)/.local/bin:\(home)/.bun/bin:\(home)/.cargo/bin:\(system)" : system,
+            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "TMPDIR": FileManager.default.temporaryDirectory.path,
         ]) { _, controlled in controlled }
         let input = stdin.fileHandleForWriting.fileDescriptor
