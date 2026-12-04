@@ -28,7 +28,7 @@ internal static class ProgramaConfig
     internal static string GlobalPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "programa", "programa.json");
 
     /// <summary>Dev builds keep their own, as they do their session and hooks files.</summary>
-    internal static string TrustStorePath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa",
+    internal static string TrustStorePath { get; set; } = Path.Combine(BuildIdentity.DataDirectory,
         $"trusted-directories{BuildIdentity.DevSuffix}.json");
 
     /// <summary>settings.json's customCommands.trustedDirectories, which replaces the stored roots when set.</summary>
