@@ -50,6 +50,11 @@ To isolate the launch environment without AppKit, run `bash scripts/app-sandbox-
 
 The separate Mac Store preview target opens a single remote-terminal window. The user supplies a host, account, credential and a trusted OpenSSH SHA256 host-key fingerprint. SwiftNIO SSH handles authentication and opens the remote PTY. Ghostty manual I/O draws the screen and encodes keystrokes without spawning a local terminal process. The preview requests App Sandbox and outgoing network access. It uses its own bundle identity. The Mac App Store bundle, signing and Shipit lane come after the sandboxed remote-session check.
 
+The preview project is `MacStore/ProgramaStorePreview.xcodeproj`. Use the pinned
+GhosttyKit from `scripts/ensure-ghosttykit.sh` and select the
+`ProgramaStorePreview` scheme. The preview currently targets macOS 15 and
+supports password authentication with an out-of-band host key fingerprint.
+
 1. Connect to a disposable SSH server with a verified key, run a remote command, and inspect its output. Try the wrong key before entering an authenticated session.
 2. Exercise keyboard navigation, text input and terminal resizing. Verify that the server receives the selected grid size and the window renders the result.
 3. Drop the transport, cancel a pending connection, and close the window. Confirm the remote session closes and a later connection starts cleanly.
