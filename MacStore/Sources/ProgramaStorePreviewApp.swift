@@ -201,6 +201,7 @@ private final class RemoteStoreConnection {
                 }
                 self.session = opened
                 self.startWriting(to: opened, attempt: id)
+                surface.allowsPaste = true
                 self.connectedHost = remoteHost
                 self.isConnecting = false
                 self.isConnected = true
@@ -266,6 +267,7 @@ private final class RemoteStoreConnection {
 
     private func closeSession(keepOutput: Bool) {
         attempt = UUID()
+        terminal?.allowsPaste = false
         connector?.cancel()
         connector = nil
         reader?.cancel()

@@ -3,7 +3,8 @@ import GhosttyKit
 
 /// Ghostty owns the grid and key encoding. The remote session owns both byte streams.
 @MainActor
-final class RemoteTerminalSurface: NSView {
+final class RemoteTerminalSurface: NSView, NSUserInterfaceValidations {
+    var allowsPaste = false
     var onInput: (Data) -> Void = { _ in }
     var onResize: (Int, Int) -> Void = { _, _ in } {
         didSet { reportGridSize(force: true) }
@@ -132,6 +133,38 @@ final class RemoteTerminalSurface: NSView {
         guard super.resignFirstResponder() else { return false }
         if let surface { ghostty_surface_set_focus(surface, false) }
         return true
+    }
+
+    func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        guard item.action == #selector(paste(_:)) else { return true }
+        return allowsPaste && isReady && NSPasteboard.general.availableType(from: [.string]) != nil
+    }
+
+    @IBAction func paste(_ sender: Any?) {
+        guard allowsPaste, isReady, let window, window.attachedSheet == nil,
+              let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        if Self.pasteRequiresConfirmation(text) {
+            let alert = NSAlert()
+            alert.messageText = "Paste text into the remote terminal?"
+            alert.informativeText = "This text could run commands on the connected host."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Paste")
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if response == .alertSecondButtonReturn { self?.sendPaste(text) }
+            }
+        } else {
+            sendPaste(text)
+        }
+    }
+
+    static func pasteRequiresConfirmation(_ text: String) -> Bool {
+        // CR/LF can submit commands and ESC can terminate bracketed paste.
+        text.utf8.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0x1B }
+    }
+
+    private func sendPaste(_ text: String) {
+        guard allowsPaste, let surface else { return }
+        text.withCString { ghostty_surface_text(surface, $0, UInt(text.utf8.count)) }
     }
 
     override func keyDown(with event: NSEvent) {
