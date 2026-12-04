@@ -80,9 +80,10 @@ struct GlobalChatScreen: View {
         let origin: Origin
     }
 
-    /// The banner once a request from `origin` succeeds.
+    /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
+    /// poll never hides why the owner's own action failed.
     static func banner(_ current: BannerIssue?, afterSuccessFrom origin: BannerIssue.Origin) -> BannerIssue? {
-        current
+        origin == .poll && current?.origin == .action ? current : nil
     }
 
     /// The attached workspace once the draft changes to `draft`. `hasExcerpt` is whether the draft carried terminal
