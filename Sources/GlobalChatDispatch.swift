@@ -144,9 +144,12 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
         }
     }
 
-    /// The relay `id` when it is still waiting, removed.
+    /// The relay `id` when it is still waiting, removed. Its guard goes too when the agent never started the turn,
+    /// since no event would ever remove it; a started turn keeps its guard until the agent finishes.
     mutating func expire(_ id: UUID) -> Relay? {
-        pending.firstIndex { $0.id == id }.map { pending.remove(at: $0) }
+        guard let index = pending.firstIndex(where: { $0.id == id }) else { return nil }
+        guards.removeAll { $0.id == id && !$0.started }
+        return pending.remove(at: index)
     }
 
     func isGuarded(workspaceID: UUID, surfaceID: UUID) -> Bool {
