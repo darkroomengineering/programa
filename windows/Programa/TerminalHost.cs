@@ -32,7 +32,7 @@ internal static class TerminalHost
     /// <summary>Sessions that were running when this app started: their terminals reattach.</summary>
     internal static HashSet<string> LiveAtLaunch { get; private set; } = new(StringComparer.Ordinal);
 
-    private static string StatePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa", $"terminal-host{BuildIdentity.DevSuffix}.json");
+    private static string StatePath => Path.Combine(BuildIdentity.DataDirectory, $"terminal-host{BuildIdentity.DevSuffix}.json");
 
     internal static void Start()
     {

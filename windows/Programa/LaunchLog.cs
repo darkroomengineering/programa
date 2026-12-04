@@ -11,8 +11,7 @@ namespace Programa;
 internal static partial class LaunchLog
 {
     internal static string LogPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Programa",
+        BuildIdentity.DataDirectory,
         BuildIdentity.IsSmoke ? "launch-smoke.log" : "launch.log");
 
     /// <summary>Set once the main window has been shown. Before that an unhandled exception means launch failed.</summary>

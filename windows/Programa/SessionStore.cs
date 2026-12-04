@@ -56,7 +56,7 @@ internal static class SessionStore
     /// <summary>Development builds keep their own session, so testing never replaces the installed
     /// app's (the macOS Debug builds are isolated the same way).</summary>
     internal static string DefaultPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa",
+        BuildIdentity.DataDirectory,
         $"session{BuildIdentity.DevSuffix}.json");
 
     /// <summary>A session file's bytes as a session, at any version, or null when they do not parse.</summary>
