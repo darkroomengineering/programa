@@ -262,6 +262,68 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(GlobalChatController.canFallBack(answered))
     }
 
+    private func conversation(_ count: Int) -> [GlobalChatMessage] {
+        (0..<count).map { GlobalChatMessage(id: UUID(), role: .user, text: "\($0)", date: Date(timeIntervalSince1970: Double($0))) }
+    }
+
+    @MainActor
+    func testClearHidesEveryMessageThroughTheMark() {
+        let messages = conversation(5)
+        XCTAssertEqual(GlobalChatController.shown(messages, after: messages[2].id).map(\.text), ["3", "4"])
+        XCTAssertTrue(GlobalChatController.shown(messages, after: messages[4].id).isEmpty)
+        XCTAssertEqual(GlobalChatController.shown(messages, after: nil).map(\.text), ["0", "1", "2", "3", "4"])
+    }
+
+    @MainActor
+    func testAMarkThatIsNotInTheConversationHidesNothing() {
+        let messages = conversation(3)
+        XCTAssertEqual(GlobalChatController.shown(messages, after: UUID()).map(\.text), ["0", "1", "2"])
+        XCTAssertEqual(GlobalChatController.transcript(messages, after: UUID()).messages.map(\.text), ["0", "1", "2"])
+    }
+
+    @MainActor
+    func testPagingEarlierStopsAtTheMark() throws {
+        let messages = conversation(6)
+        let mark = messages[1].id
+        XCTAssertEqual(
+            try XCTUnwrap(GlobalChatController.earlier(than: messages[4].id, in: messages, after: mark)).map(\.text), ["2", "3"]
+        )
+        XCTAssertEqual(try XCTUnwrap(GlobalChatController.earlier(than: messages[2].id, in: messages, after: mark)).count, 0)
+        // A phone holding an older snapshot may ask before a hidden message; it gets nothing, not a crash.
+        XCTAssertEqual(try XCTUnwrap(GlobalChatController.earlier(than: messages[0].id, in: messages, after: mark)).count, 0)
+        XCTAssertNil(GlobalChatController.earlier(than: UUID(), in: messages, after: mark))
+    }
+
+    @MainActor
+    func testHiddenMessagesDoNotMakeEarlierMessagesAvailable() {
+        let messages = conversation(150)
+        let cleared = GlobalChatController.transcript(messages, after: messages[120].id)
+        XCTAssertEqual(cleared.messages.map(\.text), (121..<150).map(String.init))
+        XCTAssertFalse(cleared.hasEarlier, "everything above the mark is hidden, so there is nothing earlier to load")
+        let older = GlobalChatController.transcript(messages, after: messages[20].id)
+        XCTAssertEqual(older.messages.count, 100)
+        XCTAssertTrue(older.hasEarlier, "shown messages beyond the newest page remain")
+        XCTAssertFalse(GlobalChatController.transcript(messages, after: messages[49].id).hasEarlier)
+        XCTAssertTrue(GlobalChatController.transcript(messages, after: nil).hasEarlier)
+    }
+
+    @MainActor
+    func testAHistorySavedBeforeClearDecodesWithNoMark() throws {
+        var old = GlobalChatController.History()
+        old.messages = conversation(2)
+        let data = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("clearedThrough"))
+        let decoded = try JSONDecoder().decode(GlobalChatController.History.self, from: data)
+        XCTAssertNil(decoded.clearedThrough)
+        XCTAssertEqual(GlobalChatController.shown(decoded.messages, after: decoded.clearedThrough).count, 2)
+
+        var cleared = decoded
+        cleared.clearedThrough = cleared.messages[1].id
+        let reloaded = try JSONDecoder().decode(GlobalChatController.History.self, from: JSONEncoder().encode(cleared))
+        XCTAssertEqual(reloaded.clearedThrough, cleared.messages[1].id)
+        XCTAssertEqual(reloaded.messages.count, 2, "Clear keeps every stored message")
+    }
+
     @MainActor
     func testAGoodPollClearsAPollFailureAndAGoodActionClearsEither() {
         let poll = GlobalChatScreen.BannerIssue(issue: .unavailable, origin: .poll)
