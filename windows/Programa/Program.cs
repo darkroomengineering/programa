@@ -17,6 +17,24 @@ public static class Program
         // uninstall hooks start the app with arguments that are handled and exit here.
         VelopackApp.Build().Run();
 
+        if (args.FirstOrDefault() == CompanionDiscovery.LaunchArgument)
+        {
+            using var output = SettingsCheck.Utf8Writer(Console.OpenStandardOutput());
+            using var error = SettingsCheck.Utf8Writer(Console.OpenStandardError());
+            try
+            {
+                Environment.ExitCode = CompanionDiscovery.Run(args[1..],
+                    () => CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform()).GetAwaiter().GetResult(), output, error);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException
+                or TimeoutException or System.Text.Json.JsonException)
+            {
+                error.WriteLine("Couldn’t check companion apps. Try again.");
+                Environment.ExitCode = 2;
+            }
+            return;
+        }
+
         if (args.Any(argument => argument is "--version" or "-V"))
         {
             Console.WriteLine(BuildIdentity.Value);

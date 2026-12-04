@@ -173,6 +173,7 @@ Commands:
               [--label TEXT] [--resolution R] [--workspace ID] [--surface ID]
   opencode-hook <session-start|prompt-submit|stop|notification|session-end> [--cwd DIR] [--session ID]
   claude-teams [CLAUDE-ARGS...]         Claude Code with agent teams on (teammates in process)
+  apps status [--json]                  Check Windows companion app presence and access
   config check [--file PATH]            Check settings.json; exits 1 when it has problems
   themes [list] | themes set <THEME> | themes set [--light T] [--dark T] [--font NAME] [--font-size N]
   themes clear                          Terminal theme and font in settings.json
@@ -317,13 +318,14 @@ enum Command {
     RecapList,
     Rpc,
     AgentEvent,
+    AppsStatus,
     ConfigCheck,
     Themes,
     Welcome,
 }
 
 impl Command {
-    const ALL: [Command; 115] = [
+    const ALL: [Command; 116] = [
         Command::Ping,
         Command::Identify,
         Command::Tree,
@@ -436,6 +438,7 @@ impl Command {
         Command::RecapList,
         Command::Rpc,
         Command::AgentEvent,
+        Command::AppsStatus,
         Command::ConfigCheck,
         Command::Themes,
         Command::Welcome,
@@ -560,6 +563,7 @@ impl Command {
             Command::RecapList => "recap list",
             Command::Rpc => "rpc",
             Command::AgentEvent => "agent-event",
+            Command::AppsStatus => "apps status",
             Command::ConfigCheck => "config check",
             Command::Themes => "themes",
             Command::Welcome => "welcome",
@@ -679,7 +683,7 @@ impl Command {
             Command::RecapList => "",
             Command::Rpc => "",
             Command::AgentEvent => "agent.event",
-            Command::ConfigCheck => "",
+            Command::AppsStatus | Command::ConfigCheck => "",
             Command::Themes => "",
             Command::Welcome => "shortcuts.list",
         }
@@ -1504,6 +1508,8 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
             )))
         }
         ("recap", _) => return Err(UsageError("Usage: programa recap open <slug>|list".into())),
+        ("apps", Some((sub, rest))) if sub == "status" => ("apps status".to_owned(), rest),
+        ("apps", _) => return Err(UsageError("Usage: programa apps status [--json]".into())),
         ("config", Some((sub, rest))) if sub == "check" => ("config check".to_owned(), rest),
         ("config", _) => {
             return Err(UsageError(
@@ -1700,6 +1706,7 @@ fn build_params(
         | Command::RecapList => return panels::params(command, args, env),
         Command::Rpc
         | Command::AgentEvent
+        | Command::AppsStatus
         | Command::ConfigCheck
         | Command::Themes
         | Command::Welcome => return system::params(command, args, env),
@@ -2685,6 +2692,7 @@ fn render(command: Command, result: &Value) -> String {
         | Command::RecapList => panels::render(command, result),
         Command::Rpc
         | Command::AgentEvent
+        | Command::AppsStatus
         | Command::ConfigCheck
         | Command::Themes
         | Command::Welcome => system::render(command, result),
@@ -3238,6 +3246,24 @@ mod tests {
 
     fn params(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn companion_status_parses_json_and_rejects_extra_arguments() {
+        match parse_invocation(&args(&["apps", "status", "--json"]), &no_env).unwrap() {
+            Invocation::Call {
+                request:
+                    Request {
+                        command: Command::AppsStatus,
+                        ..
+                    },
+                json: true,
+                ..
+            } => {}
+            _ => panic!("expected the local Windows companion status command"),
+        }
+        assert!(parse_invocation(&args(&["apps", "status", "extra"]), &no_env).is_err());
+        assert!(parse_invocation(&args(&["apps", "install"]), &no_env).is_err());
     }
 
     #[test]
