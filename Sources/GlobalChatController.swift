@@ -1210,7 +1210,8 @@ final class GlobalChatController {
     /// The messages the owner can still see: those after `mark`, the last message Clear hid. A mark that is not in
     /// `messages` hides nothing.
     nonisolated static func shown(_ messages: [GlobalChatMessage], after mark: UUID?) -> ArraySlice<GlobalChatMessage> {
-        messages[...]
+        guard let mark, let cut = messages.firstIndex(where: { $0.id == mark }) else { return messages[...] }
+        return messages[(cut + 1)...]
     }
 
     /// The newest page of what is shown, and whether shown messages remain above it.
