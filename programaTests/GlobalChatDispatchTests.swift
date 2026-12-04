@@ -239,6 +239,38 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(storage.gatesRequests)
     }
 
+    func testAnUnsavedProviderReplySurvivesUntilItIsWrittenWithNewerMessages() throws {
+        let messages = conversation(4)
+        let owner = messages[0], newer = messages[3]
+        let reply = GlobalChatMessage(id: messages[1].id, role: .assistant, text: "Reply", date: messages[1].date)
+        let note = messages[2]
+        var storage = GlobalChatStorageHealth()
+        var completed = GlobalChatController.History()
+        completed.messages = [owner, reply, note]
+        XCTAssertNil(GlobalChatController.persist(completed, retaining: [reply, note], storage: &storage) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        })
+        XCTAssertEqual(storage.issue, .storage)
+
+        var latest = GlobalChatController.History()
+        let recorded = GlobalChatMessage(id: note.id, role: .assistant, text: "Recorded note", date: note.date)
+        latest.messages = [owner, recorded, newer]
+        latest.sessionID = "newer-session"
+        XCTAssertNil(GlobalChatController.persist(latest, storage: &storage) { candidate in
+            XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
+            throw CocoaError(.fileWriteNoPermission)
+        })
+        XCTAssertEqual(storage.issue, .storage)
+
+        let saved = try XCTUnwrap(GlobalChatController.persist(latest, storage: &storage) { candidate in
+            XCTAssertEqual(candidate.messages.map(\.id), messages.map(\.id))
+            XCTAssertEqual(candidate.messages.map(\.text), [owner.text, reply.text, recorded.text, newer.text])
+            XCTAssertEqual(candidate.sessionID, latest.sessionID)
+        })
+        XCTAssertEqual(saved.messages.map(\.id), messages.map(\.id))
+        XCTAssertNil(storage.issue)
+    }
+
     @MainActor
     func testAnAutomaticFallbackLeavesTheNextTurnFreeToFallBack() {
         let history = GlobalChatController.History()
@@ -248,18 +280,66 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertTrue(GlobalChatController.canFallBack(answered), "a fallback is not the owner's choice")
     }
 
-    @MainActor
-    func testAClaudeHistorySavedWithoutTheFlagStaysTheOwnersChoice() throws {
+    func testAClaudeHistorySavedWithoutAnOwnerChoiceUsesTheDefaultProvider() throws {
         var old = GlobalChatController.History()
         old.provider = .claude
-        old.providerChosen = nil
-        let data = try JSONEncoder().encode(old)
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("providerChosen"))
-        let decoded = try JSONDecoder().decode(GlobalChatController.History.self, from: data)
-        XCTAssertFalse(GlobalChatController.canFallBack(decoded))
-        let answered = GlobalChatController.answered(decoded, by: .claude)
-        XCTAssertNil(answered.providerChosen, "a turn the stored provider answered changes nothing")
-        XCTAssertFalse(GlobalChatController.canFallBack(answered))
+        old.sessionID = "claude-session"
+        old.messages = conversation(1)
+        let legacy = try GlobalChatController.decodeHistory(JSONEncoder().encode(old))
+        XCTAssertEqual(legacy.provider, .codex)
+        XCTAssertNil(legacy.providerChosen)
+        XCTAssertNil(legacy.sessionID)
+        XCTAssertEqual(legacy.messages.map(\.id), old.messages.map(\.id))
+        XCTAssertTrue(GlobalChatController.canFallBack(legacy))
+
+        old.providerChosen = true
+        let chosen = try GlobalChatController.decodeHistory(JSONEncoder().encode(old))
+        XCTAssertEqual(chosen.provider, .claude)
+        XCTAssertEqual(chosen.sessionID, old.sessionID)
+        XCTAssertFalse(GlobalChatController.canFallBack(chosen))
+    }
+
+    func testTheOwnerCanChooseTheCurrentFallbackProvider() throws {
+        var history = GlobalChatController.answered(.init(), by: .claude)
+        history.sessionID = "fallback-session"
+        XCTAssertTrue(history.provider.canSelect(.claude, ownerChoice: history.providerChosen))
+        let chosen = try XCTUnwrap(GlobalChatController.selectingProvider(.claude, handoff: "", in: history))
+        XCTAssertEqual(chosen.provider, .claude)
+        XCTAssertEqual(chosen.providerChosen, true)
+        XCTAssertEqual(chosen.sessionID, history.sessionID)
+        XCTAssertNotEqual(chosen.providerRevision, history.providerRevision)
+        XCTAssertFalse(GlobalChatController.canFallBack(chosen))
+        XCTAssertFalse(chosen.provider.canSelect(.claude, ownerChoice: chosen.providerChosen))
+    }
+
+    func testChooseAndShipRequireARecordedTranscriptBeforeTyping() {
+        let action = GlobalChatAction(
+            id: UUID(), workspaceID: UUID(), surfaceID: UUID(),
+            workspaceTitle: "Workspace", surfaceTitle: "Agent", text: "Yes"
+        )
+        var calls: [String] = []
+        let failed = GlobalChatCards.submit(action, record: { _ in
+            calls.append("record")
+            return false
+        }, deliver: { _ in
+            calls.append("deliver")
+            return true
+        })
+        guard case .storageFailed = failed else { return XCTFail("Expected a storage failure") }
+        XCTAssertEqual(calls, ["record"])
+
+        calls.removeAll()
+        let sent = GlobalChatCards.submit(action, record: {
+            XCTAssertEqual($0.id, action.id)
+            calls.append("record")
+            return true
+        }, deliver: {
+            XCTAssertEqual($0.id, action.id)
+            calls.append("deliver")
+            return true
+        })
+        guard case .sent = sent else { return XCTFail("Expected delivery after the save") }
+        XCTAssertEqual(calls, ["record", "deliver"])
     }
 
     private func conversation(_ count: Int) -> [GlobalChatMessage] {
