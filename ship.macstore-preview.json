@@ -1,0 +1,16 @@
+{
+  "name": "Programa Remote Preview",
+  "version": { "file": "MacStore/ProgramaStorePreview.xcodeproj/project.pbxproj", "regex": "MARKETING_VERSION = ([0-9.]+);" },
+  "buildNumber": "githubRun",
+  "macAppStore": {
+    "kind": "command",
+    "build": "bash MacStore/archive-preview.sh",
+    "app": "build/mac-store-preview/ProgramaStorePreview.xcarchive/Products/Applications/Programa Remote Preview.app",
+    "bundleId": "com.darkroom.programa.remote-store-preview",
+    "architectures": ["arm64"],
+    "entitlements": "MacStore/ProgramaStorePreview.entitlements",
+    "sign": ["Contents/Frameworks/libswiftCompatibilitySpan.dylib"],
+    "provisioningProfile": "~/.appstoreconnect/programa/Programa_Remote_Preview.provisionprofile",
+    "checks": ["git submodule update --init --recursive", "./scripts/download-prebuilt-ghosttykit.sh"]
+  }
+}

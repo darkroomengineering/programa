@@ -15,7 +15,7 @@
 
 /* Begin PBXFileReference section */
 		194A3A3C8B82CA67974FB7B9 /* RemoteTerminalSSH */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RemoteTerminalSSH; path = RemoteTerminalSSH; sourceTree = SOURCE_ROOT; };
-		8F2E3CB4822851976F708D23 /* ProgramaStorePreview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ProgramaStorePreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Programa Remote Preview.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaStorePreviewApp.swift; sourceTree = "<group>"; };
 		B3D734DF378F1742E5E18143 /* RemoteTerminalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalSurface.swift; sourceTree = "<group>"; };
 		E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyKit.xcframework; path = ../GhosttyKit.xcframework; sourceTree = "<group>"; };
@@ -54,7 +54,7 @@
 		5761D97A118D3C5277711F13 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				8F2E3CB4822851976F708D23 /* ProgramaStorePreview.app */,
+				8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -96,7 +96,7 @@
 				2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */,
 			);
 			productName = ProgramaStorePreview;
-			productReference = 8F2E3CB4822851976F708D23 /* ProgramaStorePreview.app */;
+			productReference = 8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */

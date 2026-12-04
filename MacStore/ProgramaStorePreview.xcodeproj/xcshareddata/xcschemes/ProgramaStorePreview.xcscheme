@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "D3F4841BB0BA10546F95919E"
-               BuildableName = "ProgramaStorePreview.app"
+               BuildableName = "Programa Remote Preview.app"
                BlueprintName = "ProgramaStorePreview"
                ReferencedContainer = "container:ProgramaStorePreview.xcodeproj">
             </BuildableReference>
@@ -33,7 +33,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D3F4841BB0BA10546F95919E"
-            BuildableName = "ProgramaStorePreview.app"
+            BuildableName = "Programa Remote Preview.app"
             BlueprintName = "ProgramaStorePreview"
             ReferencedContainer = "container:ProgramaStorePreview.xcodeproj">
          </BuildableReference>
@@ -56,7 +56,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D3F4841BB0BA10546F95919E"
-            BuildableName = "ProgramaStorePreview.app"
+            BuildableName = "Programa Remote Preview.app"
             BlueprintName = "ProgramaStorePreview"
             ReferencedContainer = "container:ProgramaStorePreview.xcodeproj">
          </BuildableReference>
@@ -75,7 +75,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "D3F4841BB0BA10546F95919E"
-            BuildableName = "ProgramaStorePreview.app"
+            BuildableName = "Programa Remote Preview.app"
             BlueprintName = "ProgramaStorePreview"
             ReferencedContainer = "container:ProgramaStorePreview.xcodeproj">
          </BuildableReference>
