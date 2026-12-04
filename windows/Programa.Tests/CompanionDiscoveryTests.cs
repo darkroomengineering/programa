@@ -107,16 +107,42 @@ public sealed class CompanionDiscoveryTests
         foreach (var host in new[] { "browsee", "mesinyer", "programa" })
         {
             var fixture = new Fixture();
-            var expected = new[] { "browsee", "mesinyer", "programa" }.Where(app => app != host).ToArray();
+            var expected = new[] { "browsee", "mesinyer", "notetaker", "programa" }.Where(app => app != host).ToArray();
             var report = Read(fixture, host);
             CollectionAssert.AreEqual(expected, report.Apps.Select(app => app.App).ToArray());
             CollectionAssert.AreEqual(expected, fixture.ProbedApps);
         }
     }
 
+    [TestMethod]
+    public void UnenrolledNoteTakerReportsOnlyAnUnverifiedPresenceHint()
+    {
+        var platform = new Fixture
+        {
+            InstallFor = app =>
+            {
+                if (app.App != "notetaker") return [];
+                Assert.AreEqual("NoteTaker", app.DirectCurrentUserDirectory);
+                Assert.AreEqual("NoteTaker.exe", app.DirectExecutable);
+                Assert.AreEqual(0, app.DirectSigners.Length);
+                return [new("direct", @"C:\Users\test\AppData\Local\NoteTaker\NoteTaker.exe", new Version(), false)];
+            }
+        };
+        var peer = Read(platform, "programa", FailOnProbe).Apps.Single(app => app.App == "notetaker");
+        Assert.IsTrue(peer.Present);
+        Assert.AreEqual(false, peer.Verified);
+        Assert.IsNull(peer.Running);
+        Assert.IsNull(peer.Version);
+        Assert.AreEqual("identity_unverified", peer.State);
+        Assert.AreEqual("unknown", peer.Access);
+        Assert.AreEqual(0, peer.Capabilities.Length);
+        Assert.AreEqual(0, platform.RunningChecks);
+    }
+
     private sealed class Fixture : Platform
     {
         internal Candidate[] Installs { get; set; } = [];
+        internal Func<Identity, Candidate[]>? InstallFor { get; init; }
         internal Candidate? RunningApp { get; set; }
         internal bool UnknownRunningState { get; set; }
         internal int RunningChecks { get; private set; }
@@ -126,7 +152,7 @@ public sealed class CompanionDiscoveryTests
         public IEnumerable<Candidate> Candidates(Identity app)
         {
             ProbedApps.Add(app.App);
-            return Installs;
+            return InstallFor?.Invoke(app) ?? Installs;
         }
 
         public bool? Running(Candidate candidate)

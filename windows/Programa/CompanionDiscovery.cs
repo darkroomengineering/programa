@@ -19,7 +19,8 @@ internal static class CompanionDiscovery
         string DirectExecutable,
         string DirectProduct,
         DirectSigner[] DirectSigners,
-        StorePackage[] StorePackages);
+        StorePackage[] StorePackages,
+        string? DirectCurrentUserDirectory = null);
 
     internal sealed record StorePackage(string Family, string Executable);
 
@@ -103,6 +104,7 @@ internal static class CompanionDiscovery
     internal static string Describe(Peer app) => app.State switch
     {
         "not_installed" => "Not found",
+        "identity_unverified" when app.App == "notetaker" => "Installation found · Identity unverified",
         "identity_unverified" => "Registered · Identity unverified",
         "not_running" => "Installed · Closed",
         "ready" or "disabled" => "Running",

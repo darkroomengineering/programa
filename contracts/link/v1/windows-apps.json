@@ -20,6 +20,16 @@
       "store_packages": []
     },
     {
+      "app": "notetaker",
+      "title": "NoteTaker",
+      "direct_install_id": "",
+      "direct_executable": "NoteTaker.exe",
+      "direct_product": "NoteTaker",
+      "direct_signers": [],
+      "store_packages": [],
+      "direct_current_user_directory": "NoteTaker"
+    },
+    {
       "app": "programa",
       "title": "Programa",
       "direct_install_id": "Programa",
