@@ -159,6 +159,28 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
     }
 }
 
+/// Whether Ultra can trust its history file. History that could not be read or upgraded at launch refuses every
+/// request until Programa restarts: answering from it would overwrite the stored conversation or resume a provider
+/// session started under older rules.
+nonisolated struct GlobalChatStorageHealth: Equatable {
+    private enum State: Equatable { case healthy, failedAtLaunch, saveFailed }
+    private var state: State
+
+    init(failedAtLaunch: Bool = false) {
+        state = failedAtLaunch ? .failedAtLaunch : .healthy
+    }
+
+    mutating func saveFailed() {
+        if state != .failedAtLaunch { state = .saveFailed }
+    }
+
+    mutating func saveSucceeded() {}
+
+    var gatesRequests: Bool { state != .healthy }
+
+    var issue: GlobalChatIssue? { state == .healthy ? nil : .storage }
+}
+
 /// Starts a task's agent in its new workspace's shell.
 nonisolated enum GlobalChatTaskLaunch {
     /// The line typed into the shell. The prompt stays in `promptFile`: the shell reads it through a command

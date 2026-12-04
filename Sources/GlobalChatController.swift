@@ -76,8 +76,9 @@ final class GlobalChatController {
         case idle(GlobalChatIssue?)
         /// `stop` is the provider turn the owner can end; an import has none.
         case running(UUID, stop: Task<Void, Never>?)
-        /// Stop was pressed; the provider and its tools are still being ended. Idle follows with `issue`.
-        case stopping(UUID, issue: GlobalChatIssue?)
+        /// Stop was pressed; the provider and its tools are still being ended. Idle follows, with a storage issue
+        /// when the stop could not be `saved`.
+        case stopping(UUID, saved: Bool)
     }
 
     private let directory: URL
@@ -85,6 +86,7 @@ final class GlobalChatController {
     private let workspaces = GlobalWorkspaceAccess.shared
     private var history: History
     private var turn: Turn
+    private var storage = GlobalChatStorageHealth()
     private var lastRuntimeEvent: Int64 = 0
     private let cards = GlobalChatCards.shared
     /// The GitHub repository each pending clone card showed, kept on the Mac only, so Start can refuse a repository
@@ -123,12 +125,13 @@ final class GlobalChatController {
             }
         } catch {
             history = History()
-            turn = .idle(.storage)
+            turn = .idle(nil)
+            storage = GlobalChatStorageHealth(failedAtLaunch: true)
         }
-        if case .idle(.storage) = turn {} else if let upgraded = Self.upgraded(history) {
+        if !storage.gatesRequests, let upgraded = Self.upgraded(history) {
             // The provider's own folder holds what the older sessions wrote there; the next turn starts it afresh.
             try? FileManager.default.removeItem(at: directory.appendingPathComponent("Agent", isDirectory: true))
-            if !store(upgraded) { turn = .idle(.storage) }
+            if !store(upgraded) { storage = GlobalChatStorageHealth(failedAtLaunch: true) }
         }
         workspaces.onEvent = { [weak self] event in self?.noteEvent(event) }
     }
@@ -156,6 +159,19 @@ final class GlobalChatController {
         return updated
     }
 
+    /// Whether a turn may run the other provider when the stored one is signed out or missing.
+    static func canFallBack(_ history: History) -> Bool {
+        // Codex is the default, so a history set to Claude without the flag was the user's choice.
+        !(history.providerChosen ?? (history.provider != .codex))
+    }
+
+    /// The history's provider fields once `used` answered a turn.
+    static func answered(_ history: History, by used: GlobalChatProvider) -> History {
+        var updated = history
+        updated.provider = used
+        return updated
+    }
+
     /// Async only for Ship, which asks GitHub before typing; every other request answers at once.
     /// `isAuthorized` is asked again after Ship's GitHub check, and `allowsTyping` after that, on
     /// the main actor with nothing awaited before the keystrokes. A message's turn asks both again
@@ -164,7 +180,7 @@ final class GlobalChatController {
         _ request: GlobalChatRequest, isAuthorized: @escaping GlobalChatAuthorization = { true },
         allowsTyping: @escaping @MainActor () -> Bool = { true }
     ) async -> GlobalChatResponse {
-        if case .idle(.storage) = turn { return .failure(.storage) }
+        if storage.gatesRequests { return .failure(.storage) }
         switch request {
         case .snapshot:
             updateEvents()
@@ -229,7 +245,7 @@ final class GlobalChatController {
                 stop.cancel()
                 var updated = history
                 updated.interruptedTurn = nil
-                turn = .stopping(id, issue: store(updated) ? nil : .storage)
+                turn = .stopping(id, saved: store(updated))
             }
         case let .choose(cardID, option):
             return respond(to: cards.choose(cardID, option: option))
@@ -324,6 +340,7 @@ final class GlobalChatController {
         guard !history.imported, case .idle = turn else { return }
         let operation = UUID()
         turn = .running(operation, stop: nil)
+        storage = GlobalChatStorageHealth()
         Task { [weak self] in
             let imported = await Task.detached(priority: .utility) { Self.readImport(url) }.value
             guard let self, self.isRunning(operation) else { return }
@@ -331,7 +348,8 @@ final class GlobalChatController {
             var updated = self.history
             updated.imported = true
             updated.messages.insert(contentsOf: imported, at: 0)
-            self.turn = .idle(self.store(updated) ? nil : .storage)
+            if !self.store(updated) { self.storage.saveFailed() }
+            self.turn = .idle(nil)
         }
     }
 
@@ -362,8 +380,7 @@ final class GlobalChatController {
         cards.supersedeProposals()
         let repositories = MobileChatCompanionModel.shared.taskRepositories
         let provider = history.provider
-        // Codex is the default, so a history set to Claude without the flag was the user's choice.
-        let canFallBack = !(history.providerChosen ?? (history.provider != .codex))
+        let canFallBack = Self.canFallBack(history)
         let sessionID = history.sessionID
         let handoff = history.handoff
         let persona = self.persona
@@ -376,7 +393,12 @@ final class GlobalChatController {
         let worker = Task { [weak self] in
             guard let self else { return }
             // The runner returns only after the provider and its tools have exited.
-            defer { if case let .stopping(stopped, issue) = self.turn, stopped == id { self.turn = .idle(issue) } }
+            defer {
+                if case let .stopping(stopped, saved) = self.turn, stopped == id {
+                    if !saved { self.storage.saveFailed() }
+                    self.turn = .idle(nil)
+                }
+            }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let prompt = Self.providerPrompt(
@@ -507,9 +529,8 @@ final class GlobalChatController {
                 current: current, mayType: mayType
             )
         }
-        var updated = history
+        var updated = Self.answered(history, by: provider)
         updated.interruptedTurn = nil
-        updated.provider = provider
         updated.sessionID = reply.sessionID
         updated.handoff = ""
         let preview = answer?.preview.flatMap { includes($0) ? $0 : nil }
@@ -532,7 +553,8 @@ final class GlobalChatController {
         cloneIdentities = cloneIdentities.filter { cards.card($0.key)?.state.isPending == true }
         if let pendingTask, let github { cloneIdentities[pendingTask.id] = github }
         if let sent = routed?.sent { relay(sent.action, agent: sent.agent, after: sent.after) }
-        turn = .idle(stored ? issue : .storage)
+        if !stored { storage.saveFailed() }
+        turn = .idle(issue)
     }
 
     /// One agent as the turn sees it by default. Prompt-only, so it never changes what the phone decodes.
@@ -651,7 +673,7 @@ final class GlobalChatController {
             id: UUID(), role: .assistant, text: Self.bounded(text, bytes: 8_000), date: Date(),
             workspaceID: workspaceID, surfaceID: surfaceID
         ))
-        if !store(updated), case .idle = turn { turn = .idle(.storage) }
+        if !store(updated), case .idle = turn { storage.saveFailed() }
     }
 
     /// What the turn knows about each agent by default: names, kind, state and its last event, but none of its output.
@@ -916,7 +938,7 @@ final class GlobalChatController {
             id: UUID(), role: .assistant, text: Self.bounded(text, bytes: 8_000), date: Date(),
             workspaceID: target?.workspaceID, surfaceID: target?.surfaceID
         ))
-        if !store(updated), case .idle = turn { turn = .idle(.storage) }
+        if !store(updated), case .idle = turn { storage.saveFailed() }
     }
 
     /// Jobs name their workspace by `referenceID`; chat messages link by `Workspace.id`.
@@ -1074,7 +1096,8 @@ final class GlobalChatController {
         if let notice {
             updated.messages.append(GlobalChatMessage(id: UUID(), role: .assistant, text: notice, date: Date(), provider: history.provider))
         }
-        turn = .idle(store(updated) ? issue : .storage)
+        if !store(updated) { storage.saveFailed() }
+        turn = .idle(issue)
     }
 
     private func updateEvents() {
@@ -1098,7 +1121,7 @@ final class GlobalChatController {
         let issue: GlobalChatIssue?
         let runningTurn: UUID?
         switch turn {
-        case .idle(let current): busy = false; issue = current; runningTurn = nil
+        case .idle(let current): busy = false; issue = storage.issue ?? current; runningTurn = nil
         case let .running(id, stop): busy = true; issue = nil; runningTurn = stop == nil ? nil : id
         case .stopping: busy = true; issue = nil; runningTurn = nil
         }
@@ -1137,6 +1160,7 @@ final class GlobalChatController {
                 try FileManager.default.moveItem(at: staged, to: historyFile)
             }
             history = updated
+            storage.saveSucceeded()
             return true
         } catch {
             return false
