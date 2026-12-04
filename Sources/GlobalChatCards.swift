@@ -496,7 +496,8 @@ final class GlobalChatCards {
     }
 
     nonisolated static func submit(
-        _ action: GlobalChatAction, record: (GlobalChatAction) -> Bool, deliver: (GlobalChatAction) -> Bool
+        _ action: GlobalChatAction, record: (GlobalChatAction) -> Bool, deliver: (GlobalChatAction) -> Bool,
+        unrecord: (GlobalChatAction) -> Void = { _ in }
     ) -> Choice {
         guard record(action) else { return .storageFailed }
         return deliver(action) ? .sent : .stale

@@ -35,7 +35,7 @@ final class GlobalChatController {
     enum Delivery: String, Codable { case started, sent, stale }
     /// Raise when the provider must not resume a session started under older rules.
     nonisolated static let dispatchVersion = 1
-    private enum StorageError: Error { case unsafe, archiveRequired }
+    nonisolated enum StorageError: Error { case unsafe, archiveRequired }
     private enum TaskError: Error { case unavailable, reported }
     // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
     private static let maximumHistoryBytes = 32 * 1024 * 1024
@@ -581,7 +581,7 @@ final class GlobalChatController {
         }
         let issue: GlobalChatIssue? = answer?.followUp != nil && routed?.note == nil ? .stale
             : answer?.task != nil && pendingTask == nil ? .invalid : nil
-        _ = store(updated, retaining: Array(updated.messages.dropFirst(history.messages.count)))
+        _ = store(updated, completing: history)
         // Added after the reply so the cards sort below the message that offers them.
         if let card = routed?.card { cards.add(.followUp(card), id: card.id) }
         if let pendingTask { cards.add(.task(pendingTask), id: pendingTask.id) }
@@ -1174,7 +1174,7 @@ final class GlobalChatController {
         )
     }
 
-    private func store(_ state: History, retaining replies: [GlobalChatMessage] = []) -> Bool {
+    private func store(_ state: History, completing previous: History? = nil) -> Bool {
         // History unreadable at launch is still on disk; any save would replace it with an empty conversation.
         guard !storage.gatesRequests else { return false }
         var updated = state
@@ -1182,13 +1182,14 @@ final class GlobalChatController {
         updated.operations = Array(updated.operations.suffix(1_024))
         let retained = Set(updated.operations)
         updated.deliveries = updated.deliveries.filter { retained.contains($0.key) }
-        guard let saved = Self.persist(updated, retaining: replies, storage: &storage, write: writeHistory) else { return false }
+        guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: writeHistory) else { return false }
         history = saved
         return true
     }
 
     nonisolated static func persist(
-        _ history: History, retaining replies: [GlobalChatMessage] = [], storage: inout GlobalChatStorageHealth,
+        _ history: History, retaining replies: [GlobalChatMessage] = [], completing previous: History? = nil,
+        storage: inout GlobalChatStorageHealth,
         write: (History) throws -> Void
     ) -> History? {
         let updated = mergingReplies(storage.pendingReplies, into: history)
@@ -1197,7 +1198,8 @@ final class GlobalChatController {
             storage.saveSucceeded()
             return updated
         } catch {
-            if !replies.isEmpty { storage.saveFailed(retaining: replies) }
+            let pending = previous.map { Array(history.messages.dropFirst($0.messages.count)) } ?? replies
+            if !pending.isEmpty { storage.saveFailed(retaining: pending) }
             return nil
         }
     }
