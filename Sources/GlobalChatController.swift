@@ -357,7 +357,7 @@ final class GlobalChatController {
             guard !imported.isEmpty else { self.turn = .idle(.invalid); return }
             var updated = self.history
             updated.imported = true
-            updated.messages.insert(contentsOf: imported, at: 0)
+            updated.messages = Self.importing(imported, into: updated.messages, after: updated.clearedThrough)
             if !self.store(updated) { self.storage.saveFailed() }
             self.turn = .idle(nil)
         }
@@ -1210,6 +1210,12 @@ final class GlobalChatController {
     nonisolated static func shown(_ messages: [GlobalChatMessage], after mark: UUID?) -> ArraySlice<GlobalChatMessage> {
         guard let mark, let cut = messages.firstIndex(where: { $0.id == mark }) else { return messages[...] }
         return messages[(cut + 1)...]
+    }
+
+    nonisolated static func importing(
+        _ imported: [GlobalChatMessage], into messages: [GlobalChatMessage], after mark: UUID?
+    ) -> [GlobalChatMessage] {
+        imported + messages
     }
 
     /// The history after Clear `id` ran at `now`, or nil when that Clear already ran. Messages, session and
