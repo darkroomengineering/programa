@@ -183,12 +183,16 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "a failure ends the forwarded turn")
     }
 
-    func testAForwardTheAgentNeverStartedStopsGuardingWhenItExpires() {
+    func testAnExpiredForwardWithNoStartSeenStaysGuardedUntilTheAgentEndsATurn() {
         var relays = GlobalChatRelays<String>()
         let id = UUID(), workspace = UUID(), surface = UUID()
         relays.add(id: id, workspaceID: workspace, surfaceID: surface, agent: "a", after: 10)
         XCTAssertEqual(relays.expire(id)?.id, id)
-        XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "nothing else would ever remove it")
+        XCTAssertTrue(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "a lost start report can hide a running turn")
+        XCTAssertNil(relays.take(.needsInput, eventID: 11, workspaceID: workspace, surfaceID: surface, agent: "a"))
+        XCTAssertTrue(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "autopilot never answers inside it")
+        XCTAssertNil(relays.take(.completed, eventID: 12, workspaceID: workspace, surfaceID: surface, agent: "a"))
+        XCTAssertFalse(relays.isGuarded(workspaceID: workspace, surfaceID: surface), "the agent ended a turn, so the guard never leaks")
     }
 
     func testAForwardedTurnStillRunningKeepsItsGuardPastExpiry() {
