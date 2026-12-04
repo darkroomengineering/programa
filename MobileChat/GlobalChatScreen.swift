@@ -332,6 +332,7 @@ struct GlobalChatScreen: View {
                 else { Text(verbatim: provider.title) }
             }
             .disabled(!snapshot.provider.canSelect(provider, ownerChoice: snapshot.providerChoice))
+            .accessibilityAddTraits(snapshot.provider == provider ? .isSelected : [])
         }
     }
 

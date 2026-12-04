@@ -717,6 +717,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         resolvedPanelDirectories.removeValue(forKey: panelId)
         panelGitBranches.removeValue(forKey: panelId)
         panelPullRequests.removeValue(forKey: panelId)
+        GlobalWorkspaceAccess.shared.noteShipProbe(workspaceID: id, surfaceID: panelId, probedAt: nil)
         reviewTurns.removeValue(forKey: panelId)
         panelTitles.removeValue(forKey: panelId)
         panelsHoldingRestoredTitle.remove(panelId)

@@ -32,10 +32,11 @@ final class GlobalChatCards {
     /// only after the probe has seen them not passing too, and then passing. A press that found the
     /// pull request at another commit keeps the old commit from being offered while the probe still
     /// shows it.
-    enum ShipRecheck {
+    enum ShipRecheck: Equatable {
         case awaitingProbe
         case probeSawChecksFail
         case headMoved
+        case temporarilyUnavailable(since: ContinuousClock.Instant)
     }
 
     private struct Terminal: Hashable {
@@ -57,7 +58,6 @@ final class GlobalChatCards {
         /// The `owner/name` a Ship card was offered for. Its pull request is checked, merged and
         /// looked up only there.
         var repoSlug: String?
-        /// Set when the card failed with `.checksNotPassing`.
         var recheck: ShipRecheck?
     }
 
@@ -182,8 +182,9 @@ final class GlobalChatCards {
                     if let recheck = outcome.recheck, let index = entries.firstIndex(where: { $0.card.id == card.id }) {
                         entries[index].recheck = recheck
                     }
-                } else if entry.recheck == .headMoved, let repoSlug = entry.repoSlug,
-                          Self.endsHeadMovedRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
+                } else if card.state == .superseded, Self.wantsShipRefresh(state: card.state, recheck: entry.recheck),
+                          let repoSlug = entry.repoSlug,
+                          Self.endsShipRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
                           let index = entries.firstIndex(where: { $0.card.id == card.id }) {
                     entries[index].recheck = nil
                 }
@@ -225,8 +226,13 @@ final class GlobalChatCards {
     /// terminal moved on, because GitHub could not be asked, or on checks the probe has since seen
     /// fail, does not. One GitHub found at another commit does, since the probe may still show the
     /// old commit until its next lookup.
-    nonisolated static func holdsShipOffer(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
-        (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
+    nonisolated static func holdsShipOffer(
+        state: GlobalChatCardState, recheck: ShipRecheck?, probedAt: ContinuousClock.Instant? = nil
+    ) -> Bool {
+        if case let .temporarilyUnavailable(since: press) = recheck {
+            return probedAt.map { $0 <= press } ?? true
+        }
+        return (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
     }
 
     /// Whether a Ship card keeps its terminal's pull request state refreshed while the app is in the
@@ -235,7 +241,11 @@ final class GlobalChatCards {
     nonisolated static func wantsShipRefresh(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
         switch state {
         case .pending, .answered: true
-        case .superseded: recheck == .headMoved
+        case .superseded:
+            switch recheck {
+            case .headMoved, .temporarilyUnavailable: true
+            default: false
+            }
         case .replaced, .closed, .shipped, .dismissed, .failed: false
         }
     }
@@ -248,24 +258,32 @@ final class GlobalChatCards {
         state.isPending ? (.superseded, .headMoved) : nil
     }
 
-    /// Whether a Ship card GitHub found at another commit stops keeping its terminal refreshed,
-    /// given the pull request's status as last probed. A missing status is a probe that has not
-    /// answered, not an end.
-    nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
+    nonisolated static func endsShipRefresh(status: SidebarPullRequestStatus?) -> Bool {
         status == .merged || status == .closed
     }
 
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
-    /// polls do not do while the app is in the background.
+    /// polls do not do while the app is in the background. A card that GitHub found temporarily unavailable
+    /// holds the offer for every terminal showing that commit, so those terminals are asked too: otherwise
+    /// closing the card's own terminal would leave the others' older probes holding it.
     private func refreshOpenShipTerminals() {
         let now = ContinuousClock.now
         lastShipRefreshes = lastShipRefreshes.filter { now - $0.value < Self.shipRefreshInterval }
         for entry in entries where Self.wantsShipRefresh(state: entry.card.state, recheck: entry.recheck) {
             guard case let .ship(ship) = entry.card.content else { continue }
-            let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
-            guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
-                  workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID) else { continue }
-            lastShipRefreshes[terminal] = now
+            var surfaceIDs = [ship.surfaceID]
+            if case .temporarilyUnavailable = entry.recheck {
+                surfaceIDs += workspaces.shipCandidates(workspaceID: ship.workspaceID).compactMap { candidate in
+                    candidate.binding.repoSlug == entry.repoSlug && candidate.binding.number == ship.number
+                        && candidate.binding.headSHA == ship.headSHA && candidate.surfaceID != ship.surfaceID ? candidate.surfaceID : nil
+                }
+            }
+            for surfaceID in surfaceIDs {
+                let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: surfaceID)
+                guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
+                      workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: surfaceID) else { continue }
+                lastShipRefreshes[terminal] = now
+            }
         }
     }
 
@@ -287,15 +305,19 @@ final class GlobalChatCards {
         default: return nil
         }
         guard visible, let repoSlug = entry.repoSlug else { return (.superseded, nil) }
+        let canSupersede = state.isPending && !shipsInFlight.contains(entry.card.id)
         guard let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number) else {
-            return state.isPending ? (.superseded, nil) : nil
+            return canSupersede ? (.superseded, nil) : nil
         }
         switch pullRequest.status {
         case .merged: return (.shipped, nil)
         case .closed: return (.closed, nil)
         case .open:
-            if pullRequest.headSHA != ship.headSHA { return Self.settleOnMovedHead(state: state) }
-            return state.isPending && binding(for: entry, ship: ship) == nil ? (.superseded, nil) : nil
+            guard let probedHead = pullRequest.headSHA else {
+                return canSupersede ? (.superseded, .temporarilyUnavailable(since: .now)) : nil
+            }
+            if probedHead != ship.headSHA { return Self.settleOnMovedHead(state: state) }
+            return canSupersede && binding(for: entry, ship: ship) == nil ? (.superseded, nil) : nil
         }
     }
 
@@ -310,10 +332,10 @@ final class GlobalChatCards {
 
     /// Offered only for a terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
-        for (surfaceID, binding) in workspaces.shipCandidates(workspaceID: workspace.id) {
+        for (surfaceID, binding, probedAt) in workspaces.shipCandidates(workspaceID: workspace.id) {
             let offered = entries.contains { entry in
                 guard case let .ship(ship) = entry.card.content,
-                      Self.holdsShipOffer(state: entry.card.state, recheck: entry.recheck) else { return false }
+                      Self.holdsShipOffer(state: entry.card.state, recheck: entry.recheck, probedAt: probedAt) else { return false }
                 return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
                     && ship.number == binding.number && ship.headSHA == binding.headSHA
             }
@@ -352,19 +374,29 @@ final class GlobalChatCards {
         let verdict = await Task.detached(priority: .userInitiated) {
             GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
         }.value
+        // Only a probe that starts after GitHub answered can be newer than this answer.
+        let answeredAt = ContinuousClock.now
         guard await isAuthorized() else { return .stale }
         // Nothing awaits from here to the keystrokes. The card or the terminal may have moved while
         // GitHub answered.
         guard let current = entries.first(where: { $0.card.id == id }), current.card.state.isPending else { return .stale }
-        guard self.binding(for: current, ship: ship) == binding else {
+        guard verdict == .temporarilyUnavailable || verdict == .headMoved || self.binding(for: current, ship: ship) == binding else {
+            // A probe during the press may have seen a draft or another checkout, which reconcile
+            // leaves to the press. Hold the offer until a later probe, and keep it refreshed.
             settle(id, as: .superseded)
+            if let index = entries.firstIndex(where: { $0.card.id == id }) {
+                entries[index].recheck = .temporarilyUnavailable(since: answeredAt)
+            }
+            workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             return .settled
         }
         switch verdict {
         case .ready: break
-        case .changed:
+        case .merged, .closed, .temporarilyUnavailable, .headMoved:
             settle(id, as: .superseded)
-            if let index = entries.firstIndex(where: { $0.card.id == id }) { entries[index].recheck = .headMoved }
+            if let index = entries.firstIndex(where: { $0.card.id == id }) {
+                entries[index].recheck = verdict == .temporarilyUnavailable ? .temporarilyUnavailable(since: answeredAt) : .headMoved
+            }
             workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             return .settled
         case .checksNotPassing:

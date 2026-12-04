@@ -52,6 +52,7 @@ final class GlobalWorkspaceAccess {
     private var prompts: [Target: Prompt] = [:]
     private var hookSessions: [Target: AgentSessionKey] = [:]
     private var leases: [UUID: Lease] = [:]
+    private var shipProbeTimes: [Target: ContinuousClock.Instant] = [:]
 
     private init() {}
 
@@ -342,7 +343,7 @@ final class GlobalWorkspaceAccess {
     /// Each open, passing pull request in sidebar order with the first terminal that could ship it.
     /// One no terminal can ship, such as a fork's or one in a pane with no agent, is left out rather
     /// than hiding the rest.
-    func shipCandidates(workspaceID: UUID) -> [(surfaceID: UUID, binding: ShipBinding)] {
+    func shipCandidates(workspaceID: UUID) -> [(surfaceID: UUID, binding: ShipBinding, probedAt: ContinuousClock.Instant?)] {
         guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
               !workspace.isWorktreeFolder, !isPrivate(workspace) else { return [] }
         let panels = TerminalController.shared.orderedPanels(in: workspace).map(\.id)
@@ -350,11 +351,16 @@ final class GlobalWorkspaceAccess {
             guard pullRequest.status == .open, pullRequest.checks == .pass else { return nil }
             for surfaceID in panels where workspace.panelPullRequests[surfaceID] == pullRequest {
                 if let binding = shipBinding(workspaceID: workspaceID, surfaceID: surfaceID), binding.isReady {
-                    return (surfaceID, binding)
+                    let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+                    return (surfaceID, binding, shipProbeTimes[target])
                 }
             }
             return nil
         }
+    }
+
+    func noteShipProbe(workspaceID: UUID, surfaceID: UUID, probedAt: ContinuousClock.Instant?) {
+        shipProbeTimes[Target(workspaceID: workspaceID, surfaceID: surfaceID)] = probedAt
     }
 
     /// `owner/name` as `^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`, since Ship types it after `--repo`.
