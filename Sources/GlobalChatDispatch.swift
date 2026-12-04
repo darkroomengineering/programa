@@ -166,25 +166,50 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
 /// request until Programa restarts: answering from it would overwrite the stored conversation or resume a provider
 /// session started under older rules. A save that fails later is reported, without refusing anything, until a later
 /// save succeeds.
-nonisolated struct GlobalChatStorageHealth: Equatable {
-    private enum State: Equatable { case healthy, failedAtLaunch, saveFailed }
+nonisolated struct GlobalChatStorageHealth {
+    struct PendingTurn {
+        let id: UUID
+        let messages: [GlobalChatMessage]
+        let previousSessionID: String?
+        let previousProviderRevision: UUID
+        let sessionID: String?
+        let provider: GlobalChatProvider
+    }
+
+    private enum State { case healthy, failedAtLaunch, saveFailed([PendingTurn]) }
     private var state: State
 
     init(failedAtLaunch: Bool = false) {
         state = failedAtLaunch ? .failedAtLaunch : .healthy
     }
 
-    mutating func saveFailed() {
-        if state != .failedAtLaunch { state = .saveFailed }
+    mutating func saveFailed(retaining turn: PendingTurn? = nil) {
+        guard !gatesRequests else { return }
+        var pending = pendingTurns
+        if let turn { pending.append(turn) }
+        state = .saveFailed(pending)
     }
 
     mutating func saveSucceeded() {
-        if state == .saveFailed { state = .healthy }
+        if case .saveFailed = state { state = .healthy }
     }
 
-    var gatesRequests: Bool { state == .failedAtLaunch }
+    var pendingTurns: [PendingTurn] {
+        if case let .saveFailed(turns) = state { return turns }
+        return []
+    }
 
-    var issue: GlobalChatIssue? { state == .healthy ? nil : .storage }
+    var pendingReplies: [GlobalChatMessage] { pendingTurns.flatMap(\.messages) }
+
+    var gatesRequests: Bool {
+        if case .failedAtLaunch = state { return true }
+        return false
+    }
+
+    var issue: GlobalChatIssue? {
+        if case .healthy = state { return nil }
+        return .storage
+    }
 }
 
 /// Starts a task's agent in its new workspace's shell.

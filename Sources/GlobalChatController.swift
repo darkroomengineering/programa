@@ -34,7 +34,7 @@ final class GlobalChatController {
     enum Delivery: String, Codable { case started, sent, stale }
     /// Raise when the provider must not resume a session started under older rules.
     nonisolated static let dispatchVersion = 1
-    private enum StorageError: Error { case unsafe, archiveRequired }
+    nonisolated enum StorageError: Error { case unsafe, archiveRequired }
     private enum TaskError: Error { case unavailable, reported }
     // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
     private static let maximumHistoryBytes = 32 * 1024 * 1024
@@ -121,7 +121,7 @@ final class GlobalChatController {
             if FileManager.default.fileExists(atPath: historyFile.path) {
                 try Self.validateHistoryFile(historyFile)
                 let data = try Data(contentsOf: historyFile)
-                history = try JSONDecoder().decode(History.self, from: data)
+                history = try Self.decodeHistory(data)
                 turn = .idle(history.interruptedTurn == nil ? nil : .unavailable)
             } else {
                 history = History()
@@ -164,17 +164,37 @@ final class GlobalChatController {
     }
 
     /// Whether a turn may run the other provider when the stored one is signed out or missing.
-    static func canFallBack(_ history: History) -> Bool {
-        // Codex is the default, so a history set to Claude without the flag was the user's choice.
-        !(history.providerChosen ?? (history.provider != .codex))
+    nonisolated static func canFallBack(_ history: History) -> Bool {
+        history.providerChosen != true
+    }
+
+    nonisolated static func decodeHistory(_ data: Data) throws -> History {
+        try JSONDecoder().decode(History.self, from: data)
     }
 
     /// The history's provider fields once `used` answered a turn. A fallback is marked as not chosen, so a later turn
     /// may still fall back.
-    static func answered(_ history: History, by used: GlobalChatProvider) -> History {
+    nonisolated static func answered(_ history: History, by used: GlobalChatProvider) -> History {
+        guard used != history.provider else { return history }
         var updated = history
-        if used != history.provider { updated.providerChosen = false }
         updated.provider = used
+        updated.providerChosen = false
+        updated.providerRevision = UUID()
+        return updated
+    }
+
+    nonisolated static func selectingProvider(
+        _ provider: GlobalChatProvider, handoff: String, in history: History
+    ) -> History? {
+        guard history.provider.canSelect(provider, ownerChoice: history.providerChosen) else { return nil }
+        var updated = history
+        updated.providerChosen = true
+        updated.providerRevision = UUID()
+        if provider != history.provider {
+            updated.provider = provider
+            updated.sessionID = nil
+            updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         return updated
     }
 
@@ -220,19 +240,16 @@ final class GlobalChatController {
             guard providerRevision == history.providerRevision else { return .failure(.stale) }
             guard case .idle = turn else { return .failure(.busy) }
             guard handoff.utf8.count <= 4_000 else { return .failure(.invalid) }
-            guard provider != history.provider else { return .snapshot(snapshot()) }
-            var updated = history
-            updated.provider = provider
-            updated.providerChosen = true
-            updated.providerRevision = UUID()
-            updated.sessionID = nil
-            updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard var updated = Self.selectingProvider(provider, handoff: handoff, in: history) else { return .snapshot(snapshot()) }
+            let previousProvider = history.provider
             remember(id, in: &updated)
             guard store(updated) else { return .failure(.storage) }
-            cards.supersedeProposals()
+            if provider != previousProvider { cards.supersedeProposals() }
             turn = .idle(nil)
         case let .clear(id):
-            guard let updated = Self.cleared(history, id: id, at: Date()) else { return .snapshot(snapshot()) }
+            let current = Self.mergingReplies(storage.pendingReplies, into: history)
+            guard var updated = Self.cleared(current, id: id, at: Date()) else { return .snapshot(snapshot()) }
+            updated.messages = history.messages
             guard store(updated) else { return .failure(.storage) }
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(
@@ -259,7 +276,7 @@ final class GlobalChatController {
                 turn = .stopping(id, saved: store(updated))
             }
         case let .choose(cardID, option):
-            return respond(to: cards.choose(cardID, option: option))
+            return respond(to: cards.choose(cardID, option: option, record: recordActivity, unrecord: unrecordActivity))
         case let .deliver(actionID):
             if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
             if let delivery = history.deliveries[actionID] {
@@ -271,7 +288,11 @@ final class GlobalChatController {
             case let .task(task):
                 guard case .granted = task.source else { return updateRequired(task) }
                 return start(task)
-            case .ship: return respond(to: await cards.ship(actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping))
+            case .ship:
+                return respond(to: await cards.ship(
+                    actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping,
+                    record: recordActivity, unrecord: unrecordActivity
+                ))
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
             }
@@ -311,21 +332,32 @@ final class GlobalChatController {
     private func respond(to choice: GlobalChatCards.Choice) -> GlobalChatResponse {
         switch choice {
         case .stale: return .failure(.stale)
-        case .settled: return .snapshot(snapshot())
-        case let .sent(text, workspaceID, surfaceID):
-            return recordActivity(text, workspaceID: workspaceID, surfaceID: surfaceID) ? .snapshot(snapshot()) : .failure(.storage)
+        case .settled, .sent: return .snapshot(snapshot())
+        case .storageFailed: return .failure(.storage)
         }
     }
 
-    /// Records text Ultra typed into a terminal, so the transcript keeps it after the card is gone.
-    private func recordActivity(_ text: String, workspaceID: UUID, surfaceID: UUID) -> Bool {
+    private func recordActivity(_ action: GlobalChatAction) -> Bool {
         var updated = history
-        updated.messages.append(Self.activity(text, workspaceID: workspaceID, surfaceID: surfaceID))
-        return store(updated)
+        updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID, id: action.id))
+        guard store(updated) else {
+            storage.saveFailed()
+            return false
+        }
+        return true
     }
 
-    private static func activity(_ text: String, workspaceID: UUID, surfaceID: UUID) -> GlobalChatMessage {
-        GlobalChatMessage(id: UUID(), role: .activity, text: text, date: Date(), workspaceID: workspaceID, surfaceID: surfaceID)
+    private func unrecordActivity(_ action: GlobalChatAction) {
+        var updated = history
+        updated.messages.removeAll { $0.id == action.id }
+        if !store(updated) {
+            history = updated
+            storage.saveFailed()
+        }
+    }
+
+    private static func activity(_ text: String, workspaceID: UUID, surfaceID: UUID, id: UUID = UUID()) -> GlobalChatMessage {
+        GlobalChatMessage(id: id, role: .activity, text: text, date: Date(), workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
     func importHistory() {
@@ -556,14 +588,13 @@ final class GlobalChatController {
         }
         let issue: GlobalChatIssue? = answer?.followUp != nil && routed?.note == nil ? .stale
             : answer?.task != nil && pendingTask == nil ? .invalid : nil
-        let stored = store(updated)
+        _ = store(updated, completing: history)
         // Added after the reply so the cards sort below the message that offers them.
         if let card = routed?.card { cards.add(.followUp(card), id: card.id) }
         if let pendingTask { cards.add(.task(pendingTask), id: pendingTask.id) }
         cloneIdentities = cloneIdentities.filter { cards.card($0.key)?.state.isPending == true }
         if let pendingTask, let github { cloneIdentities[pendingTask.id] = github }
         if let sent = routed?.sent { relay(sent.action, agent: sent.agent, after: sent.after) }
-        if !stored { storage.saveFailed() }
         turn = .idle(issue)
     }
 
@@ -1132,16 +1163,17 @@ final class GlobalChatController {
         let runningTurn: UUID?
         switch turn {
         case .idle(let current): busy = false; issue = storage.issue ?? current; runningTurn = nil
-        case let .running(id, stop): busy = true; issue = nil; runningTurn = stop == nil ? nil : id
-        case .stopping: busy = true; issue = nil; runningTurn = nil
+        case let .running(id, stop): busy = true; issue = storage.issue; runningTurn = stop == nil ? nil : id
+        case .stopping: busy = true; issue = storage.issue; runningTurn = nil
         }
         let current = workspaces.snapshot()
         cards.reconcile(current)
-        let transcript = Self.transcript(history.messages, after: history.clearedThrough)
+        let transcript = Self.transcript(Self.mergingReplies(storage.pendingReplies, into: history).messages, after: history.clearedThrough)
         return GlobalChatSnapshot(
             messages: transcript.messages, hasEarlier: transcript.hasEarlier,
             workspaces: current, events: Array(history.events.suffix(Self.eventWindow)),
-            seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
+            seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider,
+            providerChoice: history.providerChosen, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
@@ -1149,7 +1181,7 @@ final class GlobalChatController {
         )
     }
 
-    private func store(_ state: History) -> Bool {
+    private func store(_ state: History, completing previous: History? = nil) -> Bool {
         // History unreadable at launch is still on disk; any save would replace it with an empty conversation.
         guard !storage.gatesRequests else { return false }
         var updated = state
@@ -1157,26 +1189,76 @@ final class GlobalChatController {
         updated.operations = Array(updated.operations.suffix(1_024))
         let retained = Set(updated.operations)
         updated.deliveries = updated.deliveries.filter { retained.contains($0.key) }
+        guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: writeHistory) else { return false }
+        history = saved
+        return true
+    }
+
+    nonisolated static func persist(
+        _ history: History, completing previous: History? = nil,
+        storage: inout GlobalChatStorageHealth, write: (History) throws -> Void
+    ) -> History? {
+        let pending = storage.pendingTurns
+        var updated = mergingReplies(storage.pendingReplies, into: history)
+        if let completed = pending.first(where: { $0.id == history.interruptedTurn }),
+           history.sessionID == completed.previousSessionID,
+           history.providerRevision == completed.previousProviderRevision {
+            updated = answered(updated, by: completed.provider)
+            updated.sessionID = completed.sessionID
+            updated.interruptedTurn = nil
+            updated.handoff = ""
+        }
         do {
-            try Self.prepareStorage(directory)
-            let encoded = try JSONEncoder().encode(updated)
-            guard encoded.count <= Self.maximumHistoryBytes else { throw StorageError.archiveRequired }
-            let staged = directory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: staged) }
-            guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
-                throw StorageError.unsafe
+            do {
+                try write(updated)
+                storage.saveSucceeded()
+                return updated
+            } catch StorageError.archiveRequired where !pending.isEmpty {
+                var withoutPending = history
+                if let mark = history.clearedThrough, !history.messages.contains(where: { $0.id == mark }),
+                   updated.messages.contains(where: { $0.id == mark }) {
+                    withoutPending.clearedThrough = history.messages.last?.id
+                }
+                try write(withoutPending)
+                return withoutPending
             }
-            if FileManager.default.fileExists(atPath: historyFile.path) {
-                try Self.validateHistoryFile(historyFile)
-                _ = try FileManager.default.replaceItemAt(historyFile, withItemAt: staged)
-            } else {
-                try FileManager.default.moveItem(at: staged, to: historyFile)
-            }
-            history = updated
-            storage.saveSucceeded()
-            return true
         } catch {
-            return false
+            if let previous, let id = previous.interruptedTurn {
+                storage.saveFailed(retaining: .init(
+                    id: id, messages: Array(history.messages.dropFirst(previous.messages.count)),
+                    previousSessionID: previous.sessionID, previousProviderRevision: previous.providerRevision,
+                    sessionID: history.sessionID, provider: history.provider
+                ))
+            }
+            return nil
+        }
+    }
+
+    private nonisolated static func mergingReplies(_ replies: [GlobalChatMessage], into history: History) -> History {
+        guard !replies.isEmpty else { return history }
+        var updated = history
+        var ids = Set(updated.messages.map(\.id))
+        for reply in replies where ids.insert(reply.id).inserted {
+            let index = updated.messages.lastIndex { $0.date <= reply.date }.map { $0 + 1 } ?? 0
+            updated.messages.insert(reply, at: index)
+        }
+        return updated
+    }
+
+    private func writeHistory(_ updated: History) throws {
+        try Self.prepareStorage(directory)
+        let encoded = try JSONEncoder().encode(updated)
+        guard encoded.count <= Self.maximumHistoryBytes else { throw StorageError.archiveRequired }
+        let staged = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
+            throw StorageError.unsafe
+        }
+        if FileManager.default.fileExists(atPath: historyFile.path) {
+            try Self.validateHistoryFile(historyFile)
+            _ = try FileManager.default.replaceItemAt(historyFile, withItemAt: staged)
+        } else {
+            try FileManager.default.moveItem(at: staged, to: historyFile)
         }
     }
 

@@ -296,15 +296,7 @@ struct GlobalChatScreen: View {
             }
             Spacer()
             Menu {
-                ForEach(GlobalChatProvider.allCases, id: \.self) { provider in
-                    Button {
-                        beginHandoff(to: provider, snapshot: snapshot)
-                    } label: {
-                        if snapshot.provider == provider { Label(provider.title, systemImage: "checkmark") }
-                        else { Text(verbatim: provider.title) }
-                    }
-                    .disabled(snapshot.provider == provider)
-                }
+                providerOptions(snapshot)
             } label: {
                 Label(snapshot.provider.title, systemImage: "cpu")
             }
@@ -331,6 +323,18 @@ struct GlobalChatScreen: View {
         .padding(.vertical, 10)
     }
 
+    private func providerOptions(_ snapshot: GlobalChatSnapshot) -> some View {
+        ForEach(GlobalChatProvider.allCases, id: \.self) { provider in
+            Button {
+                beginHandoff(to: provider, snapshot: snapshot)
+            } label: {
+                if snapshot.provider == provider { Label(provider.title, systemImage: "checkmark") }
+                else { Text(verbatim: provider.title) }
+            }
+            .disabled(!snapshot.provider.canSelect(provider, ownerChoice: snapshot.providerChoice))
+        }
+    }
+
     /// Hides the conversation shown here; Ultra keeps its context and every stored message.
     private func clearButton(_ snapshot: GlobalChatSnapshot) -> some View {
         Button { confirmingClear = true } label: {
@@ -353,15 +357,7 @@ struct GlobalChatScreen: View {
     private func titleMenu(_ snapshot: GlobalChatSnapshot) -> some View {
         let identity = identity(snapshot)
         return Menu {
-            Picker(
-                String(localized: "global.provider", defaultValue: "Chat Provider"),
-                selection: Binding(
-                    get: { snapshot.provider },
-                    set: { if $0 != snapshot.provider { beginHandoff(to: $0, snapshot: snapshot) } }
-                )
-            ) {
-                ForEach(GlobalChatProvider.allCases, id: \.self) { Text(verbatim: $0.title).tag($0) }
-            }
+            providerOptions(snapshot)
         } label: {
             HStack(spacing: 8) {
                 GlobalChatAvatar(emoji: identity.emoji, size: 28, isActive: snapshot.busy)
@@ -1537,6 +1533,12 @@ struct GlobalChatScreen: View {
     }
 
     private func beginHandoff(to provider: GlobalChatProvider, snapshot: GlobalChatSnapshot) {
+        if provider == snapshot.provider {
+            Task {
+                await mutate(.switchProvider(id: UUID(), provider: provider, handoff: "", providerRevision: snapshot.providerRevision))
+            }
+            return
+        }
         issue = nil
         let recent = [
             (GlobalChatMessage.Role.user, String(localized: "global.lastRequest", defaultValue: "Latest request")),
