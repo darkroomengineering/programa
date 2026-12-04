@@ -12,9 +12,6 @@ enum BrowseeApp {
     /// Kept under Codex's default 10 s MCP startup timeout, so a launch that never finishes
     /// reports this command's error instead of the client's timeout.
     static let launchWait: TimeInterval = 8
-    static let socketRelativePath = "Library/Application Support/browsee/mcp.sock"
-    /// macOS `sun_path` holds 104 bytes including the terminating NUL.
-    static let sunPathBytes = 104
 
     static func installation(home: String?, isExecutable: (String) -> Bool) -> (app: String, helper: String)? {
         var candidates = ["/Applications/browsee.app"]
@@ -28,18 +25,6 @@ enum BrowseeApp {
             }
         }
         return nil
-    }
-
-    /// The sockets whose answer means browsee runs. A socket path that does not fit `sun_path`
-    /// moves to a hashed name in browsee's fallback folder, `/tmp/browsee-<uid>/` (`socket_path`
-    /// in browsee-mcp). Only browsee's MCP sockets live there, so any socket in it counts.
-    static func probePaths(home: String, fallbackFolder: String, listFolder: (String) -> [String]) -> [String] {
-        let natural = (home as NSString).appendingPathComponent(socketRelativePath)
-        if natural.utf8.count < sunPathBytes { return [natural] }
-        return listFolder(fallbackFolder)
-            .filter { $0.hasSuffix(".sock") }
-            .sorted()
-            .map { (fallbackFolder as NSString).appendingPathComponent($0) }
     }
 
     /// `programa-<surface id>` inside a Programa pane, so each pane's agent sees only the tabs
@@ -145,18 +130,8 @@ extension ProgramaCLI {
         return "/tmp/browsee-\(geteuid())"
     }
 
-    /// The folder's entries, or none unless it is a directory this user owns, as browsee requires.
-    private func browseeOwnedFolderEntries(_ folder: String) -> [String] {
-        var info = stat()
-        guard lstat(folder, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else { return [] }
-        return (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
-    }
-
-    func browseeReadySocket(installation: DarkroomPeer.Installation?) -> String? {
-        let pids = installation?.runningPIDs
-        if pids?.isEmpty == true { return nil }
-        return BrowseeApp.probePaths(home: browseeHome, fallbackFolder: browseeFallbackFolder, listFolder: browseeOwnedFolderEntries)
-            .first { browseeSocketAccepts($0, pids: pids) }
+    private func browseeReadySocket(installation: DarkroomPeer.Installation?) -> String? {
+        BrowseeSocket.endpoint(pids: installation?.runningPIDs, home: browseeHome, fallbackFolder: browseeFallbackFolder)
     }
 
     private func browseeResolvedInstallation() -> DarkroomPeer.Installation? {
@@ -174,33 +149,6 @@ extension ProgramaCLI {
         #endif
         guard let installed = browseeResolvedInstallation(), let helper = installed.entryPoint else { return nil }
         return (installed.url.path, helper.path)
-    }
-
-    /// Whether browsee's MCP socket accepts a connection, which is what "running" means. The
-    /// probe closes without a session header; browsee drops such a connection.
-    private func browseeSocketAccepts(_ path: String, pids: Set<pid_t>?) -> Bool {
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { return false }
-        defer { Darwin.close(descriptor) }
-        guard fcntl(descriptor, F_SETFL, O_NONBLOCK) != -1 else { return false }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return false }
-        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-            buffer.copyBytes(from: bytes)
-        }
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
-            }
-        }
-        guard connected else { return false }
-        guard let pids else { return true }
-        var pid: pid_t = 0
-        var length = socklen_t(MemoryLayout<pid_t>.size)
-        return getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0 && pids.contains(pid)
     }
 
     /// Launch the exact bundle resolved and verified above without raising a window.
@@ -253,7 +201,7 @@ extension ProgramaCLI {
         }
         let session = BrowseeApp.session(explicit: explicitSession, environment: ProcessInfo.processInfo.environment)
         let socket = installed.flatMap { _ in endpoint }
-        try DarkroomPeer.execHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []))
+        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []))
     }
 
     /// Read from Claude Code's user config, not `claude mcp get`: that command health-checks the
