@@ -2,7 +2,7 @@
 
 [INC-989](https://linear.app/darkroomengineering/issue/INC-989/programa-can-a-sandboxed-build-work-spike-before-the-mac-app-store) informs [INC-992](https://linear.app/darkroomengineering/issue/INC-992/programa-ship-to-the-mac-app-store-with-shipit).
 
-**No for parity with today's local terminal.** Apple's App Sandbox does not allow an app to execute arbitrary external user tools through selected-file access. Authorizing a repo can give the app access to its files, but it does not automatically pass that dynamic access to the app's child shells. A constrained terminal or an explicitly remote terminal is a different product decision. The Mac App Store remains the target and the release lane waits for that decision. [Apple file access](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox), [Apple helper inheritance](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html)
+**The Mac App Store edition will connect to remote sessions.** Franco selected this scope on December 4, 2026. The direct edition continues to provide the full local terminal. Apple App Sandbox limits access to external executables and files. The native fixture confirmed that this matters for Programa’s local shell. [Apple file access](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) · [Apple helper inheritance](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html)
 
 ## Evidence
 
@@ -46,16 +46,14 @@ Use Activity Monitor's Sandbox column to confirm the app and its shell actually 
 
 To isolate the launch environment without AppKit, run `bash scripts/app-sandbox-spike/probe-boundary.sh` from a writable, non-container directory. It signs two headless app bundles and observes parent and child reads, system shell startup and the external executable. The probe creates its own synthetic file and tool and removes them at exit.
 
-## Rework for INC-992
+## Remote-session Store preview
 
-The sizes assume a narrowed product decision. **S** is targeted work, **M** affects multiple workflows, and **L** needs an architecture slice and validation.
+The separate Mac Store preview target opens a single remote-terminal window. The user supplies a host, account, credential and a trusted OpenSSH SHA256 host-key fingerprint. SwiftNIO SSH handles authentication and opens the remote PTY. Ghostty manual I/O draws the screen and encodes keystrokes without spawning a local terminal process. The preview requests App Sandbox and outgoing network access. It uses its own bundle identity. The Mac App Store bundle, signing and Shipit lane come after the sandboxed remote-session check.
 
-| Area | Store rework | Size |
-| --- | --- | --- |
-| Local terminal and user tools | Decide which user journeys are required when arbitrary local executables are unavailable. If a constrained or remote terminal is acceptable, document the supported shell and tool boundary. Product decision precedes implementation. | L |
-| Selected workspace and worktrees | Retain explicit folder access and persist scoped bookmarks. Revalidate scope on relaunch. Pass only the selected repo and destination rights through a supported mechanism. Verify source, Git common directory, worktree destination and sibling denials independently. | L |
-| Pane launch, CLI and agent MCP | Make spawn containment explicit and test the direct fallback. Put the socket and helper lifecycle on a supported container-scoped path. Validate app-launched and external clients separately so external tools do not silently gain access. | L |
-| Session persistence | Validate scrollback in the container. Live PTY escrow needs a sandbox-compatible process lifecycle and explicit consent if it continues after quit. Keep the live-shell and scrollback results separate. | M–L |
-| Submission and dual distribution | Remove Sparkle from the store target's build and link graph, sign the app and each nested helper with the right store profile, and validate the private Shipit store package. Keep direct download and its updater on the existing lane. | M |
+1. Connect to a disposable SSH server with a verified key, run a remote command, and inspect its output. Try the wrong key before entering an authenticated session.
+2. Exercise keyboard navigation, text input and terminal resizing. Verify that the server receives the selected grid size and the window renders the result.
+3. Drop the transport, cancel a pending connection, and close the window. Confirm the remote session closes and a later connection starts cleanly.
+4. Verify the packaged preview has App Sandbox, outgoing network access and no local shell entry point or Sparkle linkage. Use the signed application on a real Mac before assessing a submission.
+5. Validate a reviewer pairing or SSH session with access to a disposable host. Then verify the prior direct edition still installs and updates through its existing Sparkle feed.
 
 App Review guidance requires sandboxing and consent for processes that continue after quit. Do not assume a successful local build establishes eligibility. [App Review Guideline 2.4.5](https://developer.apple.com/app-store/review/guidelines/#hardware-compatibility)
