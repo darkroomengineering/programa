@@ -77,7 +77,7 @@ extension ProgramaCLI {
             try printAppLinkAgentConfig(for: arguments[1])
         case "mcp":
             guard arguments.count == 4, arguments[2] == "--session",
-                  let peer = DarkroomPeer(rawValue: arguments[1]),
+                  let peer = DarkroomPeer(rawValue: arguments[1]), peer.supportsAgentMCP,
                   arguments[3].hasPrefix("programa-"), UUID(uuidString: String(arguments[3].dropFirst(9))) != nil else {
                 throw CLIError(message: "Usage: programa apps mcp <browsee|mesinyer> --session programa-<surface UUID>")
             }

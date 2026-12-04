@@ -21,6 +21,12 @@
       "bundle_id": "engineering.darkroom.mesinyer",
       "status_entry_points": ["Contents/MacOS/Mesinyer"],
       "mcp_entry_points": ["Contents/MacOS/Mesinyer"]
+    },
+    {
+      "app": "notetaker",
+      "bundle_id": "engineering.darkroom.NoteTaker",
+      "status_entry_points": ["Contents/MacOS/notetaker-mcp"],
+      "mcp_entry_points": []
     }
   ]
 }

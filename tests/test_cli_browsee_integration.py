@@ -348,13 +348,24 @@ class BrowseeIntegrationTests(unittest.TestCase):
         self.assertOK(proc)
         report = json.loads(proc.stdout)
         self.assertEqual(report["contract"], 1)
-        self.assertEqual([app["app"] for app in report["apps"]], ["browsee", "mesinyer"])
+        self.assertEqual([app["app"] for app in report["apps"]], ["browsee", "mesinyer", "notetaker"])
         for app in report["apps"]:
             self.assertIsInstance(app["present"], bool)
             self.assertIsInstance(app["running"], bool)
             self.assertIn(app["access"], {"unknown", "allowed", "denied", "disabled"})
+        notetaker = report["apps"][2]
+        self.assertEqual(notetaker["bundle_id"], "engineering.darkroom.NoteTaker")
+        self.assertEqual(notetaker["access"], "unknown")
+        self.assertEqual(notetaker["capabilities"], [])
         self.assertEqual(box.log("open.log"), [])
         self.assertEqual(box.calls("claude") + box.calls("codex"), [])
+
+    def test_notetaker_identity_has_no_agent_mcp_route(self) -> None:
+        box = self.sandbox()
+        proc = box.run("mcp", "notetaker", "--session", f"programa-{SURFACE_ID}", command="apps")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Usage: programa apps mcp <browsee|mesinyer>", proc.stderr)
+        self.assertEqual(box.log("open.log"), [])
 
     def test_agent_configs_keep_owned_browser_surface_and_preserve_custom_servers(self) -> None:
         box = self.sandbox()
