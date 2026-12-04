@@ -28,7 +28,7 @@ public sealed partial class MainWindow
             status.Text = Localizer.Get("CompanionChecking");
             try
             {
-                var report = await CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform(), "programa");
+                var report = await BrowseeWindowsStatus.ReadAsync();
                 foreach (var peer in report.Apps)
                 {
                     var name = new TextBlock { Text = peer.Title };
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
                         {
                             name,
                             new TextBlock { Text = Localizer.Get(StatusKey(peer)), TextWrapping = TextWrapping.Wrap },
-                            new TextBlock { Text = Localizer.Get("CompanionAccessUnknown"), TextWrapping = TextWrapping.Wrap },
+                            new TextBlock { Text = Localizer.Get(AccessKey(peer)), TextWrapping = TextWrapping.Wrap },
                         },
                     });
                 }
@@ -64,6 +64,14 @@ public sealed partial class MainWindow
         "not_installed" => "CompanionNotFound",
         "identity_unverified" => "CompanionIdentityUnverified",
         "not_running" => "CompanionClosed",
+        "ready" or "disabled" => "CompanionRunning",
         _ => peer.Running == true ? "CompanionUnavailable" : "CompanionRunningUnknown",
     };
+    private static string AccessKey(CompanionDiscovery.Peer peer) => peer.Access switch
+    {
+        "enabled" => "CompanionBrowseeOutsideAccessEnabled",
+        "disabled" => "CompanionBrowseeOutsideAccessDisabled",
+        _ => "CompanionAccessUnknown",
+    };
+
 }

@@ -4,13 +4,19 @@ In a Programa terminal, run `programa apps status --json`, or open Settings → 
 
 - Direct installers use their exact Velopack IDs and main executable paths from [windows-apps.json](windows-apps.json). Velopack records the install root under the ID's Windows uninstall key, including custom install directories. Programa reads the root and checks the expected executable under `current`. The registry entry alone provides an unverified installation hint. A verified direct install requires matching signed PE product metadata, Windows Authenticode validation and an enrolled SHA-256 pair containing the validating publisher’s DER subject name and its issuing CA’s DER SubjectPublicKeyInfo. [Velopack 1.2.161 registration source](https://raw.githubusercontent.com/velopack/velopack/1.2.161/src/bins/src/windows/registry.rs)
 - Store installs require an exact enrolled package family and relative executable path, an active registration for the current Windows user, and Windows' Store signature classification. A running process must match the selected executable and, for a Store package, its full package name. [PackageManager](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager) · [Package identity APIs](https://learn.microsoft.com/en-us/windows/win32/appxpkg/functions)
-- A verified running install takes priority over closed installs. With no verified running install, a verified Store registration wins, then the latest verified direct install. An unsigned or unverifiable registration can surface as `identity_unverified`. Discovery only reports presence. It leaves access at `unknown` until an app provides an authenticated status endpoint.
+- A verified running install takes priority over closed installs. With no verified running install, a verified Store registration wins, then the latest verified direct install. An unsigned or unverifiable registration can surface as `identity_unverified`. Programa can also read the running Browsee instance’s outside-access setting. Installation and policy are reported independently.
+
+## Browsee outside access
+
+The signed Browsee executable must carry the exact version-resource description `DarkroomAppLinkVersion=1`. Programa connects to the current user’s existing `browsee-mcp-<SID>` on the local machine. Before sending bytes, it uses that same pipe handle to identify the server process, verifies the account SID and exact selected executable and package identity, and rechecks the current install and its marker. Installing the app or enabling discovery does not change its access settings.
+
+The request is the exact UTF-8 line `{"browsee_app_link_status":1}` followed by LF. A response is exactly `ready` or `disabled` followed by LF and EOF. Programa caps the response and applies a 650 ms deadline. A missing marker, refused identity, slow response or old server leaves access `unknown`. The CLI and Settings report the outside-access switch itself. It grants no permission, starts no helper, enumerates no browser state and does not test a tab or site.
 
 ## Current release gaps
 
 | App | Direct install | Windows integration |
 | --- | --- | --- |
-| Browsee | Velopack `browsee-app`, `current/browsee.exe` | Ships `browsee-mcp.exe` over the existing per-user named pipe. Windows does not implement the macOS discovery probe. Existing outside-access and browser approvals own the decision to admit an agent. |
+| Browsee | Velopack `browsee-app`, `current/browsee.exe` | Ships `browsee-mcp.exe` over the existing per-user named pipe. Programa probes Browsee’s existing Windows pipe only after verifying the process. Browsee’s own browser approvals and per-operation policy still govern all agent operations. |
 | Mesinyer | Velopack `Mesinyer`, `current/Mesinyer.Windows.exe` | No Windows companion readiness endpoint or MCP helper is packaged. |
 | Programa | Velopack `Programa` and the standalone executable | Ships its own MCP and control pipe. Windows discovery currently checks local installation and process identity only. |
 

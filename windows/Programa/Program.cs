@@ -29,7 +29,7 @@ public static class Program
             try
             {
                 Environment.ExitCode = CompanionDiscovery.Run(args[1..],
-                    () => CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform(), "programa").GetAwaiter().GetResult(), output, error);
+                    () => BrowseeWindowsStatus.ReadAsync().GetAwaiter().GetResult(), output, error);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException
                 or TimeoutException or System.Text.Json.JsonException)
