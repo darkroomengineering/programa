@@ -7,6 +7,7 @@ extension ProgramaCLI {
               let executable = resolvedExecutableURL()?.path else { return }
         let session = "programa-\(surface.uuidString)"
         let peers = DarkroomPeer.allCases.filter { peer in
+            guard peer.supportsAgentMCP else { return false }
             if peer == .browsee { return browseeInstallation() != nil }
             guard let install = peer.installation() else { return false }
             return install.entryPoint != nil && install.advertisesStatus

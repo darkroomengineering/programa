@@ -6,11 +6,23 @@ import Security
 enum DarkroomPeer: String, CaseIterable, Sendable {
     case browsee
     case mesinyer
+    case notetaker
+
+    var title: String {
+        switch self {
+        case .browsee: return "Browsee"
+        case .mesinyer: return "Mesinyer"
+        case .notetaker: return "NoteTaker"
+        }
+    }
+
+    var supportsAgentMCP: Bool { self != .notetaker }
 
     var bundleID: String {
         switch self {
         case .browsee: return "com.darkroom.browsee"
         case .mesinyer: return "engineering.darkroom.mesinyer"
+        case .notetaker: return "engineering.darkroom.NoteTaker"
         }
     }
 
@@ -20,6 +32,8 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
             return ["Contents/Helpers/browsee-mcp", "Contents/MacOS/browsee-mcp"].map { ($0, "browsee-mcp") }
         case .mesinyer:
             return [("Contents/MacOS/Mesinyer", bundleID)]
+        case .notetaker:
+            return [("Contents/MacOS/notetaker-mcp", "notetaker-mcp")]
         }
     }
 
@@ -43,7 +57,7 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
         let workspace = NSWorkspace.shared
         let preferred = workspace.urlForApplication(withBundleIdentifier: bundleID)
         let alternatives = workspace.urlsForApplications(withBundleIdentifier: bundleID)
-        let name = self == .browsee ? "browsee.app" : "Mesinyer.app"
+        let name = self == .browsee ? "browsee.app" : "\(title).app"
         let standard = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
             FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
@@ -109,6 +123,7 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
     }
 
     enum State: String, Codable, Sendable {
+        case available
         case ready
         case notRunning = "not_running"
         case denied
@@ -152,8 +167,7 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
             return result
         }
         guard let identity = try? JSONDecoder().decode(Identity.self, from: data),
-              identity.contract == 1, identity.app == rawValue, identity.bundleID == bundleID,
-              let state = State(rawValue: identity.state), state != .notInstalled, state != .unavailable else {
+              let state = validatedState(for: identity, installedVersion: install.version) else {
             return result
         }
         if self == .browsee, state == .ready || state == .disabled,
@@ -170,6 +184,20 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
         default: break
         }
         return result
+    }
+
+    func validatedState(for identity: Identity, installedVersion: String) -> State? {
+        guard identity.contract == 1, identity.app == rawValue, identity.bundleID == bundleID,
+              let state = State(rawValue: identity.state), state != .notInstalled, state != .unavailable else {
+            return nil
+        }
+        if self == .notetaker {
+            guard !installedVersion.isEmpty, identity.version == installedVersion,
+                  state == .available, identity.capabilities.isEmpty else { return nil }
+        } else if state == .available {
+            return nil
+        }
+        return state
     }
 
     static func readCommand(_ helper: URL, arguments: [String], byteLimit: Int = 16_384) -> Data? {

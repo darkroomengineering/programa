@@ -47,7 +47,7 @@ struct SettingsDarkroomApps: View {
 
     @ViewBuilder
     private func appRow(_ peer: DarkroomPeer, status: DarkroomPeer.Status?) -> some View {
-        let title = peer == .browsee ? "Browsee" : "Mesinyer"
+        let title = peer.title
         let detail = status.map { [presence($0), access($0)] } ?? [
             String(localized: "settings.apps.checking", defaultValue: "Checking availability…")
         ]
@@ -145,6 +145,8 @@ struct SettingsDarkroomApps: View {
                 return String(localized: "settings.apps.browsee.reviewAccess", defaultValue: "In Browsee Settings, open Access and review “Let other apps control my tabs”.")
             case .mesinyer:
                 return String(localized: "settings.apps.mesinyer.reviewAccess", defaultValue: "In Mesinyer, open Settings → AI Tools and review access for the workspace.")
+            case .notetaker:
+                return nil
             }
         default:
             return nil

@@ -8,6 +8,7 @@ Invoke the status entry point with `--app-link-status`, closed stdin and a bound
 
 | State | Meaning |
 | --- | --- |
+| `available` | NoteTaker confirms its build identity and contract version. Clients use the operating system for process state and leave access unknown. Capabilities are empty. |
 | `ready` | The app's existing access policy allows this integration and the advertised capability is available. |
 | `not_running` | A necessary local process or endpoint is unavailable. |
 | `denied` | A policy check rejected this caller. |
