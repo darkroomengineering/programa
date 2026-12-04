@@ -274,6 +274,27 @@ final class GlobalChatDispatchTests: XCTestCase {
     }
 
     @MainActor
+    func testAFailedPollKeepsTheBannerForTheOwnersFailedAction() {
+        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
+        let afterPoll = GlobalChatScreen.banner(action, afterFailure: .unavailable, from: .poll)
+        XCTAssertEqual(afterPoll, action, "a poll failing next must not replace why the owner's action failed")
+        XCTAssertEqual(GlobalChatScreen.banner(afterPoll, afterSuccessFrom: .poll), action)
+        XCTAssertEqual(
+            GlobalChatScreen.banner(action, afterFailure: .unavailable, from: .action),
+            GlobalChatScreen.BannerIssue(issue: .unavailable, origin: .action)
+        )
+    }
+
+    @MainActor
+    func testReplacingDraftedOutputDetachesItsWorkspace() {
+        let workspace = UUID()
+        XCTAssertNil(
+            GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "deploy staging", excerpt: "error: build failed", sending: false),
+            "output selected and typed over no longer pins its agent"
+        )
+    }
+
+    @MainActor
     func testClearingDraftedOutputDetachesItsWorkspace() {
         let workspace = UUID()
         XCTAssertNil(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: "error: build failed", sending: false))
