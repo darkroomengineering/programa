@@ -53,6 +53,37 @@ public sealed class CompanionDiscoveryTests
     }
 
     [TestMethod]
+    public void ProbesOnlyTheSelectedVerifiedRunningInstallAndReportsPolicyWithoutCapabilities()
+    {
+        var fixture = new Fixture { Installs = [Direct, Store] };
+        Assert.AreEqual("not_running", Discover(Browsee, fixture, FailOnProbe).State);
+        var unsigned = Direct with { Verified = false };
+        fixture.Installs = [unsigned];
+        fixture.RunningApp = unsigned;
+        Assert.AreEqual("identity_unverified", Discover(Browsee, fixture, FailOnProbe).State);
+
+        fixture.Installs = [Direct, Store];
+        fixture.RunningApp = Direct;
+        var ready = Discover(Browsee, fixture, (identity, candidate) =>
+        {
+            Assert.AreEqual(Browsee, identity);
+            Assert.AreEqual(Direct, candidate);
+            return OutsideAccess.Enabled;
+        });
+        Assert.AreEqual("ready", ready.State);
+        Assert.AreEqual("enabled", ready.Access);
+        Assert.AreEqual(0, ready.Capabilities.Length);
+        var disabled = Discover(Browsee, fixture, (_, _) => OutsideAccess.Disabled);
+        Assert.AreEqual("disabled", disabled.State);
+        Assert.AreEqual("disabled", disabled.Access);
+        Assert.AreEqual(0, disabled.Capabilities.Length);
+        Assert.AreEqual("unknown", Discover(Browsee, fixture, (_, _) => OutsideAccess.Unknown).Access);
+    }
+
+    private static OutsideAccess FailOnProbe(Identity identity, Candidate candidate) =>
+        throw new InvalidOperationException("Status probe must require a selected, verified running peer.");
+
+    [TestMethod]
     public void JsonIncludesSeparatePresenceAccessAndContract()
     {
         using var output = new StringWriter();

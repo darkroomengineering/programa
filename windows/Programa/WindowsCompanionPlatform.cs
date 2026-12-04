@@ -71,13 +71,9 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
 
                     // An OS package process has a full package name. A direct process
                     // must explicitly have no package. An unreadable process proves neither.
-                    var name = new char[256];
-                    uint length = (uint)name.Length;
-                    var code = GetPackageFullName(process.SafeHandle, ref length, name);
-                    if (code == 0 && string.Equals(candidate.PackageFullName, new string(name, 0, (int)length - 1),
-                            StringComparison.OrdinalIgnoreCase)) return true;
-                    if (code == 15700 && candidate.PackageFullName is null) return true; // APPMODEL_ERROR_NO_PACKAGE
-                    unknown |= code is not 0 and not 15700;
+                    var matches = MatchesPackage(process.SafeHandle, candidate.PackageFullName);
+                    if (matches is true) return true;
+                    unknown |= matches is null;
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException)
                 {
@@ -90,6 +86,19 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
         {
             foreach (var process in processes) process.Dispose();
         }
+    }
+
+    internal static bool? MatchesPackage(Microsoft.Win32.SafeHandles.SafeProcessHandle process, string? expected)
+    {
+        var name = new char[256];
+        uint length = (uint)name.Length;
+        return GetPackageFullName(process, ref length, name) switch
+        {
+            0 when length > 0 && length <= name.Length => string.Equals(expected, new string(name, 0, (int)length - 1),
+                StringComparison.OrdinalIgnoreCase),
+            15700 => expected is null, // APPMODEL_ERROR_NO_PACKAGE
+            _ => null,
+        };
     }
 
     // Registry roots are hints only. Read a known file on a local drive; never
