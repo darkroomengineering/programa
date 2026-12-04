@@ -307,6 +307,29 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertTrue(GlobalChatController.transcript(messages, after: nil).hasEarlier)
     }
 
+    private func card(at seconds: Double, state: GlobalChatCardState) -> GlobalChatCard {
+        let action = GlobalChatAction(
+            id: UUID(), workspaceID: UUID(), surfaceID: UUID(), workspaceTitle: "w", surfaceTitle: "s", text: "t"
+        )
+        return GlobalChatCard(id: action.id, date: Date(timeIntervalSince1970: seconds), state: state, content: .followUp(action))
+    }
+
+    @MainActor
+    func testClearHidesSettledCardsThroughTheMarkAndKeepsEveryOtherCard() {
+        let messages = conversation(5)
+        let settledBefore = card(at: 1, state: .superseded)
+        let pendingBefore = card(at: 2, state: .pending)
+        let settledAtMark = card(at: 3, state: .dismissed)
+        let settledAfter = card(at: 3.5, state: .superseded)
+        let all = [settledBefore, pendingBefore, settledAtMark, settledAfter]
+        XCTAssertEqual(
+            GlobalChatController.cards(all, after: messages[3].id, in: messages).map(\.id), [pendingBefore.id, settledAfter.id],
+            "a pending card waits on the owner however old it is"
+        )
+        XCTAssertEqual(GlobalChatController.cards(all, after: nil, in: messages).map(\.id), all.map(\.id))
+        XCTAssertEqual(GlobalChatController.cards(all, after: UUID(), in: messages).map(\.id), all.map(\.id))
+    }
+
     @MainActor
     func testAHistorySavedBeforeClearDecodesWithNoMark() throws {
         var old = GlobalChatController.History()

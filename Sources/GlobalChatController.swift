@@ -1147,7 +1147,8 @@ final class GlobalChatController {
             seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
-            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all, supportsPick: true, supportsClear: true
+            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, after: history.clearedThrough, in: history.messages),
+            supportsPick: true, supportsClear: true
         )
     }
 
@@ -1212,6 +1213,14 @@ final class GlobalChatController {
     nonisolated static func shown(_ messages: [GlobalChatMessage], after mark: UUID?) -> ArraySlice<GlobalChatMessage> {
         guard let mark, let cut = messages.firstIndex(where: { $0.id == mark }) else { return messages[...] }
         return messages[(cut + 1)...]
+    }
+
+    /// The cards the owner can still see: every pending card, and each settled card newer than the message `mark`
+    /// hid. A mark that is not in `messages` hides nothing.
+    nonisolated static func cards(
+        _ cards: [GlobalChatCard], after mark: UUID?, in messages: [GlobalChatMessage]
+    ) -> [GlobalChatCard] {
+        cards
     }
 
     /// The newest page of what is shown, and whether shown messages remain above it.
