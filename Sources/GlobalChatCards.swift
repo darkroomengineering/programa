@@ -177,7 +177,14 @@ final class GlobalChatCards {
             let card = entry.card
             if case let .ship(ship) = card.content {
                 if let outcome = outcome(of: entry, ship: ship, visible: visible[ship.workspaceID] != nil) {
-                    settle(card.id, as: outcome)
+                    settle(card.id, as: outcome.state)
+                    if let recheck = outcome.recheck, let index = entries.firstIndex(where: { $0.card.id == card.id }) {
+                        entries[index].recheck = recheck
+                    }
+                } else if entry.recheck == .headMoved, let repoSlug = entry.repoSlug,
+                          Self.endsHeadMovedRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
+                          let index = entries.firstIndex(where: { $0.card.id == card.id }) {
+                    entries[index].recheck = nil
                 }
             } else if card.state.isPending, let target = card.target,
                       visible[target.workspaceID]?.surfaces.contains(where: { $0.id == target.surfaceID }) != true {
@@ -232,6 +239,18 @@ final class GlobalChatCards {
         }
     }
 
+    /// What a Ship card becomes when its pull request is still open but at another commit, or nil
+    /// when it stays as it is.
+    nonisolated static func settleOnMovedHead(state: GlobalChatCardState) -> (state: GlobalChatCardState, recheck: ShipRecheck?)? {
+        (.superseded, nil)
+    }
+
+    /// Whether a Ship card GitHub found at another commit stops keeping its terminal refreshed,
+    /// given the pull request's status as last probed.
+    nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
+        false
+    }
+
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
     /// polls do not do while the app is in the background.
     private func refreshOpenShipTerminals() {
@@ -257,22 +276,22 @@ final class GlobalChatCards {
 
     /// Settles a Ship card on its pull request's observed state. Ship pressed waits for the merge;
     /// an open card stays only while its terminal still offers the same commit to the same agent.
-    private func outcome(of entry: Entry, ship: GlobalChatShip, visible: Bool) -> GlobalChatCardState? {
+    private func outcome(of entry: Entry, ship: GlobalChatShip, visible: Bool) -> (state: GlobalChatCardState, recheck: ShipRecheck?)? {
         let state = entry.card.state
         switch state {
         case .pending, .answered: break
         default: return nil
         }
-        guard visible, let repoSlug = entry.repoSlug else { return .superseded }
+        guard visible, let repoSlug = entry.repoSlug else { return (.superseded, nil) }
         guard let pullRequest = workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number) else {
-            return state.isPending ? .superseded : nil
+            return state.isPending ? (.superseded, nil) : nil
         }
         switch pullRequest.status {
-        case .merged: return .shipped
-        case .closed: return .closed
+        case .merged: return (.shipped, nil)
+        case .closed: return (.closed, nil)
         case .open:
-            if pullRequest.headSHA != ship.headSHA { return .superseded }
-            return state.isPending && binding(for: entry, ship: ship) == nil ? .superseded : nil
+            if pullRequest.headSHA != ship.headSHA { return Self.settleOnMovedHead(state: state) }
+            return state.isPending && binding(for: entry, ship: ship) == nil ? (.superseded, nil) : nil
         }
     }
 
