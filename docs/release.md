@@ -85,6 +85,10 @@ Darkroom member’s computer or credentials. Confirm the App Store Connect recor
 and support metadata, and review access before submission. Keep manual release in App
 Store Connect until review and the intended availability have been confirmed.
 
+Confirm the exported app contains `PrivacyInfo.xcprivacy` for its app-local
+preferences. Review the archive’s privacy report for linked dependencies before
+completing the App Store Connect privacy answers. [Apple required reason APIs](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+
 ## ship (shipit)
 
 `ship.json` at the repository root describes Programa for
