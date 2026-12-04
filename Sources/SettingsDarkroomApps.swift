@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct SettingsDarkroomApps: View {
+    @AppStorage(ScopedAgentStatusPublisher.preferenceKey) private var shareAgentStatus = false
     @State private var statuses: [DarkroomPeer: DarkroomPeer.Status] = [:]
     @State private var openErrors: [DarkroomPeer: String] = [:]
     @State private var refreshing = false
@@ -10,6 +11,21 @@ struct SettingsDarkroomApps: View {
         Section {
             ForEach(DarkroomPeer.allCases, id: \.self) { peer in
                 appRow(peer, status: statuses[peer])
+            }
+            if ScopedAgentStatusPublisher.available {
+                Toggle(
+                    String(localized: "settings.apps.mesinyer.shareAgentStatus", defaultValue: "Share Programa agent status with Mesinyer"),
+                    isOn: $shareAgentStatus
+                )
+                .onChange(of: shareAgentStatus) { _, _ in
+                    ScopedAgentStatusPublisher.shared.applyPreference()
+                }
+                Text(String(
+                    localized: "settings.apps.mesinyer.shareAgentStatus.description",
+                    defaultValue: "Lets Mesinyer see whether agents in your Programa workspaces are working, blocked, or idle."
+                ))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button(String(localized: "settings.apps.refresh", defaultValue: "Refresh")) {
