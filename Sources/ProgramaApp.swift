@@ -476,6 +476,10 @@ struct programaApp: App {
                 Button(String(localized: "menu.file.openBrowseeChat", defaultValue: "Open Browsee Chat from Clipboard")) {
                     AppDelegate.shared?.openBrowseeChatFromClipboard()
                 }
+
+                Button(String(localized: "menu.file.openMesinyerConversation", defaultValue: "Open Mesinyer Conversation from Clipboard")) {
+                    AppDelegate.shared?.openMesinyerConversationFromClipboard()
+                }
             }
 
             // Close tab/workspace

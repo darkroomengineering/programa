@@ -116,7 +116,7 @@ internal sealed class GlobalChatController
     /// <summary>Where the app keeps the conversation: %LOCALAPPDATA%\Programa\Global Chat (the
     /// Development builds' own folder for them).</summary>
     internal static string DefaultDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa", $"Global Chat{BuildIdentity.DevSuffix}");
+        BuildIdentity.DataDirectory, $"Global Chat{BuildIdentity.DevSuffix}");
 
     internal bool Busy => _running is not null;
 

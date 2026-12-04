@@ -110,6 +110,13 @@ final class SocketClient {
         }
     }
 
+    func peerProcessIdentifier() -> pid_t? {
+        guard socketFD >= 0 else { return nil }
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        return getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 ? pid : nil
+    }
+
     func close() {
         if socketFD >= 0 {
             Darwin.close(socketFD)

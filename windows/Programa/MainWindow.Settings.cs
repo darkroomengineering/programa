@@ -171,6 +171,7 @@ public sealed partial class MainWindow
         bar.Items.Add(Section("SettingsCustomCommands", trustedDirectories, trustNote));
         bar.Items.Add(Section("SettingsAutomation", socketMode, socketModeNote, passwordRow, claudeIntegration, claudeTeams, holdText, protectPrompts, newTerminalsNote, screenDetection, screenDetectionNote, globalPersona, globalIdentity));
         bar.Items.Add(Section("CompanionTitle", new CompanionSettingsView()));
+        bar.Items.Add(Section("SettingsIntegrations", CompanionSettings()));
         bar.Items.Add(Section("SettingsShortcuts", shortcutPanel));
         bar.SelectionChanged += (_, _) => page.Content = (bar.SelectedItem as ListViewItem)?.Tag;
         var first = (ListViewItem)(target == "keyboardShortcuts" ? bar.Items[^1] : bar.Items[0]);

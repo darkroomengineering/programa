@@ -67,6 +67,9 @@ if args[:2] == ["mcp", "add"]:
 elif args[:2] == ["mcp", "remove"]:
     if servers.pop(args[-1], None) is None:
         sys.exit("No MCP server named " + args[-1])
+elif args == ["mcp", "list", "--json"] and name == "codex":
+    print(json.dumps([{"name": key, "enabled": True, "transport": entry} for key, entry in servers.items()]))
+    sys.exit(0)
 elif args[:2] == ["mcp", "get"] and name == "codex":
     if args[2] not in servers:
         sys.exit(1)
@@ -157,7 +160,9 @@ class Sandbox:
         if self.listener is not None:
             self.listener.close()
 
-    def run(self, *args: str, surface: str | None = None, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *args: str, surface: str | None = None, timeout: int = 60, command: str = "browsee"
+    ) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         for key in STRIPPED_ENV:
             env.pop(key, None)
@@ -171,7 +176,7 @@ class Sandbox:
         if surface is not None:
             env["PROGRAMA_SURFACE_ID"] = surface
         return subprocess.run(
-            [str(self.cli), "browsee", *args],
+            [str(self.cli), command, *args],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=timeout, env=env,
         )
 
@@ -336,6 +341,63 @@ class BrowseeIntegrationTests(unittest.TestCase):
         self.assertOK(proc)
         self.assertEqual(box.log("open.log"), [], "a running browsee is not launched again")
         self.assertEqual(box.log("helper.log"), [f"--session programa-{SURFACE_ID}"])
+
+    def test_discovery_status_is_json_and_does_not_launch_or_register_apps(self) -> None:
+        box = self.sandbox()
+        proc = box.run("status", "--json", command="apps")
+        self.assertOK(proc)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["contract"], 1)
+        self.assertEqual([app["app"] for app in report["apps"]], ["browsee", "mesinyer", "notetaker"])
+        for app in report["apps"]:
+            self.assertIsInstance(app["present"], bool)
+            self.assertIsInstance(app["running"], bool)
+            self.assertIn(app["access"], {"unknown", "allowed", "denied", "disabled"})
+        notetaker = report["apps"][2]
+        self.assertEqual(notetaker["bundle_id"], "engineering.darkroom.NoteTaker")
+        self.assertEqual(notetaker["access"], "unknown")
+        self.assertEqual(notetaker["capabilities"], [])
+        self.assertEqual(box.log("open.log"), [])
+        self.assertEqual(box.calls("claude") + box.calls("codex"), [])
+
+    def test_notetaker_identity_has_no_agent_mcp_route(self) -> None:
+        box = self.sandbox()
+        proc = box.run("mcp", "notetaker", "--session", f"programa-{SURFACE_ID}", command="apps")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Usage: programa apps mcp <browsee|mesinyer>", proc.stderr)
+        self.assertEqual(box.log("open.log"), [])
+
+    def test_agent_configs_keep_owned_browser_surface_and_preserve_custom_servers(self) -> None:
+        box = self.sandbox()
+        args = ["apps", "mcp", "browsee", "--session", f"programa-{SURFACE_ID}"]
+        proc = box.run("agent-config", "claude", surface=SURFACE_ID, command="apps")
+        self.assertOK(proc)
+        self.assertEqual(json.loads(proc.stdout)["mcpServers"]["browsee"]["args"], args)
+        proc = box.run("agent-config", "codex", surface=SURFACE_ID, command="apps")
+        self.assertOK(proc)
+        self.assertIn(f"args = {json.dumps(args, separators=(',', ':'))}", proc.stdout)
+
+        custom = {"type": "stdio", "command": "/custom/browsee", "args": [], "env": {}}
+        box.write_servers("claude", {"browsee": custom})
+        box.write_servers("codex", {"browsee": custom})
+        for client in ("claude", "codex"):
+            proc = box.run("agent-config", client, surface=SURFACE_ID, command="apps")
+            self.assertOK(proc)
+            self.assertNotIn("browsee", proc.stdout)
+            self.assertEqual(box.servers(client)["browsee"], custom)
+
+    def test_explicit_browsee_surface_is_reused_after_endpoint_restart(self) -> None:
+        box = self.sandbox()
+        box.start_browsee()
+        supplied = f"programa-{SURFACE_ID}"
+        for attempt in range(2):
+            with self.subTest(attempt=attempt):
+                proc = box.run("mcp", "browsee", "--session", supplied, command="apps")
+                self.assertOK(proc)
+                self.assertEqual(box.log("helper.log"), [f"--session {supplied}"])
+                box.close()
+                box.socket_path.unlink()
+                box.start_browsee()
 
     def test_mcp_fails_clearly_when_browsee_never_starts(self) -> None:
         box = self.sandbox()

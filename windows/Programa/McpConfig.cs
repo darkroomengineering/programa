@@ -20,7 +20,7 @@ internal static class McpConfig
 
     internal static void Write()
     {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa");
+        var folder = Path.Combine(BuildIdentity.DataDirectory);
         var dev = BuildIdentity.DevSuffix;
         BinDirectory = StageTools(Path.Combine(folder, $"bin{dev}"));
         var server = Path.Combine(BinDirectory, "programa-mcp.exe");
