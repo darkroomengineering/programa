@@ -370,6 +370,22 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertTrue(GlobalChatCards.isShipRefreshDue(lastRequest: now - .seconds(600), now: now))
     }
 
+    @MainActor
+    func testShipCardsWaitingOnThePullRequestKeepItsTerminalRefreshed() {
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .pending, recheck: nil))
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .answered(choice: "Ship"), recheck: nil))
+        XCTAssertTrue(GlobalChatCards.wantsShipRefresh(state: .superseded, recheck: .headMoved))
+    }
+
+    @MainActor
+    func testShipCardsThatEndedStopRefreshingTheirTerminal() {
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .superseded, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .shipped, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .closed, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .dismissed, recheck: nil))
+        XCTAssertFalse(GlobalChatCards.wantsShipRefresh(state: .failed(.checksNotPassing), recheck: .awaitingProbe))
+    }
+
     private let shipWorkspace = UUID()
 
     private func shipCard(
