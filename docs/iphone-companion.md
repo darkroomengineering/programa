@@ -29,12 +29,11 @@ New turns from either device use this selection.
 2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and
    generate a pairing code. The code expires after five minutes and enrolls one phone.
 3. Scan the QR code on the iPhone. On the Mac, enable **Share Global Chat** to give that phone
-   access to the conversation and terminals across your open workspaces. That phone can also have
-   Global run commands on this Mac with full access, as you. You can turn sharing
-   off or revoke the phone in the same settings.
-4. Ask Global what is running or give it an instruction for a specific workspace. Review the
-   terminal and text before confirming a suggested follow-up. Programa rechecks the live target
-   before delivery.
+   access to the conversation and terminals across your open workspaces. Messages from that phone
+   reach the agents in those workspaces. You can turn sharing off or revoke the phone in the same
+   settings.
+4. Ask Global what is running, or tell it what a workspace's agent should do next. Global sends
+   your message to that agent and posts the agent's reply.
 
 The workspace list shows which agents need input. Open a terminal preview for the latest output.
 Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
@@ -53,39 +52,68 @@ it yourself.
 
 ## What Global can do
 
-On the Mac, Global acts for you with your own tools. Each message runs the selected CLI once with
-your tools, MCP servers, `gh` and settings, and nothing asks for permission: Claude Code runs
-with `--permission-mode bypassPermissions`, and Codex runs with the `danger-full-access` sandbox
-and the `never` approval policy. Ask it to check a pull request, run a command, or change a
-repository, and it does the work itself and reports what it ran. It starts in an empty folder in
-Programa's Application Support directory and reaches your repositories by absolute path.
-Messages from a paired iPhone run the same way, with full access on the Mac, so anyone using that
-phone while **Share Global Chat** is on can act as you on the Mac.
+Global reads and answers; the agents in your workspaces do the work. Each message runs the
+selected CLI once, read-only:
 
-Global can do anything you can do in a terminal, so text it reads from files, web pages or issues
-can try to steer it. Terminal output you add to a draft is sent to Global marked as untrusted
-data; if you edit inside it, the whole draft is sent as your words. Global is told to wait for **Send It** before messaging a running agent and
-for **Start** before starting a task. Those buttons are an instruction to Global, not a
-safeguard: with full access it can type into a terminal or start work itself if it decides to.
+- Claude Code runs with `--safe-mode --restricted`, only its Read, Glob and Grep tools, no MCP
+  servers, and no permission prompts. It can read the repositories under **Task Access**.
+- Codex runs in its `read-only` sandbox with the `never` approval policy, web search, MCP servers,
+  apps, plugins and hooks off, under a permissions profile (`programa_global_chat`) that lets it
+  read only the repositories under **Task Access**, its own empty folder, its install folder and
+  the system files commands need (Codex's `:minimal` set, which includes `/tmp`). It reads files
+  with shell commands; the sandbox refuses every write, network connection and Programa's socket.
+  It still loads your Codex skills.
+- Neither gets your SSH agent or `~/.local/bin` on its `PATH`.
 
-A turn can take up to 15 minutes. Global shows that it is thinking until the reply arrives, and
+Global sees the workspace catalog and each agent's activity: its workspace, terminal title, kind,
+state and last event, but not its output. It reads the last lines of the agents' terminals only in
+a workspace you attached to the message. Titles and output are marked as untrusted data. For each
+message it decides, in this order:
+
+1. **The message is for an agent already working on it.** Programa types your own message into
+   that agent's terminal right away only when you pinned the terminal: you attached a workspace
+   with exactly one agent, or your message names exactly one workspace (holding one agent) or
+   agent terminal by its title, and that is the terminal Global picked. It then posts
+   “Sent to *workspace* › *terminal*” with a link. Otherwise the message is offered as a
+   **Send It** card that names the workspace and terminal Global picked, so text a terminal shows
+   can't steer your words to another agent. Global's own wording is never typed without you
+   seeing it: when your message carries terminal output you attached, or can't be typed as it is
+   (it starts with `/` or `!`), Global's wording goes on the card instead, with the reason. When
+   the agent isn't waiting at its prompt, nothing is sent and Global says so.
+
+   After a message is sent, Programa posts the agent's reply once, from that same agent and only
+   from events after the message: when the agent finishes, “From *workspace* / *terminal*:” and the
+   end of its output in a code block; when it asks you something, only “*workspace* is waiting for
+   you.”, since its question shows on its own card. A different agent in the pane cancels the
+   reply. When no reply comes within 30 minutes, Global says that instead. Replies owed are kept
+   in memory, so quitting Programa drops them.
+2. **The message is new work.** Global proposes a task card. See below.
+3. **Anything else** (status, a question about an agent's output or about files) Global answers
+   itself.
+
+Text Global reads from files and terminals can try to steer it, so it is told to treat that text as
+data, and what it could do with it is limited to the above. Terminal output you add to a draft is
+sent to Global marked as untrusted data; if you edit inside it, the whole draft is sent as your
+words.
+
+A turn can take up to 5 minutes. Global shows that it is thinking until the reply arrives, and
 **Stop** ends the turn early on either device. A turn that reaches the limit is stopped and Global
 says so. Stopping a turn, or quitting Programa while a turn is still running, also ends the
-commands that turn started and that are still attached to it. Quitting does not end background
-commands left by a turn that already finished. A process that detached itself (a daemon, or one
-started with `setsid`), and anything left running after Programa crashes or is force-quit, can
-keep running. Replies are capped at 16 KB.
+commands that turn started. Replies are capped at 16 KB.
 
 When Global answers a Codex approval prompt by itself (`globalChat.autoApprove`), that check
-runs with no tools, in its own empty folder. On Windows, Global runs the provider with no tools and a 100-second limit, and
-has no **Stop** button.
+runs with no tools, in its own empty folder. It never answers an approval in a terminal whose
+current turn came from a message Global sent: those wait for you until the turn ends or you answer
+one. On Windows, Global runs the provider with no tools and a 100-second limit, and has no
+**Stop** button.
 
 ## Cards in Global
 
 Global and your agents ask you to decide with cards on both devices:
 
-- **Send It** types a follow-up Global suggested into an agent's terminal.
-- **Start** runs a task Global proposed in a new worktree.
+- **Send It** types a follow-up into an agent's terminal, when Global couldn't send your own words
+  as they are.
+- **Start** starts a task Global proposed, with a visible agent in a new workspace.
 - **Ship** appears when Programa's own GitHub check finds a terminal's pull request open, passing
   and at the commit that terminal has checked out, and an agent runs in that terminal. Pressing it
   asks GitHub again. If the pull request is still open at that commit with every check passed,
@@ -112,13 +140,24 @@ them.
 
 Ask Global, on the Mac or the iPhone, to start new work in a repository, and it proposes a task:
 a title and the full instructions a coding agent gets. Nothing runs until you press the card's
-start button. The task runs in a new worktree on the Mac, so you can start it from the phone
-and continue at the desk.
+start button. Then the Mac creates a workspace on a new worktree, names it with the task's title,
+and starts the agent Global uses (Claude Code or Codex) in its terminal with the instructions, as
+if you had typed it there. The agent runs with your own settings and permissions, so its
+questions and approvals reach the phone like any other agent's. The workspace opens in the
+background without taking focus, so you can start a task from the phone and continue at the desk.
+
+Global posts “Starting *title*…” when you press Start, then confirms once the agent's hooks report
+it running in the new terminal. When that doesn't happen within 60 seconds, or the workspace can't
+open, Global says so and offers the same task again on a new card. It closes the new workspace and
+removes its worktree when nothing is running there; otherwise it leaves the workspace open for you
+to check. The prompt file the agent's shell reads is deleted once the agent starts or the wait
+ends, and at launch Programa deletes any left over for more than 10 minutes.
 
 The repository can be one granted under **Task Access**, a Git checkout under your home folder,
 or a GitHub repository your `gh` login can see, cloned or not. You don't need to grant it first.
-Global looks for a repository you name as a checkout on the Mac. It proposes a GitHub repository
-only by the `owner/name` you gave, and never searches GitHub for one. The Mac clones a repository
+Global can't search your disk, so give it the checkout's path or the GitHub `owner/name`; Programa
+then looks for a checkout on the Mac itself. Global proposes a GitHub repository only by the
+`owner/name` you gave, and never searches GitHub for one. The Mac clones a repository
 only when its `owner/name` (or its GitHub URL) is in the message you sent that turn. The card says what pressing
 it does:
 
@@ -138,7 +177,7 @@ folders deep in `~/Developer`, and shows a match as that checkout. Otherwise the
 On start, the Mac uses only what the card showed. A checkout must still be at the same path. A
 clone goes only into the folder the card named, which must still be free; the Mac creates it
 before running `gh repo clone`. The Mac then adds the checkout to **Task Access** as an additional
-repository, where it shows in Settings and stays after the task ends, and starts the task. A
+repository, where it shows in Settings and stays after the task ends, and starts the agent. A
 repository added this way never becomes the primary repository, and workspace-wide tasks from the
 iPhone inbox leave it out. **Task Access** needs a primary repository first, chosen in Settings,
 because task storage belongs to it. Global posts a message when the checkout moved, the folder is
