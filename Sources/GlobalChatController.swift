@@ -340,7 +340,6 @@ final class GlobalChatController {
         guard !history.imported, case .idle = turn else { return }
         let operation = UUID()
         turn = .running(operation, stop: nil)
-        storage = GlobalChatStorageHealth()
         Task { [weak self] in
             let imported = await Task.detached(priority: .utility) { Self.readImport(url) }.value
             guard let self, self.isRunning(operation) else { return }

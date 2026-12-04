@@ -161,7 +161,8 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
 
 /// Whether Ultra can trust its history file. History that could not be read or upgraded at launch refuses every
 /// request until Programa restarts: answering from it would overwrite the stored conversation or resume a provider
-/// session started under older rules.
+/// session started under older rules. A save that fails later is reported, without refusing anything, until a later
+/// save succeeds.
 nonisolated struct GlobalChatStorageHealth: Equatable {
     private enum State: Equatable { case healthy, failedAtLaunch, saveFailed }
     private var state: State
@@ -174,9 +175,11 @@ nonisolated struct GlobalChatStorageHealth: Equatable {
         if state != .failedAtLaunch { state = .saveFailed }
     }
 
-    mutating func saveSucceeded() {}
+    mutating func saveSucceeded() {
+        if state == .saveFailed { state = .healthy }
+    }
 
-    var gatesRequests: Bool { state != .healthy }
+    var gatesRequests: Bool { state == .failedAtLaunch }
 
     var issue: GlobalChatIssue? { state == .healthy ? nil : .storage }
 }
