@@ -159,7 +159,7 @@ jobs:
           echo "Effective build: ${EFFECTIVE_BUILD}"
           echo "Release tag: ${RELEASE_TAG}"
 
-  # Shadow build only: the signed payload is compared but never reaches assembly or rolling.
+  # Shadow build only: verify the signed handoff without adding it to assembly or rolling.
   shadow-shipit-mac:
     needs: release-identity
     if: >-
@@ -217,8 +217,8 @@ jobs:
           gh api "repos/$shipit/actions/workflows/$workflow/dispatches" --method POST \
             -H "X-GitHub-Api-Version: 2026-03-10" --input "$stage/dispatch.json" > "$stage/dispatch-result.json"
           run_id="$(jq -er '.workflow_run_id | tostring | select(test("^[1-9][0-9]*$"))' "$stage/dispatch-result.json")"
-          gh run watch "$run_id" --repo "$shipit" --exit-status
-          gh api "repos/$shipit/actions/runs/$run_id" > "$stage/run.json"
+          workflow_id="$(gh api "repos/$shipit/actions/workflows/$workflow" --jq '.id')"
+          node scripts/programa_mac_payload_bridge.js wait "$run_id" "$workflow_id" > "$stage/run.json"
           artifact_name=programa-signed-macos-preview
           artifact_id() {
             gh api "repos/$shipit/actions/runs/$run_id/artifacts?name=$artifact_name" |
@@ -229,7 +229,7 @@ jobs:
           [[ "$previous" =~ ^[1-9][0-9]*$ ]]
           gh run download "$run_id" --repo "$shipit" --name "$artifact_name" --dir "$stage/received"
           [[ "$(artifact_id)" == "$previous" ]]
-          node scripts/programa_mac_payload_bridge.js verify "$RUNNER_TEMP/request.json" "$run_id" "$stage/run.json" \
+          node scripts/programa_mac_payload_bridge.js verify "$RUNNER_TEMP/request.json" "$run_id" "$workflow_id" "$stage/run.json" \
             "$stage/received/payload" "$stage/received/handoff.json"
           [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$TARGET_SHA" ]]
 
