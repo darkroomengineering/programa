@@ -86,16 +86,20 @@ struct GlobalChatScreen: View {
         origin == .poll && current?.origin == .action ? current : nil
     }
 
-    /// The banner once a request from `origin` fails with `issue`.
+    /// The banner once a request from `origin` fails with `issue`. A failing poll leaves the owner's failed action
+    /// showing, since the next good poll would clear the poll's banner and hide both.
     static func banner(_ current: BannerIssue?, afterFailure issue: GlobalChatIssue, from origin: BannerIssue.Origin) -> BannerIssue {
-        BannerIssue(issue: issue, origin: origin)
+        if origin == .poll, let current, current.origin == .action { return current }
+        return BannerIssue(issue: issue, origin: origin)
     }
 
     /// The attached workspace once the draft changes to `draft`. `excerpt` is the terminal output the draft carried,
     /// and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that workspace's
-    /// agent, so deleting the output detaches it; a workspace the owner picked stays.
+    /// agent, so deleting or typing over the output detaches it; a workspace the owner picked stays. The output
+    /// counts as present on the terms the send uses to find it.
     static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, excerpt: String?, sending: Bool) -> UUID? {
-        draft.isEmpty && excerpt != nil && !sending ? nil : workspaceID
+        guard let excerpt, !sending, GlobalChatExcerpt(locating: excerpt, in: draft) == nil else { return workspaceID }
+        return nil
     }
 
     private enum RequestState {
@@ -244,7 +248,9 @@ struct GlobalChatScreen: View {
             workspaceID = Self.keptWorkspace(
                 workspaceID, afterDraftChangedTo: draft, excerpt: draftExcerpt, sending: outgoing != nil
             )
-            if draft.isEmpty { draftExcerpt = nil }
+            if draft.isEmpty || (outgoing == nil && draftExcerpt.map({ GlobalChatExcerpt(locating: $0, in: draft) == nil }) == true) {
+                draftExcerpt = nil
+            }
             if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
         }
         .onChange(of: workspaceID) { _, _ in if outgoing == nil { sendReceipt = nil } }
