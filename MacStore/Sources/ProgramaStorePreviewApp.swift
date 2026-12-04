@@ -16,13 +16,19 @@ private struct RemoteStoreWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if connection.isConnected, let terminal = connection.terminal {
+            if !connection.isConnecting, let terminal = connection.terminal {
                 HStack {
                     Text(connection.connectedHost)
                     Spacer()
-                    Button("Disconnect", action: connection.disconnect)
+                    Button(connection.isConnected ? "Disconnect" : "New Connection", action: connection.disconnect)
                 }
                 .padding(12)
+                if let error = connection.error {
+                    Text(error)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                }
                 Divider()
                 RemoteStoreTerminalView(terminal: terminal)
             } else {
@@ -38,7 +44,6 @@ private struct RemoteStoreWindow: View {
                     if let error = connection.error {
                         Text(error)
                             .foregroundStyle(.red)
-                            .accessibilityAddTraits(.updatesFrequently)
                     }
                     if connection.isConnecting {
                         ProgressView("Connecting…")
@@ -167,18 +172,23 @@ private final class RemoteStoreConnection {
     }
 
     private func enqueue(_ event: Input) {
-        if case .dropped = input?.yield(event) {
+        if case .dropped? = input?.yield(event) {
             finish(attempt: attempt, message: "The remote session could not keep up with terminal input.")
         }
     }
 
     private func finish(attempt id: UUID, message: String) {
         guard attempt == id else { return }
-        disconnect()
+        closeSession(keepOutput: isConnected && terminal?.isReady == true)
         error = message
     }
 
     func disconnect() {
+        closeSession(keepOutput: false)
+        error = nil
+    }
+
+    private func closeSession(keepOutput: Bool) {
         attempt = UUID()
         reader?.cancel()
         reader = nil
@@ -190,10 +200,12 @@ private final class RemoteStoreConnection {
             Task { await session.close() }
         }
         session = nil
-        terminal?.close()
-        terminal = nil
+        if !keepOutput {
+            terminal?.close()
+            terminal = nil
+            connectedHost = ""
+        }
         isConnecting = false
         isConnected = false
-        connectedHost = ""
     }
 }
