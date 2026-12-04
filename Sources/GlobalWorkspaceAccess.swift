@@ -384,6 +384,19 @@ final class GlobalWorkspaceAccess {
         }
     }
 
+    /// Asks the terminal's window to re-probe git and pull request state now, even while the app is in
+    /// the background. The probe's `gh` lookups stay throttled by `GitMetadataProber`. False when
+    /// nothing was scheduled: the terminal is gone, private, or has no directory.
+    @discardableResult
+    func refreshPullRequest(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID),
+              !workspace.isWorktreeFolder, !isPrivate(workspace),
+              let manager = AppDelegate.shared?.tabManagerFor(tabId: workspaceID) else { return false }
+        return manager.scheduleWorkspaceGitMetadataRefreshIfPossible(
+            workspaceId: workspaceID, panelId: surfaceID, reason: "globalChatShip"
+        )
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }

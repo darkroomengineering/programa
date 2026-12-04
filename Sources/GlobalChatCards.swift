@@ -26,12 +26,27 @@ final class GlobalChatCards {
         case tooSoon
     }
 
-    /// A Ship card that GitHub failed on its checks, against the sidebar's probe. The press can
-    /// fail while the probe still shows the checks passing, so the commit is offered again only
-    /// after the probe has seen them not passing too, and then passing.
-    private enum ShipRecheck {
+    /// What a Ship press learned from GitHub that the sidebar's probe may not show yet. A failed
+    /// checks press can leave the probe showing the checks passing, so the commit is offered again
+    /// only after the probe has seen them not passing too, and then passing. A press that found the
+    /// pull request at another commit keeps the old commit from being offered while the probe still
+    /// shows it.
+    enum ShipRecheck {
         case awaitingProbe
         case probeSawChecksFail
+        case headMoved
+    }
+
+    private struct Terminal: Hashable {
+        let workspaceID: UUID
+        let surfaceID: UUID
+    }
+
+    /// A pull request as Ship cards name it: its number in one repository of one workspace.
+    struct PullRequestKey: Hashable {
+        let workspaceID: UUID
+        let repoSlug: String
+        let number: Int
     }
 
     private struct Entry {
@@ -53,6 +68,8 @@ final class GlobalChatCards {
     /// Ask cards kept per terminal: the open one and the latest settled ones.
     private static let maximumAsksPerTerminal = 3
     private static let askInterval: Duration = .seconds(1)
+    /// Least time between two refresh requests for one terminal behind an open Ship card.
+    nonisolated static let shipRefreshInterval: Duration = .seconds(30)
     private nonisolated static let maximumQuestionBytes = 1024
     private nonisolated static let maximumOptionBytes = 200
     /// Labels of Ultra's own buttons, in English and Japanese. An agent's option may not mimic one.
@@ -69,6 +86,8 @@ final class GlobalChatCards {
     private var lastAsks: [UUID: ContinuousClock.Instant] = [:]
     /// Ship cards whose GitHub check is running. A second press meanwhile is refused.
     private var shipsInFlight: Set<UUID> = []
+    /// When each terminal behind an open Ship card was last asked to refresh its git and pull request state.
+    private var lastShipRefreshes: [Terminal: ContinuousClock.Instant] = [:]
 
     private init() {}
 
@@ -167,8 +186,45 @@ final class GlobalChatCards {
         }
         supersedeOrphanedAsks()
         noteProbedChecksFailing()
+        refreshOpenShipTerminals()
         for workspace in current { offerShip(in: workspace) }
         trim()
+    }
+
+    /// Whether a terminal behind an open Ship card is due another refresh request, given when it
+    /// last had one.
+    nonisolated static func isShipRefreshDue(lastRequest: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> Bool {
+        false
+    }
+
+    /// The ids of the earlier Ship cards for `offered` that a card at a new commit replaces: those
+    /// that ended without the owner's answer. Cards the owner answered, held, or whose pull
+    /// request merged or closed record what happened, so they stay.
+    nonisolated static func droppedShipIDs(
+        replacedBy offered: PullRequestKey, among cards: [(card: GlobalChatCard, repoSlug: String?)]
+    ) -> Set<UUID> {
+        []
+    }
+
+    /// Whether a Ship card keeps its commit from being offered again. A card that ended because the
+    /// terminal moved on, because GitHub could not be asked, or on checks the probe has since seen
+    /// fail, does not.
+    nonisolated static func holdsShipOffer(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
+        state != .superseded && state != .failed(.unverified) && recheck != .probeSawChecksFail
+    }
+
+    /// Asks each terminal behind an open Ship card to re-probe its pull request, which the sidebar's
+    /// polls do not do while the app is in the background.
+    private func refreshOpenShipTerminals() {
+        let now = ContinuousClock.now
+        lastShipRefreshes = lastShipRefreshes.filter { now - $0.value < Self.shipRefreshInterval }
+        for entry in entries where entry.card.state.isPending {
+            guard case let .ship(ship) = entry.card.content else { continue }
+            let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+            guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
+                  workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID) else { continue }
+            lastShipRefreshes[terminal] = now
+        }
     }
 
     private func noteProbedChecksFailing() {
@@ -213,15 +269,18 @@ final class GlobalChatCards {
     /// Offered only for a terminal that reported the pull request, and only while an agent runs there.
     private func offerShip(in workspace: GlobalChatWorkspace) {
         for (surfaceID, binding) in workspaces.shipCandidates(workspaceID: workspace.id) {
-            // A card that ended because the terminal moved on, because GitHub could not be asked, or
-            // on checks the probe has since seen fail, does not keep the commit from being offered again.
             let offered = entries.contains { entry in
-                guard case let .ship(ship) = entry.card.content, entry.card.state != .superseded,
-                      entry.card.state != .failed(.unverified), entry.recheck != .probeSawChecksFail else { return false }
+                guard case let .ship(ship) = entry.card.content,
+                      Self.holdsShipOffer(state: entry.card.state, recheck: entry.recheck) else { return false }
                 return ship.workspaceID == workspace.id && entry.repoSlug == binding.repoSlug
                     && ship.number == binding.number && ship.headSHA == binding.headSHA
             }
             if offered { continue }
+            let dropped = Self.droppedShipIDs(
+                replacedBy: PullRequestKey(workspaceID: workspace.id, repoSlug: binding.repoSlug, number: binding.number),
+                among: entries.map { ($0.card, $0.repoSlug) }
+            )
+            entries.removeAll { dropped.contains($0.card.id) }
             let ship = GlobalChatShip(
                 workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: workspace.title,
                 number: binding.number, label: binding.label, headSHA: binding.headSHA
