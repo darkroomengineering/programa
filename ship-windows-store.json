@@ -1,0 +1,8 @@
+{
+  "format": "msix",
+  "identityName": "DarkroomEngineering.Programa.Pilot",
+  "publisher": "CN=Programa MSIX Pilot",
+  "architecture": "x64",
+  "build": ".\\windows\\msix\\build.ps1",
+  "audience": "public"
+}
