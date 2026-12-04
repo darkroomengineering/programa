@@ -172,6 +172,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: shipit-preview
     timeout-minutes: 100
+    continue-on-error: true
     permissions:
       actions: read
       contents: read
@@ -232,6 +233,12 @@ jobs:
           node scripts/programa_mac_payload_bridge.js verify "$RUNNER_TEMP/request.json" "$run_id" "$workflow_id" "$stage/run.json" \
             "$stage/received/payload" "$stage/received/handoff.json"
           [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$TARGET_SHA" ]]
+
+      - name: Report shadow handoff failure
+        if: failure()
+        run: |
+          echo "### Shipit shadow handoff failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "The legacy release jobs run independently. Inspect this job before enabling a producer switch." >> "$GITHUB_STEP_SUMMARY"
 
   build-sign-notarize:
     needs: [release-identity]
