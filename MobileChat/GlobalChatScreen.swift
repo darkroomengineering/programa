@@ -86,11 +86,16 @@ struct GlobalChatScreen: View {
         origin == .poll && current?.origin == .action ? current : nil
     }
 
-    /// The attached workspace once the draft changes to `draft`. `hasExcerpt` is whether the draft carried terminal
-    /// output, and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that
-    /// workspace's agent, so deleting the output detaches it; a workspace the owner picked stays.
-    static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, hasExcerpt: Bool, sending: Bool) -> UUID? {
-        draft.isEmpty && hasExcerpt && !sending ? nil : workspaceID
+    /// The banner once a request from `origin` fails with `issue`.
+    static func banner(_ current: BannerIssue?, afterFailure issue: GlobalChatIssue, from origin: BannerIssue.Origin) -> BannerIssue {
+        BannerIssue(issue: issue, origin: origin)
+    }
+
+    /// The attached workspace once the draft changes to `draft`. `excerpt` is the terminal output the draft carried,
+    /// and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that workspace's
+    /// agent, so deleting the output detaches it; a workspace the owner picked stays.
+    static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, excerpt: String?, sending: Bool) -> UUID? {
+        draft.isEmpty && excerpt != nil && !sending ? nil : workspaceID
     }
 
     private enum RequestState {
@@ -237,7 +242,7 @@ struct GlobalChatScreen: View {
         // retry reuses the id and the Mac does not store the message twice.
         .onChange(of: draft) { _, draft in
             workspaceID = Self.keptWorkspace(
-                workspaceID, afterDraftChangedTo: draft, hasExcerpt: draftExcerpt != nil, sending: outgoing != nil
+                workspaceID, afterDraftChangedTo: draft, excerpt: draftExcerpt, sending: outgoing != nil
             )
             if draft.isEmpty { draftExcerpt = nil }
             if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
@@ -1643,7 +1648,7 @@ struct GlobalChatScreen: View {
             }
         case .failure(.disabled): clearSharedContent()
         case let .failure(issue):
-            if case .ready = state { self.issue = BannerIssue(issue: issue, origin: origin) }
+            if case .ready = state { self.issue = Self.banner(self.issue, afterFailure: issue, from: origin) }
             else { state = .failed(issue) }
         case .terminal, .messages:
             break

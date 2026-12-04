@@ -276,15 +276,19 @@ final class GlobalChatDispatchTests: XCTestCase {
     @MainActor
     func testClearingDraftedOutputDetachesItsWorkspace() {
         let workspace = UUID()
-        XCTAssertNil(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: true, sending: false))
+        XCTAssertNil(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: "error: build failed", sending: false))
     }
 
     @MainActor
     func testAPickedWorkspaceOrASendKeepsTheWorkspace() {
         let workspace = UUID()
-        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: false, sending: false), workspace)
-        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", hasExcerpt: true, sending: true), workspace)
-        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "fix", hasExcerpt: true, sending: false), workspace)
+        let output = "error: build failed"
+        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: nil, sending: false), workspace)
+        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: output, sending: true), workspace)
+        XCTAssertEqual(
+            GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "why?\n\(output)", excerpt: output, sending: false), workspace,
+            "a note written around the output keeps it attached"
+        )
     }
 
     func testALaunchPathTheQuotingCannotHoldIsRefused() {
