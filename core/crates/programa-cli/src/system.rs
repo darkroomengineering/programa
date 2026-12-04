@@ -111,6 +111,10 @@ pub(crate) fn params(
                 put(&mut params, key, opts.value(flag));
             }
         }
+        Command::AppsStatus => {
+            let opts = parse_opts(command, args, &[], &[])?;
+            super::no_positionals(command, &opts)?;
+        }
         Command::ConfigCheck => {
             let opts = parse_opts(command, args, &["--file"], &[])?;
             check_only(&opts)?;
@@ -181,6 +185,13 @@ pub(crate) fn run(
                 }
             },
         ),
+        Command::AppsStatus => {
+            let mut args = vec!["--apps-status".to_owned()];
+            if json_output {
+                args.push("--json".to_owned());
+            }
+            Some(run_app(&args, "companion app status"))
+        }
         Command::ConfigCheck => {
             let mut args = vec!["--check-settings".to_owned()];
             args.extend(

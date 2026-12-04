@@ -1,0 +1,107 @@
+using System.Text.Json;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static Darkroom.AppLink.Windows.CompanionDiscovery;
+
+namespace Programa.Tests;
+
+[TestClass]
+public sealed class CompanionDiscoveryTests
+{
+    private static readonly Identity Browsee = new("browsee", "Browsee", "browsee-app", "browsee.exe", "browsee", [], []);
+    private static readonly Candidate Direct = new("direct", @"D:\Apps\Browsee\current\browsee.exe", new Version(3, 1), true);
+    private static readonly Candidate Store = new("store", @"C:\WindowsApps\browsee.exe", new Version(2, 0), true, "fixture-package");
+
+    [TestMethod]
+    public void RechecksRunningAfterRestartAndKeepsAccessSeparate()
+    {
+        var platform = new Fixture();
+        Assert.AreEqual("not_installed", Discover(Browsee, platform).State);
+        platform.Installs = [Direct, Store];
+        Assert.AreEqual("store", Discover(Browsee, platform).Distribution);
+        platform.RunningApp = Direct;
+        var running = Discover(Browsee, platform);
+        Assert.AreEqual("direct", running.Distribution);
+        Assert.IsTrue(running.Verified);
+        Assert.AreEqual(true, running.Running);
+        Assert.AreEqual("unavailable", running.State);
+        Assert.AreEqual("unknown", running.Access);
+        Assert.AreEqual(0, running.Capabilities.Length);
+
+        platform.RunningApp = null;
+        Assert.AreEqual("not_running", Discover(Browsee, platform).State);
+        platform.RunningApp = Store;
+        Assert.AreEqual(true, Discover(Browsee, platform).Running);
+        Assert.AreEqual("store", Discover(Browsee, platform).Distribution);
+    }
+
+    [TestMethod]
+    public void AnUnverifiedRegistrationIsNeverCheckedForRunningOrPreferredOverAVerifiedInstall()
+    {
+        var unsigned = Direct with { Verified = false };
+        var platform = new Fixture { Installs = [unsigned], RunningApp = unsigned };
+        var unverified = Discover(Browsee, platform);
+        Assert.AreEqual("identity_unverified", unverified.State);
+        Assert.IsTrue(unverified.Present);
+        Assert.AreEqual(false, unverified.Verified);
+        Assert.IsNull(unverified.Running);
+        Assert.IsNull(unverified.Version);
+        Assert.AreEqual(0, platform.RunningChecks);
+
+        platform.Installs = [unsigned, Store];
+        Assert.AreEqual("store", Discover(Browsee, platform).Distribution);
+        Assert.AreEqual(1, platform.RunningChecks);
+    }
+
+    [TestMethod]
+    public void JsonIncludesSeparatePresenceAccessAndContract()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var platform = new Fixture { Installs = [Store], UnknownRunningState = true };
+        Assert.AreEqual(0, Run(["--json"], () => new Report(1, [Discover(Browsee, platform)]), output, error));
+        using var json = JsonDocument.Parse(output.ToString());
+        Assert.AreEqual(1, json.RootElement.GetProperty("contract").GetInt32());
+        var peer = json.RootElement.GetProperty("apps")[0];
+        Assert.IsTrue(peer.GetProperty("present").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, peer.GetProperty("running").ValueKind);
+        Assert.AreEqual("unknown", peer.GetProperty("access").GetString());
+        Assert.AreEqual("store", peer.GetProperty("distribution").GetString());
+        Assert.AreEqual(2, Run(["unexpected"], () => throw new Exception("Invalid flags must skip discovery"),
+            TextWriter.Null, error));
+    }
+
+    [TestMethod]
+    public void ExcludesTheCurrentAppBeforeProbingPeers()
+    {
+        foreach (var host in new[] { "browsee", "mesinyer", "programa" })
+        {
+            var fixture = new Fixture();
+            var expected = new[] { "browsee", "mesinyer", "programa" }.Where(app => app != host).ToArray();
+            var report = Read(fixture, host);
+            CollectionAssert.AreEqual(expected, report.Apps.Select(app => app.App).ToArray());
+            CollectionAssert.AreEqual(expected, fixture.ProbedApps);
+        }
+    }
+
+    private sealed class Fixture : Platform
+    {
+        internal Candidate[] Installs { get; set; } = [];
+        internal Candidate? RunningApp { get; set; }
+        internal bool UnknownRunningState { get; set; }
+        internal int RunningChecks { get; private set; }
+
+        internal List<string> ProbedApps { get; } = [];
+
+        public IEnumerable<Candidate> Candidates(Identity app)
+        {
+            ProbedApps.Add(app.App);
+            return Installs;
+        }
+
+        public bool? Running(Candidate candidate)
+        {
+            RunningChecks++;
+            return UnknownRunningState ? null : candidate == RunningApp;
+        }
+    }
+}
