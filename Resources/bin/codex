@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Programa Codex wrapper. Keep per-surface MCP settings scoped to this invocation.
+self_dir="$(cd "$(dirname "$0")" && pwd -P)" || exit 127
+real_codex=
+IFS=: read -r -a path_entries <<<"$PATH"
+for dir in "${path_entries[@]}"; do
+    [[ -x "${dir:-.}/codex" ]] || continue
+    [[ "${dir:-.}/codex" -ef "$self_dir/codex" ]] && continue
+    real_codex="${dir:-.}/codex"
+    break
+done
+if [[ -z "$real_codex" ]]; then
+    printf '%s\n' 'Error: codex not found in PATH' >&2
+    exit 127
+fi
+if [[ -z "${PROGRAMA_SURFACE_ID:-}" || ! -x "$self_dir/programa" ]]; then
+    exec "$real_codex" "$@"
+fi
+case "${1:-}" in
+    mcp|mcp-server|login|logout|completion|sandbox|app-server|debug|apply|cloud|features|--help|-h|--version|-V)
+        exec "$real_codex" "$@"
+        ;;
+esac
+for arg in "$@"; do
+    case "$arg" in
+        mcp_servers.*|--config=mcp_servers.*|-cmcp_servers.*|--profile|--profile=*|-p|-p?*|-C|-C?*|--cd|--cd=*)
+            # Caller-provided config or alternate roots take precedence.
+            exec "$real_codex" "$@"
+            ;;
+    esac
+done
+options=()
+while IFS= read -r line; do
+    [[ -n "$line" ]] && options+=(-c "$line")
+done < <("$self_dir/programa" apps agent-config codex 2>/dev/null)
+exec "$real_codex" "${options[@]}" "$@"

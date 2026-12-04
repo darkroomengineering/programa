@@ -250,6 +250,9 @@ extension ProgramaCLI {
                     print("\(record["app"] ?? "") · \(record["state"] ?? "")")
                 }
             }
+        case "agent-config":
+            guard arguments.count == 2 else { throw CLIError(message: "Missing agent client.") }
+            try printAppLinkAgentConfig(for: arguments[1])
         case "mcp":
             guard arguments.count == 4, arguments[2] == "--session",
                   let peer = DarkroomPeer(rawValue: arguments[1]),
