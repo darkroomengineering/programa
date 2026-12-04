@@ -315,19 +315,50 @@ final class GlobalChatDispatchTests: XCTestCase {
     }
 
     @MainActor
-    func testClearHidesSettledCardsThroughTheMarkAndKeepsEveryOtherCard() {
-        let messages = conversation(5)
+    func testClearHidesSettledCardsThroughTheMomentItRanAndKeepsEveryOtherCard() {
         let settledBefore = card(at: 1, state: .superseded)
         let pendingBefore = card(at: 2, state: .pending)
-        let settledAtMark = card(at: 3, state: .dismissed)
-        let settledAfter = card(at: 3.5, state: .superseded)
-        let all = [settledBefore, pendingBefore, settledAtMark, settledAfter]
+        let settledAtClear = card(at: 3, state: .dismissed)
+        let settledAfterLastMessage = card(at: 4.5, state: .superseded)
+        let settledAfterClear = card(at: 5.5, state: .superseded)
+        let all = [settledBefore, pendingBefore, settledAtClear, settledAfterLastMessage, settledAfterClear]
         XCTAssertEqual(
-            GlobalChatController.cards(all, after: messages[3].id, in: messages).map(\.id), [pendingBefore.id, settledAfter.id],
-            "a pending card waits on the owner however old it is"
+            GlobalChatController.cards(all, clearedAt: Date(timeIntervalSince1970: 5)).map(\.id),
+            [pendingBefore.id, settledAfterClear.id],
+            "a pending card waits on the owner however old it is; a settled card on screen when Clear ran is hidden"
         )
-        XCTAssertEqual(GlobalChatController.cards(all, after: nil, in: messages).map(\.id), all.map(\.id))
-        XCTAssertEqual(GlobalChatController.cards(all, after: UUID(), in: messages).map(\.id), all.map(\.id))
+        XCTAssertEqual(GlobalChatController.cards(all, clearedAt: nil).map(\.id), all.map(\.id))
+    }
+
+    @MainActor
+    func testClearRecordsItsIdAndMomentEvenWhenThereIsNothingNewToHide() throws {
+        let now = Date(timeIntervalSince1970: 100)
+        var empty = GlobalChatController.History()
+        let first = UUID()
+        let afterEmpty = try XCTUnwrap(GlobalChatController.cleared(empty, id: first, at: now))
+        XCTAssertNil(afterEmpty.clearedThrough)
+        XCTAssertEqual(afterEmpty.clearedAt, now, "a Clear with no messages still hides settled cards")
+        XCTAssertTrue(afterEmpty.operations.contains(first), "a retried Clear after a new message must not hide it")
+        XCTAssertNil(GlobalChatController.cleared(afterEmpty, id: first, at: now))
+
+        empty.messages = conversation(3)
+        let hidden = try XCTUnwrap(GlobalChatController.cleared(empty, id: UUID(), at: now))
+        XCTAssertEqual(hidden.clearedThrough, empty.messages[2].id)
+        let again = UUID()
+        let repeated = try XCTUnwrap(GlobalChatController.cleared(hidden, id: again, at: now))
+        XCTAssertEqual(repeated.clearedThrough, hidden.clearedThrough)
+        XCTAssertTrue(repeated.operations.contains(again))
+        XCTAssertEqual(repeated.messages.count, 3, "Clear keeps every stored message")
+    }
+
+    @MainActor
+    func testEarlierPagesSurviveOnlyWhileTheClearMarkIsUnchanged() {
+        let mark = UUID()
+        XCTAssertTrue(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: true))
+        XCTAssertTrue(GlobalChatScreen.keepsLoadedPages(previousMark: nil, mark: nil, hasEarlier: true))
+        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: nil, mark: mark, hasEarlier: true), "cleared on another device")
+        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: UUID(), hasEarlier: true))
+        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: false))
     }
 
     @MainActor

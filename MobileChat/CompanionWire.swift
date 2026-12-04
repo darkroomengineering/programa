@@ -345,6 +345,9 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var supportsPick: Bool? = nil
     /// Whether this Mac accepts `.clear(id:)`. Nil from older Macs.
     var supportsClear: Bool? = nil
+    /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
+    /// the first Clear and from older Macs.
+    var clearedThrough: UUID? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to

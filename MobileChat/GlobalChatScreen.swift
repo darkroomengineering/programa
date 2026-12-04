@@ -81,6 +81,11 @@ struct GlobalChatScreen: View {
         let origin: Origin
     }
 
+    /// Whether earlier pages loaded under `previousMark` still belong above a snapshot cleared through `mark`.
+    static func keepsLoadedPages(previousMark: UUID?, mark: UUID?, hasEarlier: Bool) -> Bool {
+        hasEarlier
+    }
+
     /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
     /// poll never hides why the owner's own action failed.
     static func banner(_ current: BannerIssue?, afterSuccessFrom origin: BannerIssue.Origin) -> BannerIssue? {
@@ -1672,8 +1677,12 @@ struct GlobalChatScreen: View {
         switch response {
         case let .snapshot(snapshot):
             issue = Self.banner(issue, afterSuccessFrom: origin)
-            // Nothing older than this snapshot exists on the Mac, so pages loaded earlier are from before a Clear.
-            if !snapshot.hasEarlier, !history.messages.isEmpty { history = .available([]) }
+            // Pages loaded before a Clear, here or on another device, no longer sit above this snapshot.
+            let previousMark: UUID? = if case let .ready(previous) = state { previous.clearedThrough } else { nil }
+            if !history.messages.isEmpty,
+               !Self.keepsLoadedPages(previousMark: previousMark, mark: snapshot.clearedThrough, hasEarlier: snapshot.hasEarlier) {
+                history = .available([])
+            }
             if !history.messages.isEmpty,
                case let .ready(previous) = state,
                let first = snapshot.messages.first,

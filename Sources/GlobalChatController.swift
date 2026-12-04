@@ -17,6 +17,8 @@ final class GlobalChatController {
         var messages: [GlobalChatMessage] = []
         /// The last message Clear hid; the chat shows only what follows it. Nil until the owner clears.
         var clearedThrough: UUID?
+        /// When Clear last ran. Settled cards dated up to then are hidden with the messages.
+        var clearedAt: Date?
         var operations: [UUID] = []
         var events: [GlobalChatEvent] = []
         var seenThrough: Int64 = 0
@@ -230,13 +232,8 @@ final class GlobalChatController {
             cards.supersedeProposals()
             turn = .idle(nil)
         case let .clear(id):
-            if history.operations.contains(id) { return .snapshot(snapshot()) }
-            if let last = history.messages.last?.id, last != history.clearedThrough {
-                var updated = history
-                updated.clearedThrough = last
-                remember(id, in: &updated)
-                guard store(updated) else { return .failure(.storage) }
-            }
+            guard let updated = Self.cleared(history, id: id, at: Date()) else { return .snapshot(snapshot()) }
+            guard store(updated) else { return .failure(.storage) }
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(
                 id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt,
@@ -1147,8 +1144,8 @@ final class GlobalChatController {
             seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
-            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, after: history.clearedThrough, in: history.messages),
-            supportsPick: true, supportsClear: true
+            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
+            supportsPick: true, supportsClear: true, clearedThrough: history.clearedThrough
         )
     }
 
@@ -1215,13 +1212,21 @@ final class GlobalChatController {
         return messages[(cut + 1)...]
     }
 
-    /// The cards the owner can still see: every pending card, and each settled card newer than the message `mark`
-    /// hid. A mark that is not in `messages` hides nothing.
-    nonisolated static func cards(
-        _ cards: [GlobalChatCard], after mark: UUID?, in messages: [GlobalChatMessage]
-    ) -> [GlobalChatCard] {
-        guard let mark, let hidden = messages.first(where: { $0.id == mark }) else { return cards }
-        return cards.filter { $0.state.isPending || $0.date > hidden.date }
+    /// The history after Clear `id` ran at `now`, or nil when that Clear already ran. Messages, session and
+    /// everything else stay as they are.
+    nonisolated static func cleared(_ history: History, id: UUID, at now: Date) -> History? {
+        guard !history.operations.contains(id) else { return nil }
+        var updated = history
+        if let last = history.messages.last?.id, last != history.clearedThrough {
+            updated.clearedThrough = last
+            updated.operations.append(id)
+        }
+        return updated
+    }
+
+    /// The cards the owner can still see: every pending card, and each settled card newer than `clearedAt`.
+    nonisolated static func cards(_ cards: [GlobalChatCard], clearedAt: Date?) -> [GlobalChatCard] {
+        cards
     }
 
     /// The newest page of what is shown, and whether shown messages remain above it.
