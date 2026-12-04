@@ -44,6 +44,7 @@
 		B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */; };
 		2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */; };
 		48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */; };
+		EF2190000000000000000002 /* SettingsDarkroomApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF2190000000000000000001 /* SettingsDarkroomApps.swift */; };
 		5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */; };
 		48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */; };
 		5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */; };
@@ -661,6 +662,7 @@
 		102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsShortcutsPane.swift; sourceTree = "<group>"; };
 		AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAutomationPane.swift; sourceTree = "<group>"; };
 		F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAgentsPane.swift; sourceTree = "<group>"; };
+		EF2190000000000000000001 /* SettingsDarkroomApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDarkroomApps.swift; sourceTree = "<group>"; };
 		BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAppearancePane.swift; sourceTree = "<group>"; };
 		54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsGeneralPanes.swift; sourceTree = "<group>"; };
 		EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchIndex.swift; sourceTree = "<group>"; };
@@ -1301,6 +1303,7 @@
 					102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */,
 					AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */,
 					F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */,
+					EF2190000000000000000001 /* SettingsDarkroomApps.swift */,
 					BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */,
 					54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */,
 					EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */,
@@ -2032,6 +2035,7 @@
 					B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */,
 					2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */,
 					48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */,
+					EF2190000000000000000002 /* SettingsDarkroomApps.swift in Sources */,
 					5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */,
 					48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */,
 					5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */,

@@ -3264,8 +3264,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     @discardableResult
-    func openBrowseeMCPInstaller(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
-        openWorkspaceRunning("programa browsee install-mcp\n", event: event, debugSource: debugSource)
+    func openBrowseeMCPRegistrationStatus(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
+        openWorkspaceRunning("programa browsee status\n", event: event, debugSource: debugSource)
     }
 
     private func openWorkspaceRunning(
