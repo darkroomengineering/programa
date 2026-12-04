@@ -197,6 +197,11 @@ enum SessionWALPolicy {
     static let orphanDirectoryMaxAge: TimeInterval = 24 * 60 * 60
 }
 
+#if DEBUG
+// Every access to its storage is behind `lock`.
+extension SessionWALRingBuffer: @unchecked Sendable {}
+#endif
+
 /// Fixed-size double-buffered circular byte buffer. `append` is called only
 /// from ghostty's io-reader thread (the tee callback); `drain` is called only
 /// from `SessionWALStore.writeQueue`.
@@ -1140,6 +1145,14 @@ final class SessionWALStore {
     final class Context {
         let surfaceId: String
         let ringBuffer: SessionWALRingBuffer
+        #if DEBUG
+        /// INC-2106 spike: a second ring the tee fills only while a phone is subscribed.
+        /// Disabled rings reject bytes inside `append`, so an idle surface only pays a trylock.
+        let phoneStreamTap = SessionWALRingBuffer(
+            capacity: 256 * 1024,
+            policy: SessionScrollbackPolicy(enabled: false, generation: UUID())
+        )
+        #endif
 
         init(surfaceId: String, onBytesAvailable: (() -> Void)? = nil) {
             self.surfaceId = surfaceId
@@ -1914,4 +1927,7 @@ private func sessionWALPTYTeeCallback(
     let context = Unmanaged<SessionWALStore.Context>.fromOpaque(userdata).takeUnretainedValue()
     let buf = UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self)
     context.ringBuffer.append(buf, Int(len))
+    #if DEBUG
+    context.phoneStreamTap.append(buf, Int(len))
+    #endif
 }

@@ -177,6 +177,9 @@ private struct ProgramaHome: View {
         .task(id: InboxActivity(scene: scenePhase, inboxVisible: path.isEmpty, paired: store.connection.mac != nil)) {
             switch scenePhase {
             case .active:
+                #if DEBUG
+                LiveTerminalLauncher.install(store)
+                #endif
                 await store.launch()
                 if !restoredSelection, store.connection.mac != nil {
                     await store.refresh()

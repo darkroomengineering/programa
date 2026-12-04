@@ -115,6 +115,10 @@ actor MobileChatJobs {
         switch request {
         case .pair, .global:
             return .failure(.invalidRequest)
+        #if DEBUG
+        case .streamTerminal:
+            return .failure(.invalidRequest)
+        #endif
         case .list:
             return .snapshot(MobileChatSnapshot(
                 repositories: repositories.map { MobileChatRepository(id: $0.id, name: $0.name) },

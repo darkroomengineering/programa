@@ -5,6 +5,9 @@ packages:
   Iroh:
     url: https://github.com/manaflow-ai/iroh-ffi.git
     revision: 6710783b85780186e8733bc016868a5867356275
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: 1.18.0
 targets:
   Programa:
     type: application
@@ -18,6 +21,8 @@ targets:
     dependencies:
       - package: Iroh
         product: IrohLib
+      - package: SwiftTerm
+        product: SwiftTerm
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darkroom.programa.iphone

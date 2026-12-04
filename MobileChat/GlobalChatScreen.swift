@@ -1651,6 +1651,9 @@ struct GlobalChatScreen: View {
         @Environment(\.dismiss) private var dismiss
         @State private var answering = false
         @State private var response: GlobalChatResponse?
+        #if DEBUG
+        @State private var showsLive = false
+        #endif
 
         var body: some View {
             NavigationStack {
@@ -1679,12 +1682,24 @@ struct GlobalChatScreen: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) { dismiss() }
                     }
+                    #if DEBUG
+                    if PhoneTerminalStreamHook.makeView != nil {
+                        ToolbarItem(placement: .secondaryAction) {
+                            Button { showsLive = true } label: { Text(verbatim: "Live (debug)") }
+                        }
+                    }
+                    #endif
                     if case let .terminal(terminal) = response, let addToDraft, !terminal.text.isEmpty {
                         ToolbarItem(placement: .confirmationAction) {
                             Button(String(localized: "global.previewDraft", defaultValue: "Add Output to Draft")) { addToDraft(terminal) }
                         }
                     }
                 }
+                #if DEBUG
+                .sheet(isPresented: $showsLive) {
+                    if let make = PhoneTerminalStreamHook.makeView { make(target.workspaceID, target.id) }
+                }
+                #endif
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
