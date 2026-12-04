@@ -282,6 +282,38 @@ final class GlobalChatDispatchTests: XCTestCase {
     }
 
     @MainActor
+    func testImportWithoutAClearMarkPrependsMessagesInOrder() {
+        let messages = conversation(3)
+        let imported = conversation(2)
+        let updated = GlobalChatController.importing(imported, into: messages, after: nil)
+        let expected = (imported + messages).map(\.id)
+        XCTAssertEqual(updated.map(\.id), expected)
+        XCTAssertEqual(GlobalChatController.transcript(updated, after: nil).messages.map(\.id), expected)
+    }
+
+    @MainActor
+    func testImportAfterClearInsertsVisibleMessagesBeforePostClearMessages() {
+        let messages = conversation(4)
+        let imported = conversation(2)
+        let mark = messages[1].id
+        let updated = GlobalChatController.importing(imported, into: messages, after: mark)
+        let expectedVisible = (imported + messages.suffix(2)).map(\.id)
+        XCTAssertEqual(updated.map(\.id), messages.prefix(2).map(\.id) + expectedVisible)
+        XCTAssertEqual(GlobalChatController.transcript(updated, after: mark).messages.map(\.id), expectedVisible)
+    }
+
+    @MainActor
+    func testImportWithAMissingClearMarkPrependsMessages() {
+        let messages = conversation(3)
+        let imported = conversation(2)
+        let mark = UUID()
+        let updated = GlobalChatController.importing(imported, into: messages, after: mark)
+        let expected = (imported + messages).map(\.id)
+        XCTAssertEqual(updated.map(\.id), expected)
+        XCTAssertEqual(GlobalChatController.transcript(updated, after: mark).messages.map(\.id), expected)
+    }
+
+    @MainActor
     func testPagingEarlierStopsAtTheMark() throws {
         let messages = conversation(6)
         let mark = messages[1].id
