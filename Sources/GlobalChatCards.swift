@@ -263,16 +263,27 @@ final class GlobalChatCards {
     }
 
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
-    /// polls do not do while the app is in the background.
+    /// polls do not do while the app is in the background. A card that GitHub found temporarily unavailable
+    /// holds the offer for every terminal showing that commit, so those terminals are asked too: otherwise
+    /// closing the card's own terminal would leave the others' older probes holding it.
     private func refreshOpenShipTerminals() {
         let now = ContinuousClock.now
         lastShipRefreshes = lastShipRefreshes.filter { now - $0.value < Self.shipRefreshInterval }
         for entry in entries where Self.wantsShipRefresh(state: entry.card.state, recheck: entry.recheck) {
             guard case let .ship(ship) = entry.card.content else { continue }
-            let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
-            guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
-                  workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID) else { continue }
-            lastShipRefreshes[terminal] = now
+            var surfaceIDs = [ship.surfaceID]
+            if case .temporarilyUnavailable = entry.recheck {
+                surfaceIDs += workspaces.shipCandidates(workspaceID: ship.workspaceID).compactMap { candidate in
+                    candidate.binding.repoSlug == entry.repoSlug && candidate.binding.number == ship.number
+                        && candidate.binding.headSHA == ship.headSHA && candidate.surfaceID != ship.surfaceID ? candidate.surfaceID : nil
+                }
+            }
+            for surfaceID in surfaceIDs {
+                let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: surfaceID)
+                guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
+                      workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: surfaceID) else { continue }
+                lastShipRefreshes[terminal] = now
+            }
         }
     }
 
@@ -359,17 +370,24 @@ final class GlobalChatCards {
         }
         shipsInFlight.insert(id)
         defer { shipsInFlight.remove(id) }
-        let pressedAt = ContinuousClock.now
         let number = ship.number, headSHA = ship.headSHA, directory = binding.directory
         let verdict = await Task.detached(priority: .userInitiated) {
             GitMetadataProber.shipVerdict(number: number, repoSlug: repoSlug, directory: directory, headSHA: headSHA)
         }.value
+        // Only a probe that starts after GitHub answered can be newer than this answer.
+        let answeredAt = ContinuousClock.now
         guard await isAuthorized() else { return .stale }
         // Nothing awaits from here to the keystrokes. The card or the terminal may have moved while
         // GitHub answered.
         guard let current = entries.first(where: { $0.card.id == id }), current.card.state.isPending else { return .stale }
         guard verdict == .temporarilyUnavailable || verdict == .headMoved || self.binding(for: current, ship: ship) == binding else {
+            // A probe during the press may have seen a draft or another checkout, which reconcile
+            // leaves to the press. Hold the offer until a later probe, and keep it refreshed.
             settle(id, as: .superseded)
+            if let index = entries.firstIndex(where: { $0.card.id == id }) {
+                entries[index].recheck = .temporarilyUnavailable(since: answeredAt)
+            }
+            workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             return .settled
         }
         switch verdict {
@@ -377,7 +395,7 @@ final class GlobalChatCards {
         case .merged, .closed, .temporarilyUnavailable, .headMoved:
             settle(id, as: .superseded)
             if let index = entries.firstIndex(where: { $0.card.id == id }) {
-                entries[index].recheck = verdict == .temporarilyUnavailable ? .temporarilyUnavailable(since: pressedAt) : .headMoved
+                entries[index].recheck = verdict == .temporarilyUnavailable ? .temporarilyUnavailable(since: answeredAt) : .headMoved
             }
             workspaces.refreshPullRequest(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             return .settled
