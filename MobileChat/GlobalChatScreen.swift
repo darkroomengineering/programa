@@ -38,7 +38,7 @@ struct GlobalChatScreen: View {
     @State private var sheet: Sheet?
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
-    @State private var issue: GlobalChatIssue?
+    @State private var issue: BannerIssue?
     @State private var activityContext: ActivityContext = .returning(away: false, card: nil)
     @State private var history: HistoryPages = .available([])
     @State private var sendReceipt: SendReceipt?
@@ -70,6 +70,36 @@ struct GlobalChatScreen: View {
             case let .returning(_, card), let .live(_, card): card
             }
         }
+    }
+
+    /// A request's failure, shown until a later request clears it, and whether a poll or the owner's action hit it.
+    struct BannerIssue: Equatable {
+        enum Origin { case poll, action }
+
+        let issue: GlobalChatIssue
+        let origin: Origin
+    }
+
+    /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
+    /// poll never hides why the owner's own action failed.
+    static func banner(_ current: BannerIssue?, afterSuccessFrom origin: BannerIssue.Origin) -> BannerIssue? {
+        origin == .poll && current?.origin == .action ? current : nil
+    }
+
+    /// The banner once a request from `origin` fails with `issue`. A failing poll leaves the owner's failed action
+    /// showing, since the next good poll would clear the poll's banner and hide both.
+    static func banner(_ current: BannerIssue?, afterFailure issue: GlobalChatIssue, from origin: BannerIssue.Origin) -> BannerIssue {
+        if origin == .poll, let current, current.origin == .action { return current }
+        return BannerIssue(issue: issue, origin: origin)
+    }
+
+    /// The attached workspace once the draft changes to `draft`. `excerpt` is the terminal output the draft carried,
+    /// and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that workspace's
+    /// agent, so deleting or typing over the output detaches it; a workspace the owner picked stays. The output
+    /// counts as present on the terms the send uses to find it.
+    static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, excerpt: String?, sending: Bool) -> UUID? {
+        guard let excerpt, !sending, GlobalChatExcerpt(locating: excerpt, in: draft) == nil else { return workspaceID }
+        return nil
     }
 
     private enum RequestState {
@@ -215,7 +245,12 @@ struct GlobalChatScreen: View {
         // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
         // retry reuses the id and the Mac does not store the message twice.
         .onChange(of: draft) { _, draft in
-            if draft.isEmpty { draftExcerpt = nil }
+            workspaceID = Self.keptWorkspace(
+                workspaceID, afterDraftChangedTo: draft, excerpt: draftExcerpt, sending: outgoing != nil
+            )
+            if draft.isEmpty || (outgoing == nil && draftExcerpt.map({ GlobalChatExcerpt(locating: $0, in: draft) == nil }) == true) {
+                draftExcerpt = nil
+            }
             if outgoing == nil, sendReceipt?.text != draft.trimmingCharacters(in: .whitespacesAndNewlines) { sendReceipt = nil }
         }
         .onChange(of: workspaceID) { _, _ in if outgoing == nil { sendReceipt = nil } }
@@ -493,7 +528,7 @@ struct GlobalChatScreen: View {
                     }
                     .padding(.top, 8)
                     .transition(arrival(outgoing: false))
-                    if let issue = issue ?? snapshot.issue {
+                    if let issue = issue?.issue ?? snapshot.issue {
                         fromUltra(snapshot, attention: true) {
                             Text(issue.globalLabel)
                         } replies: {
@@ -1141,7 +1176,7 @@ struct GlobalChatScreen: View {
         let revision: UUID? = if case let .ready(id) = requestState { id } else { nil }
         let response = await request(receipt)
         guard case .snapshot = response, let revision, !Task.isCancelled, case .ready(revision) = requestState else { return }
-        accept(response)
+        accept(response, from: .poll)
     }
 
     private static let workspaceLinkScheme = "programa-workspace"
@@ -1519,7 +1554,7 @@ struct GlobalChatScreen: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
             HStack(alignment: .firstTextBaseline) {
                 if let issue {
-                    Label(issue.globalLabel, systemImage: "exclamationmark.triangle.fill")
+                    Label(issue.issue.globalLabel, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
                 }
@@ -1556,7 +1591,7 @@ struct GlobalChatScreen: View {
         guard case let .ready(revision) = requestState else { return }
         let response = await request(.snapshot)
         guard !Task.isCancelled, case .ready(revision) = requestState else { return }
-        accept(response)
+        accept(response, from: .poll)
         if recordFocus, case let .snapshot(snapshot) = response {
             lastVisibleAt = Date.now.timeIntervalSince1970
             let latest = snapshot.events.map(\.id).max() ?? 0
@@ -1574,14 +1609,14 @@ struct GlobalChatScreen: View {
 
     @discardableResult private func mutate(_ command: GlobalChatRequest) async -> Bool {
         guard let response = await performMutation(command) else { return false }
-        accept(response)
+        accept(response, from: .action)
         if case .snapshot = response { return true }
         return false
     }
 
     private func loadEarlier(before boundary: UUID) async {
         guard history.canLoad, let response = await performMutation(.history(before: boundary)) else { return }
-        guard case let .messages(messages) = response else { accept(response); return }
+        guard case let .messages(messages) = response else { accept(response, from: .action); return }
         let existing = Set(history.messages.map(\.id)).union([boundary])
         let older = messages.filter { !existing.contains($0.id) }
         history = older.isEmpty ? .exhausted(history.messages) : .available(older + history.messages)
@@ -1598,9 +1633,10 @@ struct GlobalChatScreen: View {
         return Task.isCancelled ? nil : response
     }
 
-    private func accept(_ response: GlobalChatResponse) {
+    private func accept(_ response: GlobalChatResponse, from origin: BannerIssue.Origin) {
         switch response {
         case let .snapshot(snapshot):
+            issue = Self.banner(issue, afterSuccessFrom: origin)
             if !history.messages.isEmpty,
                case let .ready(previous) = state,
                let first = snapshot.messages.first,
@@ -1618,7 +1654,7 @@ struct GlobalChatScreen: View {
             }
         case .failure(.disabled): clearSharedContent()
         case let .failure(issue):
-            if case .ready = state { self.issue = issue }
+            if case .ready = state { self.issue = Self.banner(self.issue, afterFailure: issue, from: origin) }
             else { state = .failed(issue) }
         case .terminal, .messages:
             break

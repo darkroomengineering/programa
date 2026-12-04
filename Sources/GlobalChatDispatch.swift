@@ -144,9 +144,12 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
         }
     }
 
-    /// The relay `id` when it is still waiting, removed.
+    /// The relay `id` when it is still waiting, removed. Its guard stays, since a lost start report can hide a
+    /// running turn, but counts as started so the agent's next finished turn removes it instead of nothing ever.
     mutating func expire(_ id: UUID) -> Relay? {
-        pending.firstIndex { $0.id == id }.map { pending.remove(at: $0) }
+        guard let index = pending.firstIndex(where: { $0.id == id }) else { return nil }
+        if let guarded = guards.firstIndex(where: { $0.id == id }) { guards[guarded].started = true }
+        return pending.remove(at: index)
     }
 
     func isGuarded(workspaceID: UUID, surfaceID: UUID) -> Bool {
@@ -157,6 +160,31 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
     mutating func release(workspaceID: UUID, surfaceID: UUID) {
         guards.removeAll { $0.workspaceID == workspaceID && $0.surfaceID == surfaceID }
     }
+}
+
+/// Whether Ultra can trust its history file. History that could not be read or upgraded at launch refuses every
+/// request until Programa restarts: answering from it would overwrite the stored conversation or resume a provider
+/// session started under older rules. A save that fails later is reported, without refusing anything, until a later
+/// save succeeds.
+nonisolated struct GlobalChatStorageHealth: Equatable {
+    private enum State: Equatable { case healthy, failedAtLaunch, saveFailed }
+    private var state: State
+
+    init(failedAtLaunch: Bool = false) {
+        state = failedAtLaunch ? .failedAtLaunch : .healthy
+    }
+
+    mutating func saveFailed() {
+        if state != .failedAtLaunch { state = .saveFailed }
+    }
+
+    mutating func saveSucceeded() {
+        if state == .saveFailed { state = .healthy }
+    }
+
+    var gatesRequests: Bool { state == .failedAtLaunch }
+
+    var issue: GlobalChatIssue? { state == .healthy ? nil : .storage }
 }
 
 /// Starts a task's agent in its new workspace's shell.
