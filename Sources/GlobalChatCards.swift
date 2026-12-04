@@ -222,12 +222,17 @@ final class GlobalChatCards {
     }
 
     /// Whether a Ship card keeps its terminal's pull request state refreshed while the app is in the
-    /// background.
+    /// background: while it waits for the owner, for the merge they asked for, or for the commit
+    /// that replaced the one GitHub found moved, so the next card or the merge shows without the Mac.
     nonisolated static func wantsShipRefresh(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
-        state.isPending
+        switch state {
+        case .pending, .answered: true
+        case .superseded: recheck == .headMoved
+        case .replaced, .closed, .shipped, .dismissed, .failed: false
+        }
     }
 
-    /// Asks each terminal behind an open Ship card to re-probe its pull request, which the sidebar's
+    /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
     /// polls do not do while the app is in the background.
     private func refreshOpenShipTerminals() {
         let now = ContinuousClock.now
