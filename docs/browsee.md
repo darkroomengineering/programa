@@ -8,38 +8,33 @@ of a Chrome extension.
 
 ## Setup
 
+In a Programa terminal, the bundled Claude Code and Codex launchers discover and register
+the installed production browsee for that invocation. Custom browsee registrations keep
+their settings. Enable **Let other apps control my tabs** in Browsee > Settings > Agents
+to let the terminal's agents connect.
+
 ```bash
-programa browsee status          # where browsee is, whether it is running, what is registered where
-programa browsee install-mcp     # registers `browsee` with Claude Code and Codex
-programa browsee uninstall-mcp
+programa apps status --json      # discover Browsee and Mesinyer and check access
+programa browsee status          # show the legacy registration for each agent
 ```
 
-In **Settings → Integrations**, choose **Install…** next to **browsee MCP** to run the
-installer in a new workspace. The installer
-lists the `claude mcp add` and `codex mcp add` commands it will run and asks first; `--yes`
-skips the question. A `browsee` entry that runs anything else, such as `browsee-mcp` directly
-or a Programa that has since moved, is replaced: the preview shows the old and the new
-command. Agents pick up the server the next time they start.
-
-Then turn on **Let other apps control my tabs** in browsee > Settings > Agents. browsee
-serves no agent it did not start while that setting is off, and `browsee-mcp` says so.
+Outside Programa, use `programa browsee install-mcp` to register browsee persistently with
+Claude Code and Codex. It previews changes and asks first. `programa browsee uninstall-mcp`
+removes the registration. **Settings → Integrations → Browsee MCP** opens a read-only
+registration report in a new workspace.
 
 ## What the agent gets
 
-Both clients run `programa browsee mcp`, which runs `browsee-mcp` from
-`browsee.app/Contents/MacOS/` (looked up in `~/Applications`, then `/Applications`):
-
-- **One session per pane.** Inside a Programa pane the session is `programa-<surface id>`,
-  so each pane's agent sees and acts only on the tabs it opened. Codex hands MCP servers a
-  filtered environment without the surface id, so every Codex agent shares the session
-  `programa`. The tabs show in browsee as agent tabs.
+- **One session per pane.** Programa passes `programa-<surface id>` explicitly to both
+  bundled launchers, including when an agent resumes. Each pane has its own browser tabs.
+  The tabs show in Browsee as agent tabs.
 - **browsee's rules stay on.** These sessions are ask-first, and no setting changes that.
   Purchases, deletes, sign-ins and closing one of your tabs always ask, on the Mac, in
   browsee. With "Let agents see my other tabs" on, the agent also sees your tabs, and closing
   one asks.
 - **A closed browsee starts.** When browsee's socket does not answer, the server starts
-  browsee in the background (`open -g -b com.darkroom.browsee`), waits up to 8 seconds for
-  it, and then connects. If browsee never comes up, the server fails with an error that says
+  the verified app in the background, waits up to 8 seconds for its MCP socket, and connects.
+  Launch Services can find the production bundle after a move. If browsee never comes up, the server fails with an error that says
   so, and the agent reports the `browsee` server as failed.
 
 While "Let other apps control my tabs" is on, any process running as you can connect to

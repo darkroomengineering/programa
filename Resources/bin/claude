@@ -299,7 +299,11 @@ INJECTED_ARGS+=(--settings "$HOOKS_JSON")
 # and the space form would swallow a following positional prompt.
 if [[ "$SKIP_MCP_CONFIG" == false && "$_claude_flags" == *" mcp-config "* ]] \
     && PROGRAMA_MCP_BIN="$(resolve_programa_mcp_bin)"; then
-    INJECTED_ARGS+=("--mcp-config={\"mcpServers\":{\"programa\":{\"command\":\"$(json_escape "$PROGRAMA_MCP_BIN")\"}}}")
+    if APP_MCP_CONFIG="$("$PROGRAMA_CLAUDE_HOOK_PROGRAMA_BIN" apps agent-config claude 2>/dev/null)" && [[ -n "$APP_MCP_CONFIG" ]]; then
+        INJECTED_ARGS+=("--mcp-config=$APP_MCP_CONFIG")
+    else
+        INJECTED_ARGS+=("--mcp-config={\"mcpServers\":{\"programa\":{\"command\":\"$(json_escape "$PROGRAMA_MCP_BIN")\"}}}")
+    fi
 fi
 
 if [[ "$SKIP_SYSTEM_PROMPT" == false && "$_claude_flags" == *" append-system-prompt "* ]]; then

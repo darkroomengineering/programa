@@ -65,6 +65,22 @@ final class WindowCloseGateTests: XCTestCase {
 // MARK: - SHEL-06 / SHEL-07: external open policy
 
 final class ExternalOpenPolicySHELTests: XCTestCase {
+    func testMesinyerConversationReferenceRequiresCanonicalLocalIDs() throws {
+        let link = "mesinyer://conversation/T0123/C456"
+        let canonical = try XCTUnwrap(AppReference.mesinyerConversationURL(fromClipboard: " \n\(link)\n"))
+        XCTAssertEqual(canonical.absoluteString, link)
+        XCTAssertFalse(ExternalOpenPolicy.opensWithoutPrompt(canonical))
+        for malformed in [
+            "Mesinyer://conversation/T0123/C456", "mesinyer://Conversation/T0123/C456",
+            "mesinyer://conversation/T0123/c456", "mesinyer://conversation/T0123/%43456",
+            "mesinyer://conversation/T0123/C456?join=1", "mesinyer://conversation/T0123/C456#extra",
+            "mesinyer://conversation/T0123//C456", "mesinyer://conversation/T0123/C456/",
+            "mesinyer://conversation/T0123/C４５６", "mesinyer://conversation/T0123/C" + String(repeating: "A", count: 64)
+        ] {
+            XCTAssertNil(AppReference.mesinyerConversationURL(fromClipboard: malformed))
+        }
+    }
+
     func testRememberedApprovalIsIgnoredWithoutANativeGesture() throws {
         let url = try XCTUnwrap(URL(string: "ssh://x"))
         let allow = [ExternalOpenPolicy.allowlistKey(bundleIdentifier: "com.apple.Terminal", scheme: "ssh")]

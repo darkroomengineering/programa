@@ -1,0 +1,26 @@
+{
+  "contract": 1,
+  "team_id": "ZNHHMX2RP6",
+  "info_plist_key": "DarkroomAppLinkVersion",
+  "status_arguments": ["--app-link-status"],
+  "apps": [
+    {
+      "app": "programa",
+      "bundle_id": "com.darkroom.programa",
+      "status_entry_points": ["Contents/Resources/bin/programa"],
+      "mcp_entry_points": ["Contents/Resources/bin/programa-mcp"]
+    },
+    {
+      "app": "browsee",
+      "bundle_id": "com.darkroom.browsee",
+      "status_entry_points": ["Contents/Helpers/browsee-mcp", "Contents/MacOS/browsee-mcp"],
+      "mcp_entry_points": ["Contents/Helpers/browsee-mcp", "Contents/MacOS/browsee-mcp"]
+    },
+    {
+      "app": "mesinyer",
+      "bundle_id": "engineering.darkroom.mesinyer",
+      "status_entry_points": ["Contents/MacOS/Mesinyer"],
+      "mcp_entry_points": ["Contents/MacOS/Mesinyer"]
+    }
+  ]
+}
