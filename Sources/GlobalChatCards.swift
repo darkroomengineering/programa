@@ -194,7 +194,7 @@ final class GlobalChatCards {
     /// Whether a terminal behind an open Ship card is due another refresh request, given when it
     /// last had one.
     nonisolated static func isShipRefreshDue(lastRequest: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> Bool {
-        false
+        lastRequest.map { now - $0 >= shipRefreshInterval } ?? true
     }
 
     /// The ids of the earlier Ship cards for `offered` that a card at a new commit replaces: those
