@@ -83,7 +83,7 @@ struct GlobalChatScreen: View {
 
     /// Whether earlier pages loaded under `previousMark` still belong above a snapshot cleared through `mark`.
     static func keepsLoadedPages(previousMark: UUID?, mark: UUID?, hasEarlier: Bool) -> Bool {
-        hasEarlier
+        hasEarlier && previousMark == mark
     }
 
     /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
@@ -341,7 +341,10 @@ struct GlobalChatScreen: View {
         .buttonStyle(.borderless)
         #endif
         .help(String(localized: "global.clear", defaultValue: "Clear Conversation"))
-        .disabled((snapshot.messages.isEmpty && history.messages.isEmpty) || requestState.isMutating)
+        .disabled(
+            (snapshot.messages.isEmpty && history.messages.isEmpty && Self.cards(snapshot).allSatisfy { $0.state.isPending })
+                || requestState.isMutating
+        )
     }
 
     #if os(iOS)

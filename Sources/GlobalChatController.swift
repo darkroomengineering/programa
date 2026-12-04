@@ -1217,16 +1217,16 @@ final class GlobalChatController {
     nonisolated static func cleared(_ history: History, id: UUID, at now: Date) -> History? {
         guard !history.operations.contains(id) else { return nil }
         var updated = history
-        if let last = history.messages.last?.id, last != history.clearedThrough {
-            updated.clearedThrough = last
-            updated.operations.append(id)
-        }
+        updated.clearedThrough = history.messages.last?.id ?? history.clearedThrough
+        updated.clearedAt = now
+        updated.operations.append(id)
         return updated
     }
 
     /// The cards the owner can still see: every pending card, and each settled card newer than `clearedAt`.
     nonisolated static func cards(_ cards: [GlobalChatCard], clearedAt: Date?) -> [GlobalChatCard] {
-        cards
+        guard let clearedAt else { return cards }
+        return cards.filter { $0.state.isPending || $0.date > clearedAt }
     }
 
     /// The newest page of what is shown, and whether shown messages remain above it.
