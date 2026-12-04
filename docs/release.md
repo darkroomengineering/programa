@@ -104,6 +104,30 @@ publish scripts: the run-number patch version, the CLI version memory guard, the
 Sparkle version and provisioning profile checks, dSYMs, build attestations, the sealed
 candidate drafts and the reconciler's high-water and CI-provenance checks.
 
+### Windows executable and installer comparison
+
+The canonical Windows publisher in `release.yml` follows successful main CI and releases
+the standalone `programa-windows.exe` and its build-specific copy. The manual Velopack lane
+and its `win` channel are separate. The public download and the app's **Check for Updates**
+action currently lead to the standalone release.
+
+To compare packaging without publishing, set `PROGRAMA_WINDOWS_SHIPIT_REV` to a reviewed
+immutable Shipit commit with `stage-windows-package` and provide its read-only checkout key
+as `SHIPIT_SSH_KEY`. The next ordinary main release keeps the same already-built Windows
+publish directory as a short-lived artifact. The independent preview job downloads that
+directory and the canonical EXE pair from the same run, verifies the release revision and
+SHA-256 against both copies, and verifies that the exact main executable is inside the
+new full package. The result includes `validation.json`, the installer aliases and feed.
+The release assembly continues to consume only the canonical EXE pair. Clear
+`PROGRAMA_WINDOWS_SHIPIT_REV` to disable the preview.
+
+The preview starts with an empty feed. It preserves any Authenticode signature of the main
+executable and leaves Setup.exe unsigned. Before switching the default publisher, verify a
+signed installer in a disposable Windows profile, test the upgrade and profile preservation
+across two increasing builds, implement the app's real update-feed path, and confirm the
+intended public asset names and rollback behavior. Use Darky Body when an eligible runner
+group is available to this public repository.
+
 ### Desktop cutover check
 
 Use the private Shipit runner for the signed side-by-side comparison. Compare the legacy and Shipit payloads from the same reviewed `main` SHA with the same effective version and build number. Keep the legacy publisher active while comparing artifacts. Each input directory contains the stable and versioned DMGs, its appcast, and the dSYM archive.
