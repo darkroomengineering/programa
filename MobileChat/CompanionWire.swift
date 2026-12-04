@@ -56,6 +56,10 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
 nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
     case codex, claude
 
+    func canSelect(_ provider: Self, ownerChoice: Bool?) -> Bool {
+        provider != self
+    }
+
     var title: String {
         switch self {
         case .codex: "Codex"

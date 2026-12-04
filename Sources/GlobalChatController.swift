@@ -121,7 +121,7 @@ final class GlobalChatController {
             if FileManager.default.fileExists(atPath: historyFile.path) {
                 try Self.validateHistoryFile(historyFile)
                 let data = try Data(contentsOf: historyFile)
-                history = try JSONDecoder().decode(History.self, from: data)
+                history = try Self.decodeHistory(data)
                 turn = .idle(history.interruptedTurn == nil ? nil : .unavailable)
             } else {
                 history = History()
@@ -164,17 +164,34 @@ final class GlobalChatController {
     }
 
     /// Whether a turn may run the other provider when the stored one is signed out or missing.
-    static func canFallBack(_ history: History) -> Bool {
+    nonisolated static func canFallBack(_ history: History) -> Bool {
         // Codex is the default, so a history set to Claude without the flag was the user's choice.
         !(history.providerChosen ?? (history.provider != .codex))
     }
 
+    nonisolated static func decodeHistory(_ data: Data) throws -> History {
+        try JSONDecoder().decode(History.self, from: data)
+    }
+
     /// The history's provider fields once `used` answered a turn. A fallback is marked as not chosen, so a later turn
     /// may still fall back.
-    static func answered(_ history: History, by used: GlobalChatProvider) -> History {
+    nonisolated static func answered(_ history: History, by used: GlobalChatProvider) -> History {
         var updated = history
         if used != history.provider { updated.providerChosen = false }
         updated.provider = used
+        return updated
+    }
+
+    nonisolated static func selectingProvider(
+        _ provider: GlobalChatProvider, handoff: String, in history: History
+    ) -> History? {
+        guard history.provider.canSelect(provider, ownerChoice: history.providerChosen) else { return nil }
+        var updated = history
+        updated.providerChosen = true
+        updated.providerRevision = UUID()
+        updated.provider = provider
+        updated.sessionID = nil
+        updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
         return updated
     }
 
@@ -220,13 +237,7 @@ final class GlobalChatController {
             guard providerRevision == history.providerRevision else { return .failure(.stale) }
             guard case .idle = turn else { return .failure(.busy) }
             guard handoff.utf8.count <= 4_000 else { return .failure(.invalid) }
-            guard provider != history.provider else { return .snapshot(snapshot()) }
-            var updated = history
-            updated.provider = provider
-            updated.providerChosen = true
-            updated.providerRevision = UUID()
-            updated.sessionID = nil
-            updated.handoff = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard var updated = Self.selectingProvider(provider, handoff: handoff, in: history) else { return .snapshot(snapshot()) }
             remember(id, in: &updated)
             guard store(updated) else { return .failure(.storage) }
             cards.supersedeProposals()
@@ -259,7 +270,7 @@ final class GlobalChatController {
                 turn = .stopping(id, saved: store(updated))
             }
         case let .choose(cardID, option):
-            return respond(to: cards.choose(cardID, option: option))
+            return respond(to: cards.choose(cardID, option: option, record: recordActivity))
         case let .deliver(actionID):
             if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
             if let delivery = history.deliveries[actionID] {
@@ -271,7 +282,10 @@ final class GlobalChatController {
             case let .task(task):
                 guard case .granted = task.source else { return updateRequired(task) }
                 return start(task)
-            case .ship: return respond(to: await cards.ship(actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping))
+            case .ship:
+                return respond(to: await cards.ship(
+                    actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping, record: recordActivity
+                ))
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
             }
@@ -311,9 +325,8 @@ final class GlobalChatController {
     private func respond(to choice: GlobalChatCards.Choice) -> GlobalChatResponse {
         switch choice {
         case .stale: return .failure(.stale)
-        case .settled: return .snapshot(snapshot())
-        case let .sent(text, workspaceID, surfaceID):
-            return recordActivity(text, workspaceID: workspaceID, surfaceID: surfaceID) ? .snapshot(snapshot()) : .failure(.storage)
+        case .settled, .sent: return .snapshot(snapshot())
+        case .storageFailed: return .failure(.storage)
         }
     }
 
@@ -1157,26 +1170,49 @@ final class GlobalChatController {
         updated.operations = Array(updated.operations.suffix(1_024))
         let retained = Set(updated.operations)
         updated.deliveries = updated.deliveries.filter { retained.contains($0.key) }
+        guard let saved = Self.persist(updated, storage: &storage, write: writeHistory) else { return false }
+        history = saved
+        return true
+    }
+
+    nonisolated static func persist(
+        _ history: History, retaining replies: [GlobalChatMessage] = [], storage: inout GlobalChatStorageHealth,
+        write: (History) throws -> Void
+    ) -> History? {
         do {
-            try Self.prepareStorage(directory)
-            let encoded = try JSONEncoder().encode(updated)
-            guard encoded.count <= Self.maximumHistoryBytes else { throw StorageError.archiveRequired }
-            let staged = directory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: staged) }
-            guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
-                throw StorageError.unsafe
-            }
-            if FileManager.default.fileExists(atPath: historyFile.path) {
-                try Self.validateHistoryFile(historyFile)
-                _ = try FileManager.default.replaceItemAt(historyFile, withItemAt: staged)
-            } else {
-                try FileManager.default.moveItem(at: staged, to: historyFile)
-            }
-            history = updated
+            try write(history)
             storage.saveSucceeded()
-            return true
+            return history
         } catch {
-            return false
+            return nil
+        }
+    }
+
+    private nonisolated static func mergingReplies(_ replies: [GlobalChatMessage], into history: History) -> History {
+        guard !replies.isEmpty else { return history }
+        var updated = history
+        var ids = Set(updated.messages.map(\.id))
+        for reply in replies where ids.insert(reply.id).inserted {
+            let index = updated.messages.lastIndex { $0.date <= reply.date }.map { $0 + 1 } ?? 0
+            updated.messages.insert(reply, at: index)
+        }
+        return updated
+    }
+
+    private func writeHistory(_ updated: History) throws {
+        try Self.prepareStorage(directory)
+        let encoded = try JSONEncoder().encode(updated)
+        guard encoded.count <= Self.maximumHistoryBytes else { throw StorageError.archiveRequired }
+        let staged = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
+            throw StorageError.unsafe
+        }
+        if FileManager.default.fileExists(atPath: historyFile.path) {
+            try Self.validateHistoryFile(historyFile)
+            _ = try FileManager.default.replaceItemAt(historyFile, withItemAt: staged)
+        } else {
+            try FileManager.default.moveItem(at: staged, to: historyFile)
         }
     }
 

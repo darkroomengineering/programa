@@ -14,10 +14,11 @@ final class GlobalChatCards {
 
     enum Choice {
         /// The option was typed into the agent's terminal.
-        case sent(text: String, workspaceID: UUID, surfaceID: UUID)
+        case sent
         /// The card settled without typing, with the reason on the card.
         case settled
         case stale
+        case storageFailed
     }
 
     enum AskResult {
@@ -335,7 +336,10 @@ final class GlobalChatCards {
     /// at that commit with every check passed, the terminal still runs the same agent,
     /// `isAuthorized` still holds for whoever pressed it, and `allowsTyping` holds right before
     /// the keystrokes, with nothing awaited in between.
-    func ship(_ id: UUID, isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool) async -> Choice {
+    func ship(
+        _ id: UUID, isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool,
+        record: (String, UUID, UUID) -> Bool
+    ) async -> Choice {
         guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
         guard let binding = self.binding(for: entry, ship: ship), let repoSlug = entry.repoSlug else {
@@ -371,10 +375,12 @@ final class GlobalChatCards {
         }
         let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
         guard allowsTyping() else { return .stale }
-        guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply),
-              workspaces.deliver(prepared) else { return .stale }
-        settle(id, as: .answered(choice: Self.shipChoice))
-        return .sent(text: reply, workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
+        guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply) else { return .stale }
+        return Self.submit(prepared, record: { _ in record(reply, ship.workspaceID, ship.surfaceID) }) { action in
+            guard workspaces.deliver(action) else { return false }
+            settle(id, as: .answered(choice: Self.shipChoice))
+            return true
+        }
     }
 
     private static func isSameAgent(_ lhs: AgentSessionKey, _ rhs: AgentSessionKey) -> Bool {
@@ -464,23 +470,37 @@ final class GlobalChatCards {
 
     /// The owner picked an option. It is typed only into the same terminal, to the same agent
     /// session, while that agent waits at its prompt; otherwise the card says why it was not sent.
-    func choose(_ id: UUID, option: Int) -> Choice {
+    func choose(_ id: UUID, option: Int, record: (String, UUID, UUID) -> Bool) -> Choice {
         guard let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ask(ask) = entry.card.content, ask.options.indices.contains(option) else { return .stale }
         let choice = ask.options[option]
-        let failure: GlobalChatCardFailure? = {
-            guard let target = workspaces.askTarget(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID) else {
-                return .terminalClosed
-            }
-            guard let current = target.session, let asked = entry.boundSession, Self.isSameAgent(current, asked) else {
-                return .agentChanged
-            }
-            guard let prepared = workspaces.prepare(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID, text: choice),
-                  workspaces.deliver(prepared) else { return .notWaiting }
-            return nil
-        }()
-        settle(id, as: failure.map { .failed($0) } ?? .answered(choice: choice))
-        return failure == nil ? .sent(text: choice, workspaceID: ask.workspaceID, surfaceID: ask.surfaceID) : .settled
+        func reject(_ failure: GlobalChatCardFailure) -> Choice {
+            settle(id, as: .failed(failure))
+            return .settled
+        }
+        guard let target = workspaces.askTarget(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID) else {
+            return reject(.terminalClosed)
+        }
+        guard let current = target.session, let asked = entry.boundSession, Self.isSameAgent(current, asked) else {
+            return reject(.agentChanged)
+        }
+        guard let prepared = workspaces.prepare(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID, text: choice) else {
+            return reject(.notWaiting)
+        }
+        let result = Self.submit(prepared, record: { _ in record(choice, ask.workspaceID, ask.surfaceID) }) { action in
+            guard workspaces.deliver(action) else { return false }
+            settle(id, as: .answered(choice: choice))
+            return true
+        }
+        if case .stale = result { return reject(.notWaiting) }
+        return result
+    }
+
+    nonisolated static func submit(
+        _ action: GlobalChatAction, record: (GlobalChatAction) -> Bool, deliver: (GlobalChatAction) -> Bool
+    ) -> Choice {
+        guard deliver(action) else { return .stale }
+        return record(action) ? .sent : .storageFailed
     }
 
     /// Drops the oldest settled cards past the count and size limits. Open cards are never dropped.
