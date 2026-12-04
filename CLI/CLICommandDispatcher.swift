@@ -167,6 +167,7 @@ struct CLICommandDispatcher {
             explicitPassword: socketPasswordArg
         )
         return
+    case "apps": return try cli.runApps(arguments: commandArgs, jsonOutput: jsonOutput)
     case "browsee":
         try cli.runBrowsee(arguments: commandArgs)
         return
