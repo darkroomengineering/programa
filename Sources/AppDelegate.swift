@@ -419,6 +419,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
     }
 
+    func openMesinyerConversationFromClipboard() {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        guard let url = AppReference.mesinyerConversationURL(fromClipboard: text) else {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "mesinyerConversation.invalid", defaultValue: "Copy a Mesinyer conversation link first.")
+            presentReferenceAlert(alert)
+            return
+        }
+        Task { @MainActor in
+            let install = await Task.detached(priority: .userInitiated) { DarkroomPeer.mesinyer.installation() }.value
+            guard let install, install.verified, install.advertisesStatus else {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "mesinyerConversation.appMissing", defaultValue: "Install a current signed version of Mesinyer to open this conversation.")
+                presentReferenceAlert(alert)
+                return
+            }
+            NSWorkspace.shared.open([url], withApplicationAt: install.url, configuration: .init()) { _, error in
+                if let error {
+                    DispatchQueue.main.async { NSApp.presentError(error) }
+                }
+            }
+        }
+    }
+
     private func presentReferenceAlert(_ alert: NSAlert) {
         if let window = NSApp.keyWindow { alert.beginSheetModal(for: window) }
         else { alert.runModal() }
