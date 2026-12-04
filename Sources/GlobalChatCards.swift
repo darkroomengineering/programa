@@ -221,12 +221,18 @@ final class GlobalChatCards {
         (state != .superseded || recheck == .headMoved) && state != .failed(.unverified) && recheck != .probeSawChecksFail
     }
 
+    /// Whether a Ship card keeps its terminal's pull request state refreshed while the app is in the
+    /// background.
+    nonisolated static func wantsShipRefresh(state: GlobalChatCardState, recheck: ShipRecheck?) -> Bool {
+        state.isPending
+    }
+
     /// Asks each terminal behind an open Ship card to re-probe its pull request, which the sidebar's
     /// polls do not do while the app is in the background.
     private func refreshOpenShipTerminals() {
         let now = ContinuousClock.now
         lastShipRefreshes = lastShipRefreshes.filter { now - $0.value < Self.shipRefreshInterval }
-        for entry in entries where entry.card.state.isPending {
+        for entry in entries where Self.wantsShipRefresh(state: entry.card.state, recheck: entry.recheck) {
             guard case let .ship(ship) = entry.card.content else { continue }
             let terminal = Terminal(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID)
             guard Self.isShipRefreshDue(lastRequest: lastShipRefreshes[terminal], now: now),
