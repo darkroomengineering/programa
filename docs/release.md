@@ -114,6 +114,12 @@ python3 scripts/compare-macos-release.py legacy shipit --version "$VERSION" --bu
 
 The comparison checks the signed bundles and their helper boundaries, app identity, embedded Sparkle, stapled DMGs, immutable enclosure metadata and matching dSYMs. Signatures and notarization timestamps can differ across builds. Verify a real Sparkle update and the existing CLI memory check against the candidate before promoting. Keep the `rolling` reconciler’s protected-main and high-water checks in the publication path. Confirm that Windows installers still update in the existing release batch and retain the direct download URL.
 
+### Same-commit Shipit shadow build
+
+The optional `shadow-shipit-mac` job sends an active protected-main release’s exact source, version and build request to the private Shipit workflow. It can start before the legacy Mac payload exists. Programa downloads and checks the four-file result against the exact private run and its SHA-256 manifest, then discards it. Candidate assembly, public attestations, the Windows direct payload and promotion continue through the existing workflow.
+
+To try the handoff, first configure Shipit’s protected release environment, Apple signing credentials and studio runner access. In Programa, restrict the `shipit-preview` environment to protected `main` and scope its `SHIPIT_ACTIONS_TOKEN` to dispatch and read Actions artifacts in the private Shipit repo. Once both workflows are on their protected default branches, opt in with `PROGRAMA_MAC_SHIPIT_SHADOW=true`. Leave it unset for ordinary legacy releases. Compare the private shadow result with the legacy payload from the same Programa run and complete the signed artifact, install and Sparkle update checks before changing the Mac producer.
+
 ## What `rolling` carries
 
 - `appcast.xml`

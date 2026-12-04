@@ -159,6 +159,80 @@ jobs:
           echo "Effective build: ${EFFECTIVE_BUILD}"
           echo "Release tag: ${RELEASE_TAG}"
 
+  # Shadow build only: the signed payload is compared but never reaches assembly or rolling.
+  shadow-shipit-mac:
+    needs: release-identity
+    if: >-
+      vars.PROGRAMA_MAC_SHIPIT_SHADOW == 'true' &&
+      github.repository == 'darkroomengineering/programa' &&
+      github.event_name == 'workflow_run' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected &&
+      needs.release-identity.outputs.superseded != 'true'
+    runs-on: ubuntu-latest
+    environment: shipit-preview
+    timeout-minutes: 100
+    permissions:
+      actions: read
+      contents: read
+    env:
+      TARGET_SHA: ${{ needs.release-identity.outputs.target_sha }}
+      EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}
+      EFFECTIVE_VERSION: ${{ needs.release-identity.outputs.effective_version }}
+      CI_RUN_ID: ${{ github.event.workflow_run.id }}
+      CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-identity.outputs.target_sha }}
+          persist-credentials: false
+
+      - name: Record the exact protected release request
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]]
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$TARGET_SHA" ]]
+          SOURCE_RUN_ID="$GITHUB_RUN_ID" SOURCE_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            node scripts/programa_mac_payload_bridge.js request > "$RUNNER_TEMP/request.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: programa-macos-request-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/request.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Dispatch the private build and verify the returned artifact
+        env:
+          GH_TOKEN: ${{ secrets.SHIPIT_ACTIONS_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Configure SHIPIT_ACTIONS_TOKEN in the protected shipit-preview environment}"
+          stage="$(mktemp -d "$RUNNER_TEMP/programa-shadow.XXXXXXXX")"
+          trap 'rm -rf "$stage"' EXIT
+          shipit=darkroomengineering/shipit
+          workflow=programa-mac-signed-preview.yml
+          jq -cn --arg id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{ref:"main",inputs:{source_run_id:$id,source_run_attempt:$attempt}}' > "$stage/dispatch.json"
+          gh api "repos/$shipit/actions/workflows/$workflow/dispatches" --method POST \
+            -H "X-GitHub-Api-Version: 2026-03-10" --input "$stage/dispatch.json" > "$stage/dispatch-result.json"
+          run_id="$(jq -er '.workflow_run_id | tostring | select(test("^[1-9][0-9]*$"))' "$stage/dispatch-result.json")"
+          gh run watch "$run_id" --repo "$shipit" --exit-status
+          gh api "repos/$shipit/actions/runs/$run_id" > "$stage/run.json"
+          artifact_name=programa-signed-macos-preview
+          artifact_id() {
+            gh api "repos/$shipit/actions/runs/$run_id/artifacts?name=$artifact_name" |
+              jq -er --arg name "$artifact_name" --arg id "$run_id" \
+                '.artifacts | map(select(.name == $name and .expired == false and (.workflow_run.id | tostring) == $id)) | select(length == 1) | .[0].id'
+          }
+          previous="$(artifact_id)"
+          [[ "$previous" =~ ^[1-9][0-9]*$ ]]
+          gh run download "$run_id" --repo "$shipit" --name "$artifact_name" --dir "$stage/received"
+          [[ "$(artifact_id)" == "$previous" ]]
+          node scripts/programa_mac_payload_bridge.js verify "$RUNNER_TEMP/request.json" "$run_id" "$stage/run.json" \
+            "$stage/received/payload" "$stage/received/handoff.json"
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$TARGET_SHA" ]]
+
   build-sign-notarize:
     needs: [release-identity]
     if: >-
