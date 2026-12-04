@@ -162,6 +162,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// Picks option `number` (1 to 9) in the question menu of prompt `promptID`. Sent only when the
     /// snapshot's `supportsPick` is set, so a Mac that cannot decode it is never asked.
     case pick(promptID: UUID, number: Int)
+    /// Hides the conversation shown so far without ending it: Ultra keeps its provider session and every stored
+    /// message. Sent only when the snapshot's `supportsClear` is set, so a Mac that cannot decode it is never asked.
+    case clear(id: UUID)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -340,6 +343,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var cards: [GlobalChatCard]? = nil
     /// Whether this Mac accepts `.pick(promptID:number:)`. Nil from older Macs.
     var supportsPick: Bool? = nil
+    /// Whether this Mac accepts `.clear(id:)`. Nil from older Macs.
+    var supportsClear: Bool? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to

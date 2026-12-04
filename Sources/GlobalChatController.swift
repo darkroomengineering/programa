@@ -15,6 +15,8 @@ final class GlobalChatController {
         var sessionID: String?
         var handoff = ""
         var messages: [GlobalChatMessage] = []
+        /// The last message Clear hid; the chat shows only what follows it. Nil until the owner clears.
+        var clearedThrough: UUID?
         var operations: [UUID] = []
         var events: [GlobalChatEvent] = []
         var seenThrough: Int64 = 0
@@ -188,8 +190,10 @@ final class GlobalChatController {
             updateEvents()
             return .snapshot(snapshot())
         case let .history(before):
-            guard let index = history.messages.firstIndex(where: { $0.id == before }) else { return .failure(.stale) }
-            return .messages(Self.visibleMessages(history.messages[..<index]))
+            guard let page = Self.earlier(than: before, in: history.messages, after: history.clearedThrough) else {
+                return .failure(.stale)
+            }
+            return .messages(page)
         case let .terminal(workspaceID, surfaceID, promptID):
             guard let terminal = workspaces.terminal(workspaceID: workspaceID, surfaceID: surfaceID, promptID: promptID) else {
                 return .failure(.unavailable)
@@ -225,6 +229,14 @@ final class GlobalChatController {
             guard store(updated) else { return .failure(.storage) }
             cards.supersedeProposals()
             turn = .idle(nil)
+        case let .clear(id):
+            if history.operations.contains(id) { return .snapshot(snapshot()) }
+            if let last = history.messages.last?.id, last != history.clearedThrough {
+                var updated = history
+                updated.clearedThrough = last
+                remember(id, in: &updated)
+                guard store(updated) else { return .failure(.storage) }
+            }
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(
                 id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt,
@@ -1128,14 +1140,14 @@ final class GlobalChatController {
         }
         let current = workspaces.snapshot()
         cards.reconcile(current)
-        let messages = Self.visibleMessages(history.messages[...])
+        let transcript = Self.transcript(history.messages, after: history.clearedThrough)
         return GlobalChatSnapshot(
-            messages: messages, hasEarlier: messages.count < history.messages.count,
+            messages: transcript.messages, hasEarlier: transcript.hasEarlier,
             workspaces: current, events: Array(history.events.suffix(Self.eventWindow)),
             seenThrough: history.seenThrough, seenIDs: history.seenIDs ?? [], provider: history.provider, providerRevision: history.providerRevision,
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
-            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all, supportsPick: true
+            pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: cards.all, supportsPick: true, supportsClear: true
         )
     }
 
@@ -1195,7 +1207,30 @@ final class GlobalChatController {
 
     private func remember(_ id: UUID, in state: inout History) { state.operations.append(id) }
 
-    private static func visibleMessages(_ messages: ArraySlice<GlobalChatMessage>) -> [GlobalChatMessage] {
+    /// The messages the owner can still see: those after `mark`, the last message Clear hid. A mark that is not in
+    /// `messages` hides nothing.
+    nonisolated static func shown(_ messages: [GlobalChatMessage], after mark: UUID?) -> ArraySlice<GlobalChatMessage> {
+        messages[...]
+    }
+
+    /// The newest page of what is shown, and whether shown messages remain above it.
+    nonisolated static func transcript(
+        _ messages: [GlobalChatMessage], after mark: UUID?
+    ) -> (messages: [GlobalChatMessage], hasEarlier: Bool) {
+        let visible = shown(messages, after: mark)
+        let page = visibleMessages(visible)
+        return (page, page.count < visible.count)
+    }
+
+    /// The page of shown messages before `id`, or nil when `id` is not in the conversation. A boundary at or before
+    /// the mark has nothing earlier to show, which is an empty page rather than a failure.
+    nonisolated static func earlier(than id: UUID, in messages: [GlobalChatMessage], after mark: UUID?) -> [GlobalChatMessage]? {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return nil }
+        let visible = shown(messages, after: mark)
+        return visibleMessages(visible[..<max(index, visible.startIndex)])
+    }
+
+    private nonisolated static func visibleMessages(_ messages: ArraySlice<GlobalChatMessage>) -> [GlobalChatMessage] {
         var bytes = 0
         return Array(messages.reversed().prefix(100).prefix { message in
             bytes += message.text.utf8.count
