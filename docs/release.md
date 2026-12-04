@@ -104,6 +104,16 @@ publish scripts: the run-number patch version, the CLI version memory guard, the
 Sparkle version and provisioning profile checks, dSYMs, build attestations, the sealed
 candidate drafts and the reconciler's high-water and CI-provenance checks.
 
+### Desktop cutover check
+
+Use the private Shipit runner for the signed side-by-side comparison. Compare the legacy and Shipit payloads from the same reviewed `main` SHA with the same effective version and build number. Keep the legacy publisher active while comparing artifacts. Each input directory contains the stable and versioned DMGs, its appcast, and the dSYM archive.
+
+```sh
+python3 scripts/compare-macos-release.py legacy shipit --version "$VERSION" --build "$BUILD"
+```
+
+The comparison checks the signed bundles and their helper boundaries, app identity, embedded Sparkle, stapled DMGs, immutable enclosure metadata and matching dSYMs. Signatures and notarization timestamps can differ across builds. Verify a real Sparkle update and the existing CLI memory check against the candidate before promoting. Keep the `rolling` reconciler’s protected-main and high-water checks in the publication path. Confirm that Windows installers still update in the existing release batch and retain the direct download URL.
+
 ## What `rolling` carries
 
 - `appcast.xml`
