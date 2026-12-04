@@ -14,6 +14,6 @@ Invoke the status entry point with `--app-link-status`, closed stdin and a bound
 | `disabled` | The user has disabled the relevant application or integration setting. |
 | `incompatible` | The app cannot speak this version of the contract or reports an incompatible endpoint. |
 
-Installation, running process and access state are independent. `programa apps status --json` adds a top-level contract, an array of peer records, and flags for installation and an observed running production process. A missing bundle is `not_installed`. A failed probe may be `unavailable` and access remains unknown. Check again on every explicit inquiry or helper start so that restarting or moving a peer does not require updating agent configuration.
+Installation, running process and access state are independent. `programa apps status --json` adds a top-level contract, an array of peer records, and flags for installation, bundle verification and an observed running production process. A missing bundle is `not_installed`. A failed probe may be `unavailable` and access remains unknown. Check again on every explicit inquiry or helper start so that restarting or moving a peer does not require updating agent configuration.
 
 Agents keep MCP over stdio. A Programa agent adapter can supply `--session programa-<surface UUID>` as an explicit correlation value each time it starts the peer helper, including after an agent reconnect or resume. The value identifies a pane for routing and does not grant access. The owning app applies its existing access and content approval rules.

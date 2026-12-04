@@ -123,6 +123,14 @@ extension ProgramaCLI {
                 execute: nil
             ),
             CommandDescriptor(
+                names: ["apps"],
+                helpLines: ["apps status [--json]"],
+                connectionPolicy: .local,
+                detailedUsage: "Usage: programa apps status [--json]\n\nReport installed Darkroom peers, readiness and access.",
+                grammar: CLIArgumentGrammar(valueOptions: ["session"], booleanOptions: ["json"], minPositionals: 1, maxPositionals: 2),
+                execute: nil
+            ),
+            CommandDescriptor(
                 names: ["browsee"],
                 helpLines: ["browsee <status|install-mcp|uninstall-mcp|mcp> [--session <id>] [--yes]"],
                 connectionPolicy: .local,
