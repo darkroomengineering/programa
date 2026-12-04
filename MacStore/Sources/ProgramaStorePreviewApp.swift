@@ -1,0 +1,199 @@
+import SwiftUI
+import RemoteTerminalSSH
+
+@main
+struct ProgramaStorePreviewApp: App {
+    var body: some Scene {
+        Window("Programa Remote", id: "remote") {
+            RemoteStoreWindow()
+        }
+        .defaultSize(width: 860, height: 580)
+    }
+}
+
+private struct RemoteStoreWindow: View {
+    @State private var connection = RemoteStoreConnection()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if connection.isConnected, let terminal = connection.terminal {
+                HStack {
+                    Text(connection.connectedHost)
+                    Spacer()
+                    Button("Disconnect", action: connection.disconnect)
+                }
+                .padding(12)
+                Divider()
+                RemoteStoreTerminalView(terminal: terminal)
+            } else {
+                Form {
+                    TextField("Host", text: $connection.host)
+                    TextField("Port", text: $connection.port)
+                    TextField("User", text: $connection.user)
+                    SecureField("Password", text: $connection.password)
+                    TextField("Host key fingerprint", text: $connection.fingerprint)
+                    Text("Use the server’s SHA256 fingerprint from a trusted source.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let error = connection.error {
+                        Text(error)
+                            .foregroundStyle(.red)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                    if connection.isConnecting {
+                        ProgressView("Connecting…")
+                        Button("Cancel", action: connection.disconnect)
+                    } else {
+                        Button("Connect", action: connection.connect)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(!connection.canConnect)
+                    }
+                }
+                .formStyle(.grouped)
+            }
+        }
+        .frame(minWidth: 440, minHeight: 350)
+        .onDisappear(perform: connection.disconnect)
+    }
+}
+
+private struct RemoteStoreTerminalView: NSViewRepresentable {
+    let terminal: RemoteTerminalSurface
+
+    func makeNSView(context: Context) -> RemoteTerminalSurface { terminal }
+    func updateNSView(_ nsView: RemoteTerminalSurface, context: Context) {}
+}
+
+@MainActor
+@Observable
+private final class RemoteStoreConnection {
+    var host = ""
+    var port = "22"
+    var user = ""
+    var password = ""
+    var fingerprint = ""
+
+    private(set) var isConnecting = false
+    private(set) var isConnected = false
+    private(set) var connectedHost = ""
+    private(set) var error: String?
+    private(set) var terminal: RemoteTerminalSurface?
+
+    @ObservationIgnored private var attempt = UUID()
+    @ObservationIgnored private var session: RemoteSSHSession?
+    @ObservationIgnored private var reader: Task<Void, Never>?
+    @ObservationIgnored private var writer: Task<Void, Never>?
+    @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
+
+    private enum Input {
+        case bytes(Data)
+        case size(RemoteTerminalSize)
+    }
+
+    var canConnect: Bool {
+        !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && UInt16(port).map { $0 > 0 } == true
+            && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !password.isEmpty
+            && fingerprint.hasPrefix("SHA256:")
+    }
+
+    func connect() {
+        guard canConnect, !isConnecting, !isConnected, let portNumber = UInt16(port) else { return }
+        let remoteHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remoteUser = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hostKey = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remotePassword = password
+        password = ""
+        error = nil
+
+        let surface = RemoteTerminalSurface(frame: .zero)
+        guard surface.isReady else {
+            error = "The terminal display could not start."
+            return
+        }
+        surface.onInput = { [weak self] bytes in self?.enqueue(.bytes(bytes)) }
+        surface.onResize = { [weak self] columns, rows in
+            self?.enqueue(.size(RemoteTerminalSize(columns: columns, rows: rows, pixelWidth: 0, pixelHeight: 0)))
+        }
+        terminal = surface
+        isConnecting = true
+        let id = attempt
+        reader = Task { [weak self] in
+            do {
+                let opened = try await RemoteSSHSession.connect(
+                    host: remoteHost, port: Int(portNumber), username: remoteUser,
+                    password: remotePassword, hostKeyFingerprint: hostKey,
+                    size: RemoteTerminalSize(columns: 80, rows: 24, pixelWidth: 0, pixelHeight: 0)
+                )
+                guard let self, self.attempt == id else {
+                    await opened.close()
+                    return
+                }
+                self.session = opened
+                self.startWriting(to: opened, attempt: id)
+                self.connectedHost = remoteHost
+                self.isConnecting = false
+                self.isConnected = true
+                for try await output in opened.output {
+                    guard self.attempt == id else { return }
+                    guard surface.processOutput(output) else {
+                        self.finish(attempt: id, message: "The terminal display stopped.")
+                        return
+                    }
+                }
+                self.finish(attempt: id, message: "The remote session ended.")
+            } catch {
+                self?.finish(attempt: id, message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func startWriting(to session: RemoteSSHSession, attempt id: UUID) {
+        let (stream, continuation) = AsyncStream.makeStream(of: Input.self, bufferingPolicy: .bufferingOldest(128))
+        input = continuation
+        writer = Task { [weak self] in
+            do {
+                for await event in stream {
+                    switch event {
+                    case .bytes(let bytes): try await session.write(bytes)
+                    case .size(let size): try await session.resize(size)
+                    }
+                }
+            } catch {
+                self?.finish(attempt: id, message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func enqueue(_ event: Input) {
+        if case .dropped = input?.yield(event) {
+            finish(attempt: attempt, message: "The remote session could not keep up with terminal input.")
+        }
+    }
+
+    private func finish(attempt id: UUID, message: String) {
+        guard attempt == id else { return }
+        disconnect()
+        error = message
+    }
+
+    func disconnect() {
+        attempt = UUID()
+        reader?.cancel()
+        reader = nil
+        writer?.cancel()
+        writer = nil
+        input?.finish()
+        input = nil
+        if let session {
+            Task { await session.close() }
+        }
+        session = nil
+        terminal?.close()
+        terminal = nil
+        isConnecting = false
+        isConnected = false
+        connectedHost = ""
+    }
+}
