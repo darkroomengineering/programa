@@ -36,6 +36,7 @@ struct GlobalChatScreen: View {
     /// Terminal output added to the draft, sent with it as untrusted data.
     @State private var draftExcerpt: String?
     @State private var sheet: Sheet?
+    @State private var confirmingClear = false
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
     @State private var issue: BannerIssue?
@@ -78,6 +79,11 @@ struct GlobalChatScreen: View {
 
         let issue: GlobalChatIssue
         let origin: Origin
+    }
+
+    /// Whether earlier pages loaded under `previousMark` still belong above a snapshot cleared through `mark`.
+    static func keepsLoadedPages(previousMark: UUID?, mark: UUID?, hasEarlier: Bool) -> Bool {
+        hasEarlier && previousMark == mark
     }
 
     /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
@@ -193,6 +199,7 @@ struct GlobalChatScreen: View {
         .toolbar {
             if case let .ready(snapshot) = state {
                 ToolbarItem(placement: .principal) { titleMenu(snapshot) }
+                if supportsClear { ToolbarItem(placement: .primaryAction) { clearButton(snapshot) } }
             }
         }
         #endif
@@ -241,6 +248,20 @@ struct GlobalChatScreen: View {
             )
             case let .provider(provider, revision): handoffView(provider, revision: revision)
             }
+        }
+        .confirmationDialog(
+            String(localized: "global.clear.title", defaultValue: "Clear Conversation?"),
+            isPresented: $confirmingClear,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "global.clear.confirm", defaultValue: "Clear")) {
+                Task { await mutate(.clear(id: UUID())) }
+            }
+        } message: {
+            Text(String(
+                localized: "global.clear.message",
+                defaultValue: "The conversation will be hidden on your Mac and iPhone. Ultra keeps its context, so it can still answer questions about earlier messages, and every message stays saved."
+            ))
         }
         // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
         // retry reuses the id and the Mac does not store the message twice.
@@ -295,6 +316,7 @@ struct GlobalChatScreen: View {
             .disabled(snapshot.busy || requestState.isMutating)
             .accessibilityLabel(String(localized: "global.provider", defaultValue: "Chat Provider"))
             .accessibilityValue(snapshot.provider.title)
+            if supportsClear { clearButton(snapshot) }
             if let importHistory {
                 Button(action: importHistory) {
                     Label(String(localized: "global.import", defaultValue: "Import History"), systemImage: "square.and.arrow.down")
@@ -307,6 +329,22 @@ struct GlobalChatScreen: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
+    }
+
+    /// Hides the conversation shown here; Ultra keeps its context and every stored message.
+    private func clearButton(_ snapshot: GlobalChatSnapshot) -> some View {
+        Button { confirmingClear = true } label: {
+            Label(String(localized: "global.clear", defaultValue: "Clear Conversation"), systemImage: "eraser")
+        }
+        .labelStyle(.iconOnly)
+        #if os(macOS)
+        .buttonStyle(.borderless)
+        #endif
+        .help(String(localized: "global.clear", defaultValue: "Clear Conversation"))
+        .disabled(
+            (snapshot.messages.isEmpty && history.messages.isEmpty && Self.cards(snapshot).allSatisfy { $0.state.isPending })
+                || requestState.isMutating
+        )
     }
 
     #if os(iOS)
@@ -366,6 +404,11 @@ struct GlobalChatScreen: View {
                 .combined(with: .offset(y: 16)),
             removal: .opacity
         )
+    }
+
+    private var supportsClear: Bool {
+        if case let .ready(snapshot) = state { return snapshot.supportsClear == true }
+        return false
     }
 
     private var supportsPick: Bool {
@@ -1637,6 +1680,12 @@ struct GlobalChatScreen: View {
         switch response {
         case let .snapshot(snapshot):
             issue = Self.banner(issue, afterSuccessFrom: origin)
+            // Pages loaded before a Clear, here or on another device, no longer sit above this snapshot.
+            let previousMark: UUID? = if case let .ready(previous) = state { previous.clearedThrough } else { nil }
+            if !history.messages.isEmpty,
+               !Self.keepsLoadedPages(previousMark: previousMark, mark: snapshot.clearedThrough, hasEarlier: snapshot.hasEarlier) {
+                history = .available([])
+            }
             if !history.messages.isEmpty,
                case let .ready(previous) = state,
                let first = snapshot.messages.first,
