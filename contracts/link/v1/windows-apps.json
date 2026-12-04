@@ -18,6 +18,15 @@
       "direct_product": "Mesinyer.Windows",
       "direct_signers": [],
       "store_packages": []
+    },
+    {
+      "app": "programa",
+      "title": "Programa",
+      "direct_install_id": "Programa",
+      "direct_executable": "programa.exe",
+      "direct_product": "Programa",
+      "direct_signers": [],
+      "store_packages": []
     }
   ]
 }

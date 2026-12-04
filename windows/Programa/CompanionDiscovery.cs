@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Programa;
+namespace Darkroom.AppLink.Windows;
 
 internal static class CompanionDiscovery
 {
@@ -36,18 +36,19 @@ internal static class CompanionDiscovery
         bool? Running(Candidate candidate);
     }
 
-    internal static Report Read(Platform platform)
+    internal static Report Read(Platform platform, string hostApp)
     {
         using var stream = typeof(CompanionDiscovery).Assembly.GetManifestResourceStream("AppLink.WindowsApps.json")
             ?? throw new InvalidOperationException("Windows app identities are missing.");
         var catalog = JsonSerializer.Deserialize<Catalog>(stream, JsonOptions)
             ?? throw new InvalidDataException("Windows app identities are invalid.");
         if (catalog.Contract != Contract) throw new InvalidDataException("Unsupported Windows app identity contract.");
-        return new Report(Contract, catalog.Apps.Select(app => Discover(app, platform)).ToArray());
+        return new Report(Contract, catalog.Apps.Where(app => app.App != hostApp)
+            .Select(app => Discover(app, platform)).ToArray());
     }
 
-    internal static async Task<Report> ReadAsync(Platform platform) =>
-        await Task.Run(() => Read(platform)).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+    internal static async Task<Report> ReadAsync(Platform platform, string hostApp) =>
+        await Task.Run(() => Read(platform, hostApp)).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
 
     private sealed record Catalog(int Contract, Identity[] Apps);
 

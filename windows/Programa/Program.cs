@@ -1,3 +1,4 @@
+using Darkroom.AppLink.Windows;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -24,7 +25,7 @@ public static class Program
             try
             {
                 Environment.ExitCode = CompanionDiscovery.Run(args[1..],
-                    () => CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform()).GetAwaiter().GetResult(), output, error);
+                    () => CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform(), "programa").GetAwaiter().GetResult(), output, error);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException
                 or TimeoutException or System.Text.Json.JsonException)

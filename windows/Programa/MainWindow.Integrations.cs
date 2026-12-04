@@ -1,3 +1,4 @@
+using Darkroom.AppLink.Windows;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -27,7 +28,7 @@ public sealed partial class MainWindow
             status.Text = Localizer.Get("CompanionChecking");
             try
             {
-                var report = await CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform());
+                var report = await CompanionDiscovery.ReadAsync(new WindowsCompanionPlatform(), "programa");
                 foreach (var peer in report.Apps)
                 {
                     var name = new TextBlock { Text = peer.Title };

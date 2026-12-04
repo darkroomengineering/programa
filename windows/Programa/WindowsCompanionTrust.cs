@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-namespace Programa;
+namespace Darkroom.AppLink.Windows;
 
 internal static class WindowsCompanionTrust
 {
