@@ -20,8 +20,8 @@ programa browsee status          # show the legacy registration for each agent
 
 Outside Programa, use `programa browsee install-mcp` to register browsee persistently with
 Claude Code and Codex. It previews changes and asks first. `programa browsee uninstall-mcp`
-removes the registration. **Settings → Integrations → browsee MCP** opens the installer in
-a new workspace.
+removes the registration. **Settings → Integrations → Browsee MCP** opens a read-only
+registration report in a new workspace.
 
 ## What the agent gets
 
