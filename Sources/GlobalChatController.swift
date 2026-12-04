@@ -8,8 +8,8 @@ final class GlobalChatController {
 
     struct History: Codable {
         var provider: GlobalChatProvider = .codex
-        /// Nil until the user switches providers; until then a turn falls back to whichever
-        /// provider is installed and signed in.
+        /// True once the user switches providers, false once a fallback answered, nil before either; until the user
+        /// chooses, a turn falls back to whichever provider is installed and signed in.
         var providerChosen: Bool?
         var providerRevision = UUID()
         var sessionID: String?
@@ -165,9 +165,11 @@ final class GlobalChatController {
         !(history.providerChosen ?? (history.provider != .codex))
     }
 
-    /// The history's provider fields once `used` answered a turn.
+    /// The history's provider fields once `used` answered a turn. A fallback is marked as not chosen, so a later turn
+    /// may still fall back.
     static func answered(_ history: History, by used: GlobalChatProvider) -> History {
         var updated = history
+        if used != history.provider { updated.providerChosen = false }
         updated.provider = used
         return updated
     }
