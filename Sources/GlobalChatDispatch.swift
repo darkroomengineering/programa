@@ -167,26 +167,39 @@ nonisolated struct GlobalChatRelays<Agent: Equatable> {
 /// session started under older rules. A save that fails later is reported, without refusing anything, until a later
 /// save succeeds.
 nonisolated struct GlobalChatStorageHealth {
-    private enum State { case healthy, failedAtLaunch, saveFailed([GlobalChatMessage]) }
+    struct PendingTurn {
+        let id: UUID
+        let messages: [GlobalChatMessage]
+        let previousSessionID: String?
+        let previousProviderRevision: UUID
+        let sessionID: String?
+        let provider: GlobalChatProvider
+    }
+
+    private enum State { case healthy, failedAtLaunch, saveFailed([PendingTurn]) }
     private var state: State
 
     init(failedAtLaunch: Bool = false) {
         state = failedAtLaunch ? .failedAtLaunch : .healthy
     }
 
-    mutating func saveFailed(retaining replies: [GlobalChatMessage] = []) {
+    mutating func saveFailed(retaining turn: PendingTurn? = nil) {
         guard !gatesRequests else { return }
-        state = .saveFailed(pendingReplies + replies)
+        var pending = pendingTurns
+        if let turn { pending.append(turn) }
+        state = .saveFailed(pending)
     }
 
     mutating func saveSucceeded() {
         if case .saveFailed = state { state = .healthy }
     }
 
-    var pendingReplies: [GlobalChatMessage] {
-        if case let .saveFailed(replies) = state { return replies }
+    var pendingTurns: [PendingTurn] {
+        if case let .saveFailed(turns) = state { return turns }
         return []
     }
+
+    var pendingReplies: [GlobalChatMessage] { pendingTurns.flatMap(\.messages) }
 
     var gatesRequests: Bool {
         if case .failedAtLaunch = state { return true }

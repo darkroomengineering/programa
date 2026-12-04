@@ -7,8 +7,7 @@ final class GlobalChatController {
     static let shared = GlobalChatController()
 
     struct History: Codable {
-        static let defaultProvider: GlobalChatProvider = .codex
-        var provider = History.defaultProvider
+        var provider: GlobalChatProvider = .codex
         /// True once the user switches providers, false once a fallback answered, nil before either; until the user
         /// chooses, a turn falls back to whichever provider is installed and signed in.
         var providerChosen: Bool?
@@ -170,20 +169,17 @@ final class GlobalChatController {
     }
 
     nonisolated static func decodeHistory(_ data: Data) throws -> History {
-        var decoded = try JSONDecoder().decode(History.self, from: data)
-        if decoded.providerChosen == nil, decoded.provider != History.defaultProvider {
-            decoded.provider = History.defaultProvider
-            decoded.sessionID = nil
-        }
-        return decoded
+        try JSONDecoder().decode(History.self, from: data)
     }
 
     /// The history's provider fields once `used` answered a turn. A fallback is marked as not chosen, so a later turn
     /// may still fall back.
     nonisolated static func answered(_ history: History, by used: GlobalChatProvider) -> History {
+        guard used != history.provider else { return history }
         var updated = history
-        if used != history.provider { updated.providerChosen = false }
         updated.provider = used
+        updated.providerChosen = false
+        updated.providerRevision = UUID()
         return updated
     }
 
@@ -252,7 +248,8 @@ final class GlobalChatController {
             turn = .idle(nil)
         case let .clear(id):
             let current = Self.mergingReplies(storage.pendingReplies, into: history)
-            guard let updated = Self.cleared(current, id: id, at: Date()) else { return .snapshot(snapshot()) }
+            guard var updated = Self.cleared(current, id: id, at: Date()) else { return .snapshot(snapshot()) }
+            updated.messages = history.messages
             guard store(updated) else { return .failure(.storage) }
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(
@@ -279,7 +276,7 @@ final class GlobalChatController {
                 turn = .stopping(id, saved: store(updated))
             }
         case let .choose(cardID, option):
-            return respond(to: cards.choose(cardID, option: option, record: recordActivity))
+            return respond(to: cards.choose(cardID, option: option, record: recordActivity, unrecord: unrecordActivity))
         case let .deliver(actionID):
             if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
             if let delivery = history.deliveries[actionID] {
@@ -293,7 +290,8 @@ final class GlobalChatController {
                 return start(task)
             case .ship:
                 return respond(to: await cards.ship(
-                    actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping, record: recordActivity
+                    actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping,
+                    record: recordActivity, unrecord: unrecordActivity
                 ))
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
@@ -341,7 +339,7 @@ final class GlobalChatController {
 
     private func recordActivity(_ action: GlobalChatAction) -> Bool {
         var updated = history
-        updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID))
+        updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID, id: action.id))
         guard store(updated) else {
             storage.saveFailed()
             return false
@@ -349,8 +347,17 @@ final class GlobalChatController {
         return true
     }
 
-    private static func activity(_ text: String, workspaceID: UUID, surfaceID: UUID) -> GlobalChatMessage {
-        GlobalChatMessage(id: UUID(), role: .activity, text: text, date: Date(), workspaceID: workspaceID, surfaceID: surfaceID)
+    private func unrecordActivity(_ action: GlobalChatAction) {
+        var updated = history
+        updated.messages.removeAll { $0.id == action.id }
+        if !store(updated) {
+            history = updated
+            storage.saveFailed()
+        }
+    }
+
+    private static func activity(_ text: String, workspaceID: UUID, surfaceID: UUID, id: UUID = UUID()) -> GlobalChatMessage {
+        GlobalChatMessage(id: id, role: .activity, text: text, date: Date(), workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
     func importHistory() {
@@ -1188,18 +1195,41 @@ final class GlobalChatController {
     }
 
     nonisolated static func persist(
-        _ history: History, retaining replies: [GlobalChatMessage] = [], completing previous: History? = nil,
-        storage: inout GlobalChatStorageHealth,
-        write: (History) throws -> Void
+        _ history: History, completing previous: History? = nil,
+        storage: inout GlobalChatStorageHealth, write: (History) throws -> Void
     ) -> History? {
-        let updated = mergingReplies(storage.pendingReplies, into: history)
+        let pending = storage.pendingTurns
+        var updated = mergingReplies(storage.pendingReplies, into: history)
+        if let completed = pending.first(where: { $0.id == history.interruptedTurn }),
+           history.sessionID == completed.previousSessionID,
+           history.providerRevision == completed.previousProviderRevision {
+            updated = answered(updated, by: completed.provider)
+            updated.sessionID = completed.sessionID
+            updated.interruptedTurn = nil
+            updated.handoff = ""
+        }
         do {
-            try write(updated)
-            storage.saveSucceeded()
-            return updated
+            do {
+                try write(updated)
+                storage.saveSucceeded()
+                return updated
+            } catch StorageError.archiveRequired where !pending.isEmpty {
+                var withoutPending = history
+                if let mark = history.clearedThrough, !history.messages.contains(where: { $0.id == mark }),
+                   updated.messages.contains(where: { $0.id == mark }) {
+                    withoutPending.clearedThrough = history.messages.last?.id
+                }
+                try write(withoutPending)
+                return withoutPending
+            }
         } catch {
-            let pending = previous.map { Array(history.messages.dropFirst($0.messages.count)) } ?? replies
-            if !pending.isEmpty { storage.saveFailed(retaining: pending) }
+            if let previous, let id = previous.interruptedTurn {
+                storage.saveFailed(retaining: .init(
+                    id: id, messages: Array(history.messages.dropFirst(previous.messages.count)),
+                    previousSessionID: previous.sessionID, previousProviderRevision: previous.providerRevision,
+                    sessionID: history.sessionID, provider: history.provider
+                ))
+            }
             return nil
         }
     }

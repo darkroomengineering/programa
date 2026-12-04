@@ -338,7 +338,7 @@ final class GlobalChatCards {
     /// the keystrokes, with nothing awaited in between.
     func ship(
         _ id: UUID, isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool,
-        record: (GlobalChatAction) -> Bool
+        record: (GlobalChatAction) -> Bool, unrecord: (GlobalChatAction) -> Void
     ) async -> Choice {
         guard !shipsInFlight.contains(id), let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ship(ship) = entry.card.content else { return .stale }
@@ -376,7 +376,7 @@ final class GlobalChatCards {
         let reply = String(localized: "global.ship.reply", defaultValue: "Pull request #\(number) passed its checks. Merge it now with: gh pr merge \(number) --repo \(repoSlug) --match-head-commit \(headSHA)")
         guard allowsTyping() else { return .stale }
         guard let prepared = workspaces.prepare(workspaceID: ship.workspaceID, surfaceID: ship.surfaceID, text: reply) else { return .stale }
-        let result = Self.submit(prepared, record: record, deliver: workspaces.deliver)
+        let result = Self.submit(prepared, record: record, deliver: workspaces.deliver, unrecord: unrecord)
         if case .sent = result { settle(id, as: .answered(choice: Self.shipChoice)) }
         return result
     }
@@ -468,7 +468,9 @@ final class GlobalChatCards {
 
     /// The owner picked an option. It is typed only into the same terminal, to the same agent
     /// session, while that agent waits at its prompt; otherwise the card says why it was not sent.
-    func choose(_ id: UUID, option: Int, record: (GlobalChatAction) -> Bool) -> Choice {
+    func choose(
+        _ id: UUID, option: Int, record: (GlobalChatAction) -> Bool, unrecord: (GlobalChatAction) -> Void
+    ) -> Choice {
         guard let entry = entries.first(where: { $0.card.id == id }), entry.card.state.isPending,
               case let .ask(ask) = entry.card.content, ask.options.indices.contains(option) else { return .stale }
         let choice = ask.options[option]
@@ -485,7 +487,7 @@ final class GlobalChatCards {
         guard let prepared = workspaces.prepare(workspaceID: ask.workspaceID, surfaceID: ask.surfaceID, text: choice) else {
             return reject(.notWaiting)
         }
-        switch Self.submit(prepared, record: record, deliver: workspaces.deliver) {
+        switch Self.submit(prepared, record: record, deliver: workspaces.deliver, unrecord: unrecord) {
         case .stale: return reject(.notWaiting)
         case .sent:
             settle(id, as: .answered(choice: choice))
@@ -497,10 +499,14 @@ final class GlobalChatCards {
 
     nonisolated static func submit(
         _ action: GlobalChatAction, record: (GlobalChatAction) -> Bool, deliver: (GlobalChatAction) -> Bool,
-        unrecord: (GlobalChatAction) -> Void = { _ in }
+        unrecord: (GlobalChatAction) -> Void
     ) -> Choice {
         guard record(action) else { return .storageFailed }
-        return deliver(action) ? .sent : .stale
+        guard deliver(action) else {
+            unrecord(action)
+            return .stale
+        }
+        return .sent
     }
 
     /// Drops the oldest settled cards past the count and size limits. Open cards are never dropped.

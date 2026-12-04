@@ -57,7 +57,7 @@ nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {
     case codex, claude
 
     func canSelect(_ provider: Self, ownerChoice: Bool?) -> Bool {
-        provider != self || ownerChoice == false
+        provider != self || ownerChoice != true
     }
 
     var title: String {
