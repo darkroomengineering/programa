@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import RemoteTerminalSSH
 
 @main
@@ -13,6 +14,7 @@ struct ProgramaStorePreviewApp: App {
 
 private struct RemoteStoreWindow: View {
     @State private var connection = RemoteStoreConnection()
+    @State private var choosingKey = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,7 +38,21 @@ private struct RemoteStoreWindow: View {
                     TextField("Host", text: $connection.host)
                     TextField("Port", text: $connection.port)
                     TextField("User", text: $connection.user)
-                    SecureField("Password", text: $connection.password)
+                    Picker("Authentication", selection: $connection.authenticationMode) {
+                        Text("Password").tag(RemoteStoreConnection.AuthenticationMode.password)
+                        Text("SSH key").tag(RemoteStoreConnection.AuthenticationMode.sshKey)
+                    }
+                    if connection.authenticationMode == .password {
+                        SecureField("Password", text: $connection.password)
+                    } else {
+                        Button(connection.hasPrivateKey ? "Choose Another SSH Key…" : "Choose SSH Key…") {
+                            choosingKey = true
+                        }
+                        if connection.hasPrivateKey { Text("SSH key selected") }
+                        Text("Uses an unencrypted OpenSSH Ed25519 private key.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     TextField("Host key fingerprint", text: $connection.fingerprint)
                     Text("Use the server’s SHA256 fingerprint from a trusted source.")
                         .font(.footnote)
@@ -55,6 +71,9 @@ private struct RemoteStoreWindow: View {
                     }
                 }
                 .formStyle(.grouped)
+                .fileImporter(isPresented: $choosingKey, allowedContentTypes: [.data]) {
+                    connection.selectKey($0)
+                }
             }
         }
         .frame(minWidth: 440, minHeight: 350)
@@ -75,8 +94,19 @@ private final class RemoteStoreConnection {
     var host = ""
     var port = "22"
     var user = ""
+    enum AuthenticationMode: Hashable { case password, sshKey }
+
+    var authenticationMode = AuthenticationMode.password {
+        didSet {
+            guard authenticationMode != oldValue else { return }
+            clearCredentials()
+            error = nil
+        }
+    }
     var password = ""
     var fingerprint = ""
+    private var privateKey: RemoteSSHPrivateKey?
+    var hasPrivateKey: Bool { privateKey != nil }
 
     private(set) var isConnecting = false
     private(set) var isConnected = false
@@ -86,6 +116,7 @@ private final class RemoteStoreConnection {
 
     @ObservationIgnored private var attempt = UUID()
     @ObservationIgnored private var session: RemoteSSHSession?
+    @ObservationIgnored private var connector: Task<Void, Never>?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
@@ -99,8 +130,32 @@ private final class RemoteStoreConnection {
         !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && UInt16(port).map { $0 > 0 } == true
             && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !password.isEmpty
+            && (authenticationMode == .password ? !password.isEmpty : hasPrivateKey)
             && fingerprint.hasPrefix("SHA256:")
+    }
+
+    func selectKey(_ selection: Result<URL, Error>) {
+        guard authenticationMode == .sshKey, !isConnecting, !isConnected else { return }
+        privateKey = nil
+        error = nil
+        guard case .success(let url) = selection else {
+            error = RemoteSSHPrivateKeyError.unreadable.localizedDescription
+            return
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            privateKey = try RemoteSSHPrivateKey(selectedFile: url)
+        } catch let failure as RemoteSSHPrivateKeyError {
+            error = failure.localizedDescription
+        } catch {
+            self.error = RemoteSSHPrivateKeyError.unreadable.localizedDescription
+        }
+    }
+
+    private func clearCredentials() {
+        password = ""
+        privateKey = nil
     }
 
     func connect() {
@@ -108,8 +163,15 @@ private final class RemoteStoreConnection {
         let remoteHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let remoteUser = user.trimmingCharacters(in: .whitespacesAndNewlines)
         let hostKey = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let remotePassword = password
-        password = ""
+        let authentication: RemoteSSHAuthentication
+        switch authenticationMode {
+        case .password:
+            authentication = .password(password)
+        case .sshKey:
+            guard let privateKey else { return }
+            authentication = .privateKey(privateKey)
+        }
+        clearCredentials()
         error = nil
 
         let surface = RemoteTerminalSurface(frame: .zero)
@@ -126,11 +188,11 @@ private final class RemoteStoreConnection {
         terminal = surface
         isConnecting = true
         let id = attempt
-        reader = Task { [weak self] in
+        connector = Task { [weak self] in
             do {
                 let opened = try await RemoteSSHSession.connect(
                     host: remoteHost, port: Int(portNumber), username: remoteUser,
-                    password: remotePassword, hostKeyFingerprint: hostKey,
+                    authentication: authentication, hostKeyFingerprint: hostKey,
                     size: RemoteTerminalSize(columns: 80, rows: 24, pixelWidth: 0, pixelHeight: 0)
                 )
                 guard let self, self.attempt == id else {
@@ -142,14 +204,25 @@ private final class RemoteStoreConnection {
                 self.connectedHost = remoteHost
                 self.isConnecting = false
                 self.isConnected = true
-                for try await output in opened.output {
-                    guard self.attempt == id else { return }
+                self.startReading(from: opened, surface: surface, attempt: id)
+                self.connector = nil
+            } catch {
+                self?.finish(attempt: id, message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func startReading(from session: RemoteSSHSession, surface: RemoteTerminalSurface, attempt id: UUID) {
+        reader = Task { [weak self] in
+            do {
+                for try await output in session.output {
+                    guard let self, self.attempt == id else { return }
                     guard surface.processOutput(output) else {
                         self.finish(attempt: id, message: "The terminal display stopped.")
                         return
                     }
                 }
-                self.finish(attempt: id, message: "The remote session ended.")
+                self?.finish(attempt: id, message: "The remote session ended.")
             } catch {
                 self?.finish(attempt: id, message: error.localizedDescription)
             }
@@ -186,12 +259,15 @@ private final class RemoteStoreConnection {
     }
 
     func disconnect() {
+        clearCredentials()
         closeSession(keepOutput: false)
         error = nil
     }
 
     private func closeSession(keepOutput: Bool) {
         attempt = UUID()
+        connector?.cancel()
+        connector = nil
         reader?.cancel()
         reader = nil
         writer?.cancel()
