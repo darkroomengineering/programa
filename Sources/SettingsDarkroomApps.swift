@@ -126,7 +126,7 @@ struct SettingsDarkroomApps: View {
         case .denied, .disabled:
             switch peer {
             case .browsee:
-                return String(localized: "settings.apps.browsee.reviewAccess", defaultValue: "In Browsee, open Settings → Agents and review “Let other apps control my tabs”.")
+                return String(localized: "settings.apps.browsee.reviewAccess", defaultValue: "In Browsee Settings, open Access and review “Let other apps control my tabs”.")
             case .mesinyer:
                 return String(localized: "settings.apps.mesinyer.reviewAccess", defaultValue: "In Mesinyer, open Settings → AI Tools and review access for the workspace.")
             }
