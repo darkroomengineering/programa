@@ -87,9 +87,10 @@ struct GlobalChatScreen: View {
     }
 
     /// The attached workspace once the draft changes to `draft`. `hasExcerpt` is whether the draft carried terminal
-    /// output, and `sending` whether a send emptied it.
+    /// output, and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that
+    /// workspace's agent, so deleting the output detaches it; a workspace the owner picked stays.
     static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, hasExcerpt: Bool, sending: Bool) -> UUID? {
-        workspaceID
+        draft.isEmpty && hasExcerpt && !sending ? nil : workspaceID
     }
 
     private enum RequestState {
