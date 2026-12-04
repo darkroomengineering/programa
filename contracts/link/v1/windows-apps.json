@@ -1,0 +1,23 @@
+{
+  "contract": 1,
+  "apps": [
+    {
+      "app": "browsee",
+      "title": "Browsee",
+      "direct_install_id": "browsee-app",
+      "direct_executable": "browsee.exe",
+      "direct_product": "browsee",
+      "direct_signers": [],
+      "store_packages": []
+    },
+    {
+      "app": "mesinyer",
+      "title": "Mesinyer",
+      "direct_install_id": "Mesinyer",
+      "direct_executable": "Mesinyer.Windows.exe",
+      "direct_product": "Mesinyer.Windows",
+      "direct_signers": [],
+      "store_packages": []
+    }
+  ]
+}
