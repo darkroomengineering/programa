@@ -240,15 +240,18 @@ final class GlobalChatCards {
     }
 
     /// What a Ship card becomes when its pull request is still open but at another commit, or nil
-    /// when it stays as it is.
+    /// when it stays as it is. A card waiting for the owner ends but keeps its terminal refreshed,
+    /// so the next commit's card shows once its checks pass. One the owner pressed Ship on keeps
+    /// waiting for the merge, so its record survives the next commit's card.
     nonisolated static func settleOnMovedHead(state: GlobalChatCardState) -> (state: GlobalChatCardState, recheck: ShipRecheck?)? {
-        (.superseded, nil)
+        state.isPending ? (.superseded, .headMoved) : nil
     }
 
     /// Whether a Ship card GitHub found at another commit stops keeping its terminal refreshed,
-    /// given the pull request's status as last probed.
+    /// given the pull request's status as last probed. A missing status is a probe that has not
+    /// answered, not an end.
     nonisolated static func endsHeadMovedRefresh(status: SidebarPullRequestStatus?) -> Bool {
-        false
+        status == .merged || status == .closed
     }
 
     /// Asks each terminal behind a Ship card still waiting on its pull request to re-probe it, which the sidebar's
