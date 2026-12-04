@@ -1,0 +1,385 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		65C4C7D8F01433D1E50687BE /* ProgramaStorePreviewApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */; };
+		8633E2A803C8E7CAE1757A78 /* GhosttyKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */; };
+		97FA16C8A81C71F3C9E70C80 /* RemoteTerminalSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */; };
+		B7D8CDE17DBAF0B51A5D25E7 /* RemoteTerminalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D734DF378F1742E5E18143 /* RemoteTerminalSurface.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		194A3A3C8B82CA67974FB7B9 /* RemoteTerminalSSH */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RemoteTerminalSSH; path = RemoteTerminalSSH; sourceTree = SOURCE_ROOT; };
+		8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Programa Remote Preview.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaStorePreviewApp.swift; sourceTree = "<group>"; };
+		B3D734DF378F1742E5E18143 /* RemoteTerminalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalSurface.swift; sourceTree = "<group>"; };
+		E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyKit.xcframework; path = ../GhosttyKit.xcframework; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C113D9213F1F9327C6F92881 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				97FA16C8A81C71F3C9E70C80 /* RemoteTerminalSSH in Frameworks */,
+				8633E2A803C8E7CAE1757A78 /* GhosttyKit.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		23162057DB69BEB258617720 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */,
+				B3D734DF378F1742E5E18143 /* RemoteTerminalSurface.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		54FD239F8619CCEBA9237CA3 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5761D97A118D3C5277711F13 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5BAB48831AD9A272640472D0 = {
+			isa = PBXGroup;
+			children = (
+				E621EDE1EB5915008FC65876 /* Packages */,
+				23162057DB69BEB258617720 /* Sources */,
+				54FD239F8619CCEBA9237CA3 /* Frameworks */,
+				5761D97A118D3C5277711F13 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E621EDE1EB5915008FC65876 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				194A3A3C8B82CA67974FB7B9 /* RemoteTerminalSSH */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D3F4841BB0BA10546F95919E /* ProgramaStorePreview */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 55343BE307D7F8154A945111 /* Build configuration list for PBXNativeTarget "ProgramaStorePreview" */;
+			buildPhases = (
+				EAD42CD4AB501841E61B4840 /* Sources */,
+				C113D9213F1F9327C6F92881 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ProgramaStorePreview;
+			packageProductDependencies = (
+				2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */,
+			);
+			productName = ProgramaStorePreview;
+			productReference = 8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		DABDBFF7B87AD7E8BB236AB9 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 87AC872A3372D6A3BC1B7B73 /* Build configuration list for PBXProject "ProgramaStorePreview" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 5BAB48831AD9A272640472D0;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4A27241F828B6E49F5531209 /* XCLocalSwiftPackageReference "RemoteTerminalSSH" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5761D97A118D3C5277711F13 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D3F4841BB0BA10546F95919E /* ProgramaStorePreview */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EAD42CD4AB501841E61B4840 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				65C4C7D8F01433D1E50687BE /* ProgramaStorePreviewApp.swift in Sources */,
+				B7D8CDE17DBAF0B51A5D25E7 /* RemoteTerminalSurface.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4F143BA9AE39F0C2774BEB3D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B958DA9BEA8A1716DB1619C1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ProgramaStorePreview.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"..\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					IOSurface,
+					"-framework",
+					UniformTypeIdentifiers,
+					"-framework",
+					Carbon,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.darkroom.programa.remote-store-preview";
+				PRODUCT_NAME = "Programa Remote Preview";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		E2B8EAAE405E1F710F26FEE7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E9A52F473B1002736123A501 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ProgramaStorePreview.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"..\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					IOSurface,
+					"-framework",
+					UniformTypeIdentifiers,
+					"-framework",
+					Carbon,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.darkroom.programa.remote-store-preview";
+				PRODUCT_NAME = "Programa Remote Preview";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		55343BE307D7F8154A945111 /* Build configuration list for PBXNativeTarget "ProgramaStorePreview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E9A52F473B1002736123A501 /* Debug */,
+				B958DA9BEA8A1716DB1619C1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		87AC872A3372D6A3BC1B7B73 /* Build configuration list for PBXProject "ProgramaStorePreview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4F143BA9AE39F0C2774BEB3D /* Debug */,
+				E2B8EAAE405E1F710F26FEE7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		4A27241F828B6E49F5531209 /* XCLocalSwiftPackageReference "RemoteTerminalSSH" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = RemoteTerminalSSH;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RemoteTerminalSSH;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = DABDBFF7B87AD7E8BB236AB9 /* Project object */;
+}
