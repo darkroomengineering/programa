@@ -38,3 +38,4 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         NSCameraUsageDescription: Scan the pairing code displayed by Programa on your Mac.
+        ITSAppUsesNonExemptEncryption: false
