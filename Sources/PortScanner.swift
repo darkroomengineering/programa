@@ -276,7 +276,8 @@ final class PortScanner: @unchecked Sendable {
         let uniqueTTYs = Set(panelSnapshot.values)
 
         // 1. Kernel process table → pid→tty for the panel TTYs.
-        let processTable = Self.processTable()
+        // A failed read skips the cycle rather than publish "no ports" for every panel.
+        guard let processTable = Self.processTable() else { return }
         let pidToTTY = Self.pidsByTTY(processTable: processTable, ttyNames: uniqueTTYs)
         let agentPidToWorkspaces = expandAgentProcessTree(
             agentPIDsByWorkspace: agentPIDsByWorkspace,
@@ -517,7 +518,11 @@ final class PortScanner: @unchecked Sendable {
             return
         }
 
-        let agentPidToWorkspaces = expandAgentProcessTree(agentPIDsByWorkspace: agentPIDsByWorkspace)
+        guard let processTable = Self.processTable() else { return }
+        let agentPidToWorkspaces = expandAgentProcessTree(
+            agentPIDsByWorkspace: agentPIDsByWorkspace,
+            processTable: processTable
+        )
         guard !agentPidToWorkspaces.isEmpty else {
             deliverAgentResults(
                 workspaceIds: workspaceIds,
@@ -665,7 +670,7 @@ final class PortScanner: @unchecked Sendable {
 
     private func expandAgentProcessTree(
         agentPIDsByWorkspace: [UUID: Set<Int>],
-        processTable: [Int: ProcessEntry]? = nil
+        processTable table: [Int: ProcessEntry]
     ) -> [Int: Set<UUID>] {
         let normalizedRoots = agentPIDsByWorkspace.reduce(into: [UUID: Set<Int>]()) { partial, item in
             let valid = Set(item.value.filter { $0 > 0 })
@@ -684,7 +689,6 @@ final class PortScanner: @unchecked Sendable {
             }
         }
 
-        let table = processTable ?? Self.processTable()
         guard !table.isEmpty else { return pidToWorkspaces }
 
         var childrenByParent: [Int: [Int]] = [:]
@@ -718,13 +722,13 @@ final class PortScanner: @unchecked Sendable {
     /// Uses `sysctl(KERN_PROC_ALL)`, the table `ps` reads, in one call. `proc_pidinfo` would
     /// need a call per pid and refuses root-owned processes such as `login`, which `ps -t`
     /// lists and which sit between a shell and its descendants.
-    static func processTable() -> [Int: ProcessEntry] {
+    static func processTable() -> [Int: ProcessEntry]? {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
         var buffer: [kinfo_proc] = []
         // The table can grow between sizing and reading (ENOMEM); retry with headroom.
         for _ in 0..<4 {
             var size = 0
-            guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [:] }
+            guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return nil }
             let stride = MemoryLayout<kinfo_proc>.stride
             buffer = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 32)
             size = buffer.count * stride
@@ -732,9 +736,10 @@ final class PortScanner: @unchecked Sendable {
                 buffer.removeSubrange((size / stride)...)
                 break
             }
-            guard errno == ENOMEM else { return [:] }
+            guard errno == ENOMEM else { return nil }
             buffer = []
         }
+        guard !buffer.isEmpty else { return nil }
 
         var table: [Int: ProcessEntry] = [:]
         table.reserveCapacity(buffer.count)
@@ -748,13 +753,17 @@ final class PortScanner: @unchecked Sendable {
     }
 
     /// pid → tty name for the processes whose controlling terminal is one of `ttyNames`
-    /// (the `ps -t` selection). Names that do not resolve to a character device match nothing.
+    /// (the `ps -t` selection). Only canonical pty names (`ttysNNN` or `/dev/ttysNNN`) are
+    /// resolved, with `lstat` under `/dev`: the names come from shell telemetry, and an
+    /// arbitrary path could stall this serial queue on a dead mount. Anything else matches nothing.
     static func pidsByTTY(processTable: [Int: ProcessEntry], ttyNames: Set<String>) -> [Int: String] {
         var nameByDevice: [UInt32: String] = [:]
         for name in ttyNames {
+            let base = name.hasPrefix("/dev/") ? String(name.dropFirst(5)) : name
+            guard base.hasPrefix("ttys"), base.count > 4, base.count <= 12,
+                  base.dropFirst(4).allSatisfy({ $0.isASCII && $0.isNumber }) else { continue }
             var status = stat()
-            let path = name.hasPrefix("/") ? name : "/dev/" + name
-            guard stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFCHR else { continue }
+            guard lstat("/dev/" + base, &status) == 0, status.st_mode & S_IFMT == S_IFCHR else { continue }
             nameByDevice[UInt32(bitPattern: status.st_rdev)] = name
         }
         guard !nameByDevice.isEmpty else { return [:] }

@@ -37,8 +37,8 @@ final class PortScannerBurstLifecycleTests: XCTestCase {
         XCTAssertFalse(listeners[Int(getpid())]?.ports.contains(closedPort) ?? false)
     }
 
-    func testProcessTableLinksThisProcessToItsParent() {
-        let table = PortScanner.processTable()
+    func testProcessTableLinksThisProcessToItsParent() throws {
+        let table = try XCTUnwrap(PortScanner.processTable())
 
         XCTAssertEqual(table[Int(getpid())]?.parentPid, Int(getppid()))
     }
@@ -68,6 +68,10 @@ final class PortScannerBurstLifecycleTests: XCTestCase {
             [100: ttyName, 101: ttyName]
         )
         XCTAssertEqual(PortScanner.pidsByTTY(processTable: table, ttyNames: ["programa-test-missing"]), [:])
+        XCTAssertEqual(
+            PortScanner.pidsByTTY(processTable: table, ttyNames: ["../../\(ttyName)", "/tmp/\(ttyName)"]),
+            [:]
+        )
     }
 
     func testAgentScanPublishesListenerPortsOfTrackedPID() async throws {
