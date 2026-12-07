@@ -28,6 +28,8 @@ struct GlobalChatScreen: View {
     let openWorkspace: ((UUID) -> Void)?
     let importHistory: (() -> Void)?
     let signIn: ((GlobalChatProvider) -> Void)?
+    /// Opens a live, typeable view of a terminal; nil on the Mac and for a Mac that predates it.
+    let liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)?
 
     init(
         isVisible: Bool = true,
@@ -38,7 +40,8 @@ struct GlobalChatScreen: View {
         requestedTerminal: GlobalChatTerminalRequest? = nil,
         openWorkspace: ((UUID) -> Void)? = nil,
         importHistory: (() -> Void)? = nil,
-        signIn: ((GlobalChatProvider) -> Void)? = nil
+        signIn: ((GlobalChatProvider) -> Void)? = nil,
+        liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)? = nil
     ) {
         self.isVisible = isVisible
         self.isFocused = isFocused
@@ -49,6 +52,7 @@ struct GlobalChatScreen: View {
         self.openWorkspace = openWorkspace
         self.importHistory = importHistory
         self.signIn = signIn
+        self.liveTerminal = liveTerminal
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -313,6 +317,7 @@ struct GlobalChatScreen: View {
                     ))
                 } : nil,
                 showsDiff: supportsDiff, showsDiffActions: supportsDiffActions,
+                liveTerminal: liveTerminal,
                 addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
@@ -1870,7 +1875,7 @@ struct GlobalChatScreen: View {
         case let .failure(issue):
             if case .ready = state { self.issue = Self.banner(self.issue, afterFailure: issue, from: origin) }
             else { state = .failed(issue) }
-        case .terminal, .messages, .diff:
+        case .terminal, .messages, .diff, .liveTerminal:
             break
         }
     }
@@ -1901,6 +1906,7 @@ struct GlobalChatScreen: View {
         let reply: ((String?, String?) async -> Bool)?
         let showsDiff: Bool
         let showsDiffActions: Bool
+        let liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)?
         let addToDraft: ((GlobalChatTerminal) -> Void)?
         @Environment(\.dismiss) private var dismiss
         @State private var answering = false
@@ -1926,7 +1932,7 @@ struct GlobalChatScreen: View {
                         .navigationTitle(terminal.title)
                     case let .failure(issue):
                         ContentUnavailableView(issue.globalLabel, systemImage: "terminal")
-                    case .none, .snapshot, .messages, .diff:
+                    case .none, .snapshot, .messages, .diff, .liveTerminal:
                         ProgressView()
                     }
                 }
@@ -1944,6 +1950,15 @@ struct GlobalChatScreen: View {
                                 )
                             } label: {
                                 Text(String(localized: "global.diff.open", defaultValue: "Changes"))
+                            }
+                        }
+                    }
+                    if let liveTerminal {
+                        ToolbarItem(placement: .primaryAction) {
+                            NavigationLink {
+                                LiveTerminalView(workspaceID: target.workspaceID, surfaceID: target.id, open: liveTerminal)
+                            } label: {
+                                Text(String(localized: "live.open", defaultValue: "Live Terminal"))
                             }
                         }
                     }

@@ -84,6 +84,7 @@ final class MobileChatCompanionModel {
         var enabled = false
         var shareOpenWorkspaces: Bool?
         var shareGlobalChat: Bool?
+        var shareTerminalControl: Bool?
 
         var repositories: [Repository] {
             guard let repository else { return [] }
@@ -144,6 +145,17 @@ final class MobileChatCompanionModel {
         set {
             guard hasPairedPhone else { return }
             configuration.shareGlobalChat = newValue
+            if !newValue { configuration.shareTerminalControl = nil }
+            save()
+        }
+    }
+    /// Whether the paired iPhone may type into terminals, a grant of its own: Global Chat sharing alone lets it
+    /// read terminals and message agents, not run commands in a shell.
+    var shareTerminalControl: Bool {
+        get { configuration.shareTerminalControl == true && shareGlobalChat }
+        set {
+            guard hasPairedPhone, shareGlobalChat else { return }
+            configuration.shareTerminalControl = newValue
             save()
         }
     }
@@ -306,10 +318,15 @@ final class MobileChatCompanionModel {
                 self?.openWorkspaces()
             }, globalRequest: { [weak self] request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
+                var needsControl = false
+                if case .terminalInput = request { needsControl = true }
+                guard !needsControl || self.shareTerminalControl else { return .failure(.unavailable) }
                 // Held only while this request runs. Sharing is read again after the host's check,
                 // since the owner can turn it off while that await is pending.
                 return await GlobalChatController.shared.handle(request, isAuthorized: {
-                    let shared = await MainActor.run { self.activeConnectionID == id && self.shareGlobalChat }
+                    let shared = await MainActor.run {
+                        self.activeConnectionID == id && self.shareGlobalChat && (!needsControl || self.shareTerminalControl)
+                    }
                     return shared ? await hostAuthorizes() : false
                 }, allowsTyping: { self.activeConnectionID == id && self.shareGlobalChat })
             }) { [weak self] name in
@@ -324,6 +341,7 @@ final class MobileChatCompanionModel {
             if name == nil {
                 configuration.shareOpenWorkspaces = nil
                 configuration.shareGlobalChat = nil
+                configuration.shareTerminalControl = nil
             }
             configuration.enabled = true
             save()
@@ -407,6 +425,7 @@ final class MobileChatCompanionModel {
         service = .stopping
         configuration.shareOpenWorkspaces = nil
         configuration.shareGlobalChat = nil
+                configuration.shareTerminalControl = nil
         save()
         do {
             if let connection {
@@ -487,6 +506,7 @@ final class MobileChatCompanionModel {
         service = .running(connection)
         configuration.shareOpenWorkspaces = nil
         configuration.shareGlobalChat = nil
+                configuration.shareTerminalControl = nil
         save()
         issue = nil
         do {
@@ -722,6 +742,12 @@ struct MobileChatCompanionSettings: View {
                 Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
                     Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
                     Text(String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, send messages to the agents in them, and start tasks that run agents on this Mac."))
+                }
+                if model.shareGlobalChat {
+                    Toggle(isOn: Binding(get: { model.shareTerminalControl }, set: { model.shareTerminalControl = $0 })) {
+                        Text(String(localized: "mobileChat.shareTerminalControl", defaultValue: "Allow Typing in Terminals"))
+                        Text(String(localized: "mobileChat.shareTerminalControl.detail", defaultValue: "Your paired iPhone can type into the terminals it can view, including a shell, and send keys such as Enter and Ctrl-C."))
+                    }
                 }
             }
             if let issue = model.issue {

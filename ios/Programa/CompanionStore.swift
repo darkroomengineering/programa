@@ -45,6 +45,8 @@ import Observation
     private static let globalChatKey = "companion.supportsGlobalChat"
     /// Whether the Mac answers `.subscribe`, from the last snapshot.
     private(set) var supportsPush = false
+    /// Whether the Mac answers `.liveTerminal`, from the last snapshot.
+    private(set) var supportsLiveTerminal = false
     /// Whether the push stream is up. While it is, polling is only a fallback.
     private(set) var streaming = false
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
@@ -107,6 +109,7 @@ import Observation
             supportsClosingWorkspaces = false
             supportsGlobalChat = false
             supportsPush = false
+            supportsLiveTerminal = false
             pushCursor = nil
             registeredToken = nil
             globalPush = nil
@@ -178,6 +181,7 @@ import Observation
         supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
         supportsGlobalChat = snapshot.supportsGlobalChat == true
         supportsPush = snapshot.supportsPush == true
+        supportsLiveTerminal = snapshot.supportsLiveTerminal == true
         workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
         if jobsRevision == jobsGeneration {
             jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
@@ -273,6 +277,24 @@ import Observation
         } catch {
             return .failure(.unavailable)
         }
+    }
+
+    /// A live, typeable view of one terminal, or nil when no Mac is paired or it predates live terminals. Typed input
+    /// is delivered one request at a time, in the order it was sent.
+    func liveTerminal(workspaceID: UUID, surfaceID: UUID?) -> LiveTerminalSession? {
+        guard supportsLiveTerminal, let mac = connection.mac else { return nil }
+        let queue = LiveTerminalInputQueue { [weak self] surface, input in
+            guard let self else { return false }
+            let request = GlobalChatRequest.terminalInput(workspaceID: workspaceID, surfaceID: surface, input: input, id: UUID())
+            if case .liveTerminal = await self.global(request) {
+                return true
+            }
+            return false
+        }
+        return LiveTerminalSession(
+            frames: client.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, on: mac),
+            send: { surface, input in await queue.send(surface, input) }
+        )
     }
 
     func acknowledgedMessage(for jobID: UUID) -> MobileChatMessage? {

@@ -35,6 +35,9 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     /// is true for a build signed for development, whose tokens only the sandbox APNs host accepts. Sent again
     /// whenever the token may have changed; the Mac keeps the latest. An empty token removes it. A Mac that predates it drops the connection.
     case registerPush(token: String, sandbox: Bool)
+    /// Opens a long-lived stream of `LiveTerminalFrame`s for one terminal instead of one answer. A nil `surfaceID`
+    /// names the workspace's focused terminal. Sent only when the snapshot's `supportsLiveTerminal` is set.
+    case liveTerminal(workspaceID: UUID, surfaceID: UUID?)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -61,11 +64,13 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let supportsGlobalChat: Bool?
     /// Whether this Mac answers `.subscribe`. Nil from older Macs.
     let supportsPush: Bool?
+    /// Whether this Mac answers `.liveTerminal` and `.global(.terminalInput)`. Nil from older Macs.
+    var supportsLiveTerminal: Bool? = nil
 
     init(
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
         supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
-        supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil
+        supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil, supportsLiveTerminal: Bool? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
@@ -74,6 +79,7 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         self.supportsClosingWorkspaces = supportsClosingWorkspaces
         self.supportsGlobalChat = supportsGlobalChat
         self.supportsPush = supportsPush
+        self.supportsLiveTerminal = supportsLiveTerminal
     }
 }
 
@@ -230,6 +236,14 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// answer. Sent only when the snapshot's `supportsInput` is set, so a Mac that cannot decode it is never asked.
     /// `promptID` binds the reply to the prompt the owner saw; the Mac refuses it once another prompt shows.
     case input(workspaceID: UUID, surfaceID: UUID, text: String? = nil, key: String? = nil, promptID: UUID? = nil)
+    /// Types into one terminal from a live view. Sent only when the snapshot's `supportsLiveTerminal` is set, and
+    /// answered only while the owner allows typing. The Mac delivers an `id` it has seen once, so a retried request
+    /// never types twice.
+    /// The answer is a snapshot when the Mac delivered it, `.stale` when the terminal is gone or showing a sign-in.
+    case terminalInput(workspaceID: UUID, surfaceID: UUID, input: LiveTerminalInput, id: UUID)
+    /// The current screen of a terminal for a live view, answered with `.liveTerminal`. A nil `surfaceID` names the
+    /// workspace's focused terminal. Sent by the Mac host for each tick of a `.liveTerminal` stream, never by a phone.
+    case liveScreen(workspaceID: UUID, surfaceID: UUID?)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -262,6 +276,8 @@ nonisolated enum GlobalChatResponse: Codable, Sendable {
     case messages([GlobalChatMessage])
     case terminal(GlobalChatTerminal)
     case diff(GlobalChatDiff)
+    /// Answers `.liveScreen` with a screen or an end, and `.terminalInput` with `.heartbeat`.
+    case liveTerminal(LiveTerminalFrame)
     case failure(GlobalChatIssue)
 }
 

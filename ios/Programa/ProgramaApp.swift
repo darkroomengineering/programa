@@ -77,6 +77,15 @@ private struct ProgramaHome: View {
                         if let reference = workspace.referenceID {
                             MacWorkspaceShareLink(referenceID: reference)
                         }
+                        if store.supportsLiveTerminal {
+                            NavigationLink {
+                                LiveTerminalView(workspaceID: workspace.id, surfaceID: nil) {
+                                    store.liveTerminal(workspaceID: $0, surfaceID: $1)
+                                }
+                            } label: {
+                                Label(String(localized: "live.open", defaultValue: "Live Terminal"), systemImage: "terminal")
+                            }
+                        }
                     } footer: {
                         if case .lastKnown = store.workspaceSnapshot {
                             Text(String(localized: "workspaces.lastKnown", defaultValue: "Showing the last known workspace details."))
@@ -160,7 +169,8 @@ private struct ProgramaHome: View {
                         GlobalChatScreen(
                             isVisible: path.isEmpty, request: store.global,
                             pushed: store.globalPush, isLive: store.streaming,
-                            requestedTerminal: requestedTerminal
+                            requestedTerminal: requestedTerminal,
+                            liveTerminal: store.supportsLiveTerminal ? { store.liveTerminal(workspaceID: $0, surfaceID: $1) } : nil
                         )
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {

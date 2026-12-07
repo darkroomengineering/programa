@@ -22,6 +22,7 @@ actor MobileChatHost {
     private var attempts = 0
     var connections: [UUID: Connection] = [:]
     var subscriber: UUID?
+    var liveTerminal: UUID?
 
     static func start(
         jobs: MobileChatJobs?,
@@ -227,6 +228,13 @@ actor MobileChatHost {
                 )
                 return
             }
+            if case let .liveTerminal(workspaceID, surfaceID) = request {
+                deadline.cancel()
+                await serveLiveTerminal(
+                    stream: stream, connection: connection, id: id, peerID: peerID, workspaceID: workspaceID, surfaceID: surfaceID
+                )
+                return
+            }
             let response = await response(for: request, peerID: peerID)
             guard accepting, admissions.contains(id) else { return }
             let encoded = try JSONEncoder().encode(response)
@@ -290,7 +298,7 @@ actor MobileChatHost {
             repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces,
             supportsWorkspaceTasks: snapshot.supportsWorkspaceTasks,
             supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces,
-            supportsGlobalChat: true, supportsPush: true
+            supportsGlobalChat: true, supportsPush: true, supportsLiveTerminal: true
         ))
     }
 
