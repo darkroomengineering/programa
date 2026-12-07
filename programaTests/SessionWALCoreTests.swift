@@ -341,6 +341,42 @@ final class SessionWALCoreTests: XCTestCase {
         XCTAssertNil(SessionWALCore.decodeFallbackScrollbackText(rotated: nil, current: nil, walCapBytes: 4096))
     }
 
+    func testAppendCreatesMissingSessionDirectoryWithDefaultFileMode() throws {
+        let paths = makePaths()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.sessionDirectory.path))
+
+        let result = try SessionWALCore.append(Data("first".utf8), to: paths, synchronize: false)
+
+        XCTAssertEqual(result.currentWalSize, 5)
+        XCTAssertEqual(try Data(contentsOf: paths.walURL), Data("first".utf8))
+        let referenceURL = temporaryRoot.appendingPathComponent("reference-file")
+        XCTAssertTrue(FileManager.default.createFile(atPath: referenceURL.path, contents: nil))
+        func mode(_ url: URL) throws -> NSNumber? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        }
+        XCTAssertEqual(try mode(paths.walURL), try mode(referenceURL),
+                       "wal.log keeps the permissions FileManager.createFile gives a new file")
+
+        try FileManager.default.removeItem(at: paths.sessionDirectory)
+        let afterRemoval = try SessionWALCore.append(Data("again".utf8), to: paths, synchronize: false)
+        XCTAssertEqual(afterRemoval.currentWalSize, 5)
+        XCTAssertEqual(try Data(contentsOf: paths.walURL), Data("again".utf8))
+    }
+
+    func testAppendAfterExternalRotationStartsFreshWAL() throws {
+        let paths = makePaths()
+        _ = try SessionWALCore.append(Data("old bytes".utf8), to: paths, synchronize: false)
+        // Another process (the escrow holder) rotated the inode between appends.
+        try FileManager.default.moveItem(at: paths.walURL, to: paths.walRotatedURL)
+
+        let result = try SessionWALCore.append(Data("new".utf8), to: paths, synchronize: false)
+
+        XCTAssertFalse(result.didRotate)
+        XCTAssertEqual(result.currentWalSize, 3)
+        XCTAssertEqual(try Data(contentsOf: paths.walURL), Data("new".utf8))
+        XCTAssertEqual(try Data(contentsOf: paths.walRotatedURL), Data("old bytes".utf8))
+    }
+
     private func makePaths() -> SessionWALPaths {
         SessionWALPaths(
             sessionDirectory: temporaryRoot.appendingPathComponent(UUID().uuidString, isDirectory: true),
