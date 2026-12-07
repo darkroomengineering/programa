@@ -8,8 +8,8 @@ struct ListeningProcess: Sendable, Equatable, Hashable {
     let ports: [Int]
 }
 
-/// One process's entry in `lsof -F pcn` output. `command` is empty when unknown.
-struct LsofListener: Sendable, Equatable {
+/// The command name and listening TCP ports of one process. `command` is empty when unknown.
+struct ProcessListener: Sendable, Equatable {
     var command: String
     var ports: Set<Int>
 
@@ -19,45 +19,9 @@ struct LsofListener: Sendable, Equatable {
 }
 
 extension PortScanner {
-    /// Parses `lsof -F pcn` output: `p` = pid, `c` = command (may contain spaces), `n` = name
-    /// (`host:port`, `[::1]:3000`, `*:80`, or `local->remote`).
-    static func parseLsofListen(_ output: String) -> [Int: LsofListener] {
-        var result: [Int: LsofListener] = [:]
-        var currentPid: Int?
-        for line in output.split(separator: "\n") {
-            guard let first = line.first else { continue }
-            switch first {
-            case "p":
-                currentPid = Int(line.dropFirst())
-            case "c":
-                guard let pid = currentPid else { continue }
-                result[pid, default: LsofListener(command: "", ports: [])].command = String(line.dropFirst())
-            case "n":
-                guard let pid = currentPid else { continue }
-                var name = String(line.dropFirst())
-                // Strip remote endpoint if present.
-                if let arrowIdx = name.range(of: "->") {
-                    name = String(name[..<arrowIdx.lowerBound])
-                }
-                // Port is after the last colon.
-                if let colonIdx = name.lastIndex(of: ":") {
-                    let portStr = name[name.index(after: colonIdx)...]
-                    let cleaned = portStr.prefix(while: \.isNumber)
-                    if let port = Int(cleaned), port > 0, port <= 65535 {
-                        result[pid, default: LsofListener(command: "", ports: [])].ports.insert(port)
-                    }
-                }
-            default:
-                break
-            }
-        }
-        // A process with a command line but no listening socket is not a listener.
-        return result.filter { !$0.value.ports.isEmpty }
-    }
-
     /// Per-workspace listening processes among the agent process trees.
     static func agentProcesses(
-        listeners: [Int: LsofListener],
+        listeners: [Int: ProcessListener],
         agentPidToWorkspaces: [Int: Set<UUID>]
     ) -> [UUID: [ListeningProcess]] {
         var result: [UUID: [ListeningProcess]] = [:]

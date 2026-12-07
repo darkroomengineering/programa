@@ -217,7 +217,7 @@ class TabManager: ObservableObject {
     /// The seam to core-owned concerns (git probes, port scanning). See
     /// `docs/plans/core-seam.md`. `var` (not `let`) so tests can substitute a
     /// fake that records calls without shelling out to `git`/`gh` or
-    /// touching `PortScanner`'s real `ps`/`lsof` scans.
+    /// touching `PortScanner`'s real in-process port scans.
     var core: ProgramaCoreProviding = InProcessCore.shared
     var workspaceGitProbeGenerationByKey: [WorkspaceGitProbeKey: UUID] = [:]
     var workspaceGitProbeTimersByKey: [WorkspaceGitProbeKey: [DispatchSourceTimer]] = [:]

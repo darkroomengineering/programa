@@ -7,33 +7,6 @@ import XCTest
 @testable import Programa
 #endif
 
-final class LsofListenParserTests: XCTestCase {
-    func testParsesCommandNamesWithSpacesAndIPv6Listeners() {
-        let output = """
-        p100
-        cGoogle Chrome Helper
-        n*:3000
-        n[::1]:3000
-        p200
-        cnode
-        n127.0.0.1:8080
-        n127.0.0.1:8080->127.0.0.1:55000
-        p300
-        cidle-no-socket
-        """
-        let parsed = PortScanner.parseLsofListen(output)
-
-        XCTAssertEqual(parsed[100], LsofListener(command: "Google Chrome Helper", ports: [3000]))
-        XCTAssertEqual(parsed[200], LsofListener(command: "node", ports: [8080]))
-        XCTAssertNil(parsed[300], "a process without a listening socket is not a listener")
-    }
-
-    func testIgnoresOutOfRangePortsAndSortsListeningProcess() {
-        let parsed = PortScanner.parseLsofListen("p7\ncpython3\nn*:0\nn*:70000\nn*:9000\nn*:80\n")
-        XCTAssertEqual(parsed[7]?.process(pid: 7), ListeningProcess(pid: 7, command: "python3", ports: [80, 9000]))
-    }
-}
-
 @MainActor
 final class PortsHubStoreTests: XCTestCase {
     private final class Fakes {

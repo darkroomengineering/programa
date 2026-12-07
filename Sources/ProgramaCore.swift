@@ -32,7 +32,7 @@ enum ProgramaCore {
         ) -> GitMetadataProber.InitialWorkspaceGitMetadataSnapshot
     }
 
-    /// Batched `ps`/`lsof` port scanning for terminal panels and agent
+    /// In-process port scanning for terminal panels and agent
     /// process trees. Wraps `PortScanner` (`Sources/PortScanner.swift`).
     protocol PortScanning {
         func registerTTY(workspaceId: UUID, panelId: UUID, ttyName: String)

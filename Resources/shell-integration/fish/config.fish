@@ -239,7 +239,7 @@ printf "%s\\n" "$ticket" > "$file"'
     function _programa_ports_kick --argument-names reason
         test -n "$reason"; or set reason command
         # Lightweight: just tell the app to run a batched scan for this panel.
-        # The app coalesces kicks across all panels and runs a single ps+lsof.
+        # The app coalesces kicks across all panels and runs a single in-process scan.
         _programa_has_port_scan_transport; or return 0
         test -n "$PROGRAMA_TAB_ID"; or return 0
         if _programa_socket_is_unix

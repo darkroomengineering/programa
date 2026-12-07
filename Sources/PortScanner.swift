@@ -776,15 +776,15 @@ final class PortScanner: @unchecked Sendable {
     }
 
     /// Listening TCP sockets (IPv4 and IPv6) per pid. Pids that exited, have no listener, or
-    /// whose descriptors cannot be read are absent, matching what `lsof -iTCP -sTCP:LISTEN` reports.
-    static func listeners<Pids: Sequence>(pids: Pids) -> [Int: LsofListener] where Pids.Element == Int {
-        var result: [Int: LsofListener] = [:]
+    /// whose descriptors cannot be read are absent.
+    static func listeners<Pids: Sequence>(pids: Pids) -> [Int: ProcessListener] where Pids.Element == Int {
+        var result: [Int: ProcessListener] = [:]
         var nameBuffer = [CChar](repeating: 0, count: 2 * Int(MAXCOMLEN) + 1)
         for pid in pids where pid > 0 {
             guard let ports = ProcessInspector.listeningTCPPorts(pid: pid), !ports.isEmpty else { continue }
             let length = proc_name(Int32(pid), &nameBuffer, UInt32(nameBuffer.count))
             let command = length > 0 ? String(cString: nameBuffer) : ""
-            result[pid] = LsofListener(command: command, ports: Set(ports))
+            result[pid] = ProcessListener(command: command, ports: Set(ports))
         }
         return result
     }
