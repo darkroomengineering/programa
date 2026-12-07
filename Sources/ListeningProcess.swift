@@ -8,8 +8,8 @@ struct ListeningProcess: Sendable, Equatable, Hashable {
     let ports: [Int]
 }
 
-/// One process's entry in `lsof -F pcn` output. `command` is empty when unknown.
-struct LsofListener: Sendable, Equatable {
+/// The command name and listening TCP ports of one process. `command` is empty when unknown.
+struct ProcessListener: Sendable, Equatable {
     var command: String
     var ports: Set<Int>
 
@@ -21,7 +21,7 @@ struct LsofListener: Sendable, Equatable {
 extension PortScanner {
     /// Per-workspace listening processes among the agent process trees.
     static func agentProcesses(
-        listeners: [Int: LsofListener],
+        listeners: [Int: ProcessListener],
         agentPidToWorkspaces: [Int: Set<UUID>]
     ) -> [UUID: [ListeningProcess]] {
         var result: [UUID: [ListeningProcess]] = [:]
