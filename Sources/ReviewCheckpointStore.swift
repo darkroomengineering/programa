@@ -222,14 +222,17 @@ enum ReviewCheckpointStore {
 
             var lateConflicts: [String] = []
             var undeleted: [String] = []
-            for change in changes where change.deletesPath {
+            // Attribute files go last: restoring one earlier would change how the remaining files are hashed.
+            let isAttributesFile: (TreeChange) -> Bool = { $0.path == ".gitattributes" || $0.path.hasSuffix("/.gitattributes") }
+            let applyOrder = changes.filter { !isAttributesFile($0) } + changes.filter(isAttributesFile)
+            for change in applyOrder where change.deletesPath {
                 guard matchesSnapshot(change, repoRoot: repoRoot) else {
                     lateConflicts.append(change.path)
                     continue
                 }
                 if !removeFile(repoRoot: repoRoot, path: change.path) { undeleted.append(change.path) }
             }
-            for change in changes where !change.deletesPath {
+            for change in applyOrder where !change.deletesPath {
                 switch checkout(repoRoot: repoRoot, tree: target.tree, change: change) {
                 case .success: break
                 case .failure(.conflicts(let paths)): lateConflicts += paths
