@@ -2093,30 +2093,51 @@ struct GlobalChatScreen: View {
             }
         }
 
-        /// Digits 1 to the question's option count (9 when the Mac could not tell), each picking that
-        /// option in the agent's menu shown above. Only a single digit reaches the Mac, never Enter or
-        /// text, so the phone can answer a menu but can't type. The sheet closes only once the Mac
-        /// reports the pick sent; a refused pick leaves the question in place.
+        /// Numbered labels when available, or digits 1 to the question's option count (9 when unknown).
+        /// Each button sends a single digit to pick an option in the agent's menu. The sheet closes
+        /// only once the Mac reports the pick sent.
         private func numbers(_ prompt: GlobalChatPrompt, pick: @escaping (UUID, Int) async -> Bool) -> some View {
             VStack(spacing: 8) {
                 Text(String(localized: "global.pick.hint", defaultValue: "Pick an option by its number"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                    ForEach(1...max(1, min(9, prompt.optionCount ?? 9)), id: \.self) { number in
-                        Button {
-                            answering = true
-                            Task {
-                                if await pick(prompt.id, number) { dismiss() }
-                                answering = false
+                if let labels = prompt.optionLabels, !labels.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(Array(labels.prefix(9).enumerated()), id: \.offset) { offset, label in
+                            let number = offset + 1
+                            Button {
+                                sendPick(prompt.id, number: number, pick: pick)
+                            } label: {
+                                Text(verbatim: label.isEmpty ? "\(number)." : "\(number). \(label)")
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
-                        } label: {
-                            Text(verbatim: "\(number)").font(.title3.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 44)
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel(label.isEmpty ? String(localized: "global.pick.option", defaultValue: "Option \(number)") : label)
                         }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel(String(localized: "global.pick.option", defaultValue: "Option \(number)"))
+                    }
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                        ForEach(1...max(1, min(9, prompt.optionCount ?? 9)), id: \.self) { number in
+                            Button {
+                                sendPick(prompt.id, number: number, pick: pick)
+                            } label: {
+                                Text(verbatim: "\(number)").font(.title3.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel(String(localized: "global.pick.option", defaultValue: "Option \(number)"))
+                        }
                     }
                 }
+            }
+        }
+
+        private func sendPick(_ promptID: UUID, number: Int, pick: @escaping (UUID, Int) async -> Bool) {
+            answering = true
+            Task {
+                if await pick(promptID, number) { dismiss() }
+                answering = false
             }
         }
     }
