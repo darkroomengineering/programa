@@ -438,6 +438,7 @@ final class GlobalWorkspaceAccess {
             ),
             session: currentSession, shownSince: since
         )
+        MobileChatChangeSignal.shared.note(.list, .global)
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
         // A second permission report while the first menu is still up would leave the judged text
@@ -461,6 +462,7 @@ final class GlobalWorkspaceAccess {
         stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
+        defer { MobileChatChangeSignal.shared.note(.list, .global) }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
         if eventType == "session.exited" {

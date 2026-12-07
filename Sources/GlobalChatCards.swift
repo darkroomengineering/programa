@@ -82,7 +82,9 @@ final class GlobalChatCards {
     ]
 
     private let workspaces = GlobalWorkspaceAccess.shared
-    private var entries: [Entry] = []
+    private var entries: [Entry] = [] {
+        didSet { MobileChatChangeSignal.shared.note(.global) }
+    }
     /// When each terminal last opened an ask, for the one-per-second limit.
     private var lastAsks: [UUID: ContinuousClock.Instant] = [:]
     /// Ship cards whose GitHub check is running. A second press meanwhile is refused.

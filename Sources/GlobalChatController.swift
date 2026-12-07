@@ -88,9 +88,15 @@ final class GlobalChatController {
     private let directory: URL
     private let historyFile: URL
     private let workspaces = GlobalWorkspaceAccess.shared
-    private var history: History
-    private var turn: Turn
-    private var storage = GlobalChatStorageHealth()
+    private var history: History {
+        didSet { MobileChatChangeSignal.shared.note(.global) }
+    }
+    private var turn: Turn {
+        didSet { MobileChatChangeSignal.shared.note(.global) }
+    }
+    private var storage = GlobalChatStorageHealth() {
+        didSet { MobileChatChangeSignal.shared.note(.global) }
+    }
     private var lastRuntimeEvent: Int64 = 0
     private let cards = GlobalChatCards.shared
     /// The GitHub repository each pending clone card showed, kept on the Mac only, so Start can refuse a repository
