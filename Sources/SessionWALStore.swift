@@ -414,6 +414,8 @@ struct SessionScrollbackPolicy: Codable, Equatable {
 /// Durable coordination point for the app and detached holders. Callers must
 /// acquire this policy lock before a session's WAL lock when using both.
 enum SessionScrollbackPolicyStore {
+    private static let policyDecoder = JSONDecoder()
+
     /// Failure to read/lock the policy suppresses content; actual content I/O
     /// errors still propagate to the caller as errors, not suppression.
     static func withContentPermission<T>(
@@ -439,7 +441,7 @@ enum SessionScrollbackPolicyStore {
         _ body: (SessionScrollbackPolicy) throws -> T
     ) throws -> T {
         try withProcessLock(at: paths) {
-            let policy = try JSONDecoder().decode(
+            let policy = try policyDecoder.decode(
                 SessionScrollbackPolicy.self,
                 from: Data(contentsOf: paths.policyURL)
             )
