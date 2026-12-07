@@ -226,7 +226,7 @@ struct ConversationView: View {
         .task(id: RefreshActivity(scene: scenePhase, newReplies: newReplies)) {
             if scenePhase == .active { await watch() }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaBar(edge: .bottom, spacing: 0) { composer }
     }
 
     private func connectionNotice(_ issue: CompanionIssue) -> some View {

@@ -86,14 +86,23 @@ struct GlobalChatNeedsYou: View {
                     .transition(.opacity)
                 }
             }
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            #if os(iOS)
+            // It floats over the transcript, so it takes the composer's glass instead of a fill
+            // the messages would show through.
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16, style: .continuous))
+            #else
+            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            #endif
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isExpanded)
             .animation(reduceMotion ? nil : .snappy, value: groups)
             .animation(reduceMotion ? nil : .snappy, value: listHeight)
             .frame(maxWidth: 720)
             .padding(.horizontal)
             .padding(.top, 8)
+            #if os(iOS)
+            .padding(.bottom, 8)
+            #endif
             .frame(maxWidth: .infinity)
             .transition(.opacity)
         }
