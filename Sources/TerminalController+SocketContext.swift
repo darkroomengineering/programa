@@ -147,7 +147,7 @@ extension TerminalController {
 
     /// Waits on `semaphore` in short slices so the wait ends early when the surface closes or
     /// the client disconnects, instead of pinning this connection's thread until the deadline.
-    nonisolated func v2WatchedWait(_ semaphore: DispatchSemaphore, until deadline: Date, surfaceId: UUID) -> V2WatchedWaitOutcome {
+    nonisolated func v2WatchedWait(_ semaphore: DispatchSemaphore, until deadline: Date, surfaceId: UUID? = nil) -> V2WatchedWaitOutcome {
         while true {
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { return .timedOut }
@@ -155,7 +155,7 @@ extension TerminalController {
                 return .signaled
             }
             if v2SocketClientDisconnected() { return .clientGone }
-            if !v2SurfaceStillExists(surfaceId) {
+            if let surfaceId, !v2SurfaceStillExists(surfaceId) {
                 // The event may have fired just before the panel went away; prefer it.
                 return semaphore.wait(timeout: .now()) == .success ? .signaled : .surfaceClosed
             }

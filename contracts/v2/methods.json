@@ -437,19 +437,80 @@
       },
       "threading": "main"
     },
+    "agent.task.claim": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Atomically claims a shared task for a live terminal surface.",
+      "errors": [
+        "conflict",
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2AgentTaskClaim",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "surface_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "agent.task.finish": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Agent task lifecycle, spawning, and prompt delivery. (finish).",
+      "description": "Finishes a helper or a shared task owned by the given surface.",
       "errors": [
-        "invalid_params"
+        "conflict",
+        "invalid_params",
+        "not_found"
       ],
       "focus_intent": false,
       "handler": "v2AgentTaskFinish",
       "params": {
         "additionalProperties": false,
-        "properties": {},
-        "required": [],
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
         "type": "object"
       },
       "result": {
@@ -460,7 +521,7 @@
     "agent.task.finish_session": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Agent task lifecycle, spawning, and prompt delivery. (finish session).",
+      "description": "Finishes running helpers for a host session.",
       "errors": [
         "invalid_params"
       ],
@@ -468,8 +529,26 @@
       "handler": "v2AgentTaskFinishSession",
       "params": {
         "additionalProperties": false,
-        "properties": {},
-        "required": [],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "session"
+        ],
         "type": "object"
       },
       "result": {
@@ -480,7 +559,7 @@
     "agent.task.list": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Agent task lifecycle, spawning, and prompt delivery. (list).",
+      "description": "Lists helpers and shared tasks across workspaces, with optional filters.",
       "errors": [
         "invalid_params",
         "not_found"
@@ -489,7 +568,22 @@
       "handler": "v2AgentTaskList",
       "params": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "include_finished": {
+            "type": "boolean"
+          },
+          "parent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
@@ -501,8 +595,10 @@
     "agent.task.start": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Agent task lifecycle, spawning, and prompt delivery. (start).",
+      "description": "Reports a running helper or publishes an unclaimed shared task.",
       "errors": [
+        "capacity_reached",
+        "conflict",
         "invalid_params",
         "not_found"
       ],
@@ -510,8 +606,67 @@
       "handler": "v2AgentTaskStart",
       "params": {
         "additionalProperties": false,
-        "properties": {},
-        "required": [],
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "depends_on": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "host": {
+            "type": "string"
+          },
+          "parent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "placement": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "blocked",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "host"
+        ],
         "type": "object"
       },
       "result": {
@@ -522,8 +677,9 @@
     "agent.task.update": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Agent task lifecycle, spawning, and prompt delivery. (update).",
+      "description": "Updates a running helper or a shared task owned by the given surface.",
       "errors": [
+        "conflict",
         "invalid_params",
         "not_found"
       ],
@@ -531,14 +687,84 @@
       "handler": "v2AgentTaskUpdate",
       "params": {
         "additionalProperties": false,
-        "properties": {},
-        "required": [],
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "blocked",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
         "type": "object"
       },
       "result": {
         "type": "object"
       },
       "threading": "main"
+    },
+    "agent.task.wait": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Waits until all dependencies of a shared task have finished.",
+      "errors": [
+        "client_disconnected",
+        "invalid_params",
+        "not_found",
+        "timeout"
+      ],
+      "focus_intent": false,
+      "handler": "v2AgentTaskWait",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "timeout_ms": {
+            "maximum": 3600000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
     },
     "app.browsers": {
       "auth_required": true,

@@ -55,11 +55,15 @@ struct AgentTaskRecord: Sendable, Equatable {
     let endedAt: Date?
     /// 0-100 from an OSC 7501 report; nil when the work is indeterminate.
     var progress: Int? = nil
+    /// Non-nil for a board task, including tasks with no dependencies.
+    var dependsOn: [UUID]? = nil
+
+    var isShared: Bool { dependsOn != nil }
 
     /// Process-less helpers share their parent's terminal and therefore never expose a
     /// separate output stream, even when a host reports a surface identifier.
     var hasIndependentOutput: Bool {
-        placement != .runsWithParent && surfaceId != nil
+        (isShared || placement != .runsWithParent) && surfaceId != nil
     }
 
     private static let timestampFormatter: ISO8601DateFormatter = {
@@ -70,7 +74,7 @@ struct AgentTaskRecord: Sendable, Equatable {
 
     func payload() -> [String: Any] {
         let formatter = Self.timestampFormatter
-        return [
+        var result: [String: Any] = [
             "id": id.uuidString,
             "parent_id": Self.jsonValue(parentId?.uuidString),
             "host": host,
@@ -88,10 +92,15 @@ struct AgentTaskRecord: Sendable, Equatable {
             "updated_at": formatter.string(from: updatedAt),
             "ended_at": Self.jsonValue(endedAt.map(formatter.string(from:))),
         ]
+        if let dependsOn {
+            result["shared"] = true
+            result["depends_on"] = dependsOn.map(\.uuidString)
+        }
+        return result
     }
 
     private var outputLocation: String {
-        if placement == .runsWithParent { return "runs_with_parent" }
+        if !isShared && placement == .runsWithParent { return "runs_with_parent" }
         return hasIndependentOutput ? "workspace_surface" : "unavailable"
     }
 
@@ -109,6 +118,9 @@ enum AgentSupervisionRegistryError: Error, Equatable {
     case alreadyFinished(UUID)
     case finishStateRequired
     case capacityReached
+    case notShared(UUID)
+    case dependencyMissing(UUID)
+    case claimConflict(UUID, owner: UUID?)
 }
 
 @MainActor
@@ -152,6 +164,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     private var terminalHelpersBySurface: [UUID: TerminalHelpers] = [:] {
         didSet { refreshHelperCounts() }
     }
+    private var dependencyWaiters: [UUID: (taskId: UUID, signal: DispatchSemaphore)] = [:]
 
     private struct TerminalHelpers: Equatable {
         var workspaceId: UUID
@@ -170,13 +183,15 @@ final class AgentSupervisionRegistry: ObservableObject {
     func records(
         workspaceIds: Set<UUID>? = nil,
         parentId: UUID? = nil,
-        includeFinished: Bool = true
+        includeFinished: Bool = true,
+        shared: Bool? = nil
     ) -> [AgentTaskRecord] {
         recordsById.values
             .filter { record in
                 (workspaceIds == nil || workspaceIds?.contains(record.workspaceId) == true)
                     && (parentId == nil || record.parentId == parentId)
                     && (includeFinished || !record.state.isFinished)
+                    && (shared == nil || record.isShared == shared)
             }
             .sorted {
                 if $0.startedAt != $1.startedAt { return $0.startedAt < $1.startedAt }
@@ -197,6 +212,7 @@ final class AgentSupervisionRegistry: ObservableObject {
         placement: AgentTaskPlacement,
         workspaceId: UUID,
         surfaceId: UUID? = nil,
+        dependsOn: [UUID]? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
         guard recordsById[id] == nil else {
@@ -205,7 +221,15 @@ final class AgentSupervisionRegistry: ObservableObject {
         if let parentId, recordsById[parentId] == nil {
             throw AgentSupervisionRegistryError.parentMissing(parentId)
         }
-        try makeRoomForNewRecord()
+        if let dependsOn {
+            // Edges only refer to existing, retained board tasks. With immutable edges,
+            // neither a self-dependency nor a cycle can be introduced.
+            for dependency in dependsOn where recordsById[dependency]?.isShared != true {
+                throw AgentSupervisionRegistryError.dependencyMissing(dependency)
+            }
+        } else {
+            try makeRoomForNewRecord()
+        }
 
         let record = AgentTaskRecord(
             id: id,
@@ -215,13 +239,14 @@ final class AgentSupervisionRegistry: ObservableObject {
             task: task,
             role: role,
             summary: summary,
-            state: state,
+            state: dependsOn == nil ? state : .idle,
             placement: placement,
             workspaceId: workspaceId,
-            surfaceId: surfaceId,
+            surfaceId: dependsOn == nil ? surfaceId : nil,
             startedAt: now,
             updatedAt: now,
-            endedAt: state.isFinished ? now : nil
+            endedAt: dependsOn == nil && state.isFinished ? now : nil,
+            dependsOn: dependsOn
         )
         recordsById[id] = record
         return record
@@ -238,6 +263,7 @@ final class AgentSupervisionRegistry: ObservableObject {
         workspaceId: UUID? = nil,
         surfaceId: UUID? = nil,
         progress: Int?? = .none,
+        claiming: Bool = false,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
         guard let existing = recordsById[id] else {
@@ -245,6 +271,20 @@ final class AgentSupervisionRegistry: ObservableObject {
         }
         guard !existing.state.isFinished else {
             throw AgentSupervisionRegistryError.alreadyFinished(id)
+        }
+        if claiming {
+            guard existing.isShared else { throw AgentSupervisionRegistryError.notShared(id) }
+            if let owner = existing.surfaceId {
+                guard owner == surfaceId else {
+                    throw AgentSupervisionRegistryError.claimConflict(id, owner: owner)
+                }
+                return existing
+            }
+        } else if existing.isShared {
+            guard let owner = existing.surfaceId, owner == surfaceId,
+                  workspaceId == nil || workspaceId == existing.workspaceId else {
+                throw AgentSupervisionRegistryError.claimConflict(id, owner: existing.surfaceId)
+            }
         }
         let nextState = state ?? existing.state
         let nextSurfaceId: UUID?
@@ -272,10 +312,49 @@ final class AgentSupervisionRegistry: ObservableObject {
             startedAt: existing.startedAt,
             updatedAt: now,
             endedAt: nextState.isFinished ? now : nil,
-            progress: nextState.isFinished ? nil : (progress ?? existing.progress)
+            progress: nextState.isFinished ? nil : (progress ?? existing.progress),
+            dependsOn: existing.dependsOn
         )
         recordsById[id] = record
+        if record.isShared && nextState.isFinished { signalReadyDependencyWaiters() }
         return record
+    }
+
+    func claim(id: UUID, workspaceId: UUID, surfaceId: UUID) throws -> AgentTaskRecord {
+        try update(id: id, state: .working, workspaceId: workspaceId, surfaceId: surfaceId, claiming: true)
+    }
+
+    func dependencies(for taskId: UUID) throws -> [AgentTaskRecord] {
+        guard let record = recordsById[taskId] else { throw AgentSupervisionRegistryError.missing(taskId) }
+        guard let ids = record.dependsOn else { throw AgentSupervisionRegistryError.notShared(taskId) }
+        return try ids.map { id in
+            guard let dependency = recordsById[id] else {
+                throw AgentSupervisionRegistryError.dependencyMissing(id)
+            }
+            return dependency
+        }
+    }
+
+    /// Check and register on the registry's actor so a finish cannot slip between the two.
+    func watchDependencies(of taskId: UUID, token: UUID, signal: DispatchSemaphore) throws {
+        if try dependencies(for: taskId).allSatisfy(\.state.isFinished) {
+            signal.signal()
+        } else {
+            dependencyWaiters[token] = (taskId, signal)
+        }
+    }
+
+    func cancelDependencyWait(token: UUID) {
+        dependencyWaiters.removeValue(forKey: token)
+    }
+
+    private func signalReadyDependencyWaiters() {
+        let ready = dependencyWaiters.compactMap { token, waiter in
+            (try? dependencies(for: waiter.taskId).allSatisfy(\.state.isFinished)) == false ? nil : token
+        }
+        for token in ready {
+            dependencyWaiters.removeValue(forKey: token)?.signal.signal()
+        }
     }
 
     @discardableResult
@@ -284,12 +363,13 @@ final class AgentSupervisionRegistry: ObservableObject {
         state: AgentTaskState = .completed,
         task: String? = nil,
         summary: String? = nil,
+        ownerSurfaceId: UUID? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
         guard state.isFinished else {
             throw AgentSupervisionRegistryError.finishStateRequired
         }
-        return try update(id: id, state: state, task: task, summary: summary, now: now)
+        return try update(id: id, state: state, task: task, summary: summary, surfaceId: ownerSurfaceId, now: now)
     }
 
     func finishSession(
@@ -302,7 +382,7 @@ final class AgentSupervisionRegistry: ObservableObject {
             throw AgentSupervisionRegistryError.finishStateRequired
         }
         let ids = recordsById.values.compactMap { record in
-            record.host == host && record.session == session && !record.state.isFinished ? record.id : nil
+            !record.isShared && record.host == host && record.session == session && !record.state.isFinished ? record.id : nil
         }
         return ids.compactMap { id in logFailure("finish", id: id) { try finish(id: id, state: state, now: now) } }
     }
@@ -344,6 +424,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     ) -> [AgentTaskRecord] {
         let ids = recordsById.values.compactMap { record in
             record.workspaceId == workspaceId
+                && !record.isShared
                 && record.placement == .runsWithParent
                 && !record.state.isFinished
                 && matches(record)
@@ -372,6 +453,7 @@ final class AgentSupervisionRegistry: ObservableObject {
 
     func removeAll() {
         recordsById.removeAll(keepingCapacity: true)
+        signalReadyDependencyWaiters()
     }
 
     func discard(id: UUID) {
@@ -383,6 +465,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     func discardFinishedHelpers(workspaceId: UUID) -> Int {
         let ids = recordsById.values.compactMap { record in
             record.workspaceId == workspaceId
+                && !record.isShared
                 && record.placement == .runsWithParent
                 && record.state.isFinished
                 ? record.id
@@ -395,8 +478,8 @@ final class AgentSupervisionRegistry: ObservableObject {
     }
 
     func retainWorkspaces(_ liveWorkspaceIds: Set<UUID>) {
-        if recordsById.values.contains(where: { !liveWorkspaceIds.contains($0.workspaceId) }) {
-            recordsById = recordsById.filter { liveWorkspaceIds.contains($0.value.workspaceId) }
+        if recordsById.values.contains(where: { !$0.isShared && !liveWorkspaceIds.contains($0.workspaceId) }) {
+            recordsById = recordsById.filter { $0.value.isShared || liveWorkspaceIds.contains($0.value.workspaceId) }
         }
         if terminalHelpersBySurface.values.contains(where: { !liveWorkspaceIds.contains($0.workspaceId) }) {
             terminalHelpersBySurface = terminalHelpersBySurface.filter { liveWorkspaceIds.contains($0.value.workspaceId) }
@@ -406,6 +489,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     private func activeSurfaceRecordIds(workspaceId: UUID, surfaceId: UUID) -> [UUID] {
         recordsById.values.compactMap { record in
             record.workspaceId == workspaceId
+                && !record.isShared
                 && record.surfaceId == surfaceId
                 && record.placement != .runsWithParent
                 && !record.state.isFinished
@@ -418,7 +502,7 @@ final class AgentSupervisionRegistry: ObservableObject {
         var running: [UUID: Int] = [:]
         var finished: [UUID: Int] = [:]
         let terminalRecords = terminalHelpersBySurface.values.flatMap(\.records)
-        for record in Array(recordsById.values) + terminalRecords where record.placement == .runsWithParent {
+        for record in Array(recordsById.values) + terminalRecords where !record.isShared && record.placement == .runsWithParent {
             if record.state.isFinished {
                 finished[record.workspaceId, default: 0] += 1
             } else {
@@ -433,13 +517,15 @@ final class AgentSupervisionRegistry: ObservableObject {
 
     private func makeRoomForNewRecord() throws {
         guard recordsById.count >= capacity else { return }
+        let helpers = recordsById.values.filter { !$0.isShared }
+        guard helpers.count >= capacity else { return }
         let oldestFirst: (AgentTaskRecord, AgentTaskRecord) -> Bool = {
             if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
             return $0.startedAt < $1.startedAt
         }
-        let evicted = recordsById.values.filter(\.state.isFinished).min(by: oldestFirst)
+        let evicted = helpers.filter(\.state.isFinished).min(by: oldestFirst)
             ?? isWorkspaceLive.flatMap { isLive in
-                recordsById.values.filter { !isLive($0.workspaceId) }.min(by: oldestFirst)
+                helpers.filter { !isLive($0.workspaceId) }.min(by: oldestFirst)
             }
         guard let evicted else {
             throw AgentSupervisionRegistryError.capacityReached
@@ -455,7 +541,7 @@ enum AgentSupervisionMetadata {
             $0.agentParentWorkspaceId == workspace.id ? $0.id : nil
         } ?? [])
         return AgentSupervisionRegistry.shared.records(
-            workspaceIds: childWorkspaceIds.union([workspace.id])
+            workspaceIds: childWorkspaceIds.union([workspace.id]), shared: false
         )
     }
 
@@ -521,7 +607,7 @@ extension AgentSupervisionRegistry {
     /// One workspace's helpers for the popover: in-process helpers reported over the socket,
     /// then child records from the workspace's terminals.
     func helperRecords(workspaceId: UUID, surfaceIds: some Sequence<UUID>) -> [AgentTaskRecord] {
-        records(workspaceIds: [workspaceId]).filter { $0.placement == .runsWithParent }
+        records(workspaceIds: [workspaceId], shared: false).filter { $0.placement == .runsWithParent }
             + surfaceIds.flatMap { terminalHelpersBySurface[$0]?.records ?? [] }
     }
 
