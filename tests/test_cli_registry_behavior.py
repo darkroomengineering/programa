@@ -1364,6 +1364,18 @@ def main() -> int:
                 "notification_type": "permission_prompt", "message": "Claude needs your permission to use AskUserQuestion"}))
             check(len(many) == 1 and many[0].get("option_count") == 9,
                   f"a twelve-option question did not report nine options: {many!r}")
+            check(many[0].get("option_labels") == [f"f{n}" for n in range(9)],
+                  f"a twelve-option question did not report its first nine labels: {many!r}")
+
+            long_label = "a" * 100
+            saved_hook("prompt-submit", {})
+            saved_hook("pre-tool-use", {"tool_name": "AskUserQuestion", "tool_input": {
+                "questions": [{"question": "Which label?", "options": [{"label": long_label}, {"label": "B"}]}]}})
+            truncated = needs_input(saved_hook("notification", {
+                "notification_type": "permission_prompt", "message": "Claude needs your permission to use AskUserQuestion"}))
+            check(len(truncated) == 1 and truncated[0].get("option_count") == 2
+                  and truncated[0].get("option_labels") == [long_label[:59] + "…", "B"],
+                  f"a two-option question did not cap its long label at 60 characters: {truncated!r}")
 
             # The phone allows the command its card shows, so a command the one-line summary or the
             # `|` to `¦` swap would change is marked cut off, and a plain pipe is not.

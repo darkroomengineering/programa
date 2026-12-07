@@ -108,11 +108,15 @@ extension ProgramaCLI {
         return parts.joined(separator: "\n")
     }
 
-    /// How many options the open AskUserQuestion's first question offers, so the phone shows only the numbers that pick one.
-    /// At most 9: a pick is one digit.
-    func askUserQuestionOptionCount(_ object: [String: Any]?) -> Int? {
-        let options = ((object?["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]])?.first?["options"] as? [[String: Any]]
-        return options?.isEmpty == false ? options.map { min($0.count, 9) } : nil
+    /// The first AskUserQuestion's option labels in menu order, up to nine single-digit picks.
+    /// An empty label preserves the position of an option whose label is unavailable.
+    func askUserQuestionOptionLabels(_ object: [String: Any]?) -> [String]? {
+        let options = ((object?["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]])?.first?["options"] as? [Any]
+        guard let options, !options.isEmpty else { return nil }
+        return options.prefix(9).map { option in
+            let label = (option as? [String: Any])?["label"] as? String ?? ""
+            return String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        }
     }
 
     /// Reports a normalized `agent.event` (docs/plans/agent-events.md) alongside the
@@ -335,7 +339,7 @@ extension ProgramaCLI {
         sessionId: String? = nil,
         pid: Int? = nil,
         kind: String,
-        optionCount: Int? = nil,
+        optionLabels: [String]? = nil,
         request: PermissionDetail? = nil
     ) {
         var params: [String: Any] = [
@@ -349,7 +353,10 @@ extension ProgramaCLI {
         ]
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
-        if let optionCount { params["option_count"] = min(max(optionCount, 1), 9) }
+        if let optionLabels, !optionLabels.isEmpty {
+            params["option_count"] = min(optionLabels.count, 9)
+            params["option_labels"] = Array(optionLabels.prefix(9))
+        }
         if kind == "permission", let request {
             params["request"] = request.params
             if let id = request.id { params["request_id"] = id }
@@ -410,7 +417,7 @@ extension ProgramaCLI {
         classifiedSubtitle: String,
         sessionId: String?,
         pid: Int?,
-        optionCount: Int? = nil,
+        optionLabels: [String]? = nil,
         request: PermissionDetail? = nil
     ) {
         emitProgramStatusForNotification(app: provider, classifiedSubtitle: classifiedSubtitle, body: body)
@@ -426,7 +433,7 @@ extension ProgramaCLI {
                 sessionId: sessionId,
                 pid: pid,
                 kind: classifiedSubtitle == "Permission" ? "permission" : "question",
-                optionCount: optionCount,
+                optionLabels: optionLabels,
                 request: request
             )
         } else {

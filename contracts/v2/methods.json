@@ -289,6 +289,12 @@
             "minimum": 1,
             "maximum": 9
           },
+          "option_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "request": {
             "type": "object"
           },
