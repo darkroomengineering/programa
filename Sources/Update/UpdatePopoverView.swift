@@ -460,7 +460,10 @@ fileprivate struct InstallingView: View {
     }
 
     private static func midTurnCount(_ presences: [UUID: AgentPresence]) -> Int {
-        presences.values.count { $0.state == .working || $0.state == .blocked }
+        // The trusted route state counts too: unsigned terminal output can set the displayed state to idle.
+        presences.values.count { presence in
+            [presence.state, presence.route?.state].contains { $0 == .working || $0 == .blocked }
+        }
     }
 }
 
