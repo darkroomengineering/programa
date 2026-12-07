@@ -221,6 +221,18 @@ struct ConversationView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     MacWorkspaceShareLink(referenceID: reference)
                 }
+                if store.supportsLiveTerminal,
+                   let workspace = store.workspaceSnapshot.details?.items.first(where: { $0.referenceID == reference }) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            LiveTerminalView(workspaceID: workspace.id, surfaceID: nil) {
+                                store.liveTerminal(workspaceID: $0, surfaceID: $1)
+                            }
+                        } label: {
+                            Label(String(localized: "live.open", defaultValue: "Live Terminal"), systemImage: "terminal")
+                        }
+                    }
+                }
             }
         }
         .task(id: RefreshActivity(scene: scenePhase, newReplies: newReplies)) {

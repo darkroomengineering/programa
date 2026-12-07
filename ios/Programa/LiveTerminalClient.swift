@@ -1,0 +1,46 @@
+import Foundation
+import IrohLib
+
+extension CompanionClient {
+    /// Opens a live view of one terminal: the Mac pushes its screen on one stream, and each input goes as its own
+    /// request, in order. Cancelling the stream's consumer closes the connection, which ends the Mac's side.
+    nonisolated func liveTerminal(workspaceID: UUID, surfaceID: UUID?, on mac: PairedMac) -> AsyncThrowingStream<LiveTerminalFrame, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try JSONEncoder().encode(MobileChatRequest.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID))
+                    let connection = try await self.connect(to: mac)
+                    defer { try? connection.close(errorCode: 0, reason: Data()) }
+                    let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
+                    try await withTaskCancellationHandler {
+                        let stream = try await Self.withDeadline(.seconds(15), abort: close) {
+                            let stream = try await connection.openBi()
+                            let send = stream.send()
+                            try await send.writeAll(buf: request)
+                            try await send.finish()
+                            return stream
+                        }
+                        let receive = stream.recv()
+                        while true {
+                            let body = try await Self.withDeadline(.seconds(25), abort: close) {
+                                let length = MobileChatWire.frameLength(try await receive.readExact(size: 4))
+                                guard length > 0, length <= MobileChatWire.maximumFrameBytes else {
+                                    throw CompanionIssue.unexpectedReply
+                                }
+                                return try await receive.readExact(size: UInt32(length))
+                            }
+                            let frame = try JSONDecoder().decode(LiveTerminalFrame.self, from: body)
+                            continuation.yield(frame)
+                            if case .end = frame { continuation.finish(); return }
+                        }
+                    } onCancel: {
+                        close()
+                    }
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
