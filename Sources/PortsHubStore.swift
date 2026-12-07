@@ -331,16 +331,20 @@ final class PortsHubStore: ObservableObject {
     }
 
     private func forget(pid: Int) {
+        var affectedWorkspaces = Set<UUID>()
         for (key, processes) in livePanelProcesses where processes.contains(where: { $0.pid == pid }) {
             let remaining = processes.filter { $0.pid != pid }
             livePanelProcesses[key] = remaining.isEmpty ? nil : remaining
+            affectedWorkspaces.insert(key.workspaceId)
         }
         for (workspaceId, processes) in liveAgentProcesses where processes.contains(where: { $0.pid == pid }) {
             let remaining = processes.filter { $0.pid != pid }
             liveAgentProcesses[workspaceId] = remaining.isEmpty ? nil : remaining
+            affectedWorkspaces.insert(workspaceId)
         }
         leftovers.removeAll { $0.pid == pid }
         recomputeBadge()
+        for workspaceId in affectedWorkspaces { refreshServerJobs(workspaceId: workspaceId) }
     }
 
     private func panelKeys(containing pid: Int) -> [PortScanner.PanelKey] {
