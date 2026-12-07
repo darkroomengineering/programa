@@ -16791,19 +16791,19 @@
         }
       }
     },
-    "update.popover.safeToRestart": {
+    "update.popover.noActiveAgents": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Safe to restart now"
+            "value": "No active agents detected"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今すぐ再起動しても問題ありません"
+            "value": "作業中のエージェントは検出されていません"
           }
         }
       }
