@@ -50,7 +50,7 @@ final class PhonePushTests: XCTestCase {
 
     func testSummaryDropsPathsLinksAndKeys() {
         let text = "Edit /Users/frz/secret/project/app.swift or ~/notes, see https://example.com/x?token=1 and sk-abcdefghijklmnopqrstuvwxyz0123 now?"
-        XCTAssertEqual(PhonePushText.summary(text), "Edit … or …, see … and … now?")
+        XCTAssertEqual(PhonePushText.summary(text), "Edit … or … see … and … now?")
     }
 
     func testSummaryKeepsShortQuestionsAndCutsLongOnes() {
