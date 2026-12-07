@@ -102,6 +102,7 @@ extension ProgramaCLI {
             let waitError = errno
             guard waitError == EINTR else { return ("failed", 126, waitError) }
         }
+        trackedChildPid = 0
         // Darwin's wait status stores the terminating signal in the low seven bits.
         let terminatingSignal = status & 0x7f
         if terminatingSignal != 0 { return ("exited", 128 + terminatingSignal, nil) }
