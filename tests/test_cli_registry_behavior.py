@@ -1374,7 +1374,7 @@ def main() -> int:
             truncated = needs_input(saved_hook("notification", {
                 "notification_type": "permission_prompt", "message": "Claude needs your permission to use AskUserQuestion"}))
             check(len(truncated) == 1 and truncated[0].get("option_count") == 2
-                  and truncated[0].get("option_labels") == [long_label[:60], "B"],
+                  and truncated[0].get("option_labels") == [long_label[:59] + "…", "B"],
                   f"a two-option question did not cap its long label at 60 characters: {truncated!r}")
 
             # The phone allows the command its card shows, so a command the one-line summary or the
