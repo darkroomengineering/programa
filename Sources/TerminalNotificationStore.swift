@@ -652,6 +652,8 @@ final class TerminalNotificationStore: ObservableObject {
     private func scheduleUserNotification(_ notification: TerminalNotification) {
         ensureAuthorization(origin: .notificationDelivery) { [weak self] authorized in
             guard let self, authorized else { return }
+            // An approval answered while authorization was pending is already cleared; do not show it late.
+            if notification.promptKind != nil, !self.notifications.contains(where: { $0.id == notification.id }) { return }
 
             let content = UNMutableNotificationContent()
             content.title = self.resolvedNotificationTitle(for: notification)
