@@ -1,4 +1,11 @@
 import SwiftUI
+
+/// Terminal text and quoted commands. Fixed-width body text fits too few columns on a phone.
+#if os(iOS)
+let globalChatMonoStyle: Font.TextStyle = .footnote
+#else
+let globalChatMonoStyle: Font.TextStyle = .callout
+#endif
 #if os(iOS)
 import UIKit
 #endif
@@ -186,12 +193,17 @@ struct GlobalChatScreen: View {
                 header(snapshot)
                 Divider()
                 #endif
-                GlobalChatNeedsYou(workspaces: snapshot.workspaces) { workspaceID, surfaceID in
-                    if let openWorkspace { openWorkspace(workspaceID) }
-                    else if let surfaceID { sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID)) }
-                }
+                #if os(iOS)
+                // Bars registered with the scroll view, so messages pass under them behind the
+                // system's edge blur instead of being cut off or read through the glass.
+                transcript(snapshot)
+                    .safeAreaBar(edge: .top, spacing: 0) { needsYou(snapshot) }
+                    .safeAreaBar(edge: .bottom, spacing: 0) { composer(snapshot) }
+                #else
+                needsYou(snapshot)
                 transcript(snapshot)
                     .safeAreaInset(edge: .bottom, spacing: 0) { composer(snapshot) }
+                #endif
             }
         }
         #if os(iOS)
@@ -721,7 +733,7 @@ struct GlobalChatScreen: View {
 
     private func codeBlock(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.system(.callout, design: .monospaced))
+            .font(.system(globalChatMonoStyle, design: .monospaced))
             .textSelection(.enabled)
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -788,7 +800,7 @@ struct GlobalChatScreen: View {
             }
             // The agent's own words, so the owner can judge the notice; never rendered as markup.
             Text(verbatim: limit.notice)
-                .font(.callout.monospaced())
+                .font(.system(globalChatMonoStyle, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .truncationMode(.tail)
@@ -1392,6 +1404,13 @@ struct GlobalChatScreen: View {
         }
     }
 
+    private func needsYou(_ snapshot: GlobalChatSnapshot) -> some View {
+        GlobalChatNeedsYou(workspaces: snapshot.workspaces) { workspaceID, surfaceID in
+            if let openWorkspace { openWorkspace(workspaceID) }
+            else if let surfaceID { sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID)) }
+        }
+    }
+
     private func composer(_ snapshot: GlobalChatSnapshot) -> some View {
         let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let canSend = !snapshot.busy && !requestState.isMutating
@@ -1749,7 +1768,7 @@ struct GlobalChatScreen: View {
                         // is showing now (an approval menu, the last output), not old scrollback.
                         ScrollView(.vertical) {
                             Text(verbatim: GlobalChatTerminal.recent(terminal.text))
-                                .font(.system(.callout, design: .monospaced))
+                                .font(.system(globalChatMonoStyle, design: .monospaced))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding()
