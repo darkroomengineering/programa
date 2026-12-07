@@ -12,6 +12,7 @@
 			AB1C00000000000000000001 /* CompanionWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000011 /* CompanionWire.swift */; };
 			AB1C00000000000000000002 /* MobileChatHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000012 /* MobileChatHost.swift */; };
 			AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C000000000000000005A2 /* MobileChatPush.swift */; };
+			AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C0000000000002297000B /* MacAwakeKeeper.swift */; };
 			AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000013 /* MobileChatJobs.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
@@ -599,6 +600,7 @@
 			A5001011 /* ProgramaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaApp.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000011 /* CompanionWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/CompanionWire.swift; sourceTree = SOURCE_ROOT; };
 			AB1C00000000000000000012 /* MobileChatHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatHost.swift; sourceTree = "<group>"; };
+			AB1C0000000000002297000B /* MacAwakeKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAwakeKeeper.swift; sourceTree = "<group>"; };
 			AB1C000000000000000005A2 /* MobileChatPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPush.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000013 /* MobileChatJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatJobs.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
@@ -1209,6 +1211,7 @@
 					AB1C00000000000000000011 /* CompanionWire.swift */,
 					AB1C00000000000000000012 /* MobileChatHost.swift */,
 					AB1C000000000000000005A2 /* MobileChatPush.swift */,
+					AB1C0000000000002297000B /* MacAwakeKeeper.swift */,
 					AB1C00000000000000000013 /* MobileChatJobs.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
@@ -1912,6 +1915,7 @@
 					AB1C00000000000000000001 /* CompanionWire.swift in Sources */,
 					AB1C00000000000000000002 /* MobileChatHost.swift in Sources */,
 					AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */,
+					AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */,
 					AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,

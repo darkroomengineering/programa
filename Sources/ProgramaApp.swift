@@ -262,6 +262,7 @@ struct programaApp: App {
                     updateSocketController()
                     appDelegate.configure(tabManager: tabManager, notificationStore: notificationStore, sidebarState: sidebarState)
                     Task { await MobileChatCompanionModel.shared.resumeIfEnabled() }
+                    MacAwakeKeeper.shared.start()
                     programaConfigStore.wireDirectoryTracking(tabManager: tabManager)
                     programaConfigStore.loadAll()
                     applyAppearance()
