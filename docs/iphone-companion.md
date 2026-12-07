@@ -187,6 +187,30 @@ repositories.
 An iPhone running an older Programa build can start only tasks in granted repositories. For any
 other task, Global asks you to update the iPhone app or start the task on the Mac.
 
+## Live updates
+
+A paired iPhone holds one extra Iroh connection to the Mac, a push stream, so a new waiting
+prompt, an approval, a workspace change or a new Global message shows up within about a second
+instead of at the next poll. The phone opens it with a `subscribe` request and the Mac answers
+with frames: a four-byte big-endian length, then JSON. Each frame carries the Mac's current
+answer for one topic (`list` is the inbox snapshot, `global` is the Global chat snapshot), so the
+phone applies it as it applies a poll's answer. A frame without a topic is a heartbeat, sent
+about every 10 seconds; the phone treats 25 seconds of silence as a broken stream and reconnects
+with a growing pause.
+
+Every frame has a sequence number, and a reconnecting phone sends the last one it saw with the
+epoch of that Mac run. The Mac keeps the last 256 changes (sequence and topic only, no payload)
+and sends the current answer for each topic that changed since then. A phone from another
+epoch, or one that fell further behind than the 256 changes, gets every topic. Sources the Mac
+signals directly are the Global conversation, turns, cards, usage limits, workspace and tab
+changes, agent prompts and hook events, and the task inbox. State without a hook, such as a
+workspace rename or pull request checks, reaches the phone on a 5 second sweep.
+
+The stream is an optimization. A Mac that supports it sets `supportsPush` in its inbox snapshot;
+an older Mac never gets a `subscribe`. With the stream up, the phone polls every 30 seconds as
+a backstop; while it is down, the phone polls at its usual pace. Programa on Windows does not
+offer the stream yet, so an iPhone paired with it polls.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
