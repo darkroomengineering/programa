@@ -72,7 +72,7 @@ final class MacAwakeKeeper {
             .compactMap { delegate.tabManagerFor(windowId: $0.windowId) }
             .contains { manager in
                 manager.tabs.contains { workspace in
-                    workspace.panelAgentPresence.values.contains { $0.state != .idle }
+                    workspace.panelAgentPresence.values.contains { $0.state != .idle || ($0.route?.state ?? .idle) != .idle }
                 }
             }
     }
