@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 import os
@@ -10,6 +11,85 @@ import os
 
 @MainActor
 final class PortScannerBurstLifecycleTests: XCTestCase {
+    func testListenersReportsLoopbackListenersOfLivePID() throws {
+        let v4 = try TestListener(family: AF_INET)
+        let v6 = try TestListener(family: AF_INET6)
+        defer {
+            v4.close()
+            v6.close()
+        }
+
+        let pid = Int(getpid())
+        let listeners = PortScanner.listeners(pids: [pid, 0, -1, 2_000_000_000])
+
+        XCTAssertEqual(Set(listeners.keys), [pid])
+        XCTAssertEqual(listeners[pid]?.ports, [v4.port, v6.port])
+        XCTAssertFalse(listeners[pid]?.command.isEmpty ?? true)
+    }
+
+    func testListenersDropsClosedListener() throws {
+        let listener = try TestListener(family: AF_INET)
+        let closedPort = listener.port
+        listener.close()
+
+        let listeners = PortScanner.listeners(pids: [Int(getpid())])
+
+        XCTAssertFalse(listeners[Int(getpid())]?.ports.contains(closedPort) ?? false)
+    }
+
+    func testProcessTableLinksThisProcessToItsParent() {
+        let table = PortScanner.processTable()
+
+        XCTAssertEqual(table[Int(getpid())]?.parentPid, Int(getppid()))
+    }
+
+    func testPidsByTTYMatchesControllingTerminalDevice() throws {
+        var master: Int32 = -1
+        var slave: Int32 = -1
+        var slavePath = [CChar](repeating: 0, count: 128)
+        try XCTSkipIf(openpty(&master, &slave, &slavePath, nil, nil) != 0, "no pty available")
+        defer {
+            Darwin.close(master)
+            Darwin.close(slave)
+        }
+        var status = stat()
+        XCTAssertEqual(stat(slavePath, &status), 0)
+        let ttyName = String(cString: slavePath).replacingOccurrences(of: "/dev/", with: "")
+        let device = UInt32(bitPattern: status.st_rdev)
+        let table: [Int: PortScanner.ProcessEntry] = [
+            100: .init(parentPid: 1, ttyDevice: device),
+            101: .init(parentPid: 100, ttyDevice: device),
+            102: .init(parentPid: 1, ttyDevice: UInt32.max),
+            103: .init(parentPid: 1, ttyDevice: device &+ 1),
+        ]
+
+        XCTAssertEqual(
+            PortScanner.pidsByTTY(processTable: table, ttyNames: [ttyName, "programa-test-missing"]),
+            [100: ttyName, 101: ttyName]
+        )
+        XCTAssertEqual(PortScanner.pidsByTTY(processTable: table, ttyNames: ["programa-test-missing"]), [:])
+    }
+
+    func testAgentScanPublishesListenerPortsOfTrackedPID() async throws {
+        let listener = try TestListener(family: AF_INET)
+        defer { listener.close() }
+        let workspaceID = UUID()
+        let scanner = PortScanner(observesAppVisibility: false)
+        let publication = expectation(description: "agent ports publish")
+        var publishedPorts: [Int]?
+        scanner.onAgentPortsUpdated = { callbackWorkspaceID, ports in
+            guard callbackWorkspaceID == workspaceID, publishedPorts == nil else { return }
+            publishedPorts = ports
+            publication.fulfill()
+        }
+        defer { scanner.onAgentPortsUpdated = nil }
+
+        scanner.refreshAgentPorts(workspaceId: workspaceID, agentPIDs: [Int(getpid())])
+        await fulfillment(of: [publication], timeout: 10)
+
+        XCTAssertEqual(publishedPorts?.contains(listener.port), true)
+    }
+
     func testUnregisteringFinalPanelCancelsQueuedBurstBeforeReplacementPanelAppears() async {
         let scanner = PortScanner(observesAppVisibility: false)
         let workspaceID = UUID()
@@ -140,5 +220,58 @@ final class PortScannerBurstLifecycleTests: XCTestCase {
         scanner.kick(workspaceId: workspaceID, panelId: panelID)
 
         await fulfillment(of: [agentPublication, stalePanelPublication], timeout: 2)
+    }
+}
+
+private final class TestListener {
+    let port: Int
+    private var descriptor: Int32
+
+    init(family: Int32) throws {
+        let fd = socket(family, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var storage = sockaddr_storage()
+        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        var failure: Int32 = 0
+        withUnsafeMutablePointer(to: &storage) { storagePointer in
+            storagePointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                if family == AF_INET6 {
+                    address.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) {
+                        $0.pointee.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+                        $0.pointee.sin6_family = sa_family_t(AF_INET6)
+                        $0.pointee.sin6_addr = in6addr_loopback
+                    }
+                    length = socklen_t(MemoryLayout<sockaddr_in6>.size)
+                } else {
+                    address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                        $0.pointee.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                        $0.pointee.sin_family = sa_family_t(AF_INET)
+                        $0.pointee.sin_addr = in_addr(s_addr: UInt32(0x7F00_0001).bigEndian)
+                    }
+                    length = socklen_t(MemoryLayout<sockaddr_in>.size)
+                }
+                if Darwin.bind(fd, address, length) != 0 || listen(fd, 1) != 0
+                    || getsockname(fd, address, &length) != 0
+                {
+                    failure = errno
+                }
+            }
+        }
+        guard failure == 0 else {
+            Darwin.close(fd)
+            throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO)
+        }
+        // sin_port and sin6_port share an offset in both address layouts.
+        let networkPort = withUnsafePointer(to: &storage) {
+            $0.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_port }
+        }
+        port = Int(UInt16(bigEndian: networkPort))
+        descriptor = fd
+    }
+
+    func close() {
+        guard descriptor >= 0 else { return }
+        Darwin.close(descriptor)
+        descriptor = -1
     }
 }
