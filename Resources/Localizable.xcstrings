@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "mcp.docsSearch.description" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Search bundled Programa guides and the v2 socket contract. Returns ranked snippets with source paths and line numbers."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Programa に同梱されているガイドと v2 ソケット仕様を検索し、関連度順に抜粋、ファイルパス、行番号を返します。"}}}},
+    "mcp.docsSearch.invalidQuery" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Enter at least one search term."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索語を 1 つ以上入力してください。"}}}},
+    "mcp.docsSearch.invalidLimit" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The limit must be an integer between 1 and %lld."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "上限には 1 から %lld までの整数を指定してください。"}}}},
+    "mcp.docsSearch.unavailable" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Unable to read the bundled Programa documentation."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "同梱されている Programa のドキュメントを読み込めません。"}}}},
     "settings.color.useDefault" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use Default"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトを使用"}}}},
     "settings.color.useDefaultFor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use the default %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトの%@を使用"}}}},
     "settings.section.glass" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラス"}}}},

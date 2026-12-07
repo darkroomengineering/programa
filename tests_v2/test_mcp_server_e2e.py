@@ -27,6 +27,7 @@ import os
 import select
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -57,6 +58,7 @@ MCP_PROTOCOL_VERSION = "2025-11-25"
 EXPECTED_TOOL_NAMES = {
     "agent_needs_input", "agent_spawn", "agent_task_start", "agent_task_update", "agent_task_finish", "agent_task_finish_session",
     "agent_task_list",
+    "docs_search",
     "focus_pane", "focus_pane_last", "focus_review_open", "focus_surface", "focus_window",
     "focus_workspace_last", "focus_workspace_next", "focus_workspace_previous", "focus_workspace_select", "focus_worktree_open",
     "layout_apply", "layout_list", "layout_save", "notification_clear", "notification_create",
@@ -332,6 +334,33 @@ def _assert_system_ping_reaches_real_app(mcp: ProgramaMcpClient) -> None:
     _must(structured.get("pong") is True, f"system_ping should return pong:true from the real app, got {structured}")
 
 
+def _assert_docs_search_works_without_socket(mcp_binary: str) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        socket_path = str(Path(directory) / "missing.sock")
+        env = dict(os.environ, PROGRAMA_SOCKET_PATH=socket_path, PROGRAMA_SOCKET=socket_path)
+        with ProgramaMcpClient(mcp_binary, env=env) as mcp:
+            mcp.initialize()
+            guides = mcp.call_tool_structured("docs_search", {"query": "docs_search", "limit": 1})["results"]
+            _must(len(guides) == 1, f"Expected one result for limit=1, got {guides}")
+            _must(guides[0]["path"] == "docs/mcp-server.md" and "docs_search" in guides[0]["snippet"],
+                  f"Expected the MCP guide excerpt, got {guides[0]}")
+            _must(guides[0]["line"] > 1, f"Expected a 1-based line within the MCP guide, got {guides[0]}")
+
+            methods = mcp.call_tool_structured("docs_search", {"query": "surface.wait"})["results"]
+            _must(0 < len(methods) <= 8, f"Expected up to eight results with the default limit, got {methods}")
+            _must(any(match["path"] == "contracts/v2/methods.json" and match["line"] > 1
+                      and match["snippet"].lstrip().startswith('"surface.wait": {') for match in methods),
+                  f"Expected the surface.wait contract entry, got {methods}")
+
+            default = mcp.call_tool_structured("docs_search", {"query": "workspace"})["results"]
+            first = mcp.call_tool_structured("docs_search", {"query": "workspace", "limit": 1})["results"]
+            _must(len(default) == 8 and first == default[:1],
+                  f"Expected limit=1 to return the first of eight ranked results, got {first} and {default}")
+
+            missing = mcp.call_tool_structured("docs_search", {"query": "inc2242nonexistentterm"})["results"]
+            _must(missing == [], f"Expected no results for an unknown term, got {missing}")
+
+
 def _assert_workspace_list_matches_known_count(mcp: ProgramaMcpClient, expected_count: int) -> None:
     structured = mcp.call_tool_structured("workspace_list")
     workspaces = structured.get("workspaces") or []
@@ -400,6 +429,7 @@ def _assert_resource_read_exposes_sibling_pane_text(mcp: ProgramaMcpClient, surf
 
 def main() -> int:
     mcp_binary = _find_mcp_binary()
+    _assert_docs_search_works_without_socket(mcp_binary)
 
     created_workspace_ids: List[str] = []
     try:
@@ -450,7 +480,7 @@ def main() -> int:
                 _assert_resource_read_exposes_sibling_pane_text(mcp, other_surface_id, marker)
 
 
-        print("PASS: programa-mcp end-to-end (initialize, tools/list catalog, system_ping, "
+        print("PASS: programa-mcp end-to-end (offline docs_search, initialize, tools/list catalog, system_ping, "
               "workspace_list count, focus policy positive+negative space, sibling-pane resource read)")
         return 0
     finally:
