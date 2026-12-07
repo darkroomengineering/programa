@@ -92,13 +92,15 @@ nonisolated final class MobileChatChangeSignal: Sendable {
     }
 
     private func flush() {
-        state.withLock { state in
+        // The listener runs outside the lock so a `deliver` that calls `note`, `attach` or `detach` cannot deadlock.
+        let (listener, stamped, head) = state.withLock { state in
             let topics = state.pending
             state.pending = []
             state.scheduled = false
             let stamped = state.ring.record(topics)
-            state.listener?.deliver(stamped, state.ring.head)
+            return (state.listener, stamped, state.ring.head)
         }
+        listener?.deliver(stamped, head)
     }
 
     /// Makes `deliver` the one listener, replacing any other, and returns what the phone missed since `after`.
