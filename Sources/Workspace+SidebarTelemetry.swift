@@ -630,6 +630,8 @@ extension Workspace {
               closer == .agent || reporter == .screen,
               !panelAgentStopped(panelId) else { return }
         surface.noteAgentPrompt(nil, isBlocked: false)
+        // The gate may already have closed on a typed key; the agent moving on is the answer.
+        GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId)
     }
 
     /// Whether the panel's prompt gate shows a prompt the person has not answered. An `idle` wait
@@ -646,9 +648,13 @@ extension Workspace {
 
     /// The panel's prompt gate stopped showing a prompt: the person answered it (Esc included), a
     /// socket write was delivered, or a trusted report closed it. Releases the `idle` waits it held.
-    func panelPromptClosed(_ panelId: UUID) {
+    /// A typed key is not an answer: the menu may have ignored it, so the prompt stays open for the
+    /// Mac notification and the phone until the agent moves on (`closePromptGate`), the person
+    /// submits, dismisses or clears, or the phone answers.
+    func panelPromptClosed(_ panelId: UUID, by event: PersonDraftEvent) {
         let presence = panelAgentPresence[panelId]
         AgentStateWaitRegistry.shared.notifyPromptClosed(surfaceId: panelId, state: presence?.state, source: presence?.source)
+        if case .typed = event { return }
         GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId)
     }
 

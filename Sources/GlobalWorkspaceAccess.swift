@@ -14,6 +14,8 @@ final class GlobalWorkspaceAccess {
         let value: GlobalChatPrompt
         let session: AgentSessionKey
         let shownSince: TimeInterval
+        /// The hook's id for the request, nil when it sent none.
+        var requestID: String? = nil
     }
 
     /// An agent's prompt from the report until it is answered. A resolved prompt is never shown or answered again,
@@ -24,8 +26,8 @@ final class GlobalWorkspaceAccess {
         case open(PromptRecord)
         case resolved(PromptRecord, by: Resolution)
 
-        init(value: GlobalChatPrompt, session: AgentSessionKey, shownSince: TimeInterval) {
-            self = .open(PromptRecord(value: value, session: session, shownSince: shownSince))
+        init(value: GlobalChatPrompt, session: AgentSessionKey, shownSince: TimeInterval, requestID: String? = nil) {
+            self = .open(PromptRecord(value: value, session: session, shownSince: shownSince, requestID: requestID))
         }
 
         var record: PromptRecord {
@@ -84,6 +86,9 @@ final class GlobalWorkspaceAccess {
     private var journal: [GlobalChatEvent] = []
     private var sequence = Int64(Date().timeIntervalSince1970 * 1_000_000)
     private var prompts: [Target: Prompt] = [:]
+    /// Hook request ids of prompts already answered, per terminal, newest last. A delayed duplicate report of
+    /// one of them is ignored instead of reopening the prompt.
+    private var resolvedRequestIDs: [Target: [String]] = [:]
     private var hookSessions: [Target: AgentSessionKey] = [:]
     private var leases: [UUID: Lease] = [:]
     private var shipProbeTimes: [Target: ContinuousClock.Instant] = [:]
@@ -304,6 +309,7 @@ final class GlobalWorkspaceAccess {
         }
         guard sent else { return false }
         prompts[target] = stored.resolving(by: .companion)
+        noteResolved(target)
         TerminalController.shared.v2NoteSocketSubmit(text: "", keys: keys, terminalPanel: panel)
         panel.surface.forceRefresh(reason: "globalChat.answer")
         return true
@@ -463,12 +469,26 @@ final class GlobalWorkspaceAccess {
         }
     }
 
+    /// Whether the report's request was already answered, so the report must change nothing.
+    func isResolvedRequest(workspaceID: UUID, surfaceID: UUID, requestID: String?) -> Bool {
+        guard let requestID else { return false }
+        return resolvedRequestIDs[Target(workspaceID: workspaceID, surfaceID: surfaceID)]?.contains(requestID) == true
+    }
+
+    private func noteResolved(_ target: Target) {
+        guard let id = prompts[target]?.record.requestID else { return }
+        var ids = resolvedRequestIDs[target] ?? []
+        if !ids.contains(id) { ids.append(id) }
+        resolvedRequestIDs[target] = Array(ids.suffix(8))
+    }
+
     func notePrompt(
         workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil,
-        request: ApprovalRequest? = nil
+        request: ApprovalRequest? = nil, requestID: String? = nil
     ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
+        guard !isResolvedRequest(workspaceID: workspace.id, surfaceID: surfaceID, requestID: requestID) else { return }
         remember(session, for: target)
         guard let kind, let valueKind = GlobalChatPrompt.Kind(rawValue: kind),
               let panel = workspace.panels[surfaceID] as? TerminalPanel,
@@ -492,7 +512,7 @@ final class GlobalWorkspaceAccess {
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
                 optionCount: options, request: shownRequest
             ),
-            session: currentSession, shownSince: since
+            session: currentSession, shownSince: since, requestID: requestID
         )
         MobileChatChangeSignal.shared.note(.list, .global)
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
@@ -517,7 +537,10 @@ final class GlobalWorkspaceAccess {
     /// sent is already resolved, so only the first of the two sides to answer counts. Both sides then see it gone.
     func promptClosed(workspaceID: UUID, surfaceID: UUID) {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
-        if let prompt = prompts[target] { prompts[target] = prompt.resolving(by: .terminal) }
+        if let prompt = prompts[target] {
+            prompts[target] = prompt.resolving(by: .terminal)
+            noteResolved(target)
+        }
         AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
         MobileChatChangeSignal.shared.note(.list, .global)
     }
@@ -593,9 +616,13 @@ final class GlobalWorkspaceAccess {
 
     private func activePrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {
         guard let prompt = prompts[target], prompt.isOpen,
-              case .promptShowing(let showing, let since, _, .agent) = panel.surface.draftGate,
-              showing?.rawValue == prompt.value.kind.rawValue, since == prompt.shownSince,
               hookSession(for: target, presence: presence) == prompt.session else { return nil }
+        if case .promptShowing(let showing, let since, _, .agent) = panel.surface.draftGate {
+            guard showing?.rawValue == prompt.value.kind.rawValue, since == prompt.shownSince else { return nil }
+        } else if presence?.state != .blocked {
+            // A typed key closes the gate without answering; the prompt stays up while the agent still waits.
+            return nil
+        }
         return prompt.value
     }
 

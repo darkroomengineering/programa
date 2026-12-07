@@ -691,7 +691,7 @@ extension ProgramaCLI {
     private func agentHookNotification(_ hook: AgentHookProvider, _ ctx: AgentHookContext) throws {
         let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
         var notification = hook.notification(ctx.parsed, mapped)
-        // Before anything that can throw, so the saved approval text is always used up here.
+        // Before anything that can throw, so the saved approval text is read here.
         if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
         if hook.provider != "claude-code", notification.classifiedSubtitle == "Permission", let object = ctx.parsed.object { notification.request = permissionDetail(object) }
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
@@ -1383,7 +1383,7 @@ extension ProgramaCLI {
             "text",
             "prompt",
             "error",
-            "description",
+            "description", "cwd",
         ] {
             if let value = compactClaudeHookStringValue(
                 object[key],
@@ -1395,7 +1395,7 @@ extension ProgramaCLI {
 
         if let toolInput = object["tool_input"] as? [String: Any] {
             var compactToolInput: [String: Any] = [:]
-            for key in ["file_path", "command", "pattern", "description", "query"] {
+            for key in ["file_path", "command", "pattern", "description", "query", "offset", "limit"] {
                 if let value = compactClaudeHookToolInputValue(toolInput[key], key: key) {
                     compactToolInput[key] = value
                 }
@@ -1470,7 +1470,7 @@ extension ProgramaCLI {
         case "description":
             return compactClaudeHookStringValue(rawValue, maxLength: 180)
         default:
-            return compactClaudeHookStringValue(rawValue, maxLength: 160)
+            return (rawValue as? NSNumber)?.stringValue ?? compactClaudeHookStringValue(rawValue, maxLength: 160)
         }
     }
 

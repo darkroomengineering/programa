@@ -568,10 +568,14 @@ extension TerminalController {
         let optionCount = v2Int(params, "option_count").flatMap { (1...9).contains($0) ? $0 : nil }
 
         let request = kind == "permission" ? ApprovalRequest(socketParams: params["request"]) : nil
+        let rawRequestId = v2RawString(params, "request_id")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestId = (rawRequestId?.isEmpty == false) ? rawRequestId.map { String($0.prefix(128)) } : nil
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]
 
         v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { [weak self] tabManager, tab, sid in
+            // A delayed repeat of a request that was already answered must not re-arm the prompt.
+            if GlobalWorkspaceAccess.shared.isResolvedRequest(workspaceID: workspaceId, surfaceID: sid, requestID: requestId) { return }
             tabManager.updateSurfaceAgentState(
                 tabId: workspaceId, surfaceId: sid, state: .blocked, source: .hooks, sessionKey: sessionKey,
                 promptKind: kind.flatMap(ProgramStatusKind.init(rawValue:))
@@ -581,7 +585,7 @@ extension TerminalController {
             GlobalWorkspaceAccess.shared.notePrompt(
                 workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
                 text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount,
-                request: request
+                request: request, requestID: requestId
             )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move

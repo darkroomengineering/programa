@@ -44,7 +44,7 @@ extension ProgramaCLI {
             truncate(normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(value) : value), maxLength: limit)
         }
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
-            detail.path = shown(path, 300)
+            detail.path = truncate(normalizedSingleLine(Self.cardPath(path, cwd: object["cwd"] as? String)), maxLength: 300)
         }
         let named: Set<String> = ["command", "cmd", "file_path", "path"]
         var arguments: [PermissionDetail.Argument] = []
@@ -59,6 +59,19 @@ extension ProgramaCLI {
         }
         detail.arguments = arguments.isEmpty ? nil : arguments
         return detail
+    }
+
+    /// A file path as a card shows it: relative to the agent's working directory (its worktree) when inside it,
+    /// else relative to the home folder, else as sent.
+    static func cardPath(_ path: String, cwd: String?, home: String = NSHomeDirectory()) -> String {
+        func relative(_ root: String) -> String? {
+            let base = root.hasSuffix("/") ? String(root.dropLast()) : root
+            guard !base.isEmpty, path.hasPrefix(base + "/") else { return nil }
+            return String(path.dropFirst(base.count + 1))
+        }
+        if let cwd, let inside = relative(cwd) { return inside }
+        if let inside = relative(home) { return "~/" + inside }
+        return path
     }
 
     func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
@@ -328,7 +341,10 @@ extension ProgramaCLI {
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
         if let optionCount { params["option_count"] = min(max(optionCount, 1), 9) }
-        if kind == "permission", let request { params["request"] = request.params }
+        if kind == "permission", let request {
+            params["request"] = request.params
+            if let id = request.id { params["request_id"] = id }
+        }
         _ = try? client.sendV2(method: V2MethodNames.agentNeedsInput, params: params)
     }
 
@@ -448,9 +464,11 @@ extension ProgramaCLI {
         guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
         let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object, redacting: true).map {
-            ClaudePendingPermission(
+            var detail = permissionDetail(object, redacting: true)
+            detail?.id = UUID().uuidString
+            return ClaudePendingPermission(
                 owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970,
-                detail: permissionDetail(object, redacting: true)
+                detail: detail
             )
         }
         try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = pending }
@@ -460,12 +478,13 @@ extension ProgramaCLI {
     /// PermissionRequest just before it saved the command. A wrong command on the phone is worse than
     /// none, since its Allow trusts that text, so the saved text replaces the message only when it is
     /// surely this dialog's: the one request open in the terminal, the notifying agent's, for the tool
-    /// the message names, saved within the last minute. Any Notification uses the saved text up.
+    /// the message names, saved within the last minute. The text lives until the agent moves on.
     func claudeApprovalNotification(_ notification: AgentHookNotification, _ ctx: AgentHookContext) -> AgentHookNotification {
         guard let sessionId = ctx.parsed.sessionId,
               ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return notification }
-        var taken: ClaudePendingPermission?
-        try? ctx.store.update(sessionId: sessionId) { taken = $0.pendingPermission; $0.pendingPermission = nil }
+        // Kept until the agent moves on (`forgetClaudePendingPermission`), so a repeat Notification for the
+        // same request carries the same request id and the app can recognise it.
+        let taken = ctx.store.lookup(sessionId: sessionId)?.pendingPermission
         guard notification.classifiedSubtitle == "Permission", let saved = taken,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput), request.owner == saved.owner,
               abs(Date().timeIntervalSince1970 - saved.savedAt) < 60,
@@ -580,6 +599,8 @@ struct PermissionDetail: Codable, Equatable {
     var command: String? = nil
     var path: String? = nil
     var arguments: [Argument]? = nil
+    /// Identifies this request across repeat reports of it; not part of the socket `request` param.
+    var id: String? = nil
 
     var params: [String: Any] {
         var params: [String: Any] = ["tool": tool]

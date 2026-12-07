@@ -266,7 +266,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
         if closesPrompt {
             // Every caller is on the main thread: keyDown, IME, drag-drop, socket writes inside
             // their main hop, and the workspace's own agent-state updates.
-            MainActor.assumeIsolated { owningWorkspace()?.panelPromptClosed(id) }
+            MainActor.assumeIsolated { owningWorkspace()?.panelPromptClosed(id, by: event) }
         }
     }
     private var backgroundSurfaceStartQueued = false
