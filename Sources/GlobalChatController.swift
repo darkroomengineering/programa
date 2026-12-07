@@ -252,8 +252,8 @@ final class GlobalChatController {
             return await diffAction(.send, workspaceID, surfaceID, isAuthorized, allowsTyping)
         case let .askToFix(workspaceID, surfaceID, filePath):
             return await diffAction(.askToFix(path: filePath), workspaceID, surfaceID, isAuthorized, allowsTyping)
-        case let .revertFile(workspaceID, surfaceID, filePath):
-            return await diffAction(.revert(path: filePath), workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .revertFile(workspaceID, surfaceID, filePath, revision):
+            return await diffAction(.revert(path: filePath, revision: revision), workspaceID, surfaceID, isAuthorized, allowsTyping)
         case let .markSeen(through, ids):
             let last = history.events.last?.id ?? 0
             guard through >= 0, through <= last,

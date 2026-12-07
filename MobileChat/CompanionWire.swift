@@ -219,8 +219,8 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case reviewSend(workspaceID: UUID, surfaceID: UUID)
     /// Sends the agent a message naming one changed file (and the owner's comments on it), asking it to fix it.
     case askToFix(workspaceID: UUID, surfaceID: UUID, filePath: String)
-    /// Restores one tracked file to the last commit. Never touches a path outside the terminal's repository.
-    case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String)
+    /// Restores one tracked file to the last commit, only while the file still has the changes `revision` names. Never touches a path outside the terminal's repository.
+    case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String, revision: String)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as

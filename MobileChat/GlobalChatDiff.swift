@@ -25,6 +25,9 @@ nonisolated struct GlobalChatDiff: Codable, Sendable, Equatable {
         let deletions: Int
         var hunks: [Hunk]
         var skip: Skip?
+        /// Names the changes this file had when the Mac built the diff. Revert sends it back and the Mac refuses
+        /// when the file has changed since. Nil from older Macs.
+        var revision: String? = nil
     }
 
     /// A review comment on the new-file line range of a file, pending until sent to the agent.
@@ -75,6 +78,7 @@ struct GlobalChatDiffView: View {
     private struct RevertAsk: Identifiable {
         let id = UUID()
         let path: String
+        let revision: String
     }
 
     let isVisible: Bool
@@ -113,7 +117,7 @@ struct GlobalChatDiffView: View {
             titleVisibility: .visible, presenting: revertAsk
         ) { ask in
             Button(String(localized: "global.diff.revert.confirm", defaultValue: "Revert"), role: .destructive) {
-                run(.revertFile(workspaceID: workspaceID, surfaceID: surfaceID, filePath: ask.path))
+                run(.revertFile(workspaceID: workspaceID, surfaceID: surfaceID, filePath: ask.path, revision: ask.revision))
             }
         } message: { ask in
             Text(String(
@@ -128,7 +132,7 @@ struct GlobalChatDiffView: View {
         }
     }
 
-    private func run(_ action: GlobalChatRequest, sent: String? = nil) {
+    private func run(_ action: GlobalChatRequest, sent: String? = nil, onSuccess: (() -> Void)? = nil) {
         guard !working else { return }
         working = true
         Task {
@@ -138,6 +142,7 @@ struct GlobalChatDiffView: View {
             case let .diff(diff):
                 response = .diff(diff)
                 notice = sent
+                onSuccess?()
             case let .failure(issue): notice = issue.actionLabel
             case .snapshot, .messages, .terminal: notice = GlobalChatIssue.unavailable.actionLabel
             }
@@ -171,12 +176,12 @@ struct GlobalChatDiffView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "global.diff.comment.add", defaultValue: "Add")) {
                         let text = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        commentText = ""
                         self.anchor = nil
+                        // The text stays in the field until the Mac accepts it, so a failure loses nothing.
                         run(.reviewComment(
                             workspaceID: workspaceID, surfaceID: surfaceID, filePath: anchor.path,
                             startLine: anchor.line, endLine: anchor.line, text: text
-                        ))
+                        )) { commentText = "" }
                     }
                     .disabled(commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -193,7 +198,7 @@ struct GlobalChatDiffView: View {
                     : String(localized: "global.diff.failed", defaultValue: "Programa couldn’t read the changes. Try again."),
                 systemImage: "doc.plaintext"
             )
-        } else if diff.files.isEmpty {
+        } else if diff.files.isEmpty && (diff.comments ?? []).isEmpty {
             ContentUnavailableView(
                 String(localized: "global.diff.empty", defaultValue: "No uncommitted changes."), systemImage: "checkmark.circle"
             )
@@ -201,6 +206,15 @@ struct GlobalChatDiffView: View {
             List {
                 ForEach(diff.files) { file in
                     Section { fileBody(file, comments: diff.comments ?? []) } header: { fileHeader(file) }
+                }
+                let shown = Set(diff.files.map(\.path))
+                let others = (diff.comments ?? []).filter { !shown.contains($0.filePath) }
+                if !others.isEmpty {
+                    Section {
+                        ForEach(others) { comment in commentRow(comment, showsPath: true) }
+                    } header: {
+                        Text(String(localized: "global.diff.comment.others", defaultValue: "Comments on other files")).textCase(nil)
+                    }
                 }
                 if diff.omittedFiles > 0 {
                     Text(String(
@@ -262,9 +276,9 @@ struct GlobalChatDiffView: View {
                             sent: String(localized: "global.diff.sent", defaultValue: "Sent to the agent.")
                         )
                     }
-                    if file.status == .modified || file.status == .deleted {
+                    if let revision = file.revision, file.status == .modified || file.status == .deleted {
                         Button(String(localized: "global.diff.revert", defaultValue: "Revert This File"), role: .destructive) {
-                            revertAsk = RevertAsk(path: file.path)
+                            revertAsk = RevertAsk(path: file.path, revision: revision)
                         }
                     }
                 } label: {
@@ -304,28 +318,30 @@ struct GlobalChatDiffView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        ForEach(comments.filter { $0.filePath == file.path }) { comment in
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "global.diff.comment.line", defaultValue: "Line \(comment.startLine)"))
+        ForEach(comments.filter { $0.filePath == file.path }) { comment in commentRow(comment, showsPath: false) }
+    }
+
+    private func commentRow(_ comment: GlobalChatDiff.Comment, showsPath: Bool) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(showsPath ? "\(comment.filePath):\(comment.startLine)" : String(localized: "global.diff.comment.line", defaultValue: "Line \(comment.startLine)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: comment.text)
+                if comment.isStale {
+                    Text(String(localized: "global.diff.comment.stale", defaultValue: "The code around this line changed."))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(verbatim: comment.text)
-                    if comment.isStale {
-                        Text(String(localized: "global.diff.comment.stale", defaultValue: "The code around this line changed."))
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
+                        .foregroundStyle(.orange)
                 }
-                Spacer(minLength: 0)
-                Button(role: .destructive) {
-                    run(.reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: comment.id))
-                } label: {
-                    Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(String(localized: "global.diff.comment.delete", defaultValue: "Delete Comment"))
             }
+            Spacer(minLength: 0)
+            Button(role: .destructive) {
+                run(.reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: comment.id))
+            } label: {
+                Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "global.diff.comment.delete", defaultValue: "Delete Comment"))
         }
     }
 
@@ -355,7 +371,8 @@ private extension GlobalChatDiff.Skip {
 private extension GlobalChatIssue {
     var actionLabel: String {
         switch self {
-        case .busy: String(localized: "global.diff.notice.busy", defaultValue: "The agent is waiting on an approval. Answer it first, then try again.")
+        case .busy: String(localized: "global.diff.notice.busy", defaultValue: "The agent can’t take this right now. It may be waiting on an approval, or you may have unsent text in the terminal. Check your Mac, then try again.")
+        case .stale: String(localized: "global.diff.notice.stale", defaultValue: "This changed since you opened it. Reopen Changes and look again.")
         default: String(localized: "global.diff.notice.failed", defaultValue: "That didn’t work. Try again.")
         }
     }

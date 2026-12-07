@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Turns the Review panel's diff of a terminal's repository into the capped, read-only form the phone shows.
@@ -84,8 +85,31 @@ enum GlobalChatDiffBuilder {
         let path = GlobalWorkspaceAccess.revealed(file.displayPath, limit: 1024)
         let old = file.oldPath.map { GlobalWorkspaceAccess.revealed($0, limit: 1024) }
         return (
-            .init(path: path, oldPath: old, status: status, additions: additions, deletions: deletions, hunks: hunks, skip: skip),
+            .init(
+                path: path, oldPath: old, status: status, additions: additions, deletions: deletions, hunks: hunks, skip: skip,
+                revision: revision(of: file)
+            ),
             bytes
         )
+    }
+
+    /// A digest of the file's whole change, capped lines included, so a revert can tell the file changed again.
+    nonisolated static func revision(of file: ReviewFileDiff) -> String {
+        var hasher = SHA256()
+        func add(_ text: String) {
+            hasher.update(data: Data(text.utf8))
+            hasher.update(data: Data([0]))
+        }
+        add(file.status.rawValue)
+        add(file.oldPath ?? "")
+        add(file.newPath ?? "")
+        for hunk in file.hunks {
+            add(hunk.header)
+            for line in hunk.lines {
+                add("\(line.kind)")
+                add(line.text)
+            }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

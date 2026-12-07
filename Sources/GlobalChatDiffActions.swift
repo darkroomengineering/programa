@@ -10,11 +10,14 @@ enum GlobalChatDiffActions {
         case removeComment(UUID)
         case send
         case askToFix(path: String)
-        case revert(path: String)
+        case revert(path: String, revision: String)
     }
 
-    static let maximumComments = 100
-    static let maximumCommentBytes = 2_000
+    /// The phone's share of the response: at most this many comments, each cut to this size, so the diff and its
+    /// comments together stay under `MobileChatWire.maximumResponseBytes`.
+    static let maximumComments = 40
+    static let maximumCommentBytes = 400
+    static let maximumCommentPathBytes = 400
     static let maximumPathBytes = 1_024
     static let maximumLine = 10_000_000
 
@@ -40,12 +43,13 @@ enum GlobalChatDiffActions {
         }
         if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
            let panel = reviewPanel(in: workspace, surfaceID: surfaceID) {
-            diff.comments = panel.comments.prefix(maximumComments).map {
-                .init(
-                    id: $0.id, filePath: $0.filePath, startLine: $0.startLine, endLine: $0.endLine,
-                    text: $0.text, isStale: $0.isStale
-                )
-            }
+            diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
+                .prefix(maximumComments).map {
+                    .init(
+                        id: $0.id, filePath: $0.filePath, startLine: $0.startLine, endLine: $0.endLine,
+                        text: GlobalWorkspaceAccess.revealed($0.text, limit: maximumCommentBytes), isStale: $0.isStale
+                    )
+                }
         }
         return .diff(diff)
     }
@@ -60,7 +64,7 @@ enum GlobalChatDiffActions {
         else { return .failure(.unavailable) }
         switch action {
         case let .comment(path, startLine, endLine, text):
-            guard isValidPath(path), startLine > 0, endLine >= startLine, endLine <= maximumLine,
+            guard isValidPath(path), path.utf8.count <= maximumCommentPathBytes, startLine > 0, endLine >= startLine, endLine <= maximumLine,
                   isValidText(text) else { return .failure(.invalid) }
             guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID)
                 ?? makeReviewPanel(in: workspace, surfaceID: surfaceID) else { return .failure(.unavailable) }
@@ -73,7 +77,7 @@ enum GlobalChatDiffActions {
             }
         case .send:
             guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID) else { return .failure(.stale) }
-            guard allowsTyping() else { return .failure(.unavailable) }
+            guard allowsTyping(), !hasUnsentInput(workspace, surfaceID) else { return .failure(.busy) }
             switch panel.sendPendingComments() {
             case .success: break
             case .failure(.awaitingApproval): return .failure(.busy)
@@ -87,23 +91,32 @@ enum GlobalChatDiffActions {
                 comments: own, preamble: "Please fix your changes in \(path). Review comments"
             )
             let message = text.isEmpty ? "Please review and fix your changes in \(path)." : text
-            guard allowsTyping() else { return .failure(.unavailable) }
+            guard allowsTyping(), !hasUnsentInput(workspace, surfaceID) else { return .failure(.busy) }
             switch workspace.sendReviewComments(sourceSurfaceId: surfaceID, text: message) {
             case .sent: own.forEach { _ = panel?.removeComment(id: $0.id) }
             case .failed(.awaitingApproval): return .failure(.busy)
             case .failed: return .failure(.unavailable)
             }
-        case let .revert(path):
-            guard isValidPath(path) else { return .failure(.invalid) }
-            let done = await Task.detached(priority: .userInitiated) { revert(path: path, directory: directory) }.value
-            guard done else { return .failure(.unavailable) }
+        case let .revert(path, revision):
+            guard isValidPath(path), revision.utf8.count <= 64 else { return .failure(.invalid) }
+            let result = await Task.detached(priority: .userInitiated) {
+                revert(path: path, revision: revision, directory: directory)
+            }.value
+            guard result == .reverted else { return .failure(result == .changed ? .stale : .unavailable) }
             reviewPanel(in: workspace, surfaceID: surfaceID)?.refresh()
         }
         return await diff(workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized)
     }
 
+    /// The uncommitted-changes Review panel of the terminal, the one whose diff the phone shows.
     private static func reviewPanel(in workspace: Workspace, surfaceID: UUID) -> ReviewPanel? {
-        workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }.first { $0.sourceSurfaceId == surfaceID }
+        workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }
+            .first { $0.sourceSurfaceId == surfaceID && $0.mode == .uncommitted }
+    }
+
+    /// Whether the person has typed something in the terminal that was not sent. Sending would paste into it.
+    private static func hasUnsentInput(_ workspace: Workspace, _ surfaceID: UUID) -> Bool {
+        workspace.terminalPanel(for: surfaceID)?.surface.draftGate.draft != nil
     }
 
     /// The Review panel the comments live on. Opened beside the terminal without taking focus, the way
@@ -127,21 +140,26 @@ enum GlobalChatDiffActions {
             && !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t" }
     }
 
+    enum RevertResult { case reverted, changed, failed }
+
     /// Restores one tracked, modified or deleted file to the last commit. The path must be a file of the current
-    /// diff, so nothing outside the terminal's repository (or outside the changes shown) is ever touched.
-    nonisolated static func revert(path: String, directory: String) -> Bool {
+    /// diff and still carry the changes `revision` names, so nothing outside the terminal's repository, and
+    /// nothing the phone did not show, is ever touched.
+    nonisolated static func revert(path: String, revision: String, directory: String) -> RevertResult {
         let snapshot = ReviewDiffProber.diffSnapshot(directory: directory, mode: .uncommitted, baseBranch: "", inspectUntracked: false)
         guard snapshot.error == nil, let root = snapshot.repositoryRoot,
-              let file = snapshot.files.first(where: { $0.displayPath == path }),
+              case let matches = snapshot.files.filter({ GlobalWorkspaceAccess.revealed($0.displayPath, limit: 1024) == path }),
+              matches.count == 1, let file = matches.first,
               file.status == .modified || file.status == .deleted,
-              file.notDiffableReason != .newUntrackedFile else { return false }
+              file.notDiffableReason != .newUntrackedFile else { return .failed }
+        guard GlobalChatDiffBuilder.revision(of: file) == revision else { return .changed }
         let result = CanonicalSubprocessRunner.runAutomaticGit(
             arguments: [
                 "-c", "core.hooksPath=/dev/null", "--literal-pathspecs",
-                "restore", "--source=HEAD", "--staged", "--worktree", "--", path
+                "restore", "--source=HEAD", "--staged", "--worktree", "--", file.displayPath
             ],
             currentDirectory: root, timeout: 10, stdoutLimit: 1024 * 1024, stderrLimit: 1024 * 1024
         )
-        return result.exitStatus == 0 && result.outcome == .exited
+        return result.exitStatus == 0 && result.outcome == .exited ? .reverted : .failed
     }
 }
