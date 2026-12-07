@@ -271,7 +271,6 @@ final class PortScanner: @unchecked Sendable {
         agentRevisions: [UUID: UInt64]
     ) {
         // A panel can close or change TTY while the agent PID snapshot is being fetched.
-        guard generation == burstGeneration else { return }
         let panelSnapshot = panelSnapshot.filter { ttyNames[$0.key] == $0.value }
         let workspaceIds = Set(agentRevisions.keys)
 
