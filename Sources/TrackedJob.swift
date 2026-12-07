@@ -1,5 +1,7 @@
 import Foundation
 
+private let trackedJobOutcomeLimit = 2
+
 struct TrackedJob: Equatable, Identifiable {
     enum State: String, Sendable {
         case running, succeeded, failed, exited
@@ -20,6 +22,23 @@ struct TrackedJob: Equatable, Identifiable {
     var state: State
     let pid: Int?
     var ports: [Int]
+
+    static func displayName(command: String, pid: Int, agentNames: [Int: String]) -> String {
+        let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+        let dot = UInt8(ascii: ".")
+        let bytes = command.utf8
+        guard let agentName = agentNames[pid],
+              let first = bytes.first, digits.contains(first),
+              bytes.contains(dot), bytes.allSatisfy({ digits.contains($0) || $0 == dot }) else {
+            return command
+        }
+        return agentName
+    }
+
+    static func agentName(forStatusKey key: String) -> String {
+        let provider = key.split(separator: ".", maxSplits: 1).first.map(String.init) ?? key
+        return provider == "claude_code" ? "claude" : provider
+    }
 
     var payload: [String: Any] {
         [
@@ -51,15 +70,22 @@ extension Workspace {
 
     func updateServerJobs(
         panelProcesses: [(surfaceId: UUID, processes: [ListeningProcess])],
-        agentProcesses: [ListeningProcess]
+        agentProcesses: [ListeningProcess],
+        agentNames: [Int: String] = [:]
     ) {
+        func namedProcess(_ process: ListeningProcess) -> ListeningProcess {
+            let command = TrackedJob.displayName(command: process.command, pid: process.pid, agentNames: agentNames)
+            guard command != process.command else { return process }
+            return ListeningProcess(pid: process.pid, command: command, ports: process.ports)
+        }
+
         var listeners: [Int: (surfaceId: UUID?, process: ListeningProcess)] = [:]
         for process in agentProcesses {
-            listeners[process.pid] = (nil, process)
+            listeners[process.pid] = (nil, namedProcess(process))
         }
         for (surfaceId, processes) in panelProcesses {
             for process in processes {
-                listeners[process.pid] = (surfaceId, process)
+                listeners[process.pid] = (surfaceId, namedProcess(process))
             }
         }
         var jobs: [TrackedJob] = []
@@ -74,9 +100,6 @@ extension Workspace {
                 job.surfaceId = listener.surfaceId
                 job.ports = listener.process.ports
                 jobs.append(job)
-            } else {
-                job.state = .exited
-                updates.append(job)
             }
         }
         for pid in listeners.keys.sorted() {
@@ -90,8 +113,8 @@ extension Workspace {
     }
 
     private func updateTrackedJobs(_ jobs: [TrackedJob]) {
-        // Live jobs are never evicted. Keep a bounded set of recent outcomes in each workspace.
-        var remainingOutcomes = 8
+        // Keep live jobs and the most recent outcomes of explicit jobs.
+        var remainingOutcomes = trackedJobOutcomeLimit
         let next = jobs.filter { job in
             if job.state == .running { return true }
             guard remainingOutcomes > 0 else { return false }
