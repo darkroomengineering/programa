@@ -158,7 +158,16 @@ final class PortsHubStore: ObservableObject {
             guard key.workspaceId == workspaceId, workspace.panels[key.panelId] != nil else { return nil }
             return (key.panelId, processes)
         }.sorted { $0.0.uuidString < $1.0.uuidString }
-        workspace.updateServerJobs(panelProcesses: panelProcesses, agentProcesses: liveAgentProcesses[workspaceId] ?? [])
+        var agentNames: [Int: String] = [:]
+        for (key, pid) in workspace.agentPIDs.sorted(by: { $0.key < $1.key }) {
+            guard pid > 0, agentNames[Int(pid)] == nil else { continue }
+            agentNames[Int(pid)] = TrackedJob.agentName(forStatusKey: key)
+        }
+        workspace.updateServerJobs(
+            panelProcesses: panelProcesses,
+            agentProcesses: liveAgentProcesses[workspaceId] ?? [],
+            agentNames: agentNames
+        )
     }
 
     // MARK: - Scanner input
