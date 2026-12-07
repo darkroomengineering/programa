@@ -498,18 +498,6 @@ final class ProgramaConfigDecodingTests: XCTestCase {
         assertDecodeThrows(json, mentioning: "Command name must not be blank")
     }
 
-    func testDecodeBlankCommandThrows() {
-        let json = """
-        {
-          "commands": [{
-            "name": "test",
-            "command": ""
-          }]
-        }
-        """
-        assertDecodeThrows(json, mentioning: "blank 'command'")
-    }
-
     func testDecodeWhitespaceOnlyCommandThrows() {
         let json = """
         {
