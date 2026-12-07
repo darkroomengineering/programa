@@ -415,7 +415,7 @@ fileprivate struct InstallingView: View {
         case nil:
             return String(localized: "update.popover.restartRequired.message", defaultValue: "The update is ready. Please restart the application to complete the installation.")
         case 0:
-            return String(localized: "update.popover.safeToRestart", defaultValue: "Safe to restart now")
+            return String(localized: "update.popover.noActiveAgents", defaultValue: "No active agents detected")
         case let count?:
             return String(localized: "update.popover.agentsStillWorking", defaultValue: "\(count) agents are still working")
         }
