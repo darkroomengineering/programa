@@ -268,7 +268,7 @@ struct GlobalChatScreen: View {
                 prompt: target.prompt,
                 answer: { id, allow in await mutate(.answer(promptID: id, allow: allow)) },
                 pick: supportsPick ? { id, number in await mutate(.pick(promptID: id, number: number)) } : nil,
-                showsDiff: supportsDiff,
+                showsDiff: supportsDiff, showsDiffActions: supportsDiffActions,
                 addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
@@ -435,6 +435,11 @@ struct GlobalChatScreen: View {
 
     private var supportsClear: Bool {
         if case let .ready(snapshot) = state { return snapshot.supportsClear == true }
+        return false
+    }
+
+    private var supportsDiffActions: Bool {
+        if case let .ready(snapshot) = state { return snapshot.supportsDiffActions == true }
         return false
     }
 
@@ -1831,6 +1836,7 @@ struct GlobalChatScreen: View {
         let answer: (UUID, Bool) async -> Bool
         let pick: ((UUID, Int) async -> Bool)?
         let showsDiff: Bool
+        let showsDiffActions: Bool
         let addToDraft: ((GlobalChatTerminal) -> Void)?
         @Environment(\.dismiss) private var dismiss
         @State private var answering = false
@@ -1866,9 +1872,10 @@ struct GlobalChatScreen: View {
                     if showsDiff {
                         ToolbarItem(placement: .primaryAction) {
                             NavigationLink {
-                                GlobalChatDiffView(isVisible: isVisible) {
-                                    await request(.diff(workspaceID: target.workspaceID, surfaceID: target.id))
-                                }
+                                GlobalChatDiffView(
+                                    isVisible: isVisible, actions: showsDiffActions,
+                                    workspaceID: target.workspaceID, surfaceID: target.id, request: request
+                                )
                             } label: {
                                 Text(String(localized: "global.diff.open", defaultValue: "Changes"))
                             }
