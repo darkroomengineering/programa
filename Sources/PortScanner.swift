@@ -1,12 +1,15 @@
 import AppKit
+import Darwin
 import Foundation
 import os
 
-/// Batched port scanner: one coalesced `ps + lsof` pass instead of per-shell scanning.
+/// Batched port scanner: one coalesced in-process libproc pass instead of per-shell scanning.
 ///
 /// Each shell sends a lightweight `report_tty` + `ports_kick` over the socket.
-/// PortScanner coalesces kicks across all panels, then runs a single
-/// `ps -t <ttys>` + `lsof -p <pids>` covering every panel that needs scanning.
+/// PortScanner coalesces kicks across all panels, then runs a single pass over the
+/// kernel process table (`sysctl`) and the listening TCP sockets of the matching pids
+/// (`PROC_PIDLISTFDS` + `PROC_PIDFDSOCKETINFO`), covering every panel that needs
+/// scanning. No subprocess is spawned.
 ///
 /// Kick → coalesce → burst flow:
 /// 1. `kick()` adds panel to `pendingKicks` set
@@ -23,7 +26,6 @@ final class PortScanner: @unchecked Sendable {
     ) -> [UUID: Set<Int>]
     typealias AgentResultsValidatedHook = @Sendable (_ results: [(UUID, [Int])]) async -> Void
     typealias AgentResultsApplyCompletedHook = @Sendable (_ results: [(UUID, [Int])]) -> Void
-    typealias LsofChunkOverride = @Sendable (_ pidsCsv: String) -> [Int: Set<Int>]
 
     /// Callback delivers `(workspaceId, panelId, ports)` on the main actor.
     var onPortsUpdated: (@MainActor (_ workspaceId: UUID, _ panelId: UUID, _ ports: [Int]) -> Void)?
@@ -80,7 +82,6 @@ final class PortScanner: @unchecked Sendable {
     private let agentScanOverride: AgentScanOverride?
     private let agentResultsValidatedHook: AgentResultsValidatedHook?
     private let agentResultsApplyCompletedHook: AgentResultsApplyCompletedHook?
-    private let lsofChunkOverride: LsofChunkOverride?
 
     /// Burst scan offsets in seconds from the start of the burst.
     /// Each scan fires at this absolute offset; the recursive scheduler
@@ -94,13 +95,11 @@ final class PortScanner: @unchecked Sendable {
         observesAppVisibility: Bool = true,
         agentScanOverride: AgentScanOverride? = nil,
         agentResultsValidatedHook: AgentResultsValidatedHook? = nil,
-        agentResultsApplyCompletedHook: AgentResultsApplyCompletedHook? = nil,
-        lsofChunkOverride: LsofChunkOverride? = nil
+        agentResultsApplyCompletedHook: AgentResultsApplyCompletedHook? = nil
     ) {
         self.agentScanOverride = agentScanOverride
         self.agentResultsValidatedHook = agentResultsValidatedHook
         self.agentResultsApplyCompletedHook = agentResultsApplyCompletedHook
-        self.lsofChunkOverride = lsofChunkOverride
         if observesAppVisibility {
             registerOcclusionObserver()
         }
@@ -275,20 +274,14 @@ final class PortScanner: @unchecked Sendable {
         let workspaceIds = Set(agentRevisions.keys)
 
         let uniqueTTYs = Set(panelSnapshot.values)
-        let ttyList = uniqueTTYs.joined(separator: ",")
 
-        // 1. ps -t tty1,tty2,... -o pid=,tty=
-        // A nil result means `ps` hung or failed: skip this cycle rather than publish "no
-        // ports" for every panel. The next kick or burst tick scans again.
-        let pidToTTY: [Int: String]
-        if ttyList.isEmpty {
-            pidToTTY = [:]
-        } else if let scanned = runPS(ttyList: ttyList) {
-            pidToTTY = scanned
-        } else {
-            return
-        }
-        let agentPidToWorkspaces = expandAgentProcessTree(agentPIDsByWorkspace: agentPIDsByWorkspace)
+        // 1. Kernel process table → pid→tty for the panel TTYs.
+        let processTable = Self.processTable()
+        let pidToTTY = Self.pidsByTTY(processTable: processTable, ttyNames: uniqueTTYs)
+        let agentPidToWorkspaces = expandAgentProcessTree(
+            agentPIDsByWorkspace: agentPIDsByWorkspace,
+            processTable: processTable
+        )
 
         let allPids = Set(pidToTTY.keys).union(agentPidToWorkspaces.keys)
         guard !allPids.isEmpty else {
@@ -304,9 +297,8 @@ final class PortScanner: @unchecked Sendable {
             return
         }
 
-        // 2. lsof -nP -a -p <all_pids> -iTCP -sTCP:LISTEN -F pcn
-        let pidsCsv = allPids.sorted().map(String.init).joined(separator: ",")
-        guard let listeners = runLsof(pidsCsv: pidsCsv) else { return }
+        // 2. Listening TCP sockets of every candidate pid.
+        let listeners = Self.listeners(pids: allPids)
         let pidToPorts = listeners.mapValues(\.ports)
 
         // 3. Join: PID→TTY + PID→ports → TTY→ports
@@ -535,8 +527,7 @@ final class PortScanner: @unchecked Sendable {
             return
         }
 
-        let pidsCsv = agentPidToWorkspaces.keys.sorted().map(String.init).joined(separator: ",")
-        guard let listeners = runLsof(pidsCsv: pidsCsv) else { return }
+        let listeners = Self.listeners(pids: agentPidToWorkspaces.keys)
         var agentPortsByWorkspace: [UUID: Set<Int>] = [:]
         for (pid, listener) in listeners {
             guard let workspaceIdsForPid = agentPidToWorkspaces[pid] else { continue }
@@ -672,7 +663,10 @@ final class PortScanner: @unchecked Sendable {
 
     // MARK: - Process helpers
 
-    private func expandAgentProcessTree(agentPIDsByWorkspace: [UUID: Set<Int>]) -> [Int: Set<UUID>] {
+    private func expandAgentProcessTree(
+        agentPIDsByWorkspace: [UUID: Set<Int>],
+        processTable: [Int: ProcessEntry]? = nil
+    ) -> [Int: Set<UUID>] {
         let normalizedRoots = agentPIDsByWorkspace.reduce(into: [UUID: Set<Int>]()) { partial, item in
             let valid = Set(item.value.filter { $0 > 0 })
             guard !valid.isEmpty else { return }
@@ -690,12 +684,12 @@ final class PortScanner: @unchecked Sendable {
             }
         }
 
-        let parentByPid = runAllProcesses()
-        guard !parentByPid.isEmpty else { return pidToWorkspaces }
+        let table = processTable ?? Self.processTable()
+        guard !table.isEmpty else { return pidToWorkspaces }
 
         var childrenByParent: [Int: [Int]] = [:]
-        for (pid, parentPid) in parentByPid {
-            childrenByParent[parentPid, default: []].append(pid)
+        for (pid, entry) in table {
+            childrenByParent[entry.parentPid, default: []].append(pid)
         }
 
         var index = 0
@@ -713,120 +707,76 @@ final class PortScanner: @unchecked Sendable {
         return pidToWorkspaces
     }
 
-    /// Every `ps`/`lsof` run is bounded: a hung `lsof` (for example on a stale network mount)
-    /// would block this serial queue, and with it all port scanning, for the rest of the
-    /// session. Returns nil when the tool timed out or could not run; callers skip the cycle.
-    private static let subprocessTimeout: TimeInterval = 5
-    private static let subprocessStdoutLimit = 16 * 1024 * 1024
-    private static let subprocessStderrLimit = 1024 * 1024
-
-    private func runBoundedTool(_ path: String, arguments: [String]) -> String? {
-        let result = CanonicalSubprocessRunner.run(
-            executable: path,
-            arguments: arguments,
-            currentDirectory: "/",
-            timeout: Self.subprocessTimeout,
-            stdoutLimit: Self.subprocessStdoutLimit,
-            stderrLimit: Self.subprocessStderrLimit,
-            executableURL: URL(fileURLWithPath: path)
-        )
-        // `ps -t` and `lsof` exit 1 when nothing matched; only a run that did not finish
-        // normally is a failure.
-        guard result.outcome == .exited else { return nil }
-        return result.stdout ?? ""
+    struct ProcessEntry: Sendable, Equatable {
+        let parentPid: Int
+        /// Controlling terminal device (`e_tdev`); `NODEV` (all ones) when the process has none.
+        let ttyDevice: UInt32
     }
 
-    private func runPS(ttyList: String) -> [Int: String]? {
-        // `ps -t tty1,tty2,... -o pid=,tty=` — targeted scan, much cheaper than -ax.
-        guard let output = runBoundedTool("/bin/ps", arguments: ["-t", ttyList, "-o", "pid=,tty="]) else {
-            return nil
-        }
-
-        var mapping: [Int: String] = [:]
-        for line in output.split(separator: "\n") {
-            let parts = line.split(whereSeparator: \.isWhitespace)
-            guard parts.count >= 2,
-                  let pid = Int(parts[0]) else { continue }
-            mapping[pid] = String(parts[1])
-        }
-        return mapping
-    }
-
-    private func runAllProcesses() -> [Int: Int] {
-        guard let output = runBoundedTool("/bin/ps", arguments: ["-ax", "-o", "pid=,ppid="]) else {
-            return [:]
-        }
-
-        var mapping: [Int: Int] = [:]
-        for line in output.split(separator: "\n") {
-            let parts = line.split(whereSeparator: \.isWhitespace)
-            guard parts.count >= 2,
-                  let pid = Int(parts[0]),
-                  let parentPid = Int(parts[1]) else { continue }
-            mapping[pid] = parentPid
-        }
-        return mapping
-    }
-
-    /// Nil when any `lsof` chunk failed to finish: a partial answer would drop ports.
-    private func runLsof(pidsCsv: String) -> [Int: LsofListener]? {
-        let pids = pidsCsv.split(separator: ",").compactMap { Int($0) }
-        guard pids.count > Self.lsofMaximumPIDsPerInvocation else {
-            return runLsofChunk(pidsCsv: pidsCsv)
-        }
-
-        var result: [Int: LsofListener] = [:]
-        for chunk in Self.lsofPIDChunks(pids) {
-            let csv = chunk.map(String.init).joined(separator: ",")
-            guard let chunkResult = runLsofChunk(pidsCsv: csv) else { return nil }
-            for (pid, listener) in chunkResult {
-                result[pid, default: LsofListener(command: listener.command, ports: [])]
-                    .ports.formUnion(listener.ports)
+    /// Every process in the kernel table, keyed by pid, including other users' and zombies.
+    ///
+    /// Uses `sysctl(KERN_PROC_ALL)`, the table `ps` reads, in one call. `proc_pidinfo` would
+    /// need a call per pid and refuses root-owned processes such as `login`, which `ps -t`
+    /// lists and which sit between a shell and its descendants.
+    static func processTable() -> [Int: ProcessEntry] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
+        var buffer: [kinfo_proc] = []
+        // The table can grow between sizing and reading (ENOMEM); retry with headroom.
+        for _ in 0..<4 {
+            var size = 0
+            guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [:] }
+            let stride = MemoryLayout<kinfo_proc>.stride
+            buffer = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 32)
+            size = buffer.count * stride
+            if sysctl(&mib, u_int(mib.count), &buffer, &size, nil, 0) == 0 {
+                buffer.removeSubrange((size / stride)...)
+                break
             }
+            guard errno == ENOMEM else { return [:] }
+            buffer = []
+        }
+
+        var table: [Int: ProcessEntry] = [:]
+        table.reserveCapacity(buffer.count)
+        for process in buffer where process.kp_proc.p_pid > 0 {
+            table[Int(process.kp_proc.p_pid)] = ProcessEntry(
+                parentPid: Int(process.kp_eproc.e_ppid),
+                ttyDevice: UInt32(bitPattern: process.kp_eproc.e_tdev)
+            )
+        }
+        return table
+    }
+
+    /// pid → tty name for the processes whose controlling terminal is one of `ttyNames`
+    /// (the `ps -t` selection). Names that do not resolve to a character device match nothing.
+    static func pidsByTTY(processTable: [Int: ProcessEntry], ttyNames: Set<String>) -> [Int: String] {
+        var nameByDevice: [UInt32: String] = [:]
+        for name in ttyNames {
+            var status = stat()
+            let path = name.hasPrefix("/") ? name : "/dev/" + name
+            guard stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFCHR else { continue }
+            nameByDevice[UInt32(bitPattern: status.st_rdev)] = name
+        }
+        guard !nameByDevice.isEmpty else { return [:] }
+
+        var result: [Int: String] = [:]
+        for (pid, entry) in processTable {
+            if let name = nameByDevice[entry.ttyDevice] { result[pid] = name }
         }
         return result
     }
 
-    private static let lsofMaximumPIDsPerInvocation = 256
-    private static let lsofArgumentByteBudget = 32 * 1024
-    private static let lsofArgumentOverhead = 256
-
-    private static func lsofPIDChunks(_ pids: [Int]) -> [[Int]] {
-        var chunks: [[Int]] = []
-        var chunk: [Int] = []
-        var chunkBytes = 0
-
-        for pid in pids {
-            let pidBytes = String(pid).utf8.count
-            let additionalBytes = pidBytes + (chunk.isEmpty ? 0 : 1)
-            if !chunk.isEmpty,
-               chunk.count >= lsofMaximumPIDsPerInvocation
-                || chunkBytes + additionalBytes + lsofArgumentOverhead > lsofArgumentByteBudget
-            {
-                chunks.append(chunk)
-                chunk = []
-                chunkBytes = 0
-            }
-            chunkBytes += pidBytes + (chunk.isEmpty ? 0 : 1)
-            chunk.append(pid)
+    /// Listening TCP sockets (IPv4 and IPv6) per pid. Pids that exited, have no listener, or
+    /// whose descriptors cannot be read are absent, matching what `lsof -iTCP -sTCP:LISTEN` reports.
+    static func listeners<Pids: Sequence>(pids: Pids) -> [Int: LsofListener] where Pids.Element == Int {
+        var result: [Int: LsofListener] = [:]
+        var nameBuffer = [CChar](repeating: 0, count: 2 * Int(MAXCOMLEN) + 1)
+        for pid in pids where pid > 0 {
+            guard let ports = ProcessInspector.listeningTCPPorts(pid: pid), !ports.isEmpty else { continue }
+            let length = proc_name(Int32(pid), &nameBuffer, UInt32(nameBuffer.count))
+            let command = length > 0 ? String(cString: nameBuffer) : ""
+            result[pid] = LsofListener(command: command, ports: Set(ports))
         }
-        if !chunk.isEmpty { chunks.append(chunk) }
-        return chunks
-    }
-
-    private func runLsofChunk(pidsCsv: String) -> [Int: LsofListener]? {
-        if let lsofChunkOverride {
-            return lsofChunkOverride(pidsCsv).mapValues { LsofListener(command: "", ports: $0) }
-        }
-        // `lsof -b -w -nP +c 0 -a -p <pids> -iTCP -sTCP:LISTEN -F pcn`. `-b` avoids kernel calls
-        // that can block (stat/lstat/readlink on a dead mount); `-w` drops the warnings `-b`
-        // would print; `+c 0` reports the full command name instead of the 9-char default.
-        guard let output = runBoundedTool(
-            "/usr/sbin/lsof",
-            arguments: ["-b", "-w", "-nP", "+c", "0", "-a", "-p", pidsCsv, "-iTCP", "-sTCP:LISTEN", "-Fpcn"]
-        ) else {
-            return nil
-        }
-        return Self.parseLsofListen(output)
+        return result
     }
 }

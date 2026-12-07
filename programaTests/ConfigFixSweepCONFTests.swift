@@ -248,9 +248,8 @@ final class ConfigFixSweepCONFTests: XCTestCase {
 
     // MARK: - CONF-10: a hung subprocess is cut off
 
-    /// `PortScanner` runs `ps` and `lsof` through `CanonicalSubprocessRunner` with a timeout and
-    /// treats anything but a normal exit as "skip this cycle". It exposes no injectable runner,
-    /// so this pins the runner contract it relies on.
+    /// Callers of `CanonicalSubprocessRunner` rely on a timeout cutting off a hung tool and on
+    /// `outcome` reporting anything but a normal exit. This pins that contract.
     func testSubprocessRunnerTimesOutHungToolInsteadOfBlocking() {
         let started = Date()
         let result = CanonicalSubprocessRunner.run(
