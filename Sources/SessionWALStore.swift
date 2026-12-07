@@ -692,7 +692,14 @@ enum SessionWALCore {
                 // The open descriptor now names wal.log.1; write to a fresh wal.log.
                 Darwin.close(fd)
                 fd = -1 // keeps the defer from closing it again if the reopen throws
-                fd = try openWALForAppend(paths: paths)
+                // No directory creation here: if cleanup removed the session
+                // directory mid-rotation, fail rather than write into a fresh
+                // directory that this lock inode no longer guards.
+                fd = Darwin.open(
+                    paths.walURL.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+                    S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH
+                )
+                guard fd >= 0 else { throw CoreError.cannotOpenWAL }
                 currentSize = 0
                 didRotate = true
             }
