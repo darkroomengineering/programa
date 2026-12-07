@@ -36,7 +36,8 @@ struct TrackedJob: Equatable, Identifiable {
     }
 
     static func agentName(forStatusKey key: String) -> String {
-        key == "claude_code" ? "claude" : key
+        let provider = key.split(separator: ".", maxSplits: 1).first.map(String.init) ?? key
+        return provider == "claude_code" ? "claude" : provider
     }
 
     var payload: [String: Any] {

@@ -94,5 +94,7 @@ final class TrackedJobTests: XCTestCase {
         XCTAssertEqual(TrackedJob.displayName(command: "2", pid: 42, agentNames: names), "2")
         XCTAssertEqual(TrackedJob.displayName(command: "v2.1", pid: 42, agentNames: names), "v2.1")
         XCTAssertEqual(TrackedJob.agentName(forStatusKey: "codex"), "codex")
+        XCTAssertEqual(TrackedJob.agentName(forStatusKey: "codex.session-1"), "codex")
+        XCTAssertEqual(TrackedJob.agentName(forStatusKey: "claude_code"), "claude")
     }
 }
