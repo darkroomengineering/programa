@@ -144,7 +144,7 @@ struct GlobalChatDiffView: View {
                 notice = sent
                 onSuccess?()
             case let .failure(issue): notice = issue.actionLabel
-            case .snapshot, .messages, .terminal: notice = GlobalChatIssue.unavailable.actionLabel
+            case .snapshot, .messages, .terminal, .liveTerminal: notice = GlobalChatIssue.unavailable.actionLabel
             }
         }
     }
