@@ -869,6 +869,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          TESTFLIGHT_PUBLIC_LINK: ${{ vars.TESTFLIGHT_PUBLIC_LINK }}
         run: |
           set -euo pipefail
           EXPECTED_TARGET="${{ github.event.workflow_run.head_sha }}"

@@ -1143,7 +1143,7 @@ for stop_after in $(seq 1 "${mutation_total}"); do
     published_title_before_retry="$(cat "$(release_dir rolling)/title")"
     published_body_before_retry="$(cat "$(release_dir rolling)/body")"
     [[ -n "${published_body_before_retry}" ]] || fail "ref moved without nonempty release notes"
-    [[ "${published_body_before_retry}" != "Generated notes from $(target_sha_for 102) to $(target_sha_for 102)" ]] || \
+    [[ "${published_body_before_retry}" != *"Generated notes from $(target_sha_for 102) to $(target_sha_for 102)"* ]] || \
       fail "first publication already contained selected-to-selected notes"
   fi
   assert_release_exists rolling-candidate-102
@@ -1219,7 +1219,10 @@ fi
 
 # Generated notes use the rolling SHA observed at start; metadata/latest precede the final ref move.
 reset_state
-seed_sealed_candidate 103; seed_rolling 102; invoke_rolling
+seed_sealed_candidate 103; seed_rolling 102; TESTFLIGHT_PUBLIC_LINK= invoke_rolling
+grep -Fxq '## iPhone app' "$(release_dir rolling)/body" || fail "rolling notes lack the iPhone app section"
+grep -Fxq 'The iPhone beta is invite-only on TestFlight. Ask in the team channel for an invitation.' \
+  "$(release_dir rolling)/body" || fail "rolling notes lack the invite-only fallback"
 grep -Fq "generate-notes tag=rolling-next target=$(target_sha_for 103) previous=rolling" "${STATE_DIR}/operations.log" || fail "existing rolling notes used the wrong tags"
 read_ref_line="$(grep -n "read-ref rolling $(target_sha_for 102)" "${STATE_DIR}/operations.log" | head -1 | cut -d: -f1)"
 notes_line="$(grep -n 'generate-notes tag=rolling-next' "${STATE_DIR}/operations.log" | head -1 | cut -d: -f1)"
@@ -1260,7 +1263,10 @@ assert_asset_count rolling-candidate-107 5
 ! grep -q 'programa-windows' "$(seal_output_for rolling-candidate-107)" || fail "macOS-only seal mentions Windows assets"
 printf '%s\n' "$(target_sha_for 107)" > "${STATE_DIR}/main_sha"
 : > "${STATE_DIR}/operations.log"
-invoke_rolling
+TESTFLIGHT_PUBLIC_LINK=https://testflight.apple.com/join/FakeLink invoke_rolling
+grep -Fxq '## iPhone app' "$(release_dir rolling)/body" || fail "rolling notes lack the iPhone app section"
+grep -Fxq '[Join the iPhone beta on TestFlight](https://testflight.apple.com/join/FakeLink).' \
+  "$(release_dir rolling)/body" || fail "rolling notes lack the public TestFlight link"
 assert_file_equals "$(release_dir rolling)/target_sha" "$(target_sha_for 107)"
 assert_asset_equals rolling appcast.xml "${FIXTURE_DIR}/107/appcast.xml"
 assert_asset_equals rolling programa-macos.dmg "${FIXTURE_DIR}/107/programa-macos.dmg"
