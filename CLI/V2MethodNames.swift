@@ -125,6 +125,7 @@ enum V2MethodNames {
     static let surfaceReorder = "surface.reorder"
     static let surfaceReportAgentState = "surface.report_agent_state"
     static let surfaceReportGitBranch = "surface.report_git_branch"
+    static let surfaceReportJob = "surface.report_job"
     static let surfaceReportPorts = "surface.report_ports"
     static let surfaceReportPr = "surface.report_pr"
     static let surfaceReportPwd = "surface.report_pwd"

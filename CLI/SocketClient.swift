@@ -221,6 +221,12 @@ final class SocketClient {
         if socketFD < 0 {
             throw CLIError(message: "Failed to create socket")
         }
+        guard fcntl(socketFD, F_SETFD, FD_CLOEXEC) == 0 else {
+            close()
+            throw CLIError(message: String(
+                localized: "cli.socket.inheritanceFailed", defaultValue: "Failed to configure socket inheritance."
+            ))
+        }
         do {
             try configureSocketWriteSafety(Self.responseTimeoutSeconds)
         } catch {

@@ -522,6 +522,26 @@ which releases the `idle` waits a prompt held.
 
 Each `system.tree` surface item also has `shell_state`: `promptIdle`, `commandRunning`, `unknown`, or `null` when the shell has no integration. `programa resume` only types into a pane whose `shell_state` is `promptIdle` unless `--force` is passed.
 
+### Tracked builds, tests, and servers
+
+Run `programa run-job "Unit tests" -- swift test` in a Programa terminal to show the
+command's progress in the workspace sidebar. The wrapper passes arguments and terminal streams
+through and returns the command's exit status. A zero exit is `succeeded`, a nonzero exit is
+`failed`, and signal termination is `exited`.
+
+`surface.report_job` accepts `workspace_id`, `surface_id`, a caller-generated UUID `job_id`,
+and `state`. Send `running` with a short display `name` before sending a terminal state for
+the same ID. Reports are queued asynchronously and duplicate updates are safe.
+
+`programa --json list-workspaces` (or the `workspace.list` RPC) returns each workspace's
+`jobs` array. Each job has `id`, `name`, `state`, `surface_id`, `pid`, and `ports`.
+Programa automatically tracks listening TCP processes found by its port scanner. Their jobs
+show the process name, PID and ports, and become `exited` when the process stops appearing
+as a listener. An agent-owned listener can have a null `surface_id` when no terminal
+owns its TTY. Commands reported by `run-job` have a null `pid` and an empty `ports` array.
+Each workspace keeps its active jobs and up to eight recent outcomes for open surfaces or
+workspace-level listeners.
+
 ### `program_status` on `surface.list` and `system.tree`
 
 Every terminal surface entry carries `program_status`: the surface's OSC 7501 root record, or

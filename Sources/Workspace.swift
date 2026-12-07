@@ -200,6 +200,7 @@ final class Workspace: Identifiable, ObservableObject {
     /// banner. See AgentInterruptedBanner.swift.
     @Published var interruptedAgentPanels: [UUID: InterruptedAgentState] = [:]
     @Published var surfaceListeningPorts: [UUID: [Int]] = [:]
+    @Published var trackedJobs: [TrackedJob] = []
     var agentListeningPorts: [Int] = []
     @Published var listeningPorts: [Int] = []
     var surfaceTTYNames: [UUID: String] = [:]
@@ -255,6 +256,7 @@ final class Workspace: Identifiable, ObservableObject {
             sidebarObservationSignal($progress),
             sidebarObservationSignal($panelAgentPresence),
             sidebarObservationSignal($listeningPorts),
+            sidebarObservationSignal($trackedJobs),
             sidebarObservationSignal($panelReviewNudges),
         ]
 

@@ -846,24 +846,7 @@ struct TabItemView: View, Equatable {
                     .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
                 }
 
-                if !tab.listeningPorts.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(tab.listeningPorts, id: \.self) { port in
-                            Button(action: {
-                                openPortLink(port)
-                            }) {
-                                Text(verbatim: ":\(port)")
-                                    .underline()
-                            }
-                            .buttonStyle(.plain)
-                            .safeHelp(String(localized: "sidebar.port.openTooltip", defaultValue: "Open localhost:\(String(port))"))
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
-                    .foregroundColor(activeSecondaryColor(0.75))
-                    .lineLimit(1)
-                }
+                trackedJobsAndPorts
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: tab.logEntries.count)
@@ -1649,6 +1632,56 @@ struct TabItemView: View, Equatable {
         return finishedHelperCount == 1
             ? String(localized: "sidebar.helpers.oneFinished", defaultValue: "1 helper finished")
             : String(localized: "sidebar.helpers.finished", defaultValue: "\(finishedHelperCount) helpers finished")
+    }
+
+    @ViewBuilder
+    private var trackedJobsAndPorts: some View {
+        ForEach(tab.trackedJobs) { job in
+            let name = job.name.isEmpty
+                ? String(localized: "sidebar.job.server", defaultValue: "Server")
+                : job.name
+            HStack(spacing: 4) {
+                Text(verbatim: name)
+                    .lineLimit(1)
+                    .safeHelp(name)
+                Text(job.state.title)
+                    .fixedSize()
+                ForEach(job.ports, id: \.self) { port in
+                    if job.state == .running {
+                        sidebarPortLink(port)
+                    } else {
+                        Text(verbatim: ":\(port)")
+                    }
+                }
+            }
+            .font(.system(size: ChromeScale.captionFontSize))
+            .foregroundColor(activeSecondaryColor(0.85))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        let jobPorts = Set(tab.trackedJobs.filter { $0.state == .running }.flatMap(\.ports))
+        let unattributedPorts = tab.listeningPorts.filter { !jobPorts.contains($0) }
+        if !unattributedPorts.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(unattributedPorts, id: \.self) { port in
+                    sidebarPortLink(port)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
+            .foregroundColor(activeSecondaryColor(0.75))
+            .lineLimit(1)
+        }
+    }
+
+    private func sidebarPortLink(_ port: Int) -> some View {
+        Button {
+            openPortLink(port)
+        } label: {
+            Text(verbatim: ":\(port)").underline()
+        }
+        .buttonStyle(.plain)
+        .safeHelp(String(localized: "sidebar.port.openTooltip", defaultValue: "Open localhost:\(String(port))"))
     }
 
     private func openPortLink(_ port: Int) {

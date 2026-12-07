@@ -773,6 +773,33 @@ extension TerminalController {
         ])
     }
 
+    nonisolated func v2SurfaceReportJob(params: [String: Any]) -> V2CallResult {
+        guard let workspaceId = v2CachedUUID(params, "workspace_id") else {
+            return v2InvalidParam("workspace_id")
+        }
+        guard let surfaceId = v2CachedUUID(params, "surface_id") else {
+            return v2InvalidParam("surface_id")
+        }
+        guard let jobId = v2RawString(params, "job_id").flatMap(UUID.init(uuidString:)) else {
+            return v2InvalidParam("job_id")
+        }
+        guard let state = v2RawString(params, "state").flatMap(TrackedJob.State.init(rawValue:)) else {
+            return v2InvalidParam("state")
+        }
+        let name = v2RawString(params, "name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if state == .running {
+            guard let name, !name.isEmpty, name.utf8.count <= 128, !name.contains(where: \.isNewline) else {
+                return v2InvalidParam("name")
+            }
+        }
+
+        v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { _, tab, sid in
+            guard tab.panels[sid] is TerminalPanel else { return }
+            tab.reportTrackedJob(id: jobId, surfaceId: sid, name: name, state: state)
+        }
+        return .ok(["job_id": jobId.uuidString, "state": state.rawValue])
+    }
+
     nonisolated func v2SurfaceReportPorts(params: [String: Any]) -> V2CallResult {
         guard let workspaceId = v2CachedUUID(params, "workspace_id") else {
             return v2InvalidParam("workspace_id")

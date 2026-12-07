@@ -1956,6 +1956,8 @@ class TerminalController {
             return v2Result(id: id, self.v2SurfaceReportPullRequest(params: params))
         case "surface.clear_pr":
             return v2Result(id: id, self.v2SurfaceClearPullRequest(params: params))
+        case "surface.report_job":
+            return v2Result(id: id, self.v2SurfaceReportJob(params: params))
         case "surface.report_ports":
             return v2Result(id: id, self.v2SurfaceReportPorts(params: params))
         case "surface.clear_ports":

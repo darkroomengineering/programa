@@ -143,33 +143,48 @@ final class PortsHubStore: ObservableObject {
 
     private func attach(to scanner: PortScanner) {
         scanner.onPanelProcessesUpdated = { [weak self] workspaceId, panelId, processes in
-            self?.applyPanelProcesses(workspaceId: workspaceId, panelId: panelId, processes: processes)
+            guard let self, self.applyPanelProcesses(workspaceId: workspaceId, panelId: panelId, processes: processes) else { return }
+            self.refreshServerJobs(workspaceId: workspaceId)
         }
         scanner.onAgentProcessesUpdated = { [weak self] workspaceId, processes in
-            self?.applyAgentProcesses(workspaceId: workspaceId, processes: processes)
+            guard let self, self.applyAgentProcesses(workspaceId: workspaceId, processes: processes) else { return }
+            self.refreshServerJobs(workspaceId: workspaceId)
         }
+    }
+
+    private func refreshServerJobs(workspaceId: UUID) {
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceId) else { return }
+        let panelProcesses = livePanelProcesses.compactMap { key, processes -> (UUID, [ListeningProcess])? in
+            guard key.workspaceId == workspaceId, workspace.panels[key.panelId] != nil else { return nil }
+            return (key.panelId, processes)
+        }.sorted { $0.0.uuidString < $1.0.uuidString }
+        workspace.updateServerJobs(panelProcesses: panelProcesses, agentProcesses: liveAgentProcesses[workspaceId] ?? [])
     }
 
     // MARK: - Scanner input
 
-    func applyPanelProcesses(workspaceId: UUID, panelId: UUID, processes: [ListeningProcess]) {
-        guard dependencies.panelExists(workspaceId, panelId) else { return }
+    @discardableResult
+    func applyPanelProcesses(workspaceId: UUID, panelId: UUID, processes: [ListeningProcess]) -> Bool {
+        guard dependencies.panelExists(workspaceId, panelId) else { return false }
         detachedStash.removeValue(forKey: panelId)
         let key = PortScanner.PanelKey(workspaceId: workspaceId, panelId: panelId)
         let newValue = processes.isEmpty ? nil : processes
-        guard livePanelProcesses[key] != newValue else { return }
+        guard livePanelProcesses[key] != newValue else { return false }
         recordStartTimes(processes)
         livePanelProcesses[key] = newValue
         recomputeBadge()
+        return true
     }
 
-    func applyAgentProcesses(workspaceId: UUID, processes: [ListeningProcess]) {
-        guard dependencies.workspaces().contains(where: { $0.id == workspaceId }) else { return }
+    @discardableResult
+    func applyAgentProcesses(workspaceId: UUID, processes: [ListeningProcess]) -> Bool {
+        guard dependencies.workspaces().contains(where: { $0.id == workspaceId }) else { return false }
         let newValue = processes.isEmpty ? nil : processes
-        guard liveAgentProcesses[workspaceId] != newValue else { return }
+        guard liveAgentProcesses[workspaceId] != newValue else { return false }
         recordStartTimes(processes)
         liveAgentProcesses[workspaceId] = newValue
         recomputeBadge()
+        return true
     }
 
     // MARK: - Lifecycle capture
@@ -316,16 +331,20 @@ final class PortsHubStore: ObservableObject {
     }
 
     private func forget(pid: Int) {
+        var affectedWorkspaces = Set<UUID>()
         for (key, processes) in livePanelProcesses where processes.contains(where: { $0.pid == pid }) {
             let remaining = processes.filter { $0.pid != pid }
             livePanelProcesses[key] = remaining.isEmpty ? nil : remaining
+            affectedWorkspaces.insert(key.workspaceId)
         }
         for (workspaceId, processes) in liveAgentProcesses where processes.contains(where: { $0.pid == pid }) {
             let remaining = processes.filter { $0.pid != pid }
             liveAgentProcesses[workspaceId] = remaining.isEmpty ? nil : remaining
+            affectedWorkspaces.insert(workspaceId)
         }
         leftovers.removeAll { $0.pid == pid }
         recomputeBadge()
+        for workspaceId in affectedWorkspaces { refreshServerJobs(workspaceId: workspaceId) }
     }
 
     private func panelKeys(containing pid: Int) -> [PortScanner.PanelKey] {

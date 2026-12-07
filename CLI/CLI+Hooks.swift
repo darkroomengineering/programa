@@ -733,8 +733,7 @@ extension ProgramaCLI {
             classifiedSubtitle: notification.classifiedSubtitle,
             sessionId: ctx.parsed.sessionId,
             pid: pid,
-            optionCount: notification.optionCount,
-            request: notification.request
+            optionCount: notification.optionCount, request: notification.request
         )
     }
 
