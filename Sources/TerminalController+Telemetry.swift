@@ -574,8 +574,8 @@ extension TerminalController {
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]
 
         v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { [weak self] tabManager, tab, sid in
-            // A delayed repeat of a request that was already answered must not re-arm the prompt.
-            if GlobalWorkspaceAccess.shared.isResolvedRequest(workspaceID: workspaceId, surfaceID: sid, requestID: requestId) { return }
+            // A repeat of a request the app already has, answered or still open, changes nothing.
+            if GlobalWorkspaceAccess.shared.isKnownRequest(workspaceID: workspaceId, surfaceID: sid, requestID: requestId) { return }
             tabManager.updateSurfaceAgentState(
                 tabId: workspaceId, surfaceId: sid, state: .blocked, source: .hooks, sessionKey: sessionKey,
                 promptKind: kind.flatMap(ProgramStatusKind.init(rawValue:))

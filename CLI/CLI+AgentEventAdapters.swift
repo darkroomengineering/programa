@@ -491,9 +491,18 @@ extension ProgramaCLI {
     func claudeApprovalNotification(_ notification: AgentHookNotification, _ ctx: AgentHookContext) -> AgentHookNotification {
         guard let sessionId = ctx.parsed.sessionId,
               ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return notification }
-        // Kept until the agent moves on (`forgetClaudePendingPermission`), so a repeat Notification for the
-        // same request carries the same request id and the app can recognise it.
-        let taken = ctx.store.lookup(sessionId: sessionId)?.pendingPermission
+        // The saved text is used once. Its request id stays until the agent moves on
+        // (`forgetClaudePendingPermission`), so a repeat Notification for the request names it again.
+        var taken: ClaudePendingPermission?
+        try? ctx.store.update(sessionId: sessionId) {
+            taken = $0.pendingPermission
+            $0.pendingPermission = taken.map {
+                ClaudePendingPermission(
+                    owner: $0.owner, tool: $0.tool, body: "", savedAt: $0.savedAt,
+                    detail: PermissionDetail(tool: $0.tool, id: $0.detail?.id), used: true
+                )
+            }
+        }
         guard notification.classifiedSubtitle == "Permission", let saved = taken,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput), request.owner == saved.owner,
               abs(Date().timeIntervalSince1970 - saved.savedAt) < 60,
@@ -503,6 +512,10 @@ extension ProgramaCLI {
         defer { close(directory) }
         guard ClaudePermissionRequest.recordNames(in: directory) == [request.fileName] else { return notification }
         var described = notification
+        if saved.used {
+            described.request = saved.detail
+            return described
+        }
         described.body = truncate(saved.body, maxLength: saved.body.hasPrefix("Permission to run: ") ? 900 : 180)
         described.request = saved.detail
         return described
@@ -628,6 +641,8 @@ struct ClaudePendingPermission: Codable, Equatable {
     let body: String
     let savedAt: TimeInterval
     var detail: PermissionDetail? = nil
+    /// Its text was already sent; only the request id remains.
+    var used = false
 }
 
 /// An open Claude Code permission request, kept as one small file per (session, agent) in a

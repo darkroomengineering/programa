@@ -502,10 +502,11 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    /// Whether the report's request was already answered, so the report must change nothing.
-    func isResolvedRequest(workspaceID: UUID, surfaceID: UUID, requestID: String?) -> Bool {
+    /// Whether the report's request is one the app already has, open or answered, so the report must change nothing.
+    func isKnownRequest(workspaceID: UUID, surfaceID: UUID, requestID: String?) -> Bool {
         guard let requestID else { return false }
-        return resolvedRequestIDs[Target(workspaceID: workspaceID, surfaceID: surfaceID)]?.contains(requestID) == true
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        return resolvedRequestIDs[target]?.contains(requestID) == true || prompts[target]?.record.requestID == requestID
     }
 
     private func noteResolved(_ target: Target) {
@@ -521,7 +522,7 @@ final class GlobalWorkspaceAccess {
     ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
-        guard !isResolvedRequest(workspaceID: workspace.id, surfaceID: surfaceID, requestID: requestID) else { return }
+        guard !isKnownRequest(workspaceID: workspace.id, surfaceID: surfaceID, requestID: requestID) else { return }
         remember(session, for: target)
         guard let kind, let valueKind = GlobalChatPrompt.Kind(rawValue: kind),
               let panel = workspace.panels[surfaceID] as? TerminalPanel,
@@ -537,7 +538,6 @@ final class GlobalWorkspaceAccess {
         let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
         // A repeat report changes nothing; one with a corrected option count replaces the prompt.
         if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,
-           current.record.requestID == requestID,
            current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options,
            current.value.request == shownRequest { return }
         let replacedOpenPrompt = prompts[target].map { $0.isOpen && $0.shownSince == since && $0.session == currentSession } ?? false
