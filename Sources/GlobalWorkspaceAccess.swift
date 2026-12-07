@@ -169,6 +169,56 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// The visible screen of one terminal for a phone's live view, or why there is none. A nil `surfaceID` names the
+    /// workspace's focused terminal. Refuses the terminals `terminal` refuses: private, gone, or showing a sign-in.
+    func liveScreen(workspaceID: UUID, surfaceID: UUID?) -> LiveTerminalFrame {
+        guard let (workspace, panel) = liveTarget(workspaceID: workspaceID, surfaceID: surfaceID),
+              let handle = panel.surface.surface else { return .end(.unavailable) }
+        guard panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else {
+            return .end(.authPrompt)
+        }
+        guard let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return .end(.unavailable) }
+        let size = ghostty_surface_size(handle)
+        return .screen(LiveTerminalScreen(
+            surfaceID: panel.id, title: title(panel, in: workspace),
+            text: Self.revealed(text, limit: 48 * 1024), columns: Int(size.columns), rows: Int(size.rows)
+        ))
+    }
+
+    private func liveTarget(workspaceID: UUID, surfaceID: UUID?) -> (Workspace, TerminalPanel)? {
+        if let surfaceID { return resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) }
+        guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceID), !workspace.isWorktreeFolder, !isPrivate(workspace),
+              let panel = workspace.focusedTerminalPanel
+                ?? TerminalController.shared.orderedPanels(in: workspace).lazy.compactMap({ $0 as? TerminalPanel }).first else { return nil }
+        return (workspace, panel)
+    }
+
+    /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
+    /// no focus change. Refused for a gone or private terminal and while a sign-in is up.
+    func deliver(_ input: LiveTerminalInput, workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
+              panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else { return false }
+        let controller = TerminalController.shared
+        switch input {
+        case let .text(text):
+            _ = controller.v2DeliverSocketText(text, to: panel, reason: "phone.terminalInput")
+            controller.v2NoteSocketSubmit(text: text, terminalPanel: panel)
+        case let .paste(text):
+            let attached = panel.surface.surface != nil
+            panel.surface.sendPaste(text)
+            panel.surface.noteDraftEvent(.socketWriteDelivered)
+            if attached { panel.surface.forceRefresh(reason: "phone.terminalInput") }
+        case let .key(key):
+            guard controller.v2DeliverNamedKey(key.name, to: panel, reason: "phone.terminalInput") else { return false }
+            controller.v2NoteSocketSubmit(text: "", keys: [key.name], terminalPanel: panel)
+        case let .control(letter):
+            let name = "ctrl+\(letter)"
+            guard controller.v2DeliverNamedKey(name, to: panel, reason: "phone.terminalInput") else { return false }
+            controller.v2NoteSocketSubmit(text: "", keys: [name], terminalPanel: panel)
+        }
+        return true
+    }
+
     /// Where a terminal's repository diff is read from, for a terminal the preview would show; nil for a
     /// private or gone terminal, while a sign-in prompt is up, and when the terminal has reported no directory
     /// (the workspace directory follows the focused pane, so it could belong to another terminal).

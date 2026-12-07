@@ -98,7 +98,7 @@ struct GlobalChatDiffView: View {
             switch response {
             case let .diff(diff): content(diff)
             case let .failure(issue): ContentUnavailableView(issue.diffLabel, systemImage: "doc.plaintext")
-            case .none, .snapshot, .messages, .terminal: ProgressView()
+            case .none, .snapshot, .messages, .terminal, .liveTerminal: ProgressView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

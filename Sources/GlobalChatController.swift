@@ -237,6 +237,13 @@ final class GlobalChatController {
                 return .failure(.unavailable)
             }
             return .terminal(terminal)
+        case let .liveScreen(workspaceID, surfaceID):
+            return .liveTerminal(workspaces.liveScreen(workspaceID: workspaceID, surfaceID: surfaceID))
+        case let .terminalInput(workspaceID, surfaceID, input):
+            // Checked on the main actor right before the keystrokes, like Ship's.
+            guard await isAuthorized(), allowsTyping(),
+                  workspaces.deliver(input, workspaceID: workspaceID, surfaceID: surfaceID) else { return .failure(.stale) }
+            return .liveTerminal(.heartbeat)
         case let .diff(workspaceID, surfaceID):
             return await GlobalChatDiffActions.diff(
                 workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized
