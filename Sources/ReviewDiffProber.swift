@@ -65,7 +65,8 @@ struct ReviewDiffProber {
     nonisolated static func diffSnapshot(
         directory: String,
         mode: ReviewDiffMode,
-        baseBranch: String
+        baseBranch: String,
+        inspectUntracked: Bool = true
     ) -> ReviewDiffSnapshot {
         guard let repoRoot = repositoryRoot(directory: directory) else {
             return ReviewDiffSnapshot(repositoryRoot: nil, resolvedBaseBranch: nil, error: .notGitRepository)
@@ -73,7 +74,7 @@ struct ReviewDiffProber {
 
         switch mode {
         case .uncommitted:
-            return uncommittedSnapshot(repoRoot: repoRoot)
+            return uncommittedSnapshot(repoRoot: repoRoot, inspectUntracked: inspectUntracked)
         case .branch:
             return branchSnapshot(repoRoot: repoRoot, baseBranch: baseBranch)
         }
@@ -170,7 +171,7 @@ struct ReviewDiffProber {
 
     // MARK: - Snapshot modes
 
-    private nonisolated static func uncommittedSnapshot(repoRoot: String) -> ReviewDiffSnapshot {
+    private nonisolated static func uncommittedSnapshot(repoRoot: String, inspectUntracked: Bool) -> ReviewDiffSnapshot {
         // `HEAD` doesn't resolve on an unborn branch (a repo with commits never made yet). Diff
         // against the empty tree in that case so staged files before the first commit still show
         // up as added, instead of `git diff HEAD` failing and reading as clean.
@@ -181,7 +182,7 @@ struct ReviewDiffProber {
             // error instead of returning a partial (or empty) file list.
             return ReviewDiffSnapshot(files: [], repositoryRoot: repoRoot, resolvedBaseBranch: nil, error: error)
         case .success(let diff):
-            let untracked = untrackedFileDiffs(repoRoot: repoRoot)
+            let untracked = untrackedFileDiffs(repoRoot: repoRoot, inspectUntracked: inspectUntracked)
             // Every untracked file carries a `notDiffableReason`, so the viewer gets its header only.
             let viewerPatch = diff.viewerPatch + untracked.map { newFileHeader(path: $0.displayPath) }.joined()
             return ReviewDiffSnapshot(
@@ -314,12 +315,16 @@ struct ReviewDiffProber {
 
     // MARK: - Untracked files
 
-    private nonisolated static func untrackedFileDiffs(repoRoot: String) -> [ReviewFileDiff] {
+    /// `inspectUntracked: false` lists names only: sizing and binary sniffing open each file, which blocks on a named pipe.
+    private nonisolated static func untrackedFileDiffs(repoRoot: String, inspectUntracked: Bool) -> [ReviewFileDiff] {
         guard let output = runCommand(directory: repoRoot, executable: "git", arguments: ["ls-files", "-z", "--others", "--exclude-standard"]) else {
             return []
         }
         // NUL-separated so a path with a tab, quote or newline arrives verbatim, not C-quoted.
         let paths = output.split(separator: "\0").map(String.init).filter { !$0.isEmpty }
+        if !inspectUntracked {
+            return paths.map { ReviewFileDiff(oldPath: nil, newPath: $0, status: .added, hunks: [], notDiffableReason: .newUntrackedFile) }
+        }
         return paths.map { untrackedFileDiff(repoRoot: repoRoot, path: $0) }
     }
 

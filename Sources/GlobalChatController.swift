@@ -232,12 +232,19 @@ final class GlobalChatController {
                 return .failure(.unavailable)
             }
             // Git runs off the main actor; a slow repository must not freeze the app.
-            return .diff(await Task.detached(priority: .userInitiated) {
+            let diff = await Task.detached(priority: .userInitiated) {
                 GlobalChatDiffBuilder.build(
                     workspaceID: workspaceID, surfaceID: surfaceID,
-                    snapshot: ReviewDiffProber.diffSnapshot(directory: directory, mode: .uncommitted, baseBranch: "")
+                    snapshot: ReviewDiffProber.diffSnapshot(
+                        directory: directory, mode: .uncommitted, baseBranch: "", inspectUntracked: false
+                    )
                 )
-            }.value)
+            }.value
+            // Sharing or the terminal's privacy may have changed while git ran.
+            guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
+                return .failure(.unavailable)
+            }
+            return .diff(diff)
         case let .markSeen(through, ids):
             let last = history.events.last?.id ?? 0
             guard through >= 0, through <= last,

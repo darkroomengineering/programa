@@ -54,7 +54,7 @@ enum GlobalChatDiffBuilder {
         case .newUntrackedFile?: skip = .untracked
         case nil: break
         }
-        scan: for hunk in file.hunks where skip == nil || skip == .truncated {
+        for hunk in file.hunks where skip == nil || skip == .truncated {
             var lines: [String] = []
             for line in hunk.lines {
                 switch line.kind {
@@ -79,7 +79,6 @@ enum GlobalChatDiffBuilder {
             if !lines.isEmpty {
                 hunks.append(.init(header: GlobalWorkspaceAccess.revealed(hunk.header, limit: maximumLineBytes), lines: lines))
             }
-            if skip == .truncated { break scan }
         }
         let status = GlobalChatDiff.Status(rawValue: file.status.rawValue) ?? .modified
         let path = GlobalWorkspaceAccess.revealed(file.displayPath, limit: 1024)
