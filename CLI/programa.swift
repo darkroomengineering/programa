@@ -365,6 +365,7 @@ struct ProgramaCLI {
         descriptors += windowCommandDescriptors()
         descriptors += workspaceOrderingDescriptors()
         descriptors += worktreeAndLayoutDescriptors()
+        descriptors.append(agentTaskDescriptor())
         descriptors += workspaceListDescriptors()
         descriptors += paneListDescriptors()
         descriptors += self.treeDescriptors()

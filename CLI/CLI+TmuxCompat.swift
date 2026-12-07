@@ -354,6 +354,7 @@ extension ProgramaCLI {
         guard let payload = try? client.sendV2(method: V2MethodNames.agentTaskList, params: [
             "workspace_id": workspaceId,
             "include_finished": false,
+            "shared": false,
         ]), let agents = payload["agents"] as? [[String: Any]] else {
             return
         }

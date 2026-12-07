@@ -358,6 +358,7 @@
 		CC0F00000000000000000007 /* WindowCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000008 /* WindowCommands.swift */; };
 		CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000A /* WorkspaceCommands.swift */; };
 		CC0F0000000000000000000B /* WorktreeCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000C /* WorktreeCommands.swift */; };
+		CCF2249000000000000000001 /* AgentTaskCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCF2249000000000000000002 /* AgentTaskCommands.swift */; };
 		CC0F0000000000000000000D /* PaneCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000E /* PaneCommands.swift */; };
 		CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000010 /* TerminalIOCommands.swift */; };
 		CC0F00000000000000000011 /* NotificationCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000012 /* NotificationCommands.swift */; };
@@ -936,6 +937,7 @@
 		CC0F00000000000000000008 /* WindowCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WindowCommands.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000A /* WorkspaceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WorkspaceCommands.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000C /* WorktreeCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WorktreeCommands.swift"; sourceTree = "<group>"; };
+		CCF2249000000000000000002 /* AgentTaskCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/AgentTaskCommands.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000E /* PaneCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/PaneCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000010 /* TerminalIOCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/TerminalIOCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000012 /* NotificationCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/NotificationCommands.swift"; sourceTree = "<group>"; };
@@ -1493,6 +1495,7 @@
 				CC0F00000000000000000008 /* WindowCommands.swift */,
 				CC0F0000000000000000000A /* WorkspaceCommands.swift */,
 				CC0F0000000000000000000C /* WorktreeCommands.swift */,
+				CCF2249000000000000000002 /* AgentTaskCommands.swift */,
 				CC0F0000000000000000000E /* PaneCommands.swift */,
 				CC0F00000000000000000010 /* TerminalIOCommands.swift */,
 				CC0F00000000000000000012 /* NotificationCommands.swift */,
@@ -2316,6 +2319,7 @@
 				CC0F00000000000000000007 /* WindowCommands.swift in Sources */,
 				CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */,
 				CC0F0000000000000000000B /* WorktreeCommands.swift in Sources */,
+				CCF2249000000000000000001 /* AgentTaskCommands.swift in Sources */,
 				CC0F0000000000000000000D /* PaneCommands.swift in Sources */,
 				CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */,
 				CC0F00000000000000000011 /* NotificationCommands.swift in Sources */,
