@@ -292,7 +292,7 @@ Session snapshot history (see `docs/plans/snapshot-restore.md`):
 - `snapshot.restore`
 
 Agent helpers (see "agent.task.*" below):
-- `agent.task.start`, `agent.task.update`, `agent.task.finish`, `agent.task.finish_session`, `agent.task.list`
+- `agent.task.start`, `agent.task.claim`, `agent.task.update`, `agent.task.finish`, `agent.task.finish_session`, `agent.task.list`, `agent.task.wait`
 
 Agent asks (see "agent.ask" below):
 - `agent.ask`, `agent.ask.close`
@@ -1228,17 +1228,18 @@ false when the ask had already settled some other way (answered, replaced, dismi
 
 ## `agent.task.*`
 
-The helper registry behind the sidebar helpers popover (see
-[workspace-interface.md](workspace-interface.md#helpers-popover)) and the MCP `agent_task_*`
-tools. `contracts/v2/methods.json` does not list these params yet; the tables below come from
-the handlers in `Sources/TerminalController+AgentSupervision.swift`. `state` is one of `idle`,
-`working`, `blocked`, `completed`, `failed` or `cancelled`. `agent.task.start`,
-`agent.task.update` and `agent.task.finish` return `{"agent": {...}}`; `agent.task.finish_session`
-and `agent.task.list` return `{"agents": [...], "count": N}`.
+The registry backs the sidebar helpers popover and the app-wide shared task board.
+Race and worktree agents can use the board from any workspace in the same Programa
+instance through `programa agent-task`, the MCP `agent_task_*` tools, or these socket methods.
+Board tasks, including finished tasks, live in memory until the app exits.
+
+The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
+Start, claim, update, and finish return `{"agent": {...}}`. Finish session and list
+return `{"agents": [...], "count": N}`.
 
 ### `agent.task.start`
 
-Reports a helper that is already running.
+Reports a running helper or publishes an unclaimed shared task.
 
 | Param | Required | Notes |
 |---|---|---|
@@ -1253,16 +1254,28 @@ Reports a helper that is already running.
 | `summary` | no | Final report text. |
 | `state` | no | Defaults to `working`. |
 | `placement` | no | `runs_with_parent` (default), `nested_workspace` or `separate_worktree`. |
+| `shared` | no | Set to `true` to publish an unclaimed board task in `idle` state. Omit `parent_id`, `surface_id`, and `state`. |
+| `depends_on` | no | With `shared: true`, UUIDs of previously published shared tasks. The list is fixed when the task is created. |
+
+### `agent.task.claim`
+
+Pass the shared task's `agent_id` and your terminal's `surface_id`. The claim atomically sets the
+task to `working` and records your surface and its workspace. Another surface's claim, or a
+finished task, returns `conflict`. The current claimant can retry while the task is active.
 
 ### `agent.task.update`
 
 Updates a running helper. Params: `agent_id` (required), and any of `workspace_id`,
 `surface_id`, `session`, `task`, `role` and `state`.
+For shared tasks, supply the claiming terminal's `surface_id`. The workspace recorded
+by the claim is fixed.
 
 ### `agent.task.finish`
 
 Marks a helper as done. Params: `agent_id` (required), `state` (`completed`, the default,
 `failed` or `cancelled`), `task`, and `summary`, the final report shown in the helpers popover.
+For shared tasks, supply the claiming terminal's `surface_id`. Claims and task completion
+are explicit. Shell and agent lifecycle events leave board tasks alone.
 
 ### `agent.task.finish_session`
 
@@ -1272,8 +1285,23 @@ and `session` (both required), and `state` (`completed`, `failed` or `cancelled`
 
 ### `agent.task.list`
 
-Lists helpers. Params, all optional: `workspace_id`, `parent_id`, and `include_finished`
-(defaults to `true`).
+All filters are optional. Pass `workspace_id`, `parent_id`, `include_finished` (defaults to
+`true`), or `shared` (`true` for board tasks, `false` for helpers). Shared records include
+`shared: true`, `depends_on`, and a `surface_id` that is null until claimed.
+
+### `agent.task.wait`
+
+Pass the dependent task's `agent_id` and optionally `timeout_ms` (1–3,600,000,
+default 30,000). The request returns `{"agent_id": "...", "dependencies": [{"id":"...", "state":"completed"}]}`
+once all its direct dependencies reach a final state. Inspect the returned states before proceeding.
+A timeout includes the pending dependency UUIDs in `error.data.pending`.
+
+Publish prerequisites with `programa --json agent-task start "Prepare fixtures"` and use the
+returned `agent.id` with `programa agent-task start "Check fixtures" --depends-on <uuid>`.
+From a race or worktree terminal, run `programa agent-task list` and claim a task with
+`programa agent-task claim <uuid>`. If it has prerequisites, run
+`programa --json agent-task wait <uuid>` before starting work. Report your outcome
+with `programa agent-task finish <uuid>`.
 
 ## `agent.event` (docs/plans/agent-events.md)
 
