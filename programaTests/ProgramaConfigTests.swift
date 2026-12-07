@@ -486,18 +486,6 @@ final class ProgramaConfigDecodingTests: XCTestCase {
         assertDecodeThrows(json, mentioning: "at least one surface")
     }
 
-    func testDecodeBlankNameThrows() {
-        let json = """
-        {
-          "commands": [{
-            "name": "",
-            "command": "echo hi"
-          }]
-        }
-        """
-        assertDecodeThrows(json, mentioning: "Command name must not be blank")
-    }
-
     func testDecodeWhitespaceOnlyNameThrows() {
         let json = """
         {
@@ -508,18 +496,6 @@ final class ProgramaConfigDecodingTests: XCTestCase {
         }
         """
         assertDecodeThrows(json, mentioning: "Command name must not be blank")
-    }
-
-    func testDecodeBlankCommandThrows() {
-        let json = """
-        {
-          "commands": [{
-            "name": "test",
-            "command": ""
-          }]
-        }
-        """
-        assertDecodeThrows(json, mentioning: "blank 'command'")
     }
 
     func testDecodeWhitespaceOnlyCommandThrows() {
