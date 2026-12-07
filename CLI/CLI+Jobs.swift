@@ -1,6 +1,14 @@
 import Darwin
 import Foundation
 
+// Read by the SIGTERM/SIGHUP handler, so it must stay a plain word-sized global.
+nonisolated(unsafe) private var trackedChildPid: pid_t = 0
+
+private func forwardTrackedSignal(_ sig: Int32) {
+    let pid = trackedChildPid
+    if pid > 0 { kill(pid, sig) }
+}
+
 extension ProgramaCLI {
     func jobDescriptors() -> [CommandDescriptor] {
         let usage = "programa run-job <name> -- <command> [args...]"
@@ -72,16 +80,22 @@ extension ProgramaCLI {
         sigemptyset(&defaults)
         sigaddset(&defaults, SIGINT)
         sigaddset(&defaults, SIGQUIT)
+        sigaddset(&defaults, SIGTERM)
+        sigaddset(&defaults, SIGHUP)
         let signalError = posix_spawnattr_setsigdefault(&attributes, &defaults)
         guard signalError == 0 else { return ("failed", 126, signalError) }
         let flagsError = posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF))
         guard flagsError == 0 else { return ("failed", 126, flagsError) }
         signal(SIGINT, SIG_IGN)
         signal(SIGQUIT, SIG_IGN)
+        // SIGTERM and SIGHUP go to the child so waitpid returns and the result is still reported.
+        signal(SIGTERM, forwardTrackedSignal)
+        signal(SIGHUP, forwardTrackedSignal)
 
         var child: pid_t = 0
         let spawnError = posix_spawnp(&child, command[0], nil, &attributes, &argv, environ)
         guard spawnError == 0 else { return ("failed", spawnError == ENOENT ? 127 : 126, spawnError) }
+        trackedChildPid = child
 
         var status: Int32 = 0
         while waitpid(child, &status, 0) == -1 {
