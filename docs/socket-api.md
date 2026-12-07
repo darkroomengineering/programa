@@ -1383,6 +1383,7 @@ notification panel, and agent supervision disagreeing with each other, because i
 | `session_id` / `pid` | string / integer | no | Same as `agent.event`'s and `surface.report_agent_state`'s new optional fields — keys the report to a hook session and registers the pid for the watchdog. |
 | `kind` | string | no | `"permission"` or `"question"`, for a future richer UI; not required for the tri-state write itself. |
 | `option_count` | integer | no | With `kind: "question"`, how many numbered options the question offers, 1 to 9. The phone shows only those numbers, and Programa refuses a pick above it. Programa ignores a count outside 1 to 9. Omit it when unknown. |
+| `request_id` | string | no | Identifies one request across repeat reports of it, at most 128 characters. Once that request is answered, from the terminal or the phone, a later report with the same id changes nothing. A new request needs a new id. Omit it when the caller has none. |
 
 Writes presence `state: "blocked"`, `source: "hooks"` through the same
 `updatePanelAgentState` funnel every other agent-state write uses, then posts the notification and
