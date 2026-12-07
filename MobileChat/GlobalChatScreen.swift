@@ -2102,27 +2102,11 @@ struct GlobalChatScreen: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let labels = prompt.optionLabels, !labels.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(Array(labels.prefix(9).enumerated()), id: \.offset) { offset, label in
-                                let number = offset + 1
-                                Button {
-                                    sendPick(prompt.id, number: number, pick: pick)
-                                } label: {
-                                    // The number is its own Text so a label with right-to-left text cannot reorder it.
-                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                        Text(verbatim: "\(number).").monospacedDigit()
-                                        Text(verbatim: label).multilineTextAlignment(.leading)
-                                    }
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                }
-                                .buttonStyle(.bordered)
-                                .accessibilityLabel(label.isEmpty ? String(localized: "global.pick.option", defaultValue: "Option \(number)") : label)
-                            }
-                        }
+                    // Never make this ScrollView fixedSize: it then draws past its frame over the terminal preview.
+                    ViewThatFits(in: .vertical) {
+                        labeledOptions(labels, prompt: prompt, pick: pick)
+                        ScrollView { labeledOptions(labels, prompt: prompt, pick: pick) }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxHeight: 320)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
@@ -2136,6 +2120,29 @@ struct GlobalChatScreen: View {
                             .accessibilityLabel(String(localized: "global.pick.option", defaultValue: "Option \(number)"))
                         }
                     }
+                }
+            }
+        }
+
+        private func labeledOptions(
+            _ labels: [String], prompt: GlobalChatPrompt, pick: @escaping (UUID, Int) async -> Bool
+        ) -> some View {
+            VStack(spacing: 8) {
+                ForEach(Array(labels.prefix(9).enumerated()), id: \.offset) { offset, label in
+                    let number = offset + 1
+                    Button {
+                        sendPick(prompt.id, number: number, pick: pick)
+                    } label: {
+                        // The number is its own Text so a label with right-to-left text cannot reorder it.
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: "\(number).").monospacedDigit()
+                            Text(verbatim: label).multilineTextAlignment(.leading)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(label.isEmpty ? String(localized: "global.pick.option", defaultValue: "Option \(number)") : label)
                 }
             }
         }
