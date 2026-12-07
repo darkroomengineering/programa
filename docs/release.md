@@ -21,8 +21,8 @@ app.
 - **The `rolling` release.** Each ship overwrites a single GitHub release named `rolling`
   (titled `Programa <effective version>`, for example `Programa 0.7.573`) and marks it
   "latest". Its notes are the CHANGELOG.md section for the current major.minor above the
-  generated list of merged PRs. The releases page shows exactly
-  one entry, and `releases/latest/download/*` always resolves to the newest green build.
+  generated list of merged PRs, followed by an iPhone app section. The releases page shows
+  exactly one entry, and `releases/latest/download/*` always resolves to the newest green build.
 - **Candidates.** Each ship also seals a `rolling-candidate-<build>` **draft** release that
   holds the versioned DMG and EXE and the dSYMs. Drafts are invisible on the public releases
   page and to `releases/latest`, so they never add a second entry. After the candidate's
@@ -58,6 +58,13 @@ Connect API key, so there are no distribution certificate or profile secrets.
   uploads a higher build. The version comes from `MARKETING_VERSION` in `ios/project.yml`.
 - **Internal only.** Builds are exported with `testFlightInternalTestingOnly`. They reach
   internal testers without Beta App Review and can never be submitted to the App Store.
+
+When an external TestFlight group has a build available and an active public link, set
+`TESTFLIGHT_PUBLIC_LINK` under Settings > Secrets and variables > Actions > Variables as a
+repository variable. The next `rolling` release notes use the link in the **iPhone app**
+section. If the variable is unset or empty, the section says the beta is invite-only and
+directs readers to ask in the team channel for an invitation.
+[Apple's guide to inviting external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)
 
 ## ship (shipit)
 

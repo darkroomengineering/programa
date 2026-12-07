@@ -744,6 +744,14 @@ NODE
     cat "${NOTES_FILE}" >> "${CHANGELOG_SECTION}"
     mv "${CHANGELOG_SECTION}" "${NOTES_FILE}"
   fi
+  {
+    printf '\n\n## iPhone app\n\n'
+    if [[ -n "${TESTFLIGHT_PUBLIC_LINK:-}" ]]; then
+      printf '[Join the iPhone beta on TestFlight](%s).\n' "${TESTFLIGHT_PUBLIC_LINK}"
+    else
+      printf 'The iPhone beta is invite-only on TestFlight. Ask in the team channel for an invitation.\n'
+    fi
+  } >> "${NOTES_FILE}"
 fi
 
 if [[ "${PRESERVE_PUBLISHED_METADATA}" != "true" ]]; then
