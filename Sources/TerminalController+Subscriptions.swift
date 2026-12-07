@@ -435,6 +435,7 @@ final class SocketEventBroadcaster: @unchecked Sendable {
         toRoutes: Bool = true,
         trusted: Bool
     ) {
+        MacAwakeKeeper.noteChange()
         // Routes can get a frame subscribers do not: they follow `AgentPresence.route`, which only
         // trusted reports move, while subscribers follow the displayed state.
         let subs = toSubscribers ? subscribers(for: .agentState) : []

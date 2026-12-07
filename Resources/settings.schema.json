@@ -119,6 +119,11 @@
           "default": true,
           "description": "When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with nohup are kept."
         },
+        "keepMacAwake": {
+          "type": "boolean",
+          "default": true,
+          "description": "While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep."
+        },
         "commandPaletteSearchesAllSurfaces": {
           "type": "boolean",
           "default": false,

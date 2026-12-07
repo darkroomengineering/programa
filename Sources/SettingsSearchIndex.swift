@@ -47,6 +47,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
     case claudeTeamsByDefault = "automation.claudeTeamsByDefault"
     case autoResumeAgents = "app.autoResumeAgents"
     case reapLeftoverAgentProcesses = "app.reapLeftoverAgentProcesses"
+    case keepMacAwake = "app.keepMacAwake"
     case agentScreenDetection = "automation.agentScreenDetection"
     case holdAgentTextWhileTyping = "automation.holdAgentTextWhileTyping"
     case protectApprovalPrompts = "automation.protectApprovalPrompts"
@@ -87,7 +88,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
             .terminal
         case .desktopNotifications, .notificationSound, .usageWarning:
             .notifications
-        case .claudeCodeIntegration, .claudeTeamsByDefault, .autoResumeAgents, .reapLeftoverAgentProcesses,
+        case .claudeCodeIntegration, .claudeTeamsByDefault, .autoResumeAgents, .reapLeftoverAgentProcesses, .keepMacAwake,
              .agentScreenDetection, .holdAgentTextWhileTyping, .protectApprovalPrompts, .globalChatPersona,
              .globalChatIdentity, .globalChatAutoApprove:
             .agents
@@ -177,6 +178,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: String(localized: "settings.automation.claudeCode", defaultValue: "Claude Code Integration", bundle: bundle, locale: locale)
         case .claudeTeamsByDefault: String(localized: "settings.agents.claudeTeams", defaultValue: "Claude Agent Teams", bundle: bundle, locale: locale)
         case .autoResumeAgents: String(localized: "settings.app.autoResumeAgents", defaultValue: "Resume Agents on Restart", bundle: bundle, locale: locale)
+        case .keepMacAwake: String(localized: "settings.app.keepMacAwake", defaultValue: "Keep Mac Awake While Agents Run", bundle: bundle, locale: locale)
         case .reapLeftoverAgentProcesses: String(localized: "settings.app.reapLeftoverAgentProcesses", defaultValue: "Stop Leftover Agent Processes", bundle: bundle, locale: locale)
         case .agentScreenDetection: String(localized: "settings.automation.agentScreenDetection", defaultValue: "Screen-Based Agent Detection", bundle: bundle, locale: locale)
         case .holdAgentTextWhileTyping: String(localized: "settings.agents.holdAgentText", defaultValue: "Protect Unsent Typing", bundle: bundle, locale: locale)
@@ -234,6 +236,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: String(localized: "settings.automation.claudeCode.help", defaultValue: "Show Claude Code session status and notifications in the sidebar.", bundle: bundle, locale: locale)
         case .claudeTeamsByDefault: String(localized: "settings.agents.claudeTeams.help", defaultValue: "Start claude with agent teams on, and open teammates as panes. Without it, use programa claude-teams.", bundle: bundle, locale: locale)
         case .autoResumeAgents: String(localized: "settings.app.autoResumeAgents.help", defaultValue: "Resume the Claude Code, Codex and OpenCode sessions that were running at quit, each in its pane.", bundle: bundle, locale: locale)
+        case .keepMacAwake: String(localized: "settings.app.keepMacAwake.help", defaultValue: "While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep.", bundle: bundle, locale: locale)
         case .reapLeftoverAgentProcesses: String(localized: "settings.app.reapLeftoverAgentProcesses.help", defaultValue: "When Claude Code exits, stop the processes it started and left running. Processes started with nohup are kept.", bundle: bundle, locale: locale)
         case .agentScreenDetection: String(localized: "settings.automation.agentScreenDetection.help", defaultValue: "Read the terminal screen to show working, blocked and idle status for agent CLIs without an installed integration.", bundle: bundle, locale: locale)
         case .holdAgentTextWhileTyping: String(localized: "settings.agents.holdAgentText.help", defaultValue: "Agents can't send text to a pane while you have unsent typing there.", bundle: bundle, locale: locale)

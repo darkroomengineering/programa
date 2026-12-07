@@ -114,7 +114,9 @@ final class MobileChatCompanionModel {
     private var configuration: Configuration
     @ObservationIgnored private var jobsByRepository: [UUID: MobileChatJobs] = [:]
     private var scopeEdit = ScopeEdit.idle
-    private(set) var service: Service = .stopped
+    private(set) var service: Service = .stopped {
+        didSet { MacAwakeKeeper.noteChange() }
+    }
     private(set) var issue: Issue?
 
     private init() {
