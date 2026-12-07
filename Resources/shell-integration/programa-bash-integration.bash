@@ -422,7 +422,7 @@ _programa_report_shell_activity_state() {
 _programa_ports_kick() {
     local reason="${1:-command}"
     # Lightweight: just tell the app to run a batched scan for this panel.
-    # The app coalesces kicks across all panels and runs a single ps+lsof.
+    # The app coalesces kicks across all panels and runs a single in-process scan.
     _programa_has_port_scan_transport || return 0
     [[ -n "$PROGRAMA_TAB_ID" ]] || return 0
     if _programa_socket_is_unix; then
