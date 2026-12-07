@@ -207,6 +207,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// Hides the conversation shown so far without ending it: Ultra keeps its provider session and every stored
     /// message. Sent only when the snapshot's `supportsClear` is set, so a Mac that cannot decode it is never asked.
     case clear(id: UUID)
+    /// The uncommitted changes of one terminal's repository, read-only. Sent only when the snapshot's
+    /// `supportsDiff` is set, so a Mac that cannot decode it is never asked.
+    case diff(workspaceID: UUID, surfaceID: UUID)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -238,6 +241,7 @@ nonisolated enum GlobalChatResponse: Codable, Sendable {
     case snapshot(GlobalChatSnapshot)
     case messages([GlobalChatMessage])
     case terminal(GlobalChatTerminal)
+    case diff(GlobalChatDiff)
     case failure(GlobalChatIssue)
 }
 
@@ -388,6 +392,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var supportsPick: Bool? = nil
     /// Whether this Mac accepts `.clear(id:)`. Nil from older Macs.
     var supportsClear: Bool? = nil
+    /// Whether this Mac accepts `.diff(workspaceID:surfaceID:)`. Nil from older Macs.
+    var supportsDiff: Bool? = nil
     /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
     /// the first Clear and from older Macs.
     var clearedThrough: UUID? = nil

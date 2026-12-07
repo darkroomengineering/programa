@@ -26,6 +26,8 @@
 			PUW0000001 /* ProviderUsageWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000002 /* ProviderUsageWarning.swift */; };
 			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
 			1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2006000000000000000002 /* GlobalChatNeedsYou.swift */; };
+			1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2246000000000000000002 /* GlobalChatDiff.swift */; };
+			1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */; };
 			AB1C00000000000000000005 /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = AB1C00000000000000000022 /* IrohLib */; };
 		NRPA00003 /* DebugWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRPA00004 /* DebugWindows.swift */; };
 		NRPA00005 /* SettingsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRPA00006 /* SettingsModels.swift */; };
@@ -609,6 +611,8 @@
 			PUW0000002 /* ProviderUsageWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarning.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
 			1C2006000000000000000002 /* GlobalChatNeedsYou.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatNeedsYou.swift; sourceTree = SOURCE_ROOT; };
+			1C2246000000000000000002 /* GlobalChatDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatDiff.swift; sourceTree = SOURCE_ROOT; };
+			1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDiffBuilder.swift; sourceTree = "<group>"; };
 		NRPA00004 /* DebugWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugWindows.swift; sourceTree = "<group>"; };
 		NRPA00006 /* SettingsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModels.swift; sourceTree = "<group>"; };
 		NRPA00008 /* SettingsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsComponents.swift; sourceTree = "<group>"; };
@@ -1213,6 +1217,8 @@
 					PUW0000002 /* ProviderUsageWarning.swift */,
 					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
 					1C2006000000000000000002 /* GlobalChatNeedsYou.swift */,
+					1C2246000000000000000002 /* GlobalChatDiff.swift */,
+					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					NRPA00004 /* DebugWindows.swift */,
 					NRPA00006 /* SettingsModels.swift */,
 					NRPA00008 /* SettingsComponents.swift */,
@@ -1911,6 +1917,8 @@
 					PUW0000001 /* ProviderUsageWarning.swift in Sources */,
 					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,
 					1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */,
+					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
+					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
 					NRPA00005 /* SettingsModels.swift in Sources */,
 					NRPA00007 /* SettingsComponents.swift in Sources */,

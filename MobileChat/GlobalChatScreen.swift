@@ -268,6 +268,7 @@ struct GlobalChatScreen: View {
                 prompt: target.prompt,
                 answer: { id, allow in await mutate(.answer(promptID: id, allow: allow)) },
                 pick: supportsPick ? { id, number in await mutate(.pick(promptID: id, number: number)) } : nil,
+                showsDiff: supportsDiff,
                 addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
                     draft = terminal.text
@@ -434,6 +435,11 @@ struct GlobalChatScreen: View {
 
     private var supportsClear: Bool {
         if case let .ready(snapshot) = state { return snapshot.supportsClear == true }
+        return false
+    }
+
+    private var supportsDiff: Bool {
+        if case let .ready(snapshot) = state { return snapshot.supportsDiff == true }
         return false
     }
 
@@ -1783,7 +1789,7 @@ struct GlobalChatScreen: View {
         case let .failure(issue):
             if case .ready = state { self.issue = Self.banner(self.issue, afterFailure: issue, from: origin) }
             else { state = .failed(issue) }
-        case .terminal, .messages:
+        case .terminal, .messages, .diff:
             break
         }
     }
@@ -1810,6 +1816,7 @@ struct GlobalChatScreen: View {
         let prompt: GlobalChatPrompt?
         let answer: (UUID, Bool) async -> Bool
         let pick: ((UUID, Int) async -> Bool)?
+        let showsDiff: Bool
         let addToDraft: ((GlobalChatTerminal) -> Void)?
         @Environment(\.dismiss) private var dismiss
         @State private var answering = false
@@ -1833,7 +1840,7 @@ struct GlobalChatScreen: View {
                         .navigationTitle(terminal.title)
                     case let .failure(issue):
                         ContentUnavailableView(issue.globalLabel, systemImage: "terminal")
-                    case .none, .snapshot, .messages:
+                    case .none, .snapshot, .messages, .diff:
                         ProgressView()
                     }
                 }
@@ -1841,6 +1848,17 @@ struct GlobalChatScreen: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) { dismiss() }
+                    }
+                    if showsDiff {
+                        ToolbarItem(placement: .primaryAction) {
+                            NavigationLink {
+                                GlobalChatDiffView(isVisible: isVisible) {
+                                    await request(.diff(workspaceID: target.workspaceID, surfaceID: target.id))
+                                }
+                            } label: {
+                                Text(String(localized: "global.diff.open", defaultValue: "Changes"))
+                            }
+                        }
                     }
                     if case let .terminal(terminal) = response, let addToDraft, !terminal.text.isEmpty {
                         ToolbarItem(placement: .confirmationAction) {

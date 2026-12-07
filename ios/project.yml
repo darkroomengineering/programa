@@ -15,6 +15,7 @@ targets:
       - ../MobileChat/CompanionWire.swift
       - ../MobileChat/GlobalChatScreen.swift
       - ../MobileChat/GlobalChatNeedsYou.swift
+      - ../MobileChat/GlobalChatDiff.swift
     dependencies:
       - package: Iroh
         product: IrohLib

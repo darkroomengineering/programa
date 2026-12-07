@@ -130,6 +130,15 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// Where a terminal's repository diff is read from, for a terminal the preview would show; nil for a
+    /// private or gone terminal and while a sign-in prompt is up.
+    func diffDirectory(workspaceID: UUID, surfaceID: UUID) -> String? {
+        guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
+              panel.surface.activePromptHold()?.kind != .auth,
+              panel.programStatus.root?.kind != .auth else { return nil }
+        return workspace.panelDirectories[panel.id] ?? workspace.currentDirectory
+    }
+
     /// The end of what a terminal shows, at most `bytes` long, with hidden characters made visible. Nil for a
     /// private or gone terminal and while a sign-in prompt is up, the same terminals the preview refuses.
     func outputTail(workspaceID: UUID, surfaceID: UUID, bytes: Int) -> String? {
