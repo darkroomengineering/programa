@@ -25,6 +25,21 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         XCTAssertEqual(GlobalWorkspaceAccess.revealed(whole), whole)
     }
 
+    func testAPromptFromAnOlderMacDecodesWithoutLabels() throws {
+        let id = UUID()
+        let old = #"{"id":"\#(id)","kind":"question","text":"Which?","optionCount":3}"#
+        let decoded = try JSONDecoder().decode(GlobalChatPrompt.self, from: Data(old.utf8))
+        XCTAssertNil(decoded.optionLabels)
+        XCTAssertEqual(decoded.optionCount, 3)
+
+        let labels = ["First", "Second", "Third"]
+        let prompt = GlobalChatPrompt(id: id, kind: .question, text: "Which?", optionCount: 3, optionLabels: labels)
+        let encoded = try JSONEncoder().encode(prompt)
+        let roundTrip = try JSONDecoder().decode(GlobalChatPrompt.self, from: encoded)
+        XCTAssertEqual(roundTrip.optionLabels, labels)
+        XCTAssertEqual(roundTrip.optionCount, 3)
+    }
+
     @MainActor
     func testAnOutOfRangeOptionCountIsDroppedNotRefused() {
         let counts: [Any] = [0, 12, -1, "many"]
@@ -33,6 +48,18 @@ final class GlobalChatPromptGuardTests: XCTestCase {
                 "workspace_id": UUID().uuidString, "surface_id": UUID().uuidString, "kind": "question", "option_count": count,
             ])
             if case let .err(code, message, _) = result { XCTFail("option_count \(count) failed the report: \(code) \(message)") }
+        }
+    }
+
+    @MainActor
+    func testOptionLabelsOfTheWrongLengthAreDroppedNotRefused() {
+        let invalidLabels: [[Any]] = [["First", "Second", "Third"], [1, false]]
+        for labels in invalidLabels {
+            let result = TerminalController.shared.v2AgentNeedsInput(params: [
+                "workspace_id": UUID().uuidString, "surface_id": UUID().uuidString, "kind": "question",
+                "option_count": 2, "option_labels": labels,
+            ])
+            if case let .err(code, message, _) = result { XCTFail("option_labels \(labels) failed the report: \(code) \(message)") }
         }
     }
 
