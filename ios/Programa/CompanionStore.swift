@@ -96,6 +96,7 @@ import Observation
 
     func forgetMac() async {
         guard let mac = connection.mac else { return }
+        _ = try? await client.request(.registerPush(token: "", sandbox: NotificationBridge.usesSandbox), on: mac)
         pairingGeneration = UUID()
         connection = .forgetting
         workspaceSnapshot = .unavailable

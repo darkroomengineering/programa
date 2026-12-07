@@ -102,10 +102,17 @@ struct GlobalChatScreen: View {
         guard let requested = requestedTerminal, openedRequest != requested.id,
               case let .ready(snapshot) = state else { return }
         openedRequest = requested.id
-        guard let workspace = snapshot.workspaces.first(where: { $0.id == requested.workspaceID }),
-              let surface = workspace.surfaces.first(where: { $0.id == requested.surfaceID })
-                ?? workspace.surfaces.first(where: { $0.prompt != nil }) ?? workspace.surfaces.first else { return }
-        sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id, prompt: surface.prompt))
+        guard let workspace = snapshot.workspaces.first(where: { $0.id == requested.workspaceID }) else { return }
+        let surface: GlobalChatSurface?
+        if let id = requested.surfaceID {
+            surface = workspace.surfaces.first { $0.id == id }
+        } else {
+            surface = workspace.surfaces.first { $0.prompt != nil } ?? workspace.surfaces.first
+        }
+        guard let surface else { return }
+        // An answer applies only to the prompt the notification named, never to a later one in the same terminal.
+        let prompt = surface.prompt.flatMap { $0.id == requested.promptID ? $0 : nil }
+        sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id, prompt: prompt))
     }
 
     /// `returning` waits for the first snapshot after focus comes back; `away` is an absence of an hour or more. `live`

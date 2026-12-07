@@ -94,6 +94,9 @@ actor MobileChatHost {
 
     private func registerPush(token: String, sandbox: Bool) -> MobileChatResponse {
         let token = token.lowercased()
+        if token.isEmpty, let peer = identity.peer {
+            return peer.push == nil || savePush(nil, for: peer) ? .pushRegistered : .failure(.storage)
+        }
         guard let peer = identity.peer, (32...200).contains(token.utf8.count),
               token.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }) else {
             return .failure(.invalidRequest)

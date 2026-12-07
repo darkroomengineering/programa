@@ -33,7 +33,7 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     case subscribe(epoch: UUID?, after: Int64?)
     /// Gives the Mac the phone's APNs device token, so it can alert the phone while the app is closed. `sandbox`
     /// is true for a build signed for development, whose tokens only the sandbox APNs host accepts. Sent again
-    /// whenever the token may have changed; the Mac keeps the latest. A Mac that predates it drops the connection.
+    /// whenever the token may have changed; the Mac keeps the latest. An empty token removes it. A Mac that predates it drops the connection.
     case registerPush(token: String, sandbox: Bool)
 }
 

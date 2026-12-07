@@ -115,6 +115,7 @@ private struct ProgramaHome: View {
     private struct NotificationActivity: Equatable {
         let paired: Bool
         let token: String?
+        let foreground: Bool
     }
 
     private struct WorkspaceCloseRequest {
@@ -224,8 +225,10 @@ private struct ProgramaHome: View {
         .task(id: store.connection.mac != nil) {
             if store.connection.mac != nil { await notifications.enable() }
         }
-        .task(id: NotificationActivity(paired: store.connection.mac != nil, token: notifications.deviceToken)) {
-            if store.connection.mac != nil, let token = notifications.deviceToken { await store.registerPushToken(token) }
+        .task(id: NotificationActivity(
+            paired: store.connection.mac != nil, token: notifications.deviceToken, foreground: scenePhase == .active
+        )) {
+            if scenePhase == .active, store.connection.mac != nil, let token = notifications.deviceToken { await store.registerPushToken(token) }
         }
         .onChange(of: notifications.route, initial: true) { _, route in
             if route != nil { path.removeAll() }

@@ -97,6 +97,9 @@ final class PhonePushNotifier {
     static let teamIDKey = "phonePush.teamID"
 
     private var host: MobileChatHost?
+    /// Whether the owner shares Global chat with the phone, which its alerts reveal. Alerts wait on it, and it is read
+    /// again just before each send.
+    var isSharing: @MainActor () -> Bool = { false }
     private var limiter = PhonePushLimiter()
     private let client = APNsClient()
     private var loggedMissingKey = false
@@ -141,7 +144,7 @@ final class PhonePushNotifier {
         kind: PhonePushLimiter.Kind, workspaceID: UUID, surfaceID: UUID, promptID: UUID?,
         title: String, body: String, collapseID: String
     ) {
-        guard let host else { return }
+        guard let host, isSharing() else { return }
         guard let credentials = Self.credentials() else {
             if !loggedMissingKey {
                 loggedMissingKey = true
@@ -153,7 +156,7 @@ final class PhonePushNotifier {
             guard let target = await host.pushTarget() else { return }
             let foreground = await host.phoneIsForeground
             guard !foreground else { return }
-            guard let self, self.limiter.admit(
+            guard let self, self.isSharing(), self.limiter.admit(
                 kind: kind, workspaceID: workspaceID, surfaceID: surfaceID, promptID: promptID, now: .now
             ) else { return }
             var userInfo = ["workspaceID": workspaceID.uuidString, "surfaceID": surfaceID.uuidString]
