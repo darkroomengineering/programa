@@ -5,10 +5,7 @@ import MCP
 /// MCP tool, with a JSON Schema for its inputs and a closure that turns MCP `tools/call`
 /// arguments into the socket `params` dictionary `MCPSocketBridge.send` expects.
 ///
-/// `ToolCatalog.all` is deliberately a flat `[ProgramaTool]` table (mirroring how
-/// `Sources/V2CommandCatalog.swift` is the single source of truth for the socket method list)
-/// so `ListTools` and `CallTool` are always driven off the exact same data and cannot drift
-/// apart -- there is no second list of tool names anywhere in `CLI-MCP/`.
+/// The socket tool table drives both `ListTools` and `CallTool`.
 struct ProgramaTool {
     /// The MCP tool name, e.g. `surface_read_text` or `focus_window`. Never contains a `.`.
     let name: String
@@ -156,8 +153,7 @@ enum ToolCatalog {
         return try JSONDecoder().decode(Value.self, from: data)
     }
 
-    /// The full, ordered tool catalog. `ListTools` and `CallTool` are both driven off this one
-    /// table (see `register(on:)`), so they cannot drift apart.
+    /// The ordered catalog of socket-backed tools.
     ///
     /// Deliberately excludes (so a future reader doesn't mistake these for oversights):
     /// - `debug.*`: DEBUG-build-only test-harness hooks that can simulate keystrokes and
@@ -180,21 +176,22 @@ enum ToolCatalog {
         + ReviewTools.tools
         + FocusTools.tools
 
-    /// Installs both the `ListTools` and `CallTool` method handlers, dispatching every call
-    /// through `MCPSocketBridge` by tool name. Both handlers close over the same `all` table
-    /// (and the same name -> tool index built from it), so there is exactly one place a new
-    /// tool needs to be added for it to show up in both `tools/list` and `tools/call`.
     static func register(on server: Server) async {
         let toolsByName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
         let mcpTools = all.map { tool in
             Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema)
-        }
+        } + [DocsSearchTool.definition]
 
         await server.withMethodHandler(ListTools.self) { _ in
             ListTools.Result(tools: mcpTools)
         }
 
         await server.withMethodHandler(CallTool.self) { params in
+            let arguments = params.arguments ?? [:]
+            if params.name == DocsSearchTool.definition.name {
+                return Self.successResult(try DocsSearchTool.search(arguments))
+            }
+
             guard let tool = toolsByName[params.name] else {
                 return CallTool.Result(
                     content: [.text(text: "Unknown tool: \(params.name)", annotations: nil, _meta: nil)],
@@ -202,7 +199,6 @@ enum ToolCatalog {
                 )
             }
 
-            let arguments = params.arguments ?? [:]
             let socketParams = tool.makeParams(arguments)
             let bridge = MCPSocketBridge()
             do {
@@ -214,7 +210,7 @@ enum ToolCatalog {
         }
     }
 
-    /// Builds a `CallTool.Result` for a successful socket round trip: a compact JSON text
+    /// Builds a `CallTool.Result` for a successful call: a compact JSON text
     /// summary (so a plain-text MCP client can still read it) plus `structuredContent` with
     /// the full decoded result, mirroring `programa-mcp.swift`'s `handleSystemPing`.
     private static func successResult(_ result: [String: Any]) -> CallTool.Result {

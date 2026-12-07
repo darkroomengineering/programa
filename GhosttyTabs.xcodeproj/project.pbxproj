@@ -460,6 +460,25 @@
 		C7A10002 /* V2MethodNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A10001 /* V2MethodNames.swift */; };
 		B0F65D90C522CCE8ECCBE4AF /* V2MethodNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A10001 /* V2MethodNames.swift */; };
 		E3A7C19D5B2F48D06C1E9A73 /* V2MethodNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A10001 /* V2MethodNames.swift */; };
+		1AC2242A0000000000000000 /* agent-detection-manifests.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000000 /* agent-detection-manifests.md */; };
+		1AC2242A0000000000000001 /* agent-skill.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000001 /* agent-skill.md */; };
+		1AC2242A0000000000000002 /* agent-usage.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000002 /* agent-usage.md */; };
+		1AC2242A0000000000000003 /* browsee.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000003 /* browsee.md */; };
+		1AC2242A0000000000000004 /* diagnostics.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000004 /* diagnostics.md */; };
+		1AC2242A0000000000000005 /* environment-variables.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000005 /* environment-variables.md */; };
+		1AC2242A0000000000000006 /* iphone-companion.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000006 /* iphone-companion.md */; };
+		1AC2242A0000000000000007 /* keyboard-shortcuts.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000007 /* keyboard-shortcuts.md */; };
+		1AC2242A0000000000000008 /* mcp-server.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000008 /* mcp-server.md */; };
+		1AC2242A0000000000000009 /* notifications.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000009 /* notifications.md */; };
+		1AC2242A000000000000000A /* program-status.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000A /* program-status.md */; };
+		1AC2242A000000000000000B /* programa-json.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000B /* programa-json.md */; };
+		1AC2242A000000000000000C /* settings-json.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000C /* settings-json.md */; };
+		1AC2242A000000000000000D /* socket-api.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000D /* socket-api.md */; };
+		1AC2242A000000000000000E /* terminal-themes.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000E /* terminal-themes.md */; };
+		1AC2242A000000000000000F /* troubleshooting.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B000000000000000F /* troubleshooting.md */; };
+		1AC2242A0000000000000010 /* workspace-interface.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000010 /* workspace-interface.md */; };
+		1AC2242A0000000000000011 /* methods.json in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000011 /* methods.json */; };
+		1AC2242C0000000000000001 /* DocsSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC2242C0000000000000002 /* DocsSearchTool.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -496,6 +515,34 @@
 				D1320AA0D1320AA0D1320AA2 /* ProgramaDockTilePlugin.plugin in Copy Dock Tile Plugin */,
 			);
 			name = "Copy Dock Tile Plugin";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1AC2242C0000000000000003 /* Copy MCP Docs */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "programa-docs";
+			dstSubfolderSpec = 7;
+			files = (
+				1AC2242A0000000000000000 /* agent-detection-manifests.md in Copy MCP Docs */,
+				1AC2242A0000000000000001 /* agent-skill.md in Copy MCP Docs */,
+				1AC2242A0000000000000002 /* agent-usage.md in Copy MCP Docs */,
+				1AC2242A0000000000000003 /* browsee.md in Copy MCP Docs */,
+				1AC2242A0000000000000004 /* diagnostics.md in Copy MCP Docs */,
+				1AC2242A0000000000000005 /* environment-variables.md in Copy MCP Docs */,
+				1AC2242A0000000000000006 /* iphone-companion.md in Copy MCP Docs */,
+				1AC2242A0000000000000007 /* keyboard-shortcuts.md in Copy MCP Docs */,
+				1AC2242A0000000000000008 /* mcp-server.md in Copy MCP Docs */,
+				1AC2242A0000000000000009 /* notifications.md in Copy MCP Docs */,
+				1AC2242A000000000000000A /* program-status.md in Copy MCP Docs */,
+				1AC2242A000000000000000B /* programa-json.md in Copy MCP Docs */,
+				1AC2242A000000000000000C /* settings-json.md in Copy MCP Docs */,
+				1AC2242A000000000000000D /* socket-api.md in Copy MCP Docs */,
+				1AC2242A000000000000000E /* terminal-themes.md in Copy MCP Docs */,
+				1AC2242A000000000000000F /* troubleshooting.md in Copy MCP Docs */,
+				1AC2242A0000000000000010 /* workspace-interface.md in Copy MCP Docs */,
+				1AC2242A0000000000000011 /* methods.json in Copy MCP Docs */,
+			);
+			name = "Copy MCP Docs";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -980,6 +1027,25 @@
 				EVRT00000000000000000013 /* RouteActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteActionsTests.swift; sourceTree = "<group>"; };
 		3CA3597273B50CC0592C0164 /* ProgramaDirectoryTrustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaDirectoryTrustTests.swift; sourceTree = "<group>"; };
 		C7A10001 /* V2MethodNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V2MethodNames.swift; sourceTree = "<group>"; };
+		1AC2242B0000000000000000 /* agent-detection-manifests.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "agent-detection-manifests.md"; path = "docs/agent-detection-manifests.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000001 /* agent-skill.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "agent-skill.md"; path = "docs/agent-skill.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000002 /* agent-usage.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "agent-usage.md"; path = "docs/agent-usage.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000003 /* browsee.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "browsee.md"; path = "docs/browsee.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000004 /* diagnostics.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "diagnostics.md"; path = "docs/diagnostics.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000005 /* environment-variables.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "environment-variables.md"; path = "docs/environment-variables.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000006 /* iphone-companion.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "iphone-companion.md"; path = "docs/iphone-companion.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000007 /* keyboard-shortcuts.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "keyboard-shortcuts.md"; path = "docs/keyboard-shortcuts.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000008 /* mcp-server.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "mcp-server.md"; path = "docs/mcp-server.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000009 /* notifications.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "notifications.md"; path = "docs/notifications.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000A /* program-status.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "program-status.md"; path = "docs/program-status.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000B /* programa-json.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "programa-json.md"; path = "docs/programa-json.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000C /* settings-json.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "settings-json.md"; path = "docs/settings-json.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000D /* socket-api.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "socket-api.md"; path = "docs/socket-api.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000E /* terminal-themes.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "terminal-themes.md"; path = "docs/terminal-themes.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B000000000000000F /* troubleshooting.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "troubleshooting.md"; path = "docs/troubleshooting.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000010 /* workspace-interface.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "workspace-interface.md"; path = "docs/workspace-interface.md"; sourceTree = SOURCE_ROOT; };
+		1AC2242B0000000000000011 /* methods.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "methods.json"; path = "contracts/v2/methods.json"; sourceTree = SOURCE_ROOT; };
+		1AC2242C0000000000000002 /* DocsSearchTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocsSearchTool.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1458,6 +1524,7 @@
 				8C125931E1CB14CD4EAE4D83 /* ToolCatalog.swift */,
 				BFB7889C55F9780B5678186D /* ResourceCatalog.swift */,
 				7A8A9E6D924EF9044BC094BF /* Tools */,
+				1AC2242C0000000000000004 /* MCP Documentation */,
 				674454357E1B688989FC59E5 /* MCP Resources */,
 			);
 			path = "CLI-MCP";
@@ -1466,6 +1533,7 @@
 		7A8A9E6D924EF9044BC094BF /* Tools */ = {
 			isa = PBXGroup;
 			children = (
+				1AC2242C0000000000000002 /* DocsSearchTool.swift */,
 				16FFC1494199D0718011E2EA /* SystemTools.swift */,
 				4637F3FDED9E2BE392AC4FF3 /* WindowTools.swift */,
 				D66969AE8B67C77B230B2E36 /* WorkspaceTools.swift */,
@@ -1623,6 +1691,31 @@
 				path = programaTests;
 				sourceTree = "<group>";
 			};
+		1AC2242C0000000000000004 /* MCP Documentation */ = {
+			isa = PBXGroup;
+			children = (
+				1AC2242B0000000000000000 /* agent-detection-manifests.md */,
+				1AC2242B0000000000000001 /* agent-skill.md */,
+				1AC2242B0000000000000002 /* agent-usage.md */,
+				1AC2242B0000000000000003 /* browsee.md */,
+				1AC2242B0000000000000004 /* diagnostics.md */,
+				1AC2242B0000000000000005 /* environment-variables.md */,
+				1AC2242B0000000000000006 /* iphone-companion.md */,
+				1AC2242B0000000000000007 /* keyboard-shortcuts.md */,
+				1AC2242B0000000000000008 /* mcp-server.md */,
+				1AC2242B0000000000000009 /* notifications.md */,
+				1AC2242B000000000000000A /* program-status.md */,
+				1AC2242B000000000000000B /* programa-json.md */,
+				1AC2242B000000000000000C /* settings-json.md */,
+				1AC2242B000000000000000D /* socket-api.md */,
+				1AC2242B000000000000000E /* terminal-themes.md */,
+				1AC2242B000000000000000F /* troubleshooting.md */,
+				1AC2242B0000000000000010 /* workspace-interface.md */,
+				1AC2242B0000000000000011 /* methods.json */,
+			);
+			name = "MCP Documentation";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -1636,6 +1729,7 @@
 				D1320AA0D1320AA0D1320AA6 /* Copy Dock Tile Plugin */,
 				A5001020 /* Embed Frameworks */,
 				B900000AA1B2C3D4E5F60719 /* Copy CLI */,
+				1AC2242C0000000000000003 /* Copy MCP Docs */,
 				A5001300A1B2C3D4E5F60719 /* Copy Ghostty Resources */,
 			);
 			buildRules = (
@@ -2251,6 +2345,7 @@
 				9506CC0AAA45434057BC6665 /* ResourceCatalog.swift in Sources */,
 				6AAA6C1835BF8FFAE5ADBBAB /* TreeResource.swift in Sources */,
 				77F73D65F8F991F82E2FD476 /* SurfaceTextResource.swift in Sources */,
+				1AC2242C0000000000000001 /* DocsSearchTool.swift in Sources */,
 				95C04FB7086BF15295C81FCF /* SystemTools.swift in Sources */,
 				C822996ABCA4BC5A05F03FCA /* WindowTools.swift in Sources */,
 				AC75F9674FB2EF7517981F02 /* WorkspaceTools.swift in Sources */,

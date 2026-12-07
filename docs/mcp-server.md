@@ -118,9 +118,20 @@ back.
 
 ## Tools
 
-Each tool is named after the socket method it calls, with `.` replaced by `_`:
-`surface.read_text` becomes `surface_read_text`, `review.comment.add` becomes
-`review_comment_add`.
+Socket-backed tool names replace dots with underscores. For example, `surface.read_text`
+becomes `surface_read_text` and `review.comment.add` becomes `review_comment_add`.
+
+### Search bundled documentation
+
+`docs_search` searches the bundled Programa guides and `contracts/v2/methods.json`.
+It reads from the app bundle and works even when Programa is closed.
+
+Pass a `query` string, such as `"keyboard shortcuts"` or `"surface.wait"`.
+The optional integer `limit` defaults to 8 and accepts values from 1 to 50.
+The response contains a `results` array ranked by search term frequency, with extra
+weight for Markdown headings and contract method names. Each result includes a
+repository-relative `path`, the snippet's 1-based starting `line`, and the `snippet`
+itself. A search with no matches returns an empty array.
 
 ### The `focus_` prefix
 
