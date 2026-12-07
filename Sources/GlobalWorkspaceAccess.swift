@@ -337,6 +337,39 @@ final class GlobalWorkspaceAccess {
         return true
     }
 
+    /// The quick keys the phone may press in a terminal that waits for an answer, by their `sendNamedKey` names.
+    nonisolated static let inputKeys: Set<String> = ["enter", "escape", "ctrl-c"]
+
+    /// Text a reply may type: up to 1 KiB, no control character but a line break.
+    nonisolated static func acceptsReply(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 1024
+            && !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) && $0 != "\n" })
+    }
+
+    /// Types `text`, or presses one of `inputKeys`, in a terminal whose agent waits for an answer the card could
+    /// not name: an approval or question with no structured request, or a prompt only the screen shows. It
+    /// refuses a terminal that is not waiting, a sign-in, and one where the owner has typed a draft, so it never
+    /// lands in a shell, a login or half-written text. `text` and `key` go in that order; a key is the answer's
+    /// Enter, Esc or Ctrl-C. With `promptID`, the reply is for that prompt only and is refused once another one
+    /// shows. It does not close the prompt: a menu may need several keys, and the agent's next report ends it.
+    func sendReply(workspaceID: UUID, surfaceID: UUID, text: String?, key: String?, promptID: UUID? = nil) -> Bool {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard text != nil || key != nil, text.map(Self.acceptsReply) ?? true, key.map(Self.inputKeys.contains) ?? true,
+              let (workspace, panel) = resolve(target),
+              let presence = workspace.panelAgentPresence[panel.id],
+              (presence.route?.state ?? presence.state) == .blocked,
+              agentBinding(workspaceID: workspaceID, surfaceID: surfaceID) != nil,
+              promptID.map({ id in prompts[target].map { $0.value.id == id && $0.isOpen } ?? false }) ?? true,
+              panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth,
+              panel.surface.draftGate.draft == nil else { return false }
+        if let text, !panel.surface.sendInput(text) { return false }
+        if let key {
+            guard panel.surface.isKnownNamedKey(key), panel.surface.sendNamedKey(key) else { return false }
+        }
+        panel.surface.forceRefresh(reason: "globalChat.reply")
+        return true
+    }
+
     /// Whether this exact prompt is still the one showing in its terminal.
     func isLive(promptID: UUID) -> Bool {
         guard let target = prompts.first(where: { $0.value.value.id == promptID })?.key,
@@ -504,6 +537,7 @@ final class GlobalWorkspaceAccess {
         let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
         // A repeat report changes nothing; one with a corrected option count replaces the prompt.
         if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,
+           current.record.requestID == requestID,
            current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options,
            current.value.request == shownRequest { return }
         let replacedOpenPrompt = prompts[target].map { $0.isOpen && $0.shownSince == since && $0.session == currentSession } ?? false

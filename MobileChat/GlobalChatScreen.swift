@@ -268,6 +268,12 @@ struct GlobalChatScreen: View {
                 prompt: target.prompt,
                 answer: { id, allow in await mutate(.answer(promptID: id, allow: allow)) },
                 pick: supportsPick ? { id, number in await mutate(.pick(promptID: id, number: number)) } : nil,
+                reply: supportsInput && isWaiting(target) ? { text, key in
+                    await mutate(.input(
+                        workspaceID: target.workspaceID, surfaceID: target.id, text: text, key: key,
+                        promptID: target.prompt?.id ?? waitingPromptID(target)
+                    ))
+                } : nil,
                 showsDiff: supportsDiff, showsDiffActions: supportsDiffActions,
                 addToDraft: draft.isEmpty ? { terminal in
                     workspaceID = terminal.workspaceID
@@ -446,6 +452,24 @@ struct GlobalChatScreen: View {
     private var supportsDiff: Bool {
         if case let .ready(snapshot) = state { return snapshot.supportsDiff == true }
         return false
+    }
+
+    private var supportsInput: Bool {
+        if case let .ready(snapshot) = state { return snapshot.supportsInput == true }
+        return false
+    }
+
+    private func waitingPromptID(_ target: TerminalTarget) -> UUID? {
+        guard case let .ready(snapshot) = state else { return nil }
+        return snapshot.workspaces.first(where: { $0.id == target.workspaceID })?.surfaces.first(where: { $0.id == target.id })?.prompt?.id
+    }
+
+    /// Whether the terminal's agent waits for an answer, so the preview offers a reply.
+    private func isWaiting(_ target: TerminalTarget) -> Bool {
+        guard case let .ready(snapshot) = state,
+              let surface = snapshot.workspaces.first(where: { $0.id == target.workspaceID })?.surfaces.first(where: { $0.id == target.id })
+        else { return false }
+        return surface.prompt != nil || surface.activity == .blocked
     }
 
     private var supportsPick: Bool {
@@ -1361,19 +1385,19 @@ struct GlobalChatScreen: View {
         let canAllow = prompt.reportsWholeCommand
         switch (prompt.kind, request) {
         case let (.permission, .run(command)) where !canAllow:
-            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command this card can’t show exactly. Read it on your Mac and approve it there, or deny it here.")
+            sentence = String(localized: "global.ask.runLongPreview", defaultValue: "\(agent) in \(place) wants to run a command this card can’t show exactly. Tap Show Me to read it in the terminal and answer there, or deny it here.")
             detail = command
         case let (.permission, .run(command)):
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
             detail = command
         case let (.permission, .use(tool)):
-            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? tool). Approve it on your Mac, or deny it here.")
+            sentence = String(localized: "global.ask.usePhone", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? tool). Tap Show Me to see the terminal and answer, or deny it here.")
             detail = reported.flatMap(Self.requestDetail)
         case (.permission, nil) where reported != nil:
-            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? ""). Approve it on your Mac, or deny it here.")
+            sentence = String(localized: "global.ask.usePhone", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? ""). Tap Show Me to see the terminal and answer, or deny it here.")
             detail = reported.flatMap { Self.requestDetail($0) ?? reportedCommand }
         case (.permission, nil):
-            sentence = String(localized: "global.ask.approveOnMac", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then approve it on your Mac or deny it here.")
+            sentence = String(localized: "global.ask.approvePhone", defaultValue: "\(agent) in \(place) is waiting for your approval. Tap Show Me to see what it wants, then answer from the terminal view or deny it here.")
         case (.question, _):
             let generic = Self.isGenericPrompt(prompt.text)
             sentence = switch (generic, snapshot.supportsPick == true) {
@@ -1835,11 +1859,15 @@ struct GlobalChatScreen: View {
         let prompt: GlobalChatPrompt?
         let answer: (UUID, Bool) async -> Bool
         let pick: ((UUID, Int) async -> Bool)?
+        /// Types text and/or presses a key in the terminal; nil unless the Mac accepts it and the agent is waiting.
+        let reply: ((String?, String?) async -> Bool)?
         let showsDiff: Bool
         let showsDiffActions: Bool
         let addToDraft: ((GlobalChatTerminal) -> Void)?
         @Environment(\.dismiss) private var dismiss
         @State private var answering = false
+        @State private var replyText = ""
+        @State private var replyFailed = false
         @State private var response: GlobalChatResponse?
 
         var body: some View {
@@ -1888,6 +1916,7 @@ struct GlobalChatScreen: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
                     if let prompt, case let .terminal(terminal) = response {
                         VStack(spacing: 10) {
                             // The Mac allows only a whole reported command, the card's rule. A Mac from
@@ -1896,7 +1925,9 @@ struct GlobalChatScreen: View {
                             let canAllow = terminal.cutOff == false && prompt.reportsWholeCommand
                             if prompt.kind == .permission {
                                 if !canAllow {
-                                    Text(String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Approve it on your Mac."))
+                                    Text(reply != nil
+                                        ? String(localized: "global.ask.cutOff", defaultValue: "Part of this is out of view here. Check the terminal above and answer with the keys below.")
+                                        : String(localized: "global.ask.cutOffUpdate", defaultValue: "Part of this is out of view here. Update Programa on your Mac to answer it from here."))
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                         .multilineTextAlignment(.center)
@@ -1919,6 +1950,8 @@ struct GlobalChatScreen: View {
                         .padding()
                         .background(.bar)
                     }
+                    if let reply, case .terminal = response { replyBar(reply) }
+                    }
                 }
             }
             #if os(macOS)
@@ -1933,6 +1966,69 @@ struct GlobalChatScreen: View {
                     response = next
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
+            }
+        }
+
+        /// A free-text reply and quick keys, typed into the terminal itself. The sheet stays open so a menu that
+        /// needs several keys can be answered in turn; the next refresh shows what the terminal did with each.
+        private func replyBar(_ reply: @escaping (String?, String?) async -> Bool) -> some View {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    TextField(String(localized: "global.reply.placeholder", defaultValue: "Reply to the terminal"), text: $replyText)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.send)
+                        .onSubmit { sendText(reply) }
+                    Button(String(localized: "global.reply.send", defaultValue: "Send")) { sendText(reply) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(replyText.isEmpty || replyText.utf8.count > 1024)
+                }
+                if replyFailed {
+                    Text(String(localized: "global.reply.failed", defaultValue: "Programa couldn’t send that. The terminal may have moved on, so check it above."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        quickKey(String(localized: "global.reply.enter", defaultValue: "Enter"), reply: reply, key: "enter")
+                        ForEach(["y", "n", "1", "2", "3"], id: \.self) { text in
+                            quickKey(text, reply: reply, text: text)
+                        }
+                        quickKey(String(localized: "global.reply.escape", defaultValue: "Esc"), reply: reply, key: "escape")
+                        quickKey(String(localized: "global.reply.ctrlC", defaultValue: "Ctrl-C"), reply: reply, key: "ctrl-c")
+                    }
+                }
+            }
+            .buttonBorderShape(.capsule)
+            .disabled(answering)
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+        }
+
+        private func quickKey(
+            _ label: String, reply: @escaping (String?, String?) async -> Bool, text: String? = nil, key: String? = nil
+        ) -> some View {
+            Button {
+                answering = true
+                Task {
+                    replyFailed = !(await reply(text, key))
+                    answering = false
+                }
+            } label: {
+                Text(verbatim: label).frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+        }
+
+        private func sendText(_ reply: @escaping (String?, String?) async -> Bool) {
+            let text = replyText
+            guard !text.isEmpty else { return }
+            answering = true
+            Task {
+                let sent = await reply(text, "enter")
+                if sent { replyText = "" }
+                replyFailed = !sent
+                answering = false
             }
         }
 

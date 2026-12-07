@@ -44,7 +44,8 @@ extension ProgramaCLI {
             truncate(normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(value) : value), maxLength: limit)
         }
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
-            detail.path = truncate(normalizedSingleLine(Self.cardPath(path, cwd: object["cwd"] as? String)), maxLength: 300)
+            let card = Self.cardPath(path, cwd: object["cwd"] as? String)
+            detail.path = truncate(normalizedSingleLine(redacting ? Self.redactNonPathSpans(card) : card), maxLength: 300)
         }
         let named: Set<String> = ["command", "cmd", "file_path", "path"]
         var arguments: [PermissionDetail.Argument] = []
@@ -71,7 +72,15 @@ extension ProgramaCLI {
         }
         if let cwd, let inside = relative(cwd) { return inside }
         if let inside = relative(home) { return "~/" + inside }
-        return path
+        // Outside both: the folders above the file could name anyone, so only its last two parts show.
+        return path.hasPrefix("/") ? "…/" + path.split(separator: "/").suffix(2).joined(separator: "/") : path
+    }
+
+    /// An email or token-like span hidden, as in `redactClaudeSensitiveSpans`, but with paths left readable.
+    static func redactNonPathSpans(_ value: String) -> String {
+        [(#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"), (#"\b[A-Za-z0-9_-]{24,}\b"#, "<token>")].reduce(value) {
+            $0.replacingOccurrences(of: $1.0, with: $1.1, options: [.regularExpression, .caseInsensitive])
+        }
     }
 
     func describeAskUserQuestion(_ object: [String: Any]?) -> String? {

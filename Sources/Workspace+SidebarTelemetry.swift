@@ -624,14 +624,13 @@ extension Workspace {
     /// prompt screen detection alone reported, and only while no trusted view is `blocked`
     /// (`panelAgentStopped`).
     private func closePromptGate(panelId: UUID, by closer: PromptReporter?) {
-        let presence = panelAgentPresence[panelId]
-        guard let closer,
-              let surface = (panels[panelId] as? TerminalPanel)?.surface, let reporter = surface.promptReporter,
-              closer == .agent || reporter == .screen,
-              !panelAgentStopped(panelId) else { return }
-        surface.noteAgentPrompt(nil, isBlocked: false)
+        guard let closer, !panelAgentStopped(panelId) else { return }
+        if let surface = (panels[panelId] as? TerminalPanel)?.surface, let reporter = surface.promptReporter,
+           closer == .agent || reporter == .screen {
+            surface.noteAgentPrompt(nil, isBlocked: false)
+        }
         // The gate may already have closed on a typed key; the agent moving on is the answer.
-        GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId)
+        if closer == .agent { GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId) }
     }
 
     /// Whether the panel's prompt gate shows a prompt the person has not answered. An `idle` wait

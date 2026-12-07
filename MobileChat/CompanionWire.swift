@@ -221,6 +221,10 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case askToFix(workspaceID: UUID, surfaceID: UUID, filePath: String)
     /// Restores one tracked file to the last commit, only while the file still has the changes `revision` names. Never touches a path outside the terminal's repository.
     case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String, revision: String)
+    /// Types `text` and/or presses `key` (`enter`, `escape` or `ctrl-c`) in a terminal whose agent waits for an
+    /// answer. Sent only when the snapshot's `supportsInput` is set, so a Mac that cannot decode it is never asked.
+    /// `promptID` binds the reply to the prompt the owner saw; the Mac refuses it once another prompt shows.
+    case input(workspaceID: UUID, surfaceID: UUID, text: String? = nil, key: String? = nil, promptID: UUID? = nil)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -423,6 +427,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var supportsDiff: Bool? = nil
     /// Whether this Mac accepts the review actions on `.diff`: comments, send, ask to fix and revert. Nil from older Macs.
     var supportsDiffActions: Bool? = nil
+    /// Whether this Mac accepts `.input(workspaceID:surfaceID:text:key:)`. Nil from older Macs.
+    var supportsInput: Bool? = nil
     /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
     /// the first Clear and from older Macs.
     var clearedThrough: UUID? = nil
