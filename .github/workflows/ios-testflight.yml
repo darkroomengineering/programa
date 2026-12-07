@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: release
     steps:
@@ -71,7 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           XCODE_APP="/Applications/Xcode.app"
-          for app in /Applications/Xcode_26*.app /Applications/Xcode_27*.app; do
+          # App Store Connect rejects uploads built with a beta Xcode, so skip beta and RC apps.
+          for app in /Applications/Xcode_27*.app; do
+            case "$app" in *[Bb]eta*|*Release_Candidate*|*_RC*) continue ;; esac
             [ -d "$app" ] && XCODE_APP="$app"
           done
           echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
