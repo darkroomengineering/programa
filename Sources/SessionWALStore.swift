@@ -411,6 +411,27 @@ struct SessionScrollbackPolicy: Codable, Equatable {
     let generation: UUID
 }
 
+/// `open(2)` with `O_CREAT` that creates `directory` only after the first
+/// attempt reports it missing, so the per-append path costs one syscall
+/// instead of a `mkdir` walk. Returns -1 with `errno` set on failure.
+private func openCreatingDirectory(
+    _ path: String, flags: Int32, mode: mode_t, directory: URL
+) throws -> Int32 {
+    func attempt() -> (fd: Int32, error: Int32) {
+        path.withCString { cPath in
+            let fd = Darwin.open(cPath, flags, mode)
+            return (fd, fd < 0 ? errno : 0)
+        }
+    }
+    var result = attempt()
+    if result.fd < 0, result.error == ENOENT {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        result = attempt()
+    }
+    if result.fd < 0 { errno = result.error }
+    return result.fd
+}
+
 /// Durable coordination point for the app and detached holders. Callers must
 /// acquire this policy lock before a session's WAL lock when using both.
 enum SessionScrollbackPolicyStore {
@@ -489,13 +510,12 @@ enum SessionScrollbackPolicyStore {
         at paths: SessionScrollbackPolicyPaths,
         _ body: () throws -> T
     ) throws -> T {
-        try FileManager.default.createDirectory(
-            at: paths.policyURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
+        let fd = try openCreatingDirectory(
+            paths.lockURL.path,
+            flags: O_CREAT | O_RDWR,
+            mode: S_IRUSR | S_IWUSR,
+            directory: paths.policyURL.deletingLastPathComponent()
         )
-        let fd = paths.lockURL.path.withCString {
-            Darwin.open($0, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-        }
         guard fd >= 0 else { throw posixError() }
         defer { Darwin.close(fd) }
         guard flock(fd, LOCK_EX) == 0 else { throw posixError() }
@@ -1014,13 +1034,12 @@ enum SessionWALCore {
         paths: SessionWALPaths,
         _ body: () throws -> T
     ) throws -> T {
-        try FileManager.default.createDirectory(
-            at: paths.sessionDirectory,
-            withIntermediateDirectories: true
+        let fd = try openCreatingDirectory(
+            paths.lockURL.path,
+            flags: O_CREAT | O_RDWR,
+            mode: S_IRUSR | S_IWUSR,
+            directory: paths.sessionDirectory
         )
-        let fd = paths.lockURL.path.withCString {
-            Darwin.open($0, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-        }
         guard fd >= 0 else { throw CoreError.cannotOpenLock }
         defer { Darwin.close(fd) }
         guard flock(fd, LOCK_EX) == 0 else { throw CoreError.cannotLock }
