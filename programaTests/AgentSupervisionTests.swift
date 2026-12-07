@@ -9,6 +9,62 @@ import XCTest
 
 @MainActor
 final class AgentSupervisionRegistryTests: XCTestCase {
+    func testSharedTaskKeepsItsFirstClaimAcrossWorkspaces() throws {
+        let registry = AgentSupervisionRegistry(capacity: 1)
+        let ownerWorkspace = UUID()
+        let owner = UUID()
+        let other = UUID()
+        let task = try registry.start(
+            host: "codex", placement: .runsWithParent, workspaceId: UUID(), dependsOn: []
+        )
+        XCTAssertNil(task.surfaceId)
+        XCTAssertEqual(task.state, .idle)
+        XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: owner))
+
+        let claimed = try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner)
+        XCTAssertEqual(claimed.workspaceId, ownerWorkspace)
+        XCTAssertEqual(claimed.state, .working)
+        XCTAssertEqual(try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner), claimed)
+        XCTAssertThrowsError(try registry.claim(id: task.id, workspaceId: UUID(), surfaceId: other)) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .claimConflict(task.id, owner: owner))
+        }
+        XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: other))
+        XCTAssertTrue(try registry.finishActiveSurface(workspaceId: ownerWorkspace, surfaceId: owner).isEmpty)
+        registry.retainWorkspaces([])
+        XCTAssertEqual(registry.records(shared: true).map(\.surfaceId), [owner])
+        XCTAssertEqual(try registry.finish(id: task.id, ownerSurfaceId: owner).state, .completed)
+        XCTAssertThrowsError(try registry.claim(id: task.id, workspaceId: UUID(), surfaceId: other))
+    }
+
+    func testSharedDependencyWaitSignalsAfterEveryDependencyFinishes() throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let surface = UUID()
+        let first = try registry.start(
+            host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: []
+        )
+        let second = try registry.start(
+            host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: []
+        )
+        let dependent = try registry.start(
+            host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: [first.id, second.id]
+        )
+        _ = try registry.claim(id: first.id, workspaceId: workspace, surfaceId: surface)
+        _ = try registry.claim(id: second.id, workspaceId: workspace, surfaceId: surface)
+
+        let signal = DispatchSemaphore(value: 0)
+        try registry.watchDependencies(of: dependent.id, token: UUID(), signal: signal)
+        XCTAssertEqual(signal.wait(timeout: .now()), .timedOut)
+        _ = try registry.finish(id: second.id, state: .failed, ownerSurfaceId: surface)
+        XCTAssertEqual(signal.wait(timeout: .now()), .timedOut)
+        _ = try registry.finish(id: first.id, ownerSurfaceId: surface)
+        XCTAssertEqual(signal.wait(timeout: .now()), .success)
+        XCTAssertEqual(try registry.dependencies(for: dependent.id).map(\.state), [.completed, .failed])
+
+        try registry.watchDependencies(of: dependent.id, token: UUID(), signal: signal)
+        XCTAssertEqual(signal.wait(timeout: .now()), .success)
+    }
+
     func testLifecycleKeepsTypedStateAndTimestamps() throws {
         let registry = AgentSupervisionRegistry(capacity: 4)
         let workspaceId = UUID()

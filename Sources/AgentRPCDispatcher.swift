@@ -11,6 +11,8 @@ enum AgentRPCDispatcher {
         switch method {
         case "agent.task.start":
             return controller.v2AgentTaskStart(params: params)
+        case "agent.task.claim":
+            return controller.v2AgentTaskClaim(params: params)
         case "agent.task.update":
             return controller.v2AgentTaskUpdate(params: params)
         case "agent.task.finish":
@@ -19,6 +21,8 @@ enum AgentRPCDispatcher {
             return controller.v2AgentTaskFinishSession(params: params)
         case "agent.task.list":
             return controller.v2AgentTaskList(params: params)
+        case "agent.task.wait":
+            return controller.v2AgentTaskWait(params: params)
         case "agent.spawn":
             return controller.v2AgentSpawn(params: params)
         default:

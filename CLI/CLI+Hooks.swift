@@ -1963,6 +1963,8 @@ extension ProgramaCLI {
 
     `race` only spawns the attempts. Comparing and merging is up to you: wait for each attempt (`programa wait-surface --workspace <ref> --agent-state idle --timeout 1800`), compare the branches (`git diff main...race/1`), merge the one you pick with normal git, and clean up the rest with `programa worktree remove <branch>`.
 
+    To divide work across race or worktree agents, publish tasks with `programa agent-task start <description>` and optionally `--depends-on <uuid,uuid,...>`. In each terminal, use `programa agent-task list`, claim a task with `programa agent-task claim <uuid>`, wait for its prerequisites with `programa agent-task wait <uuid>`, then report the outcome with `programa agent-task finish <uuid>`. A claim held by another surface returns a conflict. Check every dependency's final state before proceeding.
+
     ## Waiting on a server, a test run, or another agent
 
     For anything that takes more than a minute, run it in a split and block on it instead of sleeping or polling. `wait-surface` waits server-side until a surface's output matches a regex, its process exits, or the agent in it reaches a state:

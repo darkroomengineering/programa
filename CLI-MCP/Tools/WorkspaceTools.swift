@@ -67,32 +67,49 @@ enum WorkspaceTools {
         ProgramaTool(
             name: "agent_task_start",
             socketMethod: V2MethodNames.agentTaskStart,
-            description: "Reports a helper that is already running, including helpers that run inside their parent and share its output.",
+            description: "Reports a running helper, or with shared: true publishes an unclaimed task for agents across Programa workspaces and worktrees.",
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "workspace_id": ProgramaToolSchema.string("Workspace UUID or short ref that owns the helper."),
-                    "agent_id": ProgramaToolSchema.string("Optional stable helper UUID. Programa creates one when omitted."),
+                    "agent_id": ProgramaToolSchema.string("Optional stable task UUID. Programa creates one when omitted."),
                     "parent_id": ProgramaToolSchema.string("Optional parent helper UUID."),
-                    "surface_id": ProgramaToolSchema.string("Optional terminal surface UUID owned by the workspace."),
+                    "surface_id": ProgramaToolSchema.string("Optional terminal surface UUID owned by the workspace. Omit for shared tasks."),
                     "host": ProgramaToolSchema.string("Host name, such as codex or claude."),
                     "session": ProgramaToolSchema.string("Optional host session identifier."),
                     "task": ProgramaToolSchema.string("Short task description."),
                     "role": ProgramaToolSchema.string("Optional helper role."),
                     "state": ProgramaToolSchema.stringEnum("Current helper state.", ["idle", "working", "blocked", "completed", "failed", "cancelled"]),
                     "placement": ProgramaToolSchema.stringEnum("Where the helper runs.", ["nested_workspace", "separate_worktree", "runs_with_parent"]),
+                    "shared": ProgramaToolSchema.boolean("Publish an unclaimed board task. Omit parent_id, surface_id and state when true."),
+                    "depends_on": [
+                        "type": "array", "items": ["type": "string"],
+                        "description": "UUIDs of existing shared tasks. Requires shared: true. Dependencies are fixed at creation.",
+                    ],
                 ],
                 required: ["workspace_id", "host"]
             )
         ),
         ProgramaTool(
+            name: "agent_task_claim",
+            socketMethod: V2MethodNames.agentTaskClaim,
+            description: "Atomically claims a shared task for your terminal surface. A claim by another surface returns a conflict, and retrying your own live claim returns it.",
+            inputSchema: ProgramaToolSchema.object(
+                properties: [
+                    "agent_id": ProgramaToolSchema.string("Shared task UUID from agent_task_list or agent_task_start."),
+                    "surface_id": ProgramaToolSchema.string("Your terminal's UUID or short ref, usually PROGRAMA_SURFACE_ID."),
+                ],
+                required: ["agent_id", "surface_id"]
+            )
+        ),
+        ProgramaTool(
             name: "agent_task_update",
             socketMethod: V2MethodNames.agentTaskUpdate,
-            description: "Updates a running helper's state or description.",
+            description: "Updates a running helper or a shared task claimed by your surface.",
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Helper UUID to update."),
                     "workspace_id": ProgramaToolSchema.string("Optional new owning workspace UUID or short ref."),
-                    "surface_id": ProgramaToolSchema.string("Optional terminal surface UUID in the owning workspace."),
+                    "surface_id": ProgramaToolSchema.string("Terminal surface UUID or short ref. Required for a shared task and must match its claim."),
                     "session": ProgramaToolSchema.string("Optional host session identifier."),
                     "task": ProgramaToolSchema.string("Updated task description."),
                     "role": ProgramaToolSchema.string("Updated helper role."),
@@ -104,10 +121,11 @@ enum WorkspaceTools {
         ProgramaTool(
             name: "agent_task_finish",
             socketMethod: V2MethodNames.agentTaskFinish,
-            description: "Marks a helper as done, failed, or stopped.",
+            description: "Marks a helper or your claimed shared task as completed, failed, or cancelled.",
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Helper UUID to finish."),
+                    "surface_id": ProgramaToolSchema.string("Required for shared tasks. Use the terminal UUID or short ref that claimed the task."),
                     "state": ProgramaToolSchema.stringEnum("Final state. Defaults to completed.", ["completed", "failed", "cancelled"]),
                     "task": ProgramaToolSchema.string("Optional final task description."),
                     "summary": ProgramaToolSchema.string("Optional final report, shown in the sidebar helpers popover for helpers that run with their parent."),
@@ -131,12 +149,25 @@ enum WorkspaceTools {
         ProgramaTool(
             name: "agent_task_list",
             socketMethod: V2MethodNames.agentTaskList,
-            description: "Lists helpers and where they run, including whether output is separate or shared with the parent.",
+            description: "Lists helpers and shared task claims across workspaces. Set shared: true for the task board. A shared task's surface_id identifies its claimant, or is null while unclaimed.",
             inputSchema: ProgramaToolSchema.object(properties: [
                 "workspace_id": ProgramaToolSchema.string("Optional workspace UUID or short ref to filter by."),
                 "parent_id": ProgramaToolSchema.string("Optional parent helper UUID to filter by."),
                 "include_finished": ProgramaToolSchema.boolean("Include finished helpers. Defaults to true."),
+                "shared": ProgramaToolSchema.boolean("True for shared board tasks only, false for helpers only. Omit to include both."),
             ])
+        ),
+        ProgramaTool(
+            name: "agent_task_wait",
+            socketMethod: V2MethodNames.agentTaskWait,
+            description: "Waits until all direct dependencies of a shared task have finished. Returns each dependency's final state, including failed and cancelled.",
+            inputSchema: ProgramaToolSchema.object(
+                properties: [
+                    "agent_id": ProgramaToolSchema.string("UUID of the shared task whose dependencies to wait for."),
+                    "timeout_ms": ProgramaToolSchema.integer("Timeout in milliseconds, 1 to 3600000. Defaults to 30000."),
+                ],
+                required: ["agent_id"]
+            )
         ),
         ProgramaTool(
             name: "agent_needs_input",

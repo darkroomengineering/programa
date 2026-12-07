@@ -18,6 +18,15 @@ extension TerminalController {
             let summary = try agentText(params, key: "summary", required: false, maximumLength: 16_384)
             let state = try agentState(params, default: .working)
             let placement = try agentPlacement(params, default: .runsWithParent)
+            let shared = try agentBool(params, key: "shared", default: false)
+            let dependsOn = try agentDependencyIds(params)
+            if shared {
+                guard surfaceId == nil, params["state"] == nil, parentId == nil else {
+                    throw AgentSupervisionInputError.message("Shared tasks start unclaimed and cannot specify surface_id, state, or parent_id")
+                }
+            } else if dependsOn != nil {
+                throw AgentSupervisionInputError.message("depends_on requires shared: true")
+            }
 
             return v2MainSync {
                 guard let (_, workspace) = agentWorkspace(id: workspaceId) else {
@@ -51,7 +60,8 @@ extension TerminalController {
                         state: state,
                         placement: placement,
                         workspaceId: workspaceId,
-                        surfaceId: surfaceId
+                        surfaceId: surfaceId,
+                        dependsOn: shared ? (dependsOn ?? []) : nil
                     )
                     return .ok(["agent": record.payload()])
                 } catch {
@@ -62,6 +72,35 @@ extension TerminalController {
             return .err(code: "invalid_params", message: message, data: nil)
         } catch {
             return .err(code: "invalid_params", message: "Invalid agent task", data: nil)
+        }
+    }
+
+    nonisolated func v2AgentTaskClaim(params: [String: Any]) -> V2CallResult {
+        do {
+            let agentId = try agentIdentifier(params, key: "agent_id", required: true)!
+            let surfaceId = try agentUUID(params, key: "surface_id", required: true)!
+            // Surface membership and the observable registry both belong to the main actor.
+            // Resolve the live terminal and claim in the same hop.
+            return v2MainSync {
+                guard let workspace = v2WorkspaceContaining(surfaceId: surfaceId),
+                      workspace.panels[surfaceId] is TerminalPanel else {
+                    return .err(code: "not_found", message: "Terminal surface not found", data: [
+                        "surface_id": surfaceId.uuidString,
+                    ])
+                }
+                do {
+                    let record = try AgentSupervisionRegistry.shared.claim(
+                        id: agentId, workspaceId: workspace.id, surfaceId: surfaceId
+                    )
+                    return .ok(["agent": record.payload()])
+                } catch {
+                    return agentRegistryError(error)
+                }
+            }
+        } catch AgentSupervisionInputError.message(let message) {
+            return .err(code: "invalid_params", message: message, data: nil)
+        } catch {
+            return .err(code: "invalid_params", message: "Invalid agent task claim", data: nil)
         }
     }
 
@@ -90,6 +129,7 @@ extension TerminalController {
                     }
                 } else if let surfaceId,
                           let current = AgentSupervisionRegistry.shared.record(id: agentId),
+                          !current.isShared,
                           agentWorkspace(id: current.workspaceId)?.workspace.panels[surfaceId] == nil {
                     return .err(code: "not_found", message: "Surface not found in workspace", data: [
                         "surface_id": surfaceId.uuidString,
@@ -120,6 +160,7 @@ extension TerminalController {
     nonisolated func v2AgentTaskFinish(params: [String: Any]) -> V2CallResult {
         do {
             let agentId = try agentIdentifier(params, key: "agent_id", required: true)!
+            let surfaceId = try agentUUID(params, key: "surface_id", required: false)
             let state = try agentState(params, default: .completed)
             let task = try agentText(params, key: "task", required: false, maximumLength: 2_048)
             let summary = try agentText(params, key: "summary", required: false, maximumLength: 16_384)
@@ -133,7 +174,7 @@ extension TerminalController {
             return v2MainSync {
                 do {
                     let record = try AgentSupervisionRegistry.shared.finish(
-                        id: agentId, state: state, task: task, summary: summary
+                        id: agentId, state: state, task: task, summary: summary, ownerSurfaceId: surfaceId
                     )
                     return .ok(["agent": record.payload()])
                 } catch {
@@ -186,6 +227,7 @@ extension TerminalController {
             let workspaceId = try agentUUID(params, key: "workspace_id", required: false)
             let parentId = try agentIdentifier(params, key: "parent_id", required: false)
             let includeFinished = try agentBool(params, key: "include_finished", default: true)
+            let shared = params["shared"] == nil ? nil : try agentBool(params, key: "shared", default: false)
             return v2MainSync {
                 if let workspaceId, agentWorkspace(id: workspaceId) == nil {
                     return .err(code: "not_found", message: "Workspace not found", data: [
@@ -199,7 +241,8 @@ extension TerminalController {
                 let records = AgentSupervisionRegistry.shared.records(
                     workspaceIds: workspaceIds,
                     parentId: parentId,
-                    includeFinished: includeFinished
+                    includeFinished: includeFinished,
+                    shared: shared
                 )
                 return .ok([
                     "agents": records.map { $0.payload() },
@@ -210,6 +253,56 @@ extension TerminalController {
             return .err(code: "invalid_params", message: message, data: nil)
         } catch {
             return .err(code: "invalid_params", message: "Invalid agent task list", data: nil)
+        }
+    }
+
+    nonisolated func v2AgentTaskWait(params: [String: Any]) -> V2CallResult {
+        do {
+            let agentId = try agentIdentifier(params, key: "agent_id", required: true)!
+            let requestedTimeout = params["timeout_ms"] == nil ? 30_000 : v2Int(params, "timeout_ms")
+            guard let timeoutMs = requestedTimeout, (1...Self.watchedWaitMaxTimeoutMs).contains(timeoutMs) else {
+                return .err(code: "invalid_params", message: "timeout_ms must be an integer from 1 to 3600000", data: nil)
+            }
+            let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1_000)
+            let token = UUID()
+            let signal = DispatchSemaphore(value: 0)
+            // Wait on the connection thread. Only the check and registration use the registry's actor.
+            let registrationError: V2CallResult? = v2MainSync {
+                do {
+                    try AgentSupervisionRegistry.shared.watchDependencies(of: agentId, token: token, signal: signal)
+                    return nil
+                } catch {
+                    return agentRegistryError(error)
+                }
+            }
+            if let registrationError { return registrationError }
+
+            let outcome = v2WatchedWait(signal, until: deadline)
+            return v2MainSync {
+                let registry = AgentSupervisionRegistry.shared
+                registry.cancelDependencyWait(token: token)
+                if case .clientGone = outcome { return v2ClientGoneError }
+                do {
+                    let dependencies = try registry.dependencies(for: agentId)
+                    let pending = dependencies.filter { !$0.state.isFinished }
+                    guard pending.isEmpty else {
+                        return .err(code: "timeout", message: "Timed out waiting for task dependencies", data: [
+                            "agent_id": agentId.uuidString,
+                            "pending": pending.map { $0.id.uuidString },
+                        ])
+                    }
+                    return .ok([
+                        "agent_id": agentId.uuidString,
+                        "dependencies": dependencies.map { ["id": $0.id.uuidString, "state": $0.state.rawValue] },
+                    ])
+                } catch {
+                    return agentRegistryError(error)
+                }
+            }
+        } catch AgentSupervisionInputError.message(let message) {
+            return .err(code: "invalid_params", message: message, data: nil)
+        } catch {
+            return .err(code: "invalid_params", message: "Invalid agent task wait", data: nil)
         }
     }
 
@@ -546,9 +639,34 @@ extension TerminalController {
                 message: "Too many helpers are active; finish one before starting another",
                 data: nil
             )
+        case AgentSupervisionRegistryError.notShared(let id):
+            return .err(code: "invalid_params", message: "Task is not shared", data: ["agent_id": id.uuidString])
+        case AgentSupervisionRegistryError.dependencyMissing(let id):
+            return .err(code: "not_found", message: "Shared dependency task not found", data: ["dependency_id": id.uuidString])
+        case AgentSupervisionRegistryError.claimConflict(let id, let owner):
+            var data = ["agent_id": id.uuidString]
+            if let owner { data["surface_id"] = owner.uuidString }
+            let message = owner == nil ? "Shared task must be claimed first" : "Shared task is claimed by another surface"
+            return .err(code: "conflict", message: message, data: data)
         default:
             return .err(code: "internal_error", message: "Could not update helper", data: nil)
         }
+    }
+
+    private nonisolated func agentDependencyIds(_ params: [String: Any]) throws -> [UUID]? {
+        guard let raw = params["depends_on"] else { return nil }
+        guard let values = raw as? [String] else {
+            throw AgentSupervisionInputError.message("depends_on must be an array of task UUIDs")
+        }
+        var seen: Set<UUID> = []
+        var ids: [UUID] = []
+        for value in values {
+            guard let id = UUID(uuidString: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw AgentSupervisionInputError.message("depends_on must contain valid task UUIDs")
+            }
+            if seen.insert(id).inserted { ids.append(id) }
+        }
+        return ids
     }
 
     private nonisolated func agentText(
