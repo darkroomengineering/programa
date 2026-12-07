@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Sparkle
 import SwiftUI
 
@@ -371,6 +372,8 @@ fileprivate struct ExtractingView: View {
 fileprivate struct InstallingView: View {
     let installing: UpdateState.Installing
     let dismiss: () -> Void
+    @State private var midTurnAgentCount: Int?
+    @State private var midTurnAgentCounts = InstallingView.observeMidTurnAgentCount()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -378,7 +381,7 @@ fileprivate struct InstallingView: View {
                 Text(String(localized: "update.popover.restartRequired", defaultValue: "Restart Required"))
                     .font(.system(size: 13, weight: .semibold))
 
-                Text(String(localized: "update.popover.restartRequired.message", defaultValue: "The update is ready. Please restart the application to complete the installation."))
+                Text(restartMessage)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -404,6 +407,60 @@ fileprivate struct InstallingView: View {
             }
         }
         .padding(16)
+        .onReceive(midTurnAgentCounts) { midTurnAgentCount = $0 }
+    }
+
+    private var restartMessage: String {
+        switch midTurnAgentCount {
+        case nil:
+            return String(localized: "update.popover.restartRequired.message", defaultValue: "The update is ready. Please restart the application to complete the installation.")
+        case 0:
+            return String(localized: "update.popover.safeToRestart", defaultValue: "Safe to restart now")
+        case let count?:
+            return String(localized: "update.popover.agentsStillWorking", defaultValue: "\(count) agents are still working")
+        }
+    }
+
+    @MainActor
+    private static func observeMidTurnAgentCount() -> AnyPublisher<Int, Never> {
+        guard let app = AppDelegate.shared else {
+            return Empty().eraseToAnyPublisher()
+        }
+
+        return NotificationCenter.default.publisher(for: .mainWindowContextsDidChange, object: app)
+            .map { _ in () }
+            .prepend(())
+            .map { _ in
+                Publishers.MergeMany(app.mainWindowContexts.values.map { context in
+                    context.tabManager.$tabs
+                        .map { tabs in
+                            Publishers.MergeMany(tabs.map { workspace in
+                                workspace.$panelAgentPresence
+                                    .map(midTurnCount)
+                                    .removeDuplicates()
+                                    .dropFirst()
+                                    .map { _ in () }
+                            })
+                            .prepend(())
+                        }
+                        .switchToLatest()
+                })
+                .prepend(())
+            }
+            .switchToLatest()
+            // @Published emits before its storage changes. Read the settled window and workspace state.
+            .receive(on: DispatchQueue.main)
+            .map { _ in
+                app.mainWindowContexts.values.reduce(0) { count, context in
+                    count + context.tabManager.tabs.reduce(0) { $0 + midTurnCount($1.panelAgentPresence) }
+                }
+            }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
+    private static func midTurnCount(_ presences: [UUID: AgentPresence]) -> Int {
+        presences.values.count { $0.state == .working || $0.state == .blocked }
     }
 }
 

@@ -16558,6 +16558,35 @@
         }
       }
     },
+    "update.popover.agentsStillWorking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld agent is still working"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld agents are still working"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個のエージェントがまだ作業中です"
+          }
+        }
+      }
+    },
     "update.popover.autoUpdatesDescription": {
       "extractionState": "manual",
       "localizations": {
@@ -16758,6 +16787,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "サイズ:"
+          }
+        }
+      }
+    },
+    "update.popover.safeToRestart": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safe to restart now"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐ再起動しても問題ありません"
           }
         }
       }
