@@ -174,7 +174,9 @@ final class GlobalChatCards {
     /// settles cards whose terminal, workspace or pull request moved on, and offers Ship for each
     /// pull request that became ready.
     func reconcile(_ current: [GlobalChatWorkspace]) {
-        entries.removeAll { entry in entry.card.target.map { workspaces.isPrivate(workspaceID: $0.workspaceID) } ?? false }
+        let isHidden = { (entry: Entry) in entry.card.target.map { self.workspaces.isPrivate(workspaceID: $0.workspaceID) } ?? false }
+        // Building a snapshot calls this, and every write to `entries` tells the phone, so it writes only on a change.
+        if entries.contains(where: isHidden) { entries.removeAll(where: isHidden) }
         let visible = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for entry in entries {
             let card = entry.card

@@ -126,6 +126,7 @@ nonisolated final class MobileChatSubscription: Sendable {
 
     private struct State {
         var changes: [Topic: Int64] = [:]
+        var checks: Set<Topic> = []
         var head: Int64 = 0
     }
 
@@ -147,11 +148,17 @@ nonisolated final class MobileChatSubscription: Sendable {
         continuation.yield()
     }
 
-    /// Every change marked so far, and the head they are complete up to.
-    func take() -> (changes: [Topic: Int64], head: Int64) {
+    /// Asks the loop to compare both topics with what it last sent, for state that has no change hook.
+    func checkAll() {
+        state.withLock { $0.checks = Set(Topic.allCases) }
+        continuation.yield()
+    }
+
+    /// Every change marked so far, the topics to compare, and the head the changes are complete up to.
+    func take() -> (changes: [Topic: Int64], checks: Set<Topic>, head: Int64) {
         state.withLock { state in
-            defer { state.changes = [:] }
-            return (state.changes, state.head)
+            defer { state.changes = [:]; state.checks = [] }
+            return (state.changes, state.checks, state.head)
         }
     }
 
@@ -179,12 +186,12 @@ extension MobileChatHost {
             _ = await connection.closed()
             subscription.finish()
         }
-        // SHORTCUT: sources without a change hook (workspace titles, pull request checks) reach the phone on this
-        // sweep. ceiling: a 5 s lag for them. upgrade: call `note` where each of them changes.
+        // SHORTCUT: sources without a change hook (workspace titles, pull request checks) reach the phone when this
+        // sweep finds the answer differs. ceiling: a 5 s lag for them. upgrade: call `note` where each of them changes.
         let sweep = Task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                signal.note(.list, .global)
+                subscription.checkAll()
             }
         }
         defer {
@@ -202,14 +209,21 @@ extension MobileChatHost {
         do {
             for await _ in subscription.wake {
                 guard isAuthorized(peerID), admissions.contains(id) else { return }
-                let (changes, head) = subscription.take()
-                for (topic, sequence) in changes.sorted(by: { $0.value < $1.value }) {
+                let (changes, checks, head) = subscription.take()
+                let due = changes.map { (topic: $0.key, sequence: Optional($0.value)) }.sorted { $0.sequence ?? 0 < $1.sequence ?? 0 }
+                    + checks.subtracting(changes.keys).map { (topic: $0, sequence: nil) }
+                for (topic, sequence) in due {
                     let request: MobileChatRequest = topic == .list ? .list : .global(.snapshot)
                     let answer = await response(for: request, peerID: peerID)
                     guard isAuthorized(peerID), admissions.contains(id) else { return }
                     if case .failure(.unauthorized) = answer { return }
                     let body = try encoder.encode(answer)
                     guard sent[topic] != body else { continue }
+                    // A difference nobody signalled becomes a change, so it gets a sequence like any other.
+                    guard let sequence else {
+                        signal.note(topic)
+                        continue
+                    }
                     let push = MobileChatPush(epoch: attachment.epoch, sequence: sequence, topic: topic, response: answer)
                     let frame = try encoder.encode(push)
                     // A snapshot over the limit stays with the phone's fallback poll, which fails the same way.
