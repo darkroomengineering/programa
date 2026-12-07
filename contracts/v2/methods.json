@@ -291,6 +291,9 @@
           },
           "request": {
             "type": "object"
+          },
+          "request_id": {
+            "type": "string"
           }
         },
         "required": [

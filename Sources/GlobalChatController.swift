@@ -300,6 +300,11 @@ final class GlobalChatController {
             let surface = workspaces.surface(promptID: promptID)
             guard workspaces.pick(promptID: promptID, number: number) else { return .failure(.stale) }
             if let surface { relays.release(workspaceID: surface.workspaceID, surfaceID: surface.surfaceID) }
+        case let .input(workspaceID, surfaceID, text, key, promptID):
+            guard workspaces.sendReply(workspaceID: workspaceID, surfaceID: surfaceID, text: text, key: key, promptID: promptID) else {
+                return .failure(.stale)
+            }
+            relays.release(workspaceID: workspaceID, surfaceID: surfaceID)
         case let .stop(turnID):
             // A turn that already ended needs nothing, so a retried Stop still gets a snapshot.
             if case let .running(id, stop?) = turn, id == turnID {
@@ -1210,7 +1215,7 @@ final class GlobalChatController {
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
-            supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, clearedThrough: history.clearedThrough
+            supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, supportsInput: true, clearedThrough: history.clearedThrough
         )
     }
 

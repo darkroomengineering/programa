@@ -37,7 +37,11 @@ New turns from either device use this selection.
 
 The workspace list shows which agents need input. Open a terminal preview for the latest output.
 Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
-terminal cannot report an exact question or approval action, answer it in Programa on the Mac.
+terminal cannot report an exact question or approval action, the preview still lets you answer: it
+shows the last lines of the terminal, a reply field, and quick keys (Enter, y, n, 1, 2, 3, Esc and
+Ctrl-C) that go into that terminal. Programa sends them only while the agent is waiting, never into a
+sign-in or over text you have started typing at the Mac. The reply controls stay hidden until the Mac runs a version that
+accepts them.
 Refocusing Global after an hour shows workspace activity since the shared catch-up cursor.
 When a Claude Code or Codex agent stops at its usage limit, Global names the terminal and the
 reset time it read from the agent's notice. Choose **Resume at** and, a minute after the reset,
