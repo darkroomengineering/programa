@@ -234,7 +234,29 @@ private struct NotificationRow: View {
                                 .foregroundColor(.secondary)
                         }
 
-                        if !notification.body.isEmpty {
+                        if let request = notification.request {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: request.tool)
+                                    .font(.subheadline.weight(.medium))
+                                if let command = request.command {
+                                    Text(verbatim: command)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .lineLimit(isExpanded ? nil : 3)
+                                }
+                                if let path = request.path {
+                                    Text(verbatim: path)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .lineLimit(isExpanded ? nil : 1)
+                                }
+                                ForEach(request.arguments ?? [], id: \.name) { argument in
+                                    Text(verbatim: "\(argument.name): \(argument.value)")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .lineLimit(isExpanded ? nil : 1)
+                                }
+                            }
+                            .foregroundColor(.secondary)
+                            .textSelection(.enabled)
+                        } else if !notification.body.isEmpty {
                             Text(notification.body)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
@@ -278,7 +300,7 @@ private struct NotificationRow: View {
                 }
                 .buttonStyle(.plain)
 
-                if !notification.body.isEmpty {
+                if !notification.body.isEmpty || notification.request != nil {
                     Button {
                         isExpanded.toggle()
                     } label: {
