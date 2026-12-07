@@ -649,6 +649,7 @@ extension Workspace {
     func panelPromptClosed(_ panelId: UUID) {
         let presence = panelAgentPresence[panelId]
         AgentStateWaitRegistry.shared.notifyPromptClosed(surfaceId: panelId, state: presence?.state, source: presence?.source)
+        GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId)
     }
 
     /// Whether a program presence in `currentState` keeps a report from another tier: always

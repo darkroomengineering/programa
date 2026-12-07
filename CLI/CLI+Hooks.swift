@@ -283,6 +283,7 @@ struct AgentHookNotification {
     let classifiedSubtitle: String
     /// The options of the open AskUserQuestion, when the notification is for one.
     var optionCount: Int? = nil
+    var request: PermissionDetail? = nil
 }
 
 /// Completion notice a provider adapter derives from its `stop` payload, plus what the
@@ -692,6 +693,7 @@ extension ProgramaCLI {
         var notification = hook.notification(ctx.parsed, mapped)
         // Before anything that can throw, so the saved approval text is always used up here.
         if hook.provider == "claude-code" { notification = claudeApprovalNotification(notification, ctx) }
+        if hook.provider != "claude-code", notification.classifiedSubtitle == "Permission", let object = ctx.parsed.object { notification.request = permissionDetail(object) }
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
@@ -731,7 +733,8 @@ extension ProgramaCLI {
             classifiedSubtitle: notification.classifiedSubtitle,
             sessionId: ctx.parsed.sessionId,
             pid: pid,
-            optionCount: notification.optionCount
+            optionCount: notification.optionCount,
+            request: notification.request
         )
     }
 

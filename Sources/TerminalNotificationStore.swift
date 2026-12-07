@@ -112,6 +112,9 @@ struct TerminalNotification: Identifiable, Hashable {
     let body: String
     let createdAt: Date
     var isRead: Bool
+    /// Set when the agent is blocked on this prompt; the notification leaves once the prompt is answered.
+    var promptKind: ProgramStatusKind? = nil
+    var request: ApprovalRequest? = nil
 }
 
 @MainActor
@@ -322,7 +325,9 @@ final class TerminalNotificationStore: ObservableObject {
         cooldownInterval: TimeInterval? = nil,
         // false while a socket client shows this kind's banner itself (`notification.claim_banners`);
         // the list, sidebar and Dock badge still update.
-        deliversBanner: Bool = true
+        deliversBanner: Bool = true,
+        promptKind: ProgramStatusKind? = nil,
+        request: ApprovalRequest? = nil
     ) {
         let now = Date()
         let resolvedCooldownInterval: TimeInterval?
@@ -377,7 +382,9 @@ final class TerminalNotificationStore: ObservableObject {
             subtitle: subtitle,
             body: body,
             createdAt: now,
-            isRead: false
+            isRead: false,
+            promptKind: promptKind,
+            request: request
         )
         updated.insert(notification, at: 0)
         notifications = updated
@@ -556,6 +563,19 @@ final class TerminalNotificationStore: ObservableObject {
         center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
     }
 
+    /// Removes the surface's notifications that ask for an answer, once the agent's prompt is answered anywhere.
+    /// A notice that asks nothing, such as a completion, stays.
+    func clearPromptNotifications(forTabId tabId: UUID, surfaceId: UUID) {
+        let answered = notifications.filter { $0.tabId == tabId && $0.surfaceId == surfaceId && $0.promptKind != nil }
+        guard !answered.isEmpty else { return }
+        let ids = Set(answered.map(\.id))
+        notifications.removeAll { ids.contains($0.id) }
+        clearFocusedReadIndicator(forTabId: tabId, surfaceId: surfaceId)
+        let idStrings = ids.map(\.uuidString)
+        center.removeDeliveredNotificationsOffMain(withIdentifiers: idStrings)
+        center.removePendingNotificationRequestsOffMain(withIdentifiers: idStrings)
+    }
+
     /// Moves a surface's notifications to another workspace when the surface itself moves there
     /// (drag between workspaces or windows), so its unread badge and history follow it.
     func rekeyNotifications(surfaceId: UUID, fromTabId: UUID, toTabId: UUID) {
@@ -571,7 +591,9 @@ final class TerminalNotificationStore: ObservableObject {
                 subtitle: notification.subtitle,
                 body: notification.body,
                 createdAt: notification.createdAt,
-                isRead: notification.isRead
+                isRead: notification.isRead,
+                promptKind: notification.promptKind,
+                request: notification.request
             )
         }
         clearFocusedReadIndicator(forTabId: fromTabId, surfaceId: surfaceId)
@@ -630,6 +652,8 @@ final class TerminalNotificationStore: ObservableObject {
     private func scheduleUserNotification(_ notification: TerminalNotification) {
         ensureAuthorization(origin: .notificationDelivery) { [weak self] authorized in
             guard let self, authorized else { return }
+            // An approval answered while authorization was pending is already cleared; do not show it late.
+            if notification.promptKind != nil, !self.notifications.contains(where: { $0.id == notification.id }) { return }
 
             let content = UNMutableNotificationContent()
             content.title = self.resolvedNotificationTitle(for: notification)

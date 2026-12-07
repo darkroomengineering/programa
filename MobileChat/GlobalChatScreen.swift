@@ -1349,6 +1349,9 @@ struct GlobalChatScreen: View {
         let request = Self.permissionRequest(prompt.text)
         let sentence: String
         var detail: String?
+        // The structured request shows what the hook reported; its command stands in for the text's only when both read alike.
+        let reported = prompt.kind == .permission ? prompt.request : nil
+        let reportedCommand = reported?.command == prompt.command ? reported?.command : nil
         // The Mac lets Allow through from a card only for a command the card shows whole.
         let canAllow = prompt.reportsWholeCommand
         switch (prompt.kind, request) {
@@ -1359,7 +1362,11 @@ struct GlobalChatScreen: View {
             sentence = String(localized: "global.ask.run", defaultValue: "\(agent) in \(place) wants to run this command. Allow it?")
             detail = command
         case let (.permission, .use(tool)):
-            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(tool). Approve it on your Mac, or deny it here.")
+            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? tool). Approve it on your Mac, or deny it here.")
+            detail = reported.flatMap(Self.requestDetail)
+        case (.permission, nil) where reported != nil:
+            sentence = String(localized: "global.ask.useOnMac", defaultValue: "\(agent) in \(place) wants permission to use \(reported?.tool ?? ""). Approve it on your Mac, or deny it here.")
+            detail = reported.flatMap { Self.requestDetail($0) ?? reportedCommand }
         case (.permission, nil):
             sentence = String(localized: "global.ask.approveOnMac", defaultValue: "\(agent) in \(place) is waiting for your approval. Check the terminal to see what it wants, then approve it on your Mac or deny it here.")
         case (.question, _):
@@ -1374,6 +1381,7 @@ struct GlobalChatScreen: View {
         return fromUltra(snapshot, attention: true) {
             Text(verbatim: sentence)
             if let detail { codeBlock(detail) }
+            if let reported, reportedCommand != nil, let extra = Self.requestDetail(reported) { codeBlock(extra) }
         } replies: {
             if prompt.kind == .permission {
                 if canAllow {
@@ -1388,6 +1396,12 @@ struct GlobalChatScreen: View {
             }
             terminalReply(workspaceID: workspace.id, surfaceID: surface.id, prompt: prompt)
         }
+    }
+
+    /// The path and other arguments of a reported request, one per line; nil when it reports none.
+    private static func requestDetail(_ request: ApprovalRequest) -> String? {
+        let lines = [request.path].compactMap { $0 } + (request.arguments ?? []).map { "\($0.name): \($0.value)" }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private enum PermissionRequest { case run(String), use(String) }

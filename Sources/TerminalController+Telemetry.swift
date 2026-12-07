@@ -567,6 +567,7 @@ extension TerminalController {
         // A question's menu numbers 1 to 9; any other count is dropped rather than failing the report.
         let optionCount = v2Int(params, "option_count").flatMap { (1...9).contains($0) ? $0 : nil }
 
+        let request = kind == "permission" ? ApprovalRequest(socketParams: params["request"]) : nil
         let sessionKey = AgentSessionKey(provider: provider, sessionId: sessionId, pid: reportedPid)
         let needsInputFields = ["kind": kind ?? "", "provider": rawProvider ?? "", "subtitle": subtitle, "body": body]
 
@@ -579,7 +580,8 @@ extension TerminalController {
             let resolvedTitle = TerminalController.v2ResolveNotificationTitle(title: title, workspace: tab, surfaceId: sid)
             GlobalWorkspaceAccess.shared.notePrompt(
                 workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
-                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount
+                text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount,
+                request: request
             )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move
@@ -595,7 +597,9 @@ extension TerminalController {
                 title: resolvedTitle,
                 subtitle: subtitle,
                 body: body,
-                deliversBanner: !NotificationBannerClaims.shared.isClaimed(.needsInput) && !routeOwnsBanner
+                deliversBanner: !NotificationBannerClaims.shared.isClaimed(.needsInput) && !routeOwnsBanner,
+                promptKind: kind.flatMap(ProgramStatusKind.init(rawValue:)),
+                request: request.map(GlobalWorkspaceAccess.revealed)
             )
             SocketEventBroadcaster.shared.publishNeedsInput(
                 workspaceId: workspaceId,
@@ -1477,5 +1481,21 @@ extension TerminalController {
     private func refreshTrackedAgentPorts(for tab: Workspace) {
         let agentPIDs = Set(tab.agentPIDs.values.compactMap { $0 > 0 ? Int($0) : nil })
         PortScanner.shared.refreshAgentPorts(workspaceId: tab.id, agentPIDs: agentPIDs)
+    }
+}
+
+extension ApprovalRequest {
+    /// The `request` param of `agent.needs_input`, bounded: a malformed or empty one is dropped, not an error.
+    nonisolated init?(socketParams raw: Any?) {
+        guard let params = raw as? [String: Any], let tool = params["tool"] as? String, !tool.isEmpty else { return nil }
+        let arguments = (params["arguments"] as? [[String: Any]])?.prefix(8).compactMap { entry -> Argument? in
+            guard let name = entry["name"] as? String, let value = entry["value"] as? String else { return nil }
+            return Argument(name: String(name.prefix(64)), value: String(value.prefix(512)))
+        }
+        self.init(
+            tool: String(tool.prefix(128)), command: (params["command"] as? String).map { String($0.prefix(1024)) },
+            path: (params["path"] as? String).map { String($0.prefix(512)) },
+            arguments: arguments?.isEmpty == false ? Array(arguments ?? []) : nil
+        )
     }
 }

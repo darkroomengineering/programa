@@ -32,6 +32,35 @@ extension ProgramaCLI {
         return "Permission to use \(tool)"
     }
 
+    /// The tool call of a PermissionRequest as fields, for the Mac and phone cards. Its command reads exactly as the
+    /// one in `describePermissionRequest`, so the text Allow is judged on is the text a card shows.
+    func permissionDetail(_ object: [String: Any], redacting: Bool = false) -> PermissionDetail? {
+        guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
+        let input = object["tool_input"] as? [String: Any] ?? [:]
+        var detail = PermissionDetail(tool: tool)
+        let text = describePermissionRequest(object, redacting: redacting)
+        if let text, text.hasPrefix("Permission to run: ") { detail.command = String(text.dropFirst("Permission to run: ".count)) }
+        func shown(_ value: String, _ limit: Int) -> String {
+            truncate(normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(value) : value), maxLength: limit)
+        }
+        if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
+            detail.path = shown(path, 300)
+        }
+        let named: Set<String> = ["command", "cmd", "file_path", "path"]
+        var arguments: [PermissionDetail.Argument] = []
+        for key in input.keys.sorted() where !named.contains(key) && arguments.count < 8 {
+            let value: String
+            switch input[key] {
+            case let string as String: value = shown(string, 160)
+            case let number as NSNumber: value = number.stringValue
+            default: continue
+            }
+            arguments.append(.init(name: String(key.prefix(40)), value: value))
+        }
+        detail.arguments = arguments.isEmpty ? nil : arguments
+        return detail
+    }
+
     func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
         guard let object,
               let input = object["tool_input"] as? [String: Any],
@@ -284,7 +313,8 @@ extension ProgramaCLI {
         sessionId: String? = nil,
         pid: Int? = nil,
         kind: String,
-        optionCount: Int? = nil
+        optionCount: Int? = nil,
+        request: PermissionDetail? = nil
     ) {
         var params: [String: Any] = [
             "workspace_id": workspaceId,
@@ -298,6 +328,7 @@ extension ProgramaCLI {
         if let sessionId, !sessionId.isEmpty { params["session_id"] = sessionId }
         if let pid { params["pid"] = pid }
         if let optionCount { params["option_count"] = min(max(optionCount, 1), 9) }
+        if kind == "permission", let request { params["request"] = request.params }
         _ = try? client.sendV2(method: V2MethodNames.agentNeedsInput, params: params)
     }
 
@@ -354,7 +385,8 @@ extension ProgramaCLI {
         classifiedSubtitle: String,
         sessionId: String?,
         pid: Int?,
-        optionCount: Int? = nil
+        optionCount: Int? = nil,
+        request: PermissionDetail? = nil
     ) {
         emitProgramStatusForNotification(app: provider, classifiedSubtitle: classifiedSubtitle, body: body)
         if agentStateForClassifiedNotificationSubtitle(classifiedSubtitle) == .blocked {
@@ -369,7 +401,8 @@ extension ProgramaCLI {
                 sessionId: sessionId,
                 pid: pid,
                 kind: classifiedSubtitle == "Permission" ? "permission" : "question",
-                optionCount: optionCount
+                optionCount: optionCount,
+                request: request
             )
         } else {
             // Claude's idle reminder asks nothing; posting it would also replace the turn's completion notice.
@@ -415,7 +448,10 @@ extension ProgramaCLI {
         guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
         let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object, redacting: true).map {
-            ClaudePendingPermission(owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970)
+            ClaudePendingPermission(
+                owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970,
+                detail: permissionDetail(object, redacting: true)
+            )
         }
         try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = pending }
     }
@@ -440,6 +476,7 @@ extension ProgramaCLI {
         guard ClaudePermissionRequest.recordNames(in: directory) == [request.fileName] else { return notification }
         var described = notification
         described.body = truncate(saved.body, maxLength: saved.body.hasPrefix("Permission to run: ") ? 900 : 180)
+        described.request = saved.detail
         return described
     }
 
@@ -532,6 +569,27 @@ extension ClaudeHookSessionStore {
     }
 }
 
+/// An approval's tool call as the `agent.needs_input` `request` param carries it.
+struct PermissionDetail: Codable, Equatable {
+    struct Argument: Codable, Equatable {
+        let name: String
+        let value: String
+    }
+
+    let tool: String
+    var command: String? = nil
+    var path: String? = nil
+    var arguments: [Argument]? = nil
+
+    var params: [String: Any] {
+        var params: [String: Any] = ["tool": tool]
+        if let command { params["command"] = command }
+        if let path { params["path"] = path }
+        if let arguments { params["arguments"] = arguments.map { ["name": $0.name, "value": $0.value] } }
+        return params
+    }
+}
+
 /// A Claude Code tool approval as its PermissionRequest described it (`describePermissionRequest`).
 struct ClaudePendingPermission: Codable, Equatable {
     /// `ClaudePermissionRequest.owner` of the agent that asked.
@@ -539,6 +597,7 @@ struct ClaudePendingPermission: Codable, Equatable {
     let tool: String
     let body: String
     let savedAt: TimeInterval
+    var detail: PermissionDetail? = nil
 }
 
 /// An open Claude Code permission request, kept as one small file per (session, agent) in a
