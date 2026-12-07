@@ -57,6 +57,8 @@ struct GlobalChatScreen: View {
     /// Whether the transcript's end is in view. A new message pushes the transcript up from the
     /// bottom on its own then, so an extra scroll would fight that animation.
     @State private var atBottom = true
+    /// A prompt card the bar above the transcript asked to bring into view.
+    @State private var jumpTarget: TimelineKey?
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -619,6 +621,11 @@ struct GlobalChatScreen: View {
             }
             .onChange(of: catchUpEvents(snapshot).map(\.id).max()) { _, through in
                 if through != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
+            }
+            .onChange(of: jumpTarget) { _, target in
+                guard let target else { return }
+                withAnimation(bubbleSpring) { scroll.scrollTo(target, anchor: .center) }
+                jumpTarget = nil
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(TimelineKey.message(newBoundary), anchor: .top) }
@@ -1309,6 +1316,7 @@ struct GlobalChatScreen: View {
             ForEach(workspace.surfaces.filter { $0.prompt != nil && $0.prompt?.date == nil }) { surface in
                 if let prompt = surface.prompt {
                     promptCard(prompt, workspace: workspace, surface: surface, snapshot: snapshot)
+                        .id(TimelineKey.prompt(prompt.id))
                 }
             }
         }
@@ -1405,9 +1413,18 @@ struct GlobalChatScreen: View {
     }
 
     private func needsYou(_ snapshot: GlobalChatSnapshot) -> some View {
-        GlobalChatNeedsYou(workspaces: snapshot.workspaces) { workspaceID, surfaceID in
-            if let openWorkspace { openWorkspace(workspaceID) }
-            else if let surfaceID { sheet = .terminal(.init(workspaceID: workspaceID, id: surfaceID)) }
+        GlobalChatNeedsYou(workspaces: snapshot.workspaces) { item in
+            // A waiting prompt is answered from its card in the transcript; a blocked terminal
+            // with no prompt to show opens its preview, where the screen says what it wants.
+            if item.kind == .waiting, let promptID = item.promptID {
+                jumpTarget = .prompt(promptID)
+            } else if item.kind == .waiting, let surfaceID = item.surfaceID {
+                sheet = .terminal(.init(workspaceID: item.workspaceID, id: surfaceID))
+            } else if let openWorkspace {
+                openWorkspace(item.workspaceID)
+            } else if let surfaceID = item.surfaceID {
+                sheet = .terminal(.init(workspaceID: item.workspaceID, id: surfaceID))
+            }
         }
     }
 

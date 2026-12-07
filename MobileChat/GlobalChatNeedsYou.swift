@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// What needs the owner right now, pinned above the Global chat: terminals waiting on an answer,
-/// agents still working, and workspaces whose pull request passed its checks. It reads only the
-/// snapshot, so it says no more than the Mac has verified. Collapsed it is one line of counts.
+/// What needs the owner right now, pinned above the Global chat: terminals waiting on an answer and
+/// workspaces whose pull request passed its checks. Agents that are only working stay out of it,
+/// since they need nothing yet. It reads only the snapshot, so it says no more than the Mac has
+/// verified. One item is a single tap straight to it; several collapse to one line of counts.
 struct GlobalChatNeedsYou: View {
     let workspaces: [GlobalChatWorkspace]
-    let open: (_ workspaceID: UUID, _ surfaceID: UUID?) -> Void
+    let open: (Item) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
@@ -19,13 +20,16 @@ struct GlobalChatNeedsYou: View {
     private static let maximumListHeight: CGFloat = 260
 
     enum Kind: CaseIterable {
-        case waiting, working, ready
+        case waiting, ready
     }
 
     struct Item: Identifiable, Equatable {
         let id: String
+        let kind: Kind
         let workspaceID: UUID
         let surfaceID: UUID?
+        /// The prompt a waiting terminal shows, whose card in the transcript takes the answer.
+        var promptID: UUID? = nil
         let title: String
         let detail: String?
     }
@@ -36,54 +40,58 @@ struct GlobalChatNeedsYou: View {
         var id: Kind { kind }
     }
 
-    /// Each terminal lands in one group: a showing prompt wins over a running agent. A workspace
-    /// counts as ready for review only while none of its agents is waiting or working.
+    /// A terminal showing a prompt or blocked is waiting. A workspace counts as ready for review
+    /// only while none of its agents is waiting or working.
     static func groups(_ workspaces: [GlobalChatWorkspace]) -> [Bucket] {
         var waiting: [Item] = []
-        var working: [Item] = []
         var ready: [Item] = []
         for workspace in workspaces {
             var isBusy = false
             for surface in workspace.surfaces {
-                let item = Item(
-                    id: "\(workspace.id.uuidString)/\(surface.id.uuidString)",
-                    workspaceID: workspace.id, surfaceID: surface.id, title: workspace.title,
-                    detail: workspace.surfaces.count > 1 ? surface.title : nil
-                )
                 if surface.prompt != nil || surface.activity == .blocked {
-                    waiting.append(item)
+                    waiting.append(Item(
+                        id: "\(workspace.id.uuidString)/\(surface.id.uuidString)", kind: .waiting,
+                        workspaceID: workspace.id, surfaceID: surface.id, promptID: surface.prompt?.id,
+                        title: workspace.title, detail: workspace.surfaces.count > 1 ? surface.title : nil
+                    ))
                     isBusy = true
                 } else if surface.activity == .working {
-                    working.append(item)
                     isBusy = true
                 }
             }
             if !isBusy, let pullRequest = workspace.readyPullRequest {
                 ready.append(Item(
-                    id: workspace.id.uuidString, workspaceID: workspace.id,
+                    id: workspace.id.uuidString, kind: .ready, workspaceID: workspace.id,
                     surfaceID: pullRequest.surfaceID ?? workspace.surfaces.first?.id, title: workspace.title,
                     detail: "\(pullRequest.label) #\(pullRequest.number)"
                 ))
             }
         }
-        return [Bucket(kind: .waiting, items: waiting), Bucket(kind: .working, items: working), Bucket(kind: .ready, items: ready)]
+        return [Bucket(kind: .waiting, items: waiting), Bucket(kind: .ready, items: ready)]
             .filter { !$0.items.isEmpty }
     }
 
     var body: some View {
         let groups = Self.groups(workspaces)
-        if !groups.isEmpty {
+        let items = groups.flatMap(\.items)
+        if let first = items.first {
             VStack(alignment: .leading, spacing: 0) {
-                toggle(groups)
-                if isExpanded {
-                    Divider()
-                    ScrollView {
-                        list(groups)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                if items.count == 1 {
+                    row(first)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 2)
+                } else {
+                    toggle(groups)
+                    if isExpanded {
+                        Divider()
+                        ScrollView {
+                            list(groups)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                        }
+                        .frame(height: min(listHeight, Self.maximumListHeight))
+                        .scrollBounceBehavior(.basedOnSize)
+                        .transition(.opacity)
                     }
-                    .frame(height: min(listHeight, Self.maximumListHeight))
-                    .scrollBounceBehavior(.basedOnSize)
-                    .transition(.opacity)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -105,6 +113,7 @@ struct GlobalChatNeedsYou: View {
             #endif
             .frame(maxWidth: .infinity)
             .transition(.opacity)
+            .onChange(of: items.count) { _, count in if count < 2 { isExpanded = false } }
         }
     }
 
@@ -167,18 +176,28 @@ struct GlobalChatNeedsYou: View {
 
     private func row(_ item: Item) -> some View {
         Button {
-            open(item.workspaceID, item.surfaceID)
+            isExpanded = false
+            open(item)
         } label: {
             HStack(spacing: 8) {
+                Image(systemName: Self.symbol(item.kind))
+                    .foregroundStyle(Self.tint(item.kind))
+                    .accessibilityHidden(true)
                 Text(verbatim: item.title).foregroundStyle(.primary)
                 if let detail = item.detail {
                     Text(verbatim: detail).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                if item.kind == .waiting {
+                    Text(String(localized: "global.needsYou.reply", defaultValue: "Reply"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Self.tint(.waiting))
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
             .font(.callout)
             .lineLimit(1)
@@ -191,8 +210,7 @@ struct GlobalChatNeedsYou: View {
 
     private static func count(_ kind: Kind, _ count: Int) -> String {
         switch kind {
-        case .waiting: String(localized: "global.needsYou.waitingCount", defaultValue: "\(count) waiting")
-        case .working: String(localized: "global.needsYou.workingCount", defaultValue: "\(count) working")
+        case .waiting: String(localized: "global.needsYou.waitingCount", defaultValue: "\(count) waiting on you")
         case .ready: String(localized: "global.needsYou.readyCount", defaultValue: "\(count) ready")
         }
     }
@@ -200,7 +218,6 @@ struct GlobalChatNeedsYou: View {
     private static func heading(_ kind: Kind) -> String {
         switch kind {
         case .waiting: String(localized: "global.needsYou.waiting", defaultValue: "Waiting on You")
-        case .working: String(localized: "global.needsYou.working", defaultValue: "Working")
         case .ready: String(localized: "global.needsYou.ready", defaultValue: "Ready for Review")
         }
     }
@@ -208,7 +225,6 @@ struct GlobalChatNeedsYou: View {
     private static func symbol(_ kind: Kind) -> String {
         switch kind {
         case .waiting: "hand.raised.fill"
-        case .working: "ellipsis.circle.fill"
         case .ready: "checkmark.seal.fill"
         }
     }
@@ -216,7 +232,6 @@ struct GlobalChatNeedsYou: View {
     private static func tint(_ kind: Kind) -> Color {
         switch kind {
         case .waiting: .orange
-        case .working: .blue
         case .ready: .green
         }
     }
