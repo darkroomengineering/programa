@@ -227,6 +227,24 @@ final class GlobalChatController {
                 return .failure(.unavailable)
             }
             return .terminal(terminal)
+        case let .diff(workspaceID, surfaceID):
+            guard let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
+                return .failure(.unavailable)
+            }
+            // Git runs off the main actor; a slow repository must not freeze the app.
+            let diff = await Task.detached(priority: .userInitiated) {
+                GlobalChatDiffBuilder.build(
+                    workspaceID: workspaceID, surfaceID: surfaceID,
+                    snapshot: ReviewDiffProber.diffSnapshot(
+                        directory: directory, mode: .uncommitted, baseBranch: "", inspectUntracked: false
+                    )
+                )
+            }.value
+            // Sharing or the terminal's privacy may have changed while git ran.
+            guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
+                return .failure(.unavailable)
+            }
+            return .diff(diff)
         case let .markSeen(through, ids):
             let last = history.events.last?.id ?? 0
             guard through >= 0, through <= last,
@@ -1183,7 +1201,7 @@ final class GlobalChatController {
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
-            supportsPick: true, supportsClear: true, clearedThrough: history.clearedThrough
+            supportsPick: true, supportsClear: true, supportsDiff: true, clearedThrough: history.clearedThrough
         )
     }
 
