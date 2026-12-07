@@ -11,6 +11,8 @@ import Bonsplit
 import Combine
 import SwiftUI
 
+private let sidebarVisiblePortLimit = 3
+
 struct SidebarTrailingAccessorySlot<Content: View>: View {
     let minimumWidth: CGFloat
     let minimumHeight: CGFloat
@@ -1646,12 +1648,15 @@ struct TabItemView: View, Equatable {
                     .safeHelp(name)
                 Text(job.state.title)
                     .fixedSize()
-                ForEach(job.ports, id: \.self) { port in
+                ForEach(Array(job.ports.prefix(sidebarVisiblePortLimit)), id: \.self) { port in
                     if job.state == .running {
                         sidebarPortLink(port)
                     } else {
                         Text(verbatim: ":\(port)")
                     }
+                }
+                if job.ports.count > sidebarVisiblePortLimit {
+                    sidebarPortOverflow(job.ports.count - sidebarVisiblePortLimit)
                 }
             }
             .font(.system(size: ChromeScale.captionFontSize))
@@ -1663,8 +1668,11 @@ struct TabItemView: View, Equatable {
         let unattributedPorts = tab.listeningPorts.filter { !jobPorts.contains($0) }
         if !unattributedPorts.isEmpty {
             HStack(spacing: 4) {
-                ForEach(unattributedPorts, id: \.self) { port in
+                ForEach(Array(unattributedPorts.prefix(sidebarVisiblePortLimit)), id: \.self) { port in
                     sidebarPortLink(port)
+                }
+                if unattributedPorts.count > sidebarVisiblePortLimit {
+                    sidebarPortOverflow(unattributedPorts.count - sidebarVisiblePortLimit)
                 }
                 Spacer(minLength: 0)
             }
@@ -1672,6 +1680,11 @@ struct TabItemView: View, Equatable {
             .foregroundColor(activeSecondaryColor(0.75))
             .lineLimit(1)
         }
+    }
+
+    private func sidebarPortOverflow(_ count: Int) -> some View {
+        Text(String(localized: "sidebar.ports.overflow", defaultValue: "+\(count)"))
+            .fixedSize()
     }
 
     private func sidebarPortLink(_ port: Int) -> some View {
