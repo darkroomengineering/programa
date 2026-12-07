@@ -649,22 +649,17 @@ enum SessionWALCore {
         _ data: Data, to paths: SessionWALPaths, walCapBytes: Int64, synchronize: Bool
     ) throws -> AppendResult {
         try withProcessLock(paths: paths) {
-            try FileManager.default.createDirectory(
-                at: paths.sessionDirectory,
-                withIntermediateDirectories: true
-            )
-            if !FileManager.default.fileExists(atPath: paths.walURL.path) {
-                _ = FileManager.default.createFile(atPath: paths.walURL.path, contents: nil)
-            }
+            var fd = try openWALForAppend(paths: paths)
+            defer { if fd >= 0 { Darwin.close(fd) } }
 
-            var currentSize = fileSize(at: paths.walURL)
+            var currentSize = try fileSize(of: fd)
             var meta = readMetaUnlocked(paths: paths)
             var generation = meta?.walGeneration ?? 0
             var didRotate = false
 
             if !data.isEmpty, currentSize + Int64(data.count) > walCapBytes {
                 // Sync the outgoing incarnation before its pathname changes.
-                try synchronizeWALUnlocked(paths: paths)
+                guard fsync(fd) == 0 else { throw CoreError.cannotWriteWAL(posixError()) }
 
                 generation += 1
                 if meta == nil {
@@ -694,27 +689,21 @@ enum SessionWALCore {
                     try FileManager.default.removeItem(at: paths.walRotatedURL)
                 }
                 try FileManager.default.moveItem(at: paths.walURL, to: paths.walRotatedURL)
-                _ = FileManager.default.createFile(atPath: paths.walURL.path, contents: nil)
+                // The open descriptor now names wal.log.1; write to a fresh wal.log.
+                Darwin.close(fd)
+                fd = -1 // keeps the defer from closing it again if the reopen throws
+                fd = try openWALForAppend(paths: paths)
                 currentSize = 0
                 didRotate = true
             }
 
             if !data.isEmpty {
-                guard let handle = try? FileHandle(forWritingTo: paths.walURL) else {
-                    throw CoreError.cannotOpenWAL
-                }
-                defer { try? handle.close() }
-                // Throwing FileHandle APIs only: the legacy non-throwing
-                // seek/write/sync methods raise an Objective-C exception on
-                // ENOSPC or EIO, which no Swift `catch` can stop.
-                do {
-                    _ = try handle.seekToEnd()
-                    try handle.write(contentsOf: data)
-                    if synchronize || didRotate {
-                        try handle.synchronize()
-                    }
-                } catch {
-                    throw CoreError.cannotWriteWAL(error)
+                // Raw write(2)/fsync(2) report ENOSPC or EIO through errno; the
+                // legacy non-throwing FileHandle methods would raise an
+                // Objective-C exception instead, which no Swift `catch` stops.
+                try writeAll(data, to: fd)
+                if synchronize || didRotate {
+                    guard fsync(fd) == 0 else { throw CoreError.cannotWriteWAL(posixError()) }
                 }
                 currentSize += Int64(data.count)
             }
@@ -1083,6 +1072,48 @@ enum SessionWALCore {
         } catch {
             throw CoreError.cannotWriteWAL(error)
         }
+    }
+
+    /// `O_APPEND` keeps every write at the end of whichever inode is
+    /// `wal.log` when this opens. Mode 0666 masked by the umask matches what
+    /// `FileManager.createFile` produces. A session directory removed since
+    /// the lock was taken is recreated.
+    private static func openWALForAppend(paths: SessionWALPaths) throws -> Int32 {
+        let fd = try openCreatingDirectory(
+            paths.walURL.path,
+            flags: O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+            mode: S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH,
+            directory: paths.sessionDirectory
+        )
+        guard fd >= 0 else { throw CoreError.cannotOpenWAL }
+        return fd
+    }
+
+    private static func fileSize(of fd: Int32) throws -> Int64 {
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw CoreError.cannotOpenWAL }
+        return Int64(info.st_size)
+    }
+
+    private static func writeAll(_ data: Data, to fd: Int32) throws {
+        try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+            guard var cursor = buffer.baseAddress else { return }
+            var remaining = buffer.count
+            while remaining > 0 {
+                let written = Darwin.write(fd, cursor, remaining)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    throw CoreError.cannotWriteWAL(posixError())
+                }
+                guard written > 0 else { throw CoreError.cannotWriteWAL(POSIXError(.EIO)) }
+                cursor += written
+                remaining -= written
+            }
+        }
+    }
+
+    private static func posixError() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 
     private static func fileSize(at url: URL) -> Int64 {
