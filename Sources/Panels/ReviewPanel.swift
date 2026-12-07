@@ -17,7 +17,7 @@ enum ReviewCommentDelivery: Equatable {
 /// A panel that shows the git diff for another terminal surface ("the agent's pane"), with
 /// line comments that can be sent back into that surface's input. Modeled directly on
 /// `MarkdownPanel.swift`: never mutates the index or branches, and touches worktree files only
-/// when the user confirms a checkpoint revert (`revertToLatestCheckpoint`) or saves an inline
+/// when the user confirms a checkpoint revert (`revertCheckpoint`) or saves an inline
 /// edit (`saveEditedFile`). Refresh-driven
 /// rather than continuously live. See docs/plans/diff-review-panel.md.
 @MainActor
@@ -75,19 +75,26 @@ final class ReviewPanel: Panel, ObservableObject {
     /// Newest file checkpoint of the reviewed surface in this repo (`ReviewCheckpointStore`).
     @Published private var checkpointOperation: Operation<ReviewCheckpoint?> = .settled(generation: 0, value: nil)
     var latestCheckpoint: ReviewCheckpoint? { checkpointOperation.value }
-    @Published private var restoreOperation: Operation<String?> = .settled(generation: 0, value: nil)
-    var isRestoringCheckpoint: Bool { restoreOperation.isRunning }
-    var checkpointRestoreError: String? {
-        get { restoreOperation.value }
-        set {
-            switch restoreOperation {
-            case .settled(let generation, _):
-                restoreOperation = .settled(generation: generation, value: newValue)
-            case .running(let generation, _):
-                restoreOperation = .running(generation: generation, previous: newValue)
-            }
+    struct CheckpointRestoreFailure {
+        let checkpoint: ReviewCheckpoint
+        let error: ReviewCheckpointError
+        let message: String
+
+        var canOverwrite: Bool {
+            if case .conflicts = error { return true }
+            return false
         }
     }
+
+    @Published private var restoreOperation: Operation<CheckpointRestoreFailure?> = .settled(generation: 0, value: nil)
+    var isRestoringCheckpoint: Bool { restoreOperation.isRunning }
+    var checkpointRestoreFailure: CheckpointRestoreFailure? { restoreOperation.value }
+
+    func dismissCheckpointRestoreFailure() {
+        guard !isRestoringCheckpoint else { return }
+        restoreOperation = .settled(generation: restoreOperation.generation, value: nil)
+    }
+
     /// nil when the workspace has no GitHub pull request.
     @Published private var readinessOperation: Operation<ReviewMergeReadinessState?> = .settled(generation: 0, value: nil)
     var mergeReadiness: ReviewMergeReadinessState? { readinessOperation.value }
@@ -282,7 +289,7 @@ final class ReviewPanel: Panel, ObservableObject {
         let directory = directory
         let workspaceId = checkpointWorkspaceId
         let surfaceId = sourceSurfaceId
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        ReviewCheckpointStore.queue.async { [weak self] in
             let newest = ReviewCheckpointStore.list(directory: directory, workspaceId: workspaceId, surfaceId: surfaceId).first
             DispatchQueue.main.async {
                 guard let self, self.checkpointOperation.isRunning,
@@ -292,12 +299,10 @@ final class ReviewPanel: Panel, ObservableObject {
         }
     }
 
-    /// Restores the files to `latestCheckpoint` off-main (the store saves the current files first),
-    /// then refreshes the diff. Failures land in `checkpointRestoreError`.
-    func revertToLatestCheckpoint() {
-        guard let checkpoint = latestCheckpoint, !isRestoringCheckpoint else { return }
+    func revertCheckpoint(_ checkpoint: ReviewCheckpoint, overwriteConflicts: Bool = false) {
+        guard !isRestoringCheckpoint else { return }
         let generation = restoreOperation.generation &+ 1
-        restoreOperation = .running(generation: generation, previous: checkpointRestoreError)
+        restoreOperation = .running(generation: generation, previous: nil)
         let directory = directory
         let workspaceId = checkpointWorkspaceId
         let surfaceId = sourceSurfaceId
@@ -306,19 +311,22 @@ final class ReviewPanel: Panel, ObservableObject {
                 ref: checkpoint.ref,
                 directory: directory,
                 workspaceId: workspaceId,
-                surfaceId: surfaceId
+                surfaceId: surfaceId,
+                expectedCommit: checkpoint.commit,
+                overwriteConflicts: overwriteConflicts
             )
             DispatchQueue.main.async {
                 guard let self, self.restoreOperation.isRunning,
                       self.restoreOperation.generation == generation else { return }
-                let errorMessage: String?
-                if case .failure(let error) = result {
-                    errorMessage = Self.message(for: error)
-                } else {
-                    errorMessage = self.checkpointRestoreError
+                switch result {
+                case .success:
+                    self.restoreOperation = .settled(generation: generation, value: nil)
+                    self.refresh()
+                case .failure(let error):
+                    let failure = CheckpointRestoreFailure(checkpoint: checkpoint, error: error, message: Self.message(for: error))
+                    self.restoreOperation = .settled(generation: generation, value: failure)
+                    if case .commandFailed = error { self.refresh() }
                 }
-                self.restoreOperation = .settled(generation: generation, value: errorMessage)
-                self.refresh()
             }
         }
     }
@@ -334,8 +342,25 @@ final class ReviewPanel: Panel, ObservableObject {
                 localized: "review.checkpoint.error.tooLarge",
                 defaultValue: "The current files could not be saved first: more than 500 changed files, or an untracked file over 10 MB. Nothing was changed."
             )
+        case .turnEndUnavailable:
+            return String(localized: "review.checkpoint.error.turnEndUnavailable", defaultValue: "The end of this turn was not saved.")
+        case .conflicts(let paths):
+            let list = paths.joined(separator: "\n")
+            return String(
+                localized: "review.checkpoint.error.conflicts",
+                defaultValue: "These files changed after the checkpoint. Revert anyway to overwrite them.\n\n\(list)"
+            )
+        case .blockedPaths(let paths):
+            let list = paths.joined(separator: "\n")
+            return String(
+                localized: "review.checkpoint.error.blockedPaths",
+                defaultValue: "These paths could not be safely restored.\n\n\(list)"
+            )
         case .commandFailed(let detail):
-            return detail
+            return String(
+                localized: "review.checkpoint.error.git",
+                defaultValue: "Git could not complete the revert.\n\n\(detail)"
+            )
         }
     }
 

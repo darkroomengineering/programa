@@ -18367,13 +18367,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restores the files in this repository to how they were when the agent's last turn started. The agent's conversation is not rewound. Your current files are saved first, so you can undo this."
+            "value": "Reverses the file changes from the agent’s last turn. Your current files are saved first so you can undo the revert."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このリポジトリのファイルを、エージェントの前回のターンが始まった時点の状態に戻します。エージェントの会話は巻き戻されません。現在のファイルは先に保存されるため、元に戻せます。"
+            "value": "エージェントの前回のターンで行われたファイルの変更を取り消します。復元を取り消せるよう、現在のファイルを先に保存します。"
           }
         }
       }
@@ -18384,13 +18384,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puts the files in this repository back the way they were before the last revert. The agent's conversation is not changed. Your current files are saved first."
+            "value": "Restores the files affected by the last revert. Your current files are saved first."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このリポジトリのファイルを、前回の復元を行う前の状態に戻します。エージェントの会話は変更されません。現在のファイルは先に保存されます。"
+            "value": "前回の復元で変更されたファイルを元に戻します。現在のファイルは先に保存されます。"
           }
         }
       }
@@ -18459,6 +18459,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在のファイルを先に保存できませんでした（変更されたファイルが 500 件を超えているか、10 MB を超える未追跡ファイルがあります）。何も変更されていません。"
+          }
+        }
+      }
+    },
+    "review.checkpoint.confirm.overwrite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert anyway"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上書きして戻す"
+          }
+        }
+      }
+    },
+    "review.checkpoint.error.turnEndUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The end of this turn was not saved."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このターンの終了時点の状態が保存されていません。"
+          }
+        }
+      }
+    },
+    "review.checkpoint.error.conflicts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These files changed after the checkpoint. Revert anyway to overwrite them.\n\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チェックポイントの保存後に次のファイルが変更されました。上書きするには「上書きして戻す」を選んでください。\n\n%@"
+          }
+        }
+      }
+    },
+    "review.checkpoint.error.blockedPaths": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These paths could not be safely restored.\n\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次のパスを安全に復元できませんでした。\n\n%@"
+          }
+        }
+      }
+    },
+    "review.checkpoint.error.git": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git could not complete the revert.\n\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git でファイルを戻せませんでした。\n\n%@"
           }
         }
       }

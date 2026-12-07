@@ -179,6 +179,7 @@ final class Workspace: Identifiable, ObservableObject {
     /// Directories whose repos got a turn checkpoint from this workspace; closing the workspace
     /// deletes its checkpoints there.
     var reviewCheckpointDirectories: Set<String> = []
+    var reviewCheckpointTurns: [UUID: ReviewCheckpointStore.Turn] = [:]
     /// Per-surface agent presence (state, source, timestamp, session key), reported exclusively
     /// through `updatePanelAgentState`/`clearPanelAgentState`. This is the stored source of truth;
     /// `panelAgentStates` and `panelAgentStateSources` below are derived, read-only mirrors for the
@@ -746,7 +747,7 @@ final class Workspace: Identifiable, ObservableObject {
 
     /// Auto-refresh trigger for a review panel: subscribes to `$panelAgentPresence` filtered to
     /// the *reviewed* (source) terminal surface's id, and refreshes the diff on a
-    /// `.working -> .idle` (or "state clears") edge -- deliberately not on every state change,
+    /// `.working/.blocked -> .idle` (or "state clears") edge -- deliberately not on every state change,
     /// to avoid thrashing `git diff` on a fast-moving CLI session. See
     /// docs/plans/diff-review-panel.md §3 "Refresh triggers".
     func installReviewPanelSubscription(_ reviewPanel: ReviewPanel) {
@@ -765,7 +766,7 @@ final class Workspace: Identifiable, ObservableObject {
             .sink { [weak reviewPanel] newState in
                 defer { previousState = newState }
                 guard let reviewPanel else { return }
-                if previousState == .working, newState == .idle || newState == nil {
+                if previousState == .working || previousState == .blocked, newState == .idle || newState == nil {
                     reviewPanel.refresh()
                 }
             }

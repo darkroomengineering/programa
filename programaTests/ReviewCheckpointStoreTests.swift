@@ -20,28 +20,89 @@ final class ReviewCheckpointStoreTests: XCTestCase {
     }
 
     func testRestoreRevertsModifiedRestoresDeletedAndRemovesNewFiles() throws {
-        let repo = try makeCommittedRepo(files: ["edited.txt": "original\n", "deleted.txt": "keep me\n"])
-        let ref = try XCTUnwrap(ReviewCheckpointStore.save(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId))
+        let repo = try makeCommittedRepo(files: ["edited.txt": "original\n", "deleted.txt": "keep me\n", "other.txt": "before\n"])
+        let (turn, ref) = try beginTurn(in: repo)
 
         try write("agent edit\n", to: "edited.txt", in: repo)
         try FileManager.default.removeItem(atPath: path("deleted.txt", in: repo))
         try write("new\n", to: "created/new.txt", in: repo)
 
+        finish(turn)
+        try write("later\n", to: "other.txt", in: repo)
         let result = ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)
         XCTAssertEqual(try resultError(result), nil)
 
         XCTAssertEqual(try read("edited.txt", in: repo), "original\n")
         XCTAssertEqual(try read("deleted.txt", in: repo), "keep me\n")
+        XCTAssertEqual(try read("other.txt", in: repo), "later\n")
         XCTAssertFalse(FileManager.default.fileExists(atPath: path("created/new.txt", in: repo)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: path("created", in: repo)))
     }
 
+    func testRevertConflictsBeforeWritingAndForcePreservesUnrelatedEdits() throws {
+        let repo = try makeCommittedRepo(files: [
+            "conflict.txt": "before", "clean.txt": "before", "deleted.txt": "before", "other.txt": "before",
+        ])
+        let (turn, ref) = try beginTurn(in: repo)
+        try write("agent", to: "conflict.txt", in: repo)
+        try write("agent", to: "clean.txt", in: repo)
+        try write("agent", to: "created.txt", in: repo)
+        try FileManager.default.removeItem(atPath: path("deleted.txt", in: repo))
+        finish(turn)
+
+        try write("later", to: "conflict.txt", in: repo)
+        try write("later", to: "deleted.txt", in: repo)
+        try write("later", to: "other.txt", in: repo)
+        try write("later", to: "unrelated.txt", in: repo)
+
+        let result = ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)
+        XCTAssertEqual(try resultError(result), .conflicts(["conflict.txt", "deleted.txt"]))
+        XCTAssertEqual(try read("clean.txt", in: repo), "agent")
+        XCTAssertEqual(try read("created.txt", in: repo), "agent")
+        XCTAssertEqual(try read("conflict.txt", in: repo), "later")
+        XCTAssertEqual(try read("deleted.txt", in: repo), "later")
+        XCTAssertEqual(ReviewCheckpointStore.list(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId).count, 1)
+
+        let forced = ReviewCheckpointStore.restore(
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId, overwriteConflicts: true
+        )
+        XCTAssertNil(try resultError(forced))
+        XCTAssertEqual(try read("conflict.txt", in: repo), "before")
+        XCTAssertEqual(try read("clean.txt", in: repo), "before")
+        XCTAssertEqual(try read("deleted.txt", in: repo), "before")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path("created.txt", in: repo)))
+        XCTAssertEqual(try read("other.txt", in: repo), "later")
+        XCTAssertEqual(try read("unrelated.txt", in: repo), "later")
+
+        try write("after revert", to: "other.txt", in: repo)
+        let undo = try XCTUnwrap(ReviewCheckpointStore.list(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId).first)
+        XCTAssertNil(try resultError(ReviewCheckpointStore.restore(
+            ref: undo.ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId
+        )))
+        XCTAssertEqual(try read("conflict.txt", in: repo), "later")
+        XCTAssertEqual(try read("deleted.txt", in: repo), "later")
+        XCTAssertEqual(try read("created.txt", in: repo), "agent")
+        XCTAssertEqual(try read("other.txt", in: repo), "after revert")
+    }
+
+    func testIncompleteCheckpointCannotOverwriteAnyFiles() throws {
+        let repo = try makeCommittedRepo(files: ["file.txt": "before"])
+        let (_, ref) = try beginTurn(in: repo)
+        try write("changed", to: "file.txt", in: repo)
+        let result = ReviewCheckpointStore.restore(
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId, overwriteConflicts: true
+        )
+        XCTAssertEqual(try resultError(result), .turnEndUnavailable)
+        XCTAssertEqual(try read("file.txt", in: repo), "changed")
+    }
+
     func testRevertCanBeUndoneThroughThePreRevertCheckpoint() throws {
         let repo = try makeCommittedRepo(files: ["file.txt": "before\n"])
-        let turnStart = try XCTUnwrap(ReviewCheckpointStore.save(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId))
+        let (turn, turnStart) = try beginTurn(in: repo)
         try write("after\n", to: "file.txt", in: repo)
         try write("untracked\n", to: "agent.txt", in: repo)
 
+        finish(turn)
         XCTAssertEqual(try resultError(ReviewCheckpointStore.restore(ref: turnStart, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)), nil)
         let newest = try XCTUnwrap(ReviewCheckpointStore.list(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId).first)
         XCTAssertEqual(newest.kind, .beforeRevert)
@@ -62,9 +123,10 @@ final class ReviewCheckpointStoreTests: XCTestCase {
         let cachedBefore = try runGit(["--no-optional-locks", "diff", "--cached", "--name-only"], in: repo)
         let headBefore = try runGit(["--no-optional-locks", "rev-parse", "HEAD"], in: repo)
 
-        let ref = try XCTUnwrap(ReviewCheckpointStore.save(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId))
+        let (turn, ref) = try beginTurn(in: repo)
         try write("agent\n", to: "plain.txt", in: repo)
         try write("agent\n", to: "added.txt", in: repo)
+        finish(turn)
         XCTAssertEqual(try resultError(ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)), nil)
 
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: indexPath)), indexBefore)
@@ -78,10 +140,11 @@ final class ReviewCheckpointStoreTests: XCTestCase {
     func testUnbornHeadRepoSavesAndRestores() throws {
         let repo = try makeRepo()
         try write("first\n", to: "draft.txt", in: repo)
-        let ref = try XCTUnwrap(ReviewCheckpointStore.save(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId))
+        let (turn, ref) = try beginTurn(in: repo)
 
         try write("changed\n", to: "draft.txt", in: repo)
         try write("extra\n", to: "extra.txt", in: repo)
+        finish(turn)
         XCTAssertEqual(try resultError(ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)), nil)
 
         XCTAssertEqual(try read("draft.txt", in: repo), "first\n")
@@ -140,6 +203,16 @@ final class ReviewCheckpointStoreTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func beginTurn(in repo: String) throws -> (ReviewCheckpointStore.Turn, String) {
+        let turn = ReviewCheckpointStore.Turn(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)
+        let ref = try XCTUnwrap(ReviewCheckpointStore.queue.sync { turn.begin() })
+        return (turn, ref)
+    }
+
+    private func finish(_ turn: ReviewCheckpointStore.Turn) {
+        XCTAssertTrue(ReviewCheckpointStore.queue.sync { turn.finish() })
+    }
 
     private func resultError(_ result: Result<Void, ReviewCheckpointError>) throws -> ReviewCheckpointError? {
         if case .failure(let error) = result { return error }

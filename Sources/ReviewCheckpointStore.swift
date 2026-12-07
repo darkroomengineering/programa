@@ -1,5 +1,4 @@
 import Foundation
-import Bonsplit
 
 /// One saved working-tree snapshot under `refs/programa/checkpoints/<workspace>/<surface>/<seq>`.
 struct ReviewCheckpoint: Equatable, Sendable {
@@ -14,17 +13,21 @@ struct ReviewCheckpoint: Equatable, Sendable {
     let commit: String
     let tree: String
     let kind: Kind
+    let expectedCommit: String?
 }
 
 enum ReviewCheckpointError: Error, Equatable, Sendable {
     case notGitRepository
     case checkpointNotFound
+    case turnEndUnavailable
+    case conflicts([String])
+    case blockedPaths([String])
     /// The current files could not be saved first (too many changes or a file too large).
     case tooLargeToSave
     case commandFailed(String)
 }
 
-/// Stateless per-turn file checkpoints. A checkpoint is a commit whose tree is the working tree
+/// Per-turn file checkpoints. A checkpoint is a commit whose tree is the working tree
 /// (tracked plus untracked, `.gitignore` respected), built in a temporary index file so the
 /// repository's real index, `HEAD` and branches are never touched. Submodule contents are not
 /// captured and never restored. Every call runs git synchronously: callers dispatch onto `queue`.
@@ -55,6 +58,8 @@ enum ReviewCheckpointStore {
         "GIT_COMMITTER_EMAIL": "checkpoints@programa.invalid",
     ]
     private static let subjectPrefix = "programa checkpoint: "
+    private static let pairedSuffix = " (paired)"
+    private static let baselineSubject = "programa checkpoint baseline"
     private static let gitlinkMode = "160000"
 
     static func refPrefix(workspaceId: UUID, surfaceId: UUID) -> String {
@@ -74,15 +79,52 @@ enum ReviewCheckpointStore {
         kind: ReviewCheckpoint.Kind = .turnStart
     ) -> String? {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else { return nil }
-        switch save(repoRoot: repoRoot, workspaceId: workspaceId, surfaceId: surfaceId, kind: kind) {
-        case .success(let checkpoint):
-            return checkpoint.ref
-        case .failure(let error):
-#if DEBUG
-            dlog("review.checkpoint.save skipped surface=\(surfaceId.uuidString.prefix(5)) reason=\(error)")
-#endif
-            return nil
+        let prefix = refPrefix(workspaceId: workspaceId, surfaceId: surfaceId)
+        return try? saveStart(repoRoot: repoRoot, prefix: prefix, workspaceId: workspaceId, kind: kind).get().ref
+    }
+
+    final class Turn: @unchecked Sendable {
+        private let directory: String
+        private let workspaceId: UUID
+        private let surfaceId: UUID
+        private var start: (root: String, checkpoint: ReviewCheckpoint)?
+
+        init(directory: String, workspaceId: UUID, surfaceId: UUID) {
+            self.directory = directory
+            self.workspaceId = workspaceId
+            self.surfaceId = surfaceId
         }
+
+        @discardableResult
+        func begin() -> String? {
+            dispatchPrecondition(condition: .onQueue(ReviewCheckpointStore.queue))
+            guard let root = ReviewDiffProber.repositoryRoot(directory: directory),
+                  let checkpoint = try? saveStart(
+                    repoRoot: root, prefix: refPrefix(workspaceId: workspaceId, surfaceId: surfaceId),
+                    workspaceId: workspaceId, kind: .turnStart
+                  ).get() else { return nil }
+            start = (root, checkpoint)
+            return checkpoint.ref
+        }
+
+        @discardableResult
+        func finish() -> Bool {
+            dispatchPrecondition(condition: .onQueue(ReviewCheckpointStore.queue))
+            guard let start else { return false }
+            self.start = nil
+            return recordTurnEnd(repoRoot: start.root, checkpoint: start.checkpoint)
+        }
+    }
+
+    private static func recordTurnEnd(repoRoot: String, checkpoint: ReviewCheckpoint) -> Bool {
+        guard checkpoint.kind == .turnStart, checkpoint.expectedCommit == nil,
+              let tree = try? snapshotTree(repoRoot: repoRoot, hasHead: headCommit(repoRoot: repoRoot) != nil).get(),
+              let end = try? makeCommit(repoRoot: repoRoot, tree: tree, subject: baselineSubject).get(),
+              let paired = try? makeCommit(
+                repoRoot: repoRoot, tree: checkpoint.tree, subject: subjectPrefix + checkpoint.kind.rawValue + pairedSuffix,
+                parent: end
+              ).get() else { return false }
+        return output(repoRoot: repoRoot, ["update-ref", checkpoint.ref, paired, checkpoint.commit]) != nil
     }
 
     /// The surface's checkpoints in `directory`'s repo, newest first.
@@ -93,62 +135,75 @@ enum ReviewCheckpointStore {
 
     static func prune(directory: String, workspaceId: UUID, surfaceId: UUID, keep: Int = keepCount) {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else { return }
-        prune(repoRoot: repoRoot, workspaceId: workspaceId, surfaceId: surfaceId, keep: keep)
+        prune(repoRoot: repoRoot, prefix: refPrefix(workspaceId: workspaceId, surfaceId: surfaceId), keep: keep)
     }
 
-    /// Makes the files in the repo match checkpoint `ref`. The current files are saved first as a
-    /// `.beforeRevert` checkpoint; if that save fails nothing is changed. Writes only working-tree
-    /// files: the real index, `HEAD`, ignored files and submodules stay as they are.
     static func restore(
         ref: String,
         directory: String,
         workspaceId: UUID,
-        surfaceId: UUID
+        surfaceId: UUID,
+        expectedCommit: String? = nil,
+        overwriteConflicts: Bool = false
     ) -> Result<Void, ReviewCheckpointError> {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else {
             return .failure(.notGitRepository)
         }
-        guard let targetTree = output(repoRoot: repoRoot, ["rev-parse", "--verify", "--quiet", "\(ref)^{tree}"])?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !targetTree.isEmpty else {
+        let prefix = refPrefix(workspaceId: workspaceId, surfaceId: surfaceId)
+        guard let existing = list(repoRoot: repoRoot, prefix: prefix),
+              let target = existing.first(where: { $0.ref == ref }),
+              expectedCommit == nil || target.commit == expectedCommit else {
             return .failure(.checkpointNotFound)
         }
-        // Restoring a pre-revert save is an undo; the state it replaces is the turn's start again,
-        // so the panel offers a revert next rather than another undo.
-        let targetKind = list(repoRoot: repoRoot, prefix: refPrefix(workspaceId: workspaceId, surfaceId: surfaceId))?
-            .first(where: { $0.ref == ref })?.kind
-        let saveKind: ReviewCheckpoint.Kind = targetKind == .beforeRevert ? .turnStart : .beforeRevert
-        let current: ReviewCheckpoint
-        switch save(repoRoot: repoRoot, workspaceId: workspaceId, surfaceId: surfaceId, kind: saveKind) {
-        case .success(let checkpoint):
-            current = checkpoint
-        case .failure(let error):
-            return .failure(error)
-        }
-        guard current.tree != targetTree else { return .success(()) }
+        guard let baseline = target.expectedCommit else { return .failure(.turnEndUnavailable) }
 
-        let changes: [TreeChange]
-        switch treeChanges(repoRoot: repoRoot, from: current.tree, to: targetTree) {
-        case .success(let parsed):
-            changes = parsed
-        case .failure(let error):
-            return .failure(error)
-        }
+        do throws(ReviewCheckpointError) {
+            let scope = try treeChanges(repoRoot: repoRoot, from: baseline, to: target.tree).get().filter { !$0.isGitlink }
+            guard !scope.isEmpty else { return .success(()) }
+            let current = try snapshotTree(repoRoot: repoRoot, hasHead: headCommit(repoRoot: repoRoot) != nil).get()
+            let paths = Set(scope.map(\.path))
+            let later = try treeChanges(repoRoot: repoRoot, from: baseline, to: current).get()
+            let laterPaths = Set(later.map(\.path))
+            let laterParents = Set(later.flatMap { parentPaths(of: $0.path) })
+            let conflicts = paths.filter { path in
+                laterPaths.contains(path) || laterParents.contains(path) ||
+                    parentPaths(of: path).contains(where: laterPaths.contains)
+            }.sorted()
+            guard overwriteConflicts || conflicts.isEmpty else { return .failure(.conflicts(conflicts)) }
 
-        // Deletes first, so a path that turns from a directory back into a file is free. A failed
-        // delete still lets the writes land, then fails the restore: the pre-revert checkpoint
-        // above can undo the partial result.
-        let undeleted = changes.filter(\.deletesPath).map(\.path).filter { !removeFile(repoRoot: repoRoot, path: $0) }
-        let writes = changes.filter { !$0.deletesPath }.map(\.path)
-        if !writes.isEmpty, case .failure(let error) = checkout(repoRoot: repoRoot, tree: targetTree, paths: writes) {
+            let changes = try treeChanges(repoRoot: repoRoot, from: current, to: target.tree).get()
+                .filter { paths.contains($0.path) }
+            guard !changes.isEmpty else { return .success(()) }
+            let deletes = Set(changes.filter(\.deletesPath).map(\.path))
+            let blocked = changes.filter { change in
+                change.isGitlink || !canApply(change, repoRoot: repoRoot, deletes: deletes)
+            }.map(\.path).sorted()
+            guard blocked.isEmpty else { return .failure(.blockedPaths(blocked)) }
+
+            let projected = try projectedTree(repoRoot: repoRoot, current: current, changes: changes).get()
+            let projectedChanges = try treeChanges(repoRoot: repoRoot, from: current, to: projected).get()
+            guard Set(projectedChanges.map(\.path)) == Set(changes.map(\.path)) else {
+                return .failure(.blockedPaths(changes.map(\.path).sorted()))
+            }
+            let projectedCommit = try makeCommit(repoRoot: repoRoot, tree: projected, subject: baselineSubject).get()
+            let saveKind: ReviewCheckpoint.Kind = target.kind == .beforeRevert ? .turnStart : .beforeRevert
+            _ = try saveCheckpoint(
+                repoRoot: repoRoot, prefix: prefix, workspaceId: workspaceId, existing: existing,
+                tree: current, kind: saveKind, parent: projectedCommit, paired: true
+            ).get()
+
+            let undeleted = deletes.sorted().filter { !removeFile(repoRoot: repoRoot, path: $0) }
+            let writes = changes.filter { !$0.deletesPath }.map(\.path)
+            if !writes.isEmpty {
+                try checkout(repoRoot: repoRoot, tree: target.tree, paths: writes).get()
+            }
+            if !undeleted.isEmpty {
+                return .failure(.commandFailed("could not remove \(undeleted.joined(separator: ", "))"))
+            }
+            return .success(())
+        } catch {
             return .failure(error)
         }
-        if !undeleted.isEmpty {
-            return .failure(.commandFailed("could not remove \(undeleted.joined(separator: ", "))"))
-        }
-#if DEBUG
-        dlog("review.checkpoint.restore surface=\(surfaceId.uuidString.prefix(5)) ref=\(ref) changes=\(changes.count)")
-#endif
-        return .success(())
     }
 
     /// Deletes every checkpoint the workspace recorded in `directory`'s repo.
@@ -163,54 +218,71 @@ enum ReviewCheckpointStore {
 
     // MARK: - Save
 
-    private static func save(
+    private static func headCommit(repoRoot: String) -> String? {
+        output(repoRoot: repoRoot, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func saveStart(
         repoRoot: String,
+        prefix: String,
         workspaceId: UUID,
-        surfaceId: UUID,
         kind: ReviewCheckpoint.Kind
     ) -> Result<ReviewCheckpoint, ReviewCheckpointError> {
-        let prefix = refPrefix(workspaceId: workspaceId, surfaceId: surfaceId)
         guard let existing = list(repoRoot: repoRoot, prefix: prefix) else {
             return .failure(.commandFailed("for-each-ref \(prefix)"))
         }
-        let head = output(repoRoot: repoRoot, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let headCommit = (head?.isEmpty ?? true) ? nil : head
+        let head = headCommit(repoRoot: repoRoot)
+        return snapshotTree(repoRoot: repoRoot, hasHead: head != nil).flatMap { tree in
+            if let newest = existing.first, newest.tree == tree, newest.kind == kind, newest.expectedCommit == nil {
+                return .success(newest)
+            }
+            return saveCheckpoint(
+                repoRoot: repoRoot, prefix: prefix, workspaceId: workspaceId, existing: existing,
+                tree: tree, kind: kind, parent: head
+            )
+        }
+    }
 
-        let tree: String
-        switch snapshotTree(repoRoot: repoRoot, hasHead: headCommit != nil) {
-        case .success(let snapshot):
-            tree = snapshot
-        case .failure(let error):
-            return .failure(error)
-        }
-        if let newest = existing.first, newest.tree == tree {
-            return .success(newest)
-        }
-
-        var commitArguments = ["commit-tree", tree, "-m", subjectPrefix + kind.rawValue]
-        if let headCommit {
-            commitArguments += ["-p", headCommit]
-        }
-        let commitResult = run(repoRoot: repoRoot, commitArguments, environment: identityEnvironment)
-        guard let commit = succeededOutput(commitResult)?.trimmingCharacters(in: .whitespacesAndNewlines),
+    private static func makeCommit(
+        repoRoot: String, tree: String, subject: String, parent: String? = nil
+    ) -> Result<String, ReviewCheckpointError> {
+        var arguments = ["commit-tree", tree, "-m", subject]
+        if let parent { arguments += ["-p", parent] }
+        let result = run(repoRoot: repoRoot, arguments, environment: identityEnvironment)
+        guard let commit = succeededOutput(result)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !commit.isEmpty else {
-            return .failure(.commandFailed(failureDetail("commit-tree", commitResult)))
+            return .failure(.commandFailed(failureDetail("commit-tree", result)))
         }
+        return .success(commit)
+    }
 
-        let nextSequence = (existing.first.flatMap { sequence(of: $0.ref) } ?? 0) + 1
-        let ref = prefix + String(format: "%06d", nextSequence)
-        // The empty old value makes update-ref refuse to overwrite an existing ref.
-        let updateResult = run(repoRoot: repoRoot, ["update-ref", ref, commit, ""])
-        guard succeededOutput(updateResult) != nil else {
-            return .failure(.commandFailed(failureDetail("update-ref", updateResult)))
+    private static func saveCheckpoint(
+        repoRoot: String,
+        prefix: String,
+        workspaceId: UUID,
+        existing: [ReviewCheckpoint],
+        tree: String,
+        kind: ReviewCheckpoint.Kind,
+        parent: String?,
+        paired: Bool = false
+    ) -> Result<ReviewCheckpoint, ReviewCheckpointError> {
+        makeCommit(
+            repoRoot: repoRoot, tree: tree, subject: subjectPrefix + kind.rawValue + (paired ? pairedSuffix : ""),
+            parent: parent
+        ).flatMap { commit in
+            let nextSequence = (existing.first.flatMap { sequence(of: $0.ref) } ?? 0) + 1
+            let ref = prefix + String(format: "%06d", nextSequence)
+            let update = run(repoRoot: repoRoot, ["update-ref", ref, commit, ""])
+            guard succeededOutput(update) != nil else {
+                return .failure(.commandFailed(failureDetail("update-ref", update)))
+            }
+            prune(repoRoot: repoRoot, prefix: prefix, keep: keepCount)
+            pruneStale(repoRoot: repoRoot, keepingWorkspace: workspaceId)
+            return .success(ReviewCheckpoint(
+                ref: ref, commit: commit, tree: tree, kind: kind, expectedCommit: paired ? parent : nil
+            ))
         }
-        prune(repoRoot: repoRoot, workspaceId: workspaceId, surfaceId: surfaceId, keep: keepCount)
-        pruneStale(repoRoot: repoRoot, keepingWorkspace: workspaceId)
-#if DEBUG
-        dlog("review.checkpoint.save surface=\(surfaceId.uuidString.prefix(5)) ref=\(ref) kind=\(kind.rawValue)")
-#endif
-        return .success(ReviewCheckpoint(ref: ref, commit: commit, tree: tree, kind: kind))
     }
 
     /// Writes the working tree to a tree object through a temporary index. The temporary index
@@ -278,21 +350,23 @@ enum ReviewCheckpointStore {
     private static func list(repoRoot: String, prefix: String) -> [ReviewCheckpoint]? {
         guard let records = output(repoRoot: repoRoot, [
             "for-each-ref", "--sort=-refname",
-            "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents:subject)",
+            "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents:subject)%00%(parent)",
             prefix,
         ]) else { return nil }
         return records.split(separator: "\n").compactMap { line in
             let fields = line.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 4, sequence(of: fields[0]) != nil else { return nil }
-            let kind = fields[3].hasPrefix(subjectPrefix)
-                ? ReviewCheckpoint.Kind(rawValue: String(fields[3].dropFirst(subjectPrefix.count))) ?? .turnStart
-                : .turnStart
-            return ReviewCheckpoint(ref: fields[0], commit: fields[1], tree: fields[2], kind: kind)
+            guard fields.count == 5, sequence(of: fields[0]) != nil else { return nil }
+            let subject = fields[3]
+            let paired = subject.hasSuffix(pairedSuffix)
+            let kindName = paired ? String(subject.dropLast(pairedSuffix.count)) : subject
+            let kind = ReviewCheckpoint.Kind(rawValue: String(kindName.dropFirst(subjectPrefix.count))) ?? .turnStart
+            let expectedCommit = paired && !fields[4].isEmpty ? fields[4] : nil
+            return ReviewCheckpoint(ref: fields[0], commit: fields[1], tree: fields[2], kind: kind, expectedCommit: expectedCommit)
         }
     }
 
-    private static func prune(repoRoot: String, workspaceId: UUID, surfaceId: UUID, keep: Int) {
-        guard let checkpoints = list(repoRoot: repoRoot, prefix: refPrefix(workspaceId: workspaceId, surfaceId: surfaceId)),
+    private static func prune(repoRoot: String, prefix: String, keep: Int) {
+        guard let checkpoints = list(repoRoot: repoRoot, prefix: prefix),
               checkpoints.count > keep else { return }
         for checkpoint in checkpoints.dropFirst(max(keep, 0)) {
             _ = run(repoRoot: repoRoot, ["update-ref", "-d", checkpoint.ref])
@@ -322,12 +396,19 @@ enum ReviewCheckpointStore {
 
     private struct TreeChange {
         let path: String
-        let deletesPath: Bool
+        let oldMode: String
+        let newMode: String
+        let newObject: String
+
+        var deletesPath: Bool { newMode == "000000" }
+        var isGitlink: Bool { oldMode == gitlinkMode || newMode == gitlinkMode }
     }
 
-    /// `diff-tree` between two checkpoint trees; gitlinks (submodules, embedded repos) dropped.
     private static func treeChanges(repoRoot: String, from: String, to: String) -> Result<[TreeChange], ReviewCheckpointError> {
-        let result = run(repoRoot: repoRoot, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", from, to])
+        let result = run(repoRoot: repoRoot, [
+            "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", "--no-abbrev",
+            "\(from)^{tree}", "\(to)^{tree}",
+        ])
         guard let raw = succeededOutput(result) else {
             return .failure(.commandFailed(failureDetail("diff-tree", result)))
         }
@@ -340,12 +421,73 @@ enum ReviewCheckpointStore {
             let path = fields[index + 1]
             index += 2
             guard header.count == 5, header[0].hasPrefix(":") else { continue }
-            let oldMode = String(header[0].dropFirst())
-            let newMode = String(header[1])
-            if oldMode == gitlinkMode || newMode == gitlinkMode { continue }
-            changes.append(TreeChange(path: path, deletesPath: header[4] == "D"))
+            changes.append(TreeChange(
+                path: path, oldMode: String(header[0].dropFirst()), newMode: String(header[1]),
+                newObject: String(header[3])
+            ))
         }
         return .success(changes)
+    }
+
+    private static func parentPaths(of path: String) -> [String] {
+        path.indices.filter { path[$0] == "/" }.map { String(path[..<$0]) }
+    }
+
+    private static func canApply(_ change: TreeChange, repoRoot: String, deletes: Set<String>) -> Bool {
+        let files = FileManager.default
+        for parent in parentPaths(of: change.path) {
+            if let type = (try? files.attributesOfItem(atPath: repoRoot + "/" + parent))?[.type] as? FileAttributeType,
+               type != .typeDirectory {
+                return deletes.contains(parent)
+            }
+        }
+        let fullPath = repoRoot + "/" + change.path
+        guard let type = (try? files.attributesOfItem(atPath: fullPath))?[.type] as? FileAttributeType else {
+            return true
+        }
+        if type != .typeDirectory {
+            return change.oldMode != "000000"
+        }
+        guard !change.deletesPath, let entries = try? files.subpathsOfDirectory(atPath: fullPath) else {
+            return false
+        }
+        return entries.allSatisfy { entry in
+            let path = change.path + "/" + entry
+            if deletes.contains(path) { return true }
+            let type = (try? files.attributesOfItem(atPath: repoRoot + "/" + path))?[.type] as? FileAttributeType
+            return type == .typeDirectory && deletes.contains { $0.hasPrefix(path + "/") }
+        } && !entries.isEmpty
+    }
+
+    private static func projectedTree(
+        repoRoot: String, current: String, changes: [TreeChange]
+    ) -> Result<String, ReviewCheckpointError> {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-checkpoint-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let input = scratch.appendingPathComponent("entries")
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            let ordered = changes.filter(\.deletesPath) + changes.filter { !$0.deletesPath }
+            let entries = ordered.map { "\($0.newMode) \($0.newObject)\t\($0.path)\0" }.joined()
+            try Data(entries.utf8).write(to: input)
+        } catch {
+            return .failure(.commandFailed(error.localizedDescription))
+        }
+        let environment = ["GIT_INDEX_FILE": scratch.appendingPathComponent("index").path]
+        let read = run(repoRoot: repoRoot, ["read-tree", current], environment: environment)
+        guard succeededOutput(read) != nil else {
+            return .failure(.commandFailed(failureDetail("read-tree", read)))
+        }
+        let update = run(repoRoot: repoRoot, ["update-index", "-z", "--index-info"], environment: environment, stdinPath: input.path)
+        guard succeededOutput(update) != nil else {
+            return .failure(.commandFailed(failureDetail("update-index", update)))
+        }
+        let write = run(repoRoot: repoRoot, ["write-tree"], environment: environment)
+        guard let tree = succeededOutput(write)?.trimmingCharacters(in: .whitespacesAndNewlines), !tree.isEmpty else {
+            return .failure(.commandFailed(failureDetail("write-tree", write)))
+        }
+        return .success(tree)
     }
 
     /// `git checkout <tree> -- <paths>` against a throwaway index: the files are written with the
@@ -400,7 +542,8 @@ enum ReviewCheckpointStore {
         repoRoot: String,
         _ arguments: [String],
         environment: [String: String] = [:],
-        timeout: TimeInterval = quickTimeout
+        timeout: TimeInterval = quickTimeout,
+        stdinPath: String? = nil
     ) -> CanonicalSubprocessResult {
         CanonicalSubprocessRunner.runAutomaticGit(
             arguments: gitOptions + arguments,
@@ -408,7 +551,8 @@ enum ReviewCheckpointStore {
             timeout: timeout,
             stdoutLimit: stdoutLimit,
             stderrLimit: stderrLimit,
-            environmentOverrides: environment
+            environmentOverrides: environment,
+            stdinPath: stdinPath
         )
     }
 
