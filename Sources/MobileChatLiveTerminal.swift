@@ -10,8 +10,10 @@ extension MobileChatHost {
     /// and a frame goes out only when the screen differs from the last one sent. Typing arrives separately, as
     /// `.global(.terminalInput)` requests.
     func serveLiveTerminal(
-        stream: BiStream, connection: Connection, id: UUID, peerID: String, workspaceID: UUID, surfaceID: UUID?
+        stream: BiStream, connection: Connection, id: UUID, peerID: String, workspaceID: UUID, surfaceID requested: UUID?
     ) async {
+        // A workspace's focused terminal is resolved once, so a focus change on the Mac never moves what the phone types into.
+        var surfaceID = requested
         guard isAuthorized(peerID) else { return }
         if let previous = liveTerminal, let old = connections[previous] {
             try? old.close(errorCode: 0, reason: Data())
@@ -41,6 +43,7 @@ extension MobileChatHost {
                 default: frame = .end(.unavailable)
                 }
                 if case let .screen(screen) = frame {
+                    surfaceID = screen.surfaceID
                     if screen == last {
                         frame = .heartbeat
                     } else {

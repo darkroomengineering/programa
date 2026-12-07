@@ -61,7 +61,8 @@ nonisolated enum LiveTerminalKey: String, Codable, Sendable, CaseIterable {
 
 extension LiveTerminalInput {
     static let maximumTextBytes = 4 * 1024
-    static let maximumPasteBytes = 64 * 1024
+    /// Small enough that JSON escaping stays inside `MobileChatWire.maximumRequestBytes`.
+    static let maximumPasteBytes = 6 * 1024
 
     /// Whether the Mac may deliver this input: bounded, and `control` names one ASCII letter.
     var isAcceptable: Bool {

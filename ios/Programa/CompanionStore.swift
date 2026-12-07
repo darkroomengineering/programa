@@ -285,7 +285,8 @@ import Observation
         guard supportsLiveTerminal, let mac = connection.mac else { return nil }
         let queue = LiveTerminalInputQueue { [weak self] surface, input in
             guard let self else { return false }
-            if case .liveTerminal = await self.global(.terminalInput(workspaceID: workspaceID, surfaceID: surface, input: input)) {
+            let request = GlobalChatRequest.terminalInput(workspaceID: workspaceID, surfaceID: surface, input: input, id: UUID())
+            if case .liveTerminal = await self.global(request) {
                 return true
             }
             return false

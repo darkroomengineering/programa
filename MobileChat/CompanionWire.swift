@@ -236,9 +236,11 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// answer. Sent only when the snapshot's `supportsInput` is set, so a Mac that cannot decode it is never asked.
     /// `promptID` binds the reply to the prompt the owner saw; the Mac refuses it once another prompt shows.
     case input(workspaceID: UUID, surfaceID: UUID, text: String? = nil, key: String? = nil, promptID: UUID? = nil)
-    /// Types into one terminal from a live view. Sent only when the snapshot's `supportsLiveTerminal` is set.
+    /// Types into one terminal from a live view. Sent only when the snapshot's `supportsLiveTerminal` is set, and
+    /// answered only while the owner allows typing. The Mac delivers an `id` it has seen once, so a retried request
+    /// never types twice.
     /// The answer is a snapshot when the Mac delivered it, `.stale` when the terminal is gone or showing a sign-in.
-    case terminalInput(workspaceID: UUID, surfaceID: UUID, input: LiveTerminalInput)
+    case terminalInput(workspaceID: UUID, surfaceID: UUID, input: LiveTerminalInput, id: UUID)
     /// The current screen of a terminal for a live view, answered with `.liveTerminal`. A nil `surfaceID` names the
     /// workspace's focused terminal. Sent by the Mac host for each tick of a `.liveTerminal` stream, never by a phone.
     case liveScreen(workspaceID: UUID, surfaceID: UUID?)

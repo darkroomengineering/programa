@@ -1,12 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "live.inputFailed" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The Mac didn’t take that. Typing from the iPhone may be off in Programa’s settings on your Mac."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Macが受け付けませんでした。MacのProgramaの設定でiPhoneからの入力がオフになっている可能性があります。"}}}},
     "live.title" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Terminal"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ターミナル"}}}},
     "live.authPrompt" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Sign in on your Mac"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Macでサインインしてください"}}}},
     "live.authPrompt.detail" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "A sign-in is open in this terminal. The phone doesn’t show or type into it."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "このターミナルでサインインが開いています。iPhoneでは表示も入力もできません。"}}}},
     "live.unavailable" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Terminal Unavailable"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ターミナルを表示できません"}}}},
     "live.reconnecting" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Reconnecting…"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "再接続中…"}}}},
-    "live.inputFailed" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The Mac didn’t take that. Try again."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Macが受け付けませんでした。もう一度お試しください。"}}}},
     "live.key.escape" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Esc"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Esc"}}}},
     "live.key.tab" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Tab"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Tab"}}}},
     "live.key.ctrl" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Ctrl"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Ctrl"}}}},

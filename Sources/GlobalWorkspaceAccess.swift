@@ -91,6 +91,8 @@ final class GlobalWorkspaceAccess {
     private var resolvedRequestIDs: [Target: [String]] = [:]
     private var hookSessions: [Target: AgentSessionKey] = [:]
     private var leases: [UUID: Lease] = [:]
+    /// The last typed inputs delivered, so a request the phone retried after a lost reply types once.
+    private var deliveredInputs: [UUID] = []
     private var shipProbeTimes: [Target: ContinuousClock.Instant] = [:]
 
     private init() {}
@@ -195,9 +197,12 @@ final class GlobalWorkspaceAccess {
 
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
     /// no focus change. Refused for a gone or private terminal and while a sign-in is up.
-    func deliver(_ input: LiveTerminalInput, workspaceID: UUID, surfaceID: UUID) -> Bool {
+    func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID) -> Bool {
+        if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
               panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else { return false }
+        deliveredInputs.append(id)
+        if deliveredInputs.count > 64 { deliveredInputs.removeFirst(deliveredInputs.count - 64) }
         let controller = TerminalController.shared
         switch input {
         case let .text(text):

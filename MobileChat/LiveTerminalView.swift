@@ -20,6 +20,8 @@ struct LiveTerminalView: View {
     @State private var draft = ""
     @State private var controlArmed = false
     @State private var inputFailed = false
+    /// The terminal the first screen named, kept across reconnects so a focus change on the Mac moves nothing.
+    @State private var pinned: UUID?
     @FocusState private var fieldFocused: Bool
 
     private var screen: LiveTerminalScreen? {
@@ -158,18 +160,23 @@ struct LiveTerminalView: View {
             if let letter = text.lowercased().first(where: { $0.isASCII && $0.isLetter }) { deliver(.control(String(letter))) }
             return
         }
+        guard !text.isEmpty else {
+            if enter { deliver(.key(.enter)) }
+            return
+        }
+        // Text and Return travel as one input, so Return never runs without the text before it.
         draft = ""
-        if !text.isEmpty { deliver(.text(text)) }
-        if enter { deliver(.key(.enter)) }
+        deliver(.text(enter ? text + "\r" : text)) { if draft.isEmpty { draft = text } }
         fieldFocused = true
     }
 
-    private func deliver(_ input: LiveTerminalInput) {
+    private func deliver(_ input: LiveTerminalInput, onFailure: @escaping () -> Void = {}) {
         guard let session, let surface = screen?.surfaceID else { return }
         if case .key = input { controlArmed = false }
         Task {
-            let sent = await session.send(surface, input)
+            let sent = input.isAcceptable ? await session.send(surface, input) : false
             inputFailed = !sent
+            if !sent { onFailure() }
         }
     }
 
@@ -177,13 +184,15 @@ struct LiveTerminalView: View {
     private func run() async {
         var failures = 0
         while !Task.isCancelled {
-            guard let next = open(workspaceID, surfaceID) else { phase = .unsupported; return }
+            guard let next = open(workspaceID, pinned ?? surfaceID) else { phase = .unsupported; return }
             session = next
             do {
                 for try await frame in next.frames {
                     failures = 0
                     switch frame {
-                    case let .screen(screen): phase = .live(screen)
+                    case let .screen(screen):
+                        pinned = screen.surfaceID
+                        phase = .live(screen)
                     case .heartbeat: break
                     case let .end(reason): phase = .ended(reason); return
                     }
