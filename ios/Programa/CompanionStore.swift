@@ -43,6 +43,14 @@ import Observation
         didSet { UserDefaults.standard.set(supportsGlobalChat, forKey: Self.globalChatKey) }
     }
     private static let globalChatKey = "companion.supportsGlobalChat"
+    /// Whether the Mac answers `.subscribe`, from the last snapshot.
+    private(set) var supportsPush = false
+    /// Whether the push stream is up. While it is, polling is only a fallback.
+    private(set) var streaming = false
+    /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
+    private(set) var globalPush: GlobalChatPushed?
+    private var pushCursor: (epoch: UUID, sequence: Int64)?
+    private var globalSequence: Int64 = -1
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
     private var pairingGeneration = UUID()
@@ -95,6 +103,9 @@ import Observation
             supportsWorkspaceTasks = false
             supportsClosingWorkspaces = false
             supportsGlobalChat = false
+            supportsPush = false
+            pushCursor = nil
+            globalPush = nil
             jobs = []
             acknowledged = [:]
             connection = .unpaired(nil)
@@ -117,6 +128,8 @@ import Observation
             guard whileShowingWorkspace || hasActiveJobs || openWorkspaces != nil else { return }
             let delay: Duration = if case .offline = connection {
                 .seconds(8)
+            } else if streaming {
+                .seconds(30)
             } else {
                 hasActiveJobs ? .seconds(2) : .seconds(10)
             }
@@ -133,19 +146,61 @@ import Observation
             let response = try await request(.list)
             guard generation == snapshotGeneration else { return }
             guard case let .snapshot(snapshot) = response else { throw CompanionIssue.unexpectedReply }
-            repositories = snapshot.repositories
-            supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
-            supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
-            supportsGlobalChat = snapshot.supportsGlobalChat == true
-            workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
-            if revision == jobsGeneration {
-                jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
-            }
+            apply(snapshot, jobsRevision: revision)
         } catch {
             guard generation == snapshotGeneration, !(error is CancellationError),
                   let mac = connection.mac else { return }
             retainLastWorkspaceSnapshot()
             connection = .offline(mac, CompanionIssue(error))
+        }
+    }
+
+    private func apply(_ snapshot: MobileChatSnapshot, jobsRevision: Int) {
+        repositories = snapshot.repositories
+        supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
+        supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
+        supportsGlobalChat = snapshot.supportsGlobalChat == true
+        supportsPush = snapshot.supportsPush == true
+        workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
+        if jobsRevision == jobsGeneration {
+            jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
+        }
+    }
+
+    /// Holds the push stream open while the app is active and the Mac supports it, and reconnects with a growing
+    /// pause when it drops. A Mac without the stream, or a failing one, leaves polling at its usual pace.
+    func streamPushes() async {
+        var pause = Duration.seconds(1)
+        defer { streaming = false }
+        while !Task.isCancelled, supportsPush, let mac = connection.mac {
+            do {
+                for try await push in client.pushes(resuming: pushCursor, on: mac) {
+                    streaming = true
+                    pause = .seconds(1)
+                    receive(push)
+                }
+            } catch {}
+            streaming = false
+            do { try await Task.sleep(for: pause) } catch { return }
+            pause = min(pause * 2, .seconds(30))
+        }
+    }
+
+    private func receive(_ push: MobileChatPush) {
+        let known = pushCursor?.epoch == push.epoch ? pushCursor?.sequence ?? 0 : 0
+        if pushCursor?.epoch != push.epoch { globalSequence = -1 }
+        pushCursor = (push.epoch, max(known, push.sequence))
+        switch (push.topic, push.response) {
+        case let (.list?, .snapshot(snapshot)?):
+            snapshotGeneration += 1
+            apply(snapshot, jobsRevision: jobsGeneration)
+            if case let .offline(mac, _) = connection { connection = .online(mac) }
+        case let (.global?, .global(response)?):
+            guard push.sequence >= globalSequence else { return }
+            globalSequence = push.sequence
+            globalPush = GlobalChatPushed(response: response)
+        default:
+            break
         }
     }
 

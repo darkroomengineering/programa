@@ -126,21 +126,9 @@ actor CompanionClient {
 
     private func exchange(_ request: MobileChatRequest, with mac: PairedMac) async throws -> MobileChatResponse {
         try Task.checkCancellation()
-        let ticket: EndpointTicket
-        do {
-            ticket = try EndpointTicket.fromString(str: mac.ticket)
-        } catch {
-            throw CompanionIssue.malformedCode
-        }
         let data = try JSONEncoder().encode(request)
         guard data.count <= MobileChatWire.maximumRequestBytes else { throw CompanionIssue.refused(.invalidRequest) }
-        let address = ticket.endpointAddr()
-        let bound = try await transport("bind") { try await boundEndpoint() }
-        let connection = try await transport("connect") {
-            try await Self.withDeadline(.seconds(20)) {
-                try await bound.connect(addr: address, alpn: MobileChatWire.alpn)
-            }
-        }
+        let connection = try await connect(to: mac)
         defer { try? connection.close(errorCode: 0, reason: Data()) }
         let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
         let response = try await transport("stream") {
@@ -163,6 +151,22 @@ actor CompanionClient {
         }
     }
 
+    func connect(to mac: PairedMac) async throws -> Connection {
+        let ticket: EndpointTicket
+        do {
+            ticket = try EndpointTicket.fromString(str: mac.ticket)
+        } catch {
+            throw CompanionIssue.malformedCode
+        }
+        let address = ticket.endpointAddr()
+        let bound = try await transport("bind") { try await boundEndpoint() }
+        return try await transport("connect") {
+            try await Self.withDeadline(.seconds(20)) {
+                try await bound.connect(addr: address, alpn: MobileChatWire.alpn)
+            }
+        }
+    }
+
     private func transport<Value>(_ phase: String, operation: () async throws -> Value) async throws -> Value {
         do {
             return try await operation()
@@ -176,7 +180,7 @@ actor CompanionClient {
         }
     }
 
-    private static func withDeadline<Value: Sendable>(
+    static func withDeadline<Value: Sendable>(
         _ duration: Duration,
         abort: @escaping @Sendable () -> Void = {},
         operation: @escaping @Sendable () async throws -> Value

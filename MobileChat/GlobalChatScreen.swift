@@ -14,6 +14,8 @@ struct GlobalChatScreen: View {
     let isVisible: Bool
     let isFocused: Bool
     let request: @MainActor (GlobalChatRequest) async -> GlobalChatResponse
+    let pushed: GlobalChatPushed?
+    let isLive: Bool
     let openWorkspace: ((UUID) -> Void)?
     let importHistory: (() -> Void)?
     let signIn: ((GlobalChatProvider) -> Void)?
@@ -22,6 +24,8 @@ struct GlobalChatScreen: View {
         isVisible: Bool = true,
         isFocused: Bool = true,
         request: @escaping @MainActor (GlobalChatRequest) async -> GlobalChatResponse,
+        pushed: GlobalChatPushed? = nil,
+        isLive: Bool = false,
         openWorkspace: ((UUID) -> Void)? = nil,
         importHistory: (() -> Void)? = nil,
         signIn: ((GlobalChatProvider) -> Void)? = nil
@@ -29,6 +33,8 @@ struct GlobalChatScreen: View {
         self.isVisible = isVisible
         self.isFocused = isFocused
         self.request = request
+        self.pushed = pushed
+        self.isLive = isLive
         self.openWorkspace = openWorkspace
         self.importHistory = importHistory
         self.signIn = signIn
@@ -38,6 +44,8 @@ struct GlobalChatScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("globalChat.lastVisibleAt") private var lastVisibleAt: Double = 0
     @State private var state: LoadState = .loading
+    /// Whether the Mac's push stream is up, so the poll loop only backs it up.
+    @State private var live = false
     @State private var draft = ""
     @State private var workspaceID: UUID?
     /// Terminal output added to the draft, sent with it as untrusted data.
@@ -225,10 +233,15 @@ struct GlobalChatScreen: View {
             while !Task.isCancelled {
                 await refresh()
                 let interval: Duration
-                if case let .ready(snapshot) = state, snapshot.busy { interval = .seconds(1) }
+                if live { interval = .seconds(30) }
+                else if case let .ready(snapshot) = state, snapshot.busy { interval = .seconds(1) }
                 else { interval = .seconds(4) }
                 do { try await Task.sleep(for: interval) } catch { break }
             }
+        }
+        .onChange(of: isLive, initial: true) { _, isLive in live = isLive }
+        .onChange(of: pushed?.id) {
+            if let pushed { Task { await receive(pushed.response) } }
         }
         #if os(macOS)
         .task(id: isVisible) {
@@ -1673,6 +1686,17 @@ struct GlobalChatScreen: View {
         guard case let .ready(revision) = requestState else { return }
         let response = await request(.snapshot)
         guard !Task.isCancelled, case .ready(revision) = requestState else { return }
+        await take(response, recordFocus: recordFocus)
+    }
+
+    /// A frame the Mac pushed, applied like a poll's answer and only while no action of the owner is in flight, so a
+    /// frame built before the action never replaces its result.
+    private func receive(_ response: GlobalChatResponse) async {
+        guard case .ready = requestState else { return }
+        await take(response, recordFocus: isVisible && isFocused && scenePhase == .active)
+    }
+
+    private func take(_ response: GlobalChatResponse, recordFocus: Bool) async {
         accept(response, from: .poll)
         if recordFocus, case let .snapshot(snapshot) = response {
             lastVisibleAt = Date.now.timeIntervalSince1970
