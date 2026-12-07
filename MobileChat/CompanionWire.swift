@@ -31,6 +31,10 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     /// `after` name the last frame a previous stream delivered; nil asks for everything. Sent only when the
     /// snapshot's `supportsPush` is set, so a Mac that cannot decode it is never asked.
     case subscribe(epoch: UUID?, after: Int64?)
+    /// Gives the Mac the phone's APNs device token, so it can alert the phone while the app is closed. `sandbox`
+    /// is true for a build signed for development, whose tokens only the sandbox APNs host accepts. Sent again
+    /// whenever the token may have changed; the Mac keeps the latest. A Mac that predates it drops the connection.
+    case registerPush(token: String, sandbox: Bool)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -41,6 +45,7 @@ nonisolated enum MobileChatResponse: Codable, Sendable {
     case workspaceClosed
     case global(GlobalChatResponse)
     case failure(MobileChatFailure)
+    case pushRegistered
 }
 
 nonisolated enum MobileChatFailure: String, Codable, Sendable {
