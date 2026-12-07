@@ -50,7 +50,7 @@ import Observation
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
     private(set) var globalPush: GlobalChatPushed?
     private var pushCursor: (epoch: UUID, sequence: Int64)?
-    /// The device token the Mac last accepted for the paired Mac, so a foreground does not resend it.
+    /// The device token the Mac accepted during this foreground, so it is sent again at the next one.
     private var registeredToken: String?
     private var globalSequence: Int64 = -1
     private var acknowledged: [UUID: MobileChatMessage] = [:]
@@ -130,6 +130,7 @@ import Observation
     }
 
     func suspend() async {
+        registeredToken = nil
         snapshotGeneration += 1
         retainLastWorkspaceSnapshot()
         await client.disconnect()

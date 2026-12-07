@@ -473,6 +473,19 @@ final class ProgramaSettingsFileStore {
                 }
             }
         }
+        if let section = root["phonePush"] as? [String: Any] {
+            for (field, key) in [
+                ("keyPath", PhonePushNotifier.keyPathKey), ("keyID", PhonePushNotifier.keyIDKey),
+                ("teamID", PhonePushNotifier.teamIDKey),
+            ] {
+                guard let value = section[field] else { continue }
+                if let raw = jsonString(value) {
+                    snapshot.managedUserDefaults[key] = .string(raw)
+                } else {
+                    snapshot.addProblem(key, "expected a string")
+                }
+            }
+        }
         if let customCommandsSection = root["customCommands"] as? [String: Any] {
             parseCustomCommandsSection(customCommandsSection, snapshot: &snapshot)
         }

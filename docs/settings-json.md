@@ -93,6 +93,16 @@ Global chat settings from Settings > Agents > Global Chat. The paired iPhone use
 | `autoApprove` | boolean | `false` | Let the Global chat answer a Codex approval prompt by itself when the command is low risk. Claude Code approvals always wait for you. Only plain commands from a short list qualify: reads such as `ls`, `rg` and `cat` inside the project, `git status`, `diff`, `log`, `add` and `commit`, and named build, test and lint commands. Anything with shell syntax, absolute paths or credential paths waits for you, and the signed-in Codex or Claude Code must also agree. Builds and tests run your project's own scripts. It only ever allows once, and posts a message in the chat each time. |
 | `emoji` | string | `""` | An emoji to use as the Global chat's avatar instead of its built-in machine-face icon. Only the first character is used; empty keeps the built-in icon. |
 
+## `phonePush`
+
+Alerts to the paired iPhone when an agent needs you or finishes, sent from this Mac straight to Apple's push service. Programa never stores or uploads the key. These keys are read from `settings.json` only, and with any of them empty no alert is sent.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `keyPath` | string | `""` | Path to the APNs authentication key, the `.p8` file you download from Apple Developer. A leading `~` is expanded. |
+| `keyID` | string | `""` | The 10-character key ID shown next to the key. |
+| `teamID` | string | `""` | Your Apple Developer team ID, the 10-character value on the Membership page. |
+
 ## `customCommands`
 
 Custom command trust settings from Settings > Automation > Custom Commands.
