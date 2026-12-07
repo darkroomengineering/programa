@@ -50,6 +50,8 @@ final class PortScanner: @unchecked Sendable {
 
     /// Workspaces with active agent PID tracking that need background rescans.
     private var trackedAgentWorkspaces: Set<UUID> = []
+    /// Keep known listeners fresh after the command-triggered burst ends.
+    private var listeningPanels: Set<PanelKey> = []
 
     /// Panels that requested a scan since the last coalesce snapshot.
     private var pendingKicks: Set<PanelKey> = []
@@ -64,8 +66,8 @@ final class PortScanner: @unchecked Sendable {
     /// Coalesce timer (200ms after first kick).
     private var coalesceTimer: DispatchSourceTimer?
 
-    /// Periodic timer for agent-owned process trees that aren't attached to a TTY.
-    private var agentScanTimer: DispatchSourceTimer?
+    /// Periodic timer for tracked agents and terminals with known listeners.
+    private var listenerScanTimer: DispatchSourceTimer?
 
     /// Whether the app has any visible (non-occluded) window. Guarded by `queue`.
     /// Starts `true` so the first tick before the observer reports in isn't skipped.
@@ -84,11 +86,9 @@ final class PortScanner: @unchecked Sendable {
     /// Each scan fires at this absolute offset; the recursive scheduler
     /// converts to relative delays between consecutive scans.
     private static let burstOffsets: [Double] = [0.5, 1.5, 3, 5, 7.5, 10]
-    /// Recurring agent-scan cadence. Kept long: the kick/burst path above already
-    /// covers the interactive case (any prompt event triggers 6 scans within 10s),
-    /// so this timer only exists to catch ports opened mid-command with no prompt
-    /// event — 10s latency there is acceptable.
-    private static let agentRescanInterval: TimeInterval = 10
+    /// The burst covers interactive changes. The slower refresh catches agent
+    /// listeners opened mid-command and known listeners that stop in the background.
+    private static let listenerRescanInterval: TimeInterval = 10
 
     init(
         observesAppVisibility: Bool = true,
@@ -125,6 +125,8 @@ final class PortScanner: @unchecked Sendable {
         queue.async { [self] in
             let key = PanelKey(workspaceId: workspaceId, panelId: panelId)
             ttyNames.removeValue(forKey: key)
+            listeningPanels.remove(key)
+            updateListenerScanTimerLocked()
             pendingKicks.remove(key)
             if ttyNames.isEmpty {
                 burstGeneration &+= 1
@@ -268,8 +270,10 @@ final class PortScanner: @unchecked Sendable {
         agentPIDsByWorkspace: [UUID: Set<Int>],
         agentRevisions: [UUID: UInt64]
     ) {
-        // Already on `queue`.
-        let workspaceIds = Set(panelSnapshot.keys.map(\.workspaceId))
+        // A panel can close or change TTY while the agent PID snapshot is being fetched.
+        guard generation == burstGeneration else { return }
+        let panelSnapshot = panelSnapshot.filter { ttyNames[$0.key] == $0.value }
+        let workspaceIds = Set(agentRevisions.keys)
 
         let uniqueTTYs = Set(panelSnapshot.values)
         let ttyList = uniqueTTYs.joined(separator: ",")
@@ -367,7 +371,7 @@ final class PortScanner: @unchecked Sendable {
         } else {
             trackedAgentWorkspaces.insert(workspaceId)
         }
-        updateAgentScanTimerLocked()
+        updateListenerScanTimerLocked()
 
         scanAgentPorts(
             workspaceIds: [workspaceId],
@@ -376,24 +380,24 @@ final class PortScanner: @unchecked Sendable {
         )
     }
 
-    private func updateAgentScanTimerLocked() {
-        guard !trackedAgentWorkspaces.isEmpty else {
-            agentScanTimer?.cancel()
-            agentScanTimer = nil
+    private func updateListenerScanTimerLocked() {
+        guard !trackedAgentWorkspaces.isEmpty || !listeningPanels.isEmpty else {
+            listenerScanTimer?.cancel()
+            listenerScanTimer = nil
             return
         }
-        guard agentScanTimer == nil else { return }
+        guard listenerScanTimer == nil else { return }
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(
-            deadline: .now() + Self.agentRescanInterval,
-            repeating: Self.agentRescanInterval,
+            deadline: .now() + Self.listenerRescanInterval,
+            repeating: Self.listenerRescanInterval,
             leeway: .seconds(2)
         )
         timer.setEventHandler { [weak self] in
-            self?.runTrackedAgentScan()
+            self?.refreshTrackedListeners()
         }
-        agentScanTimer = timer
+        listenerScanTimer = timer
         timer.resume()
     }
 
@@ -421,9 +425,22 @@ final class PortScanner: @unchecked Sendable {
         // Already on `queue`.
         let wasVisible = appVisible
         appVisible = visible
-        guard visible, !wasVisible, !trackedAgentWorkspaces.isEmpty else { return }
-        // Became visible again: catch up immediately, then resume the normal cadence.
-        runTrackedAgentScan()
+        guard visible, !wasVisible else { return }
+        refreshTrackedListeners()
+    }
+
+    private func refreshTrackedListeners() {
+        guard appVisible else { return }
+        if !burstActive, !listeningPanels.isEmpty {
+            let panelSnapshot = ttyNames.filter { listeningPanels.contains($0.key) }
+            finishScan(
+                generation: burstGeneration,
+                panelSnapshot: panelSnapshot,
+                agentPIDsByWorkspace: [:],
+                agentRevisions: [:]
+            )
+        }
+        if !trackedAgentWorkspaces.isEmpty { runTrackedAgentScan() }
     }
 
     private func runTrackedAgentScan() {
@@ -431,14 +448,14 @@ final class PortScanner: @unchecked Sendable {
         guard appVisible else { return }
         let workspaceIds = trackedAgentWorkspaces
         guard !workspaceIds.isEmpty else {
-            updateAgentScanTimerLocked()
+            updateListenerScanTimerLocked()
             return
         }
 
         let agentRevisions = agentRevisionSnapshot(for: workspaceIds)
         guard let agentPIDsProvider else {
             trackedAgentWorkspaces.removeAll()
-            updateAgentScanTimerLocked()
+            updateListenerScanTimerLocked()
             deliverAgentResults(
                 workspaceIds: workspaceIds,
                 agentPortsByWorkspace: [:],
@@ -483,7 +500,7 @@ final class PortScanner: @unchecked Sendable {
             }
         if !inactiveWorkspaceIds.isEmpty {
             trackedAgentWorkspaces.subtract(inactiveWorkspaceIds)
-            updateAgentScanTimerLocked()
+            updateListenerScanTimerLocked()
         }
 
         scanAgentPorts(
@@ -551,6 +568,13 @@ final class PortScanner: @unchecked Sendable {
     ) {
         let panelCallback = applyPanelResults ? onPortsUpdated : nil
         let processCallback = applyPanelResults ? onPanelProcessesUpdated : nil
+        if applyPanelResults {
+            for (key, ports) in panelResults {
+                if ports.isEmpty { listeningPanels.remove(key) }
+                else { listeningPanels.insert(key) }
+            }
+            updateListenerScanTimerLocked()
+        }
         if panelCallback != nil || processCallback != nil {
             Task { @MainActor in
                 for (key, ports) in panelResults {

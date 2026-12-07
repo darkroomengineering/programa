@@ -184,6 +184,7 @@
 			A5FF0008 /* HostedViewPortalRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0018 /* HostedViewPortalRegistry.swift */; };
 		A5001540 /* PortScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001541 /* PortScanner.swift */; };
 		7B3F9A10C2D4E5F6A7B80002 /* ListeningProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80001 /* ListeningProcess.swift */; };
+		9FB92A523C644821B6818825 /* TrackedJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03ED185B65545A8A756D741 /* TrackedJob.swift */; };
 		7B3F9A10C2D4E5F6A7B80004 /* PortsHubStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */; };
 		E0A1B2C3D4E5F6071800A002 /* ExternalOpenPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */; };
 		7B3F9A10C2D4E5F6A7B80006 /* PortsHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */; };
@@ -347,6 +348,7 @@
 		B9000037A1B2C3D4E5F60719 /* CLI+Themes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000036A1B2C3D4E5F60719 /* CLI+Themes.swift */; };
 		B9000039A1B2C3D4E5F60719 /* CLI+Tree.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000038A1B2C3D4E5F60719 /* CLI+Tree.swift */; };
 		7B3F9A10C2D4E5F6A7B8000A /* CLI+Ports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80009 /* CLI+Ports.swift */; };
+		3945A7AAEBAB482E933F23F2 /* CLI+Jobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E460AE42D19048ADBCC00B7C /* CLI+Jobs.swift */; };
 		WTST000005 /* CLI+Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTST000006 /* CLI+Storage.swift */; };
 		SFCK00000000000000000005 /* CLI+ConfigCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = SFCK00000000000000000006 /* CLI+ConfigCheck.swift */; };
 		A2E500000000000000000007 /* CLI+AgentResume.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2E500000000000000000006 /* CLI+AgentResume.swift */; };
@@ -764,6 +766,7 @@
 			A5FF0018 /* HostedViewPortalRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedViewPortalRegistry.swift; sourceTree = "<group>"; };
 		A5001541 /* PortScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortScanner.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80001 /* ListeningProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningProcess.swift; sourceTree = "<group>"; };
+		B03ED185B65545A8A756D741 /* TrackedJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackedJob.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortsHubStore.swift; sourceTree = "<group>"; };
 		E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalOpenPolicy.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortsHubView.swift; sourceTree = "<group>"; };
@@ -928,6 +931,7 @@
 		B9000036A1B2C3D4E5F60719 /* CLI+Themes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Themes.swift"; sourceTree = "<group>"; };
 		B9000038A1B2C3D4E5F60719 /* CLI+Tree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Tree.swift"; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80009 /* CLI+Ports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Ports.swift"; sourceTree = "<group>"; };
+		E460AE42D19048ADBCC00B7C /* CLI+Jobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Jobs.swift"; sourceTree = "<group>"; };
 		WTST000006 /* CLI+Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Storage.swift"; sourceTree = "<group>"; };
 		SFCK00000000000000000006 /* CLI+ConfigCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+ConfigCheck.swift"; sourceTree = "<group>"; };
 		A2E500000000000000000006 /* CLI+AgentResume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AgentResume.swift"; sourceTree = "<group>"; };
@@ -1386,6 +1390,7 @@
 				NRTC0022 /* TerminalController+AgentPrompt.swift */,
 				A5001541 /* PortScanner.swift */,
 				7B3F9A10C2D4E5F6A7B80001 /* ListeningProcess.swift */,
+				B03ED185B65545A8A756D741 /* TrackedJob.swift */,
 				7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */,
 				E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */,
 				7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */,
@@ -1487,6 +1492,7 @@
 				B9000036A1B2C3D4E5F60719 /* CLI+Themes.swift */,
 				B9000038A1B2C3D4E5F60719 /* CLI+Tree.swift */,
 				7B3F9A10C2D4E5F6A7B80009 /* CLI+Ports.swift */,
+				E460AE42D19048ADBCC00B7C /* CLI+Jobs.swift */,
 				WTST000006 /* CLI+Storage.swift */,
 				SFCK00000000000000000006 /* CLI+ConfigCheck.swift */,
 				A1D000000000000000000006 /* CLI+Handoff.swift */,
@@ -2092,6 +2098,7 @@
 				NRTC0023 /* TerminalController+AgentPrompt.swift in Sources */,
 				A5001540 /* PortScanner.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80002 /* ListeningProcess.swift in Sources */,
+				9FB92A523C644821B6818825 /* TrackedJob.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80004 /* PortsHubStore.swift in Sources */,
 				E0A1B2C3D4E5F6071800A002 /* ExternalOpenPolicy.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80006 /* PortsHubView.swift in Sources */,
@@ -2312,6 +2319,7 @@
 					TPEV00000000000000000003 /* TerminalPathEnvironment.swift in Sources */,
 				B9000039A1B2C3D4E5F60719 /* CLI+Tree.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B8000A /* CLI+Ports.swift in Sources */,
+				3945A7AAEBAB482E933F23F2 /* CLI+Jobs.swift in Sources */,
 				WTST000005 /* CLI+Storage.swift in Sources */,
 				SFCK00000000000000000005 /* CLI+ConfigCheck.swift in Sources */,
 				A1D000000000000000000007 /* CLI+Handoff.swift in Sources */,

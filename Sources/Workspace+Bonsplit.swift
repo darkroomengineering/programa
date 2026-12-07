@@ -729,6 +729,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         panelShellActivityStates.removeValue(forKey: panelId)
         surfaceTTYNames.removeValue(forKey: panelId)
         surfaceListeningPorts.removeValue(forKey: panelId)
+        trackedJobs.removeAll { $0.surfaceId == panelId }
         restoredTerminalScrollbackByPanelId.removeValue(forKey: panelId)
         terminalInheritanceFontPointsByPanelId.removeValue(forKey: panelId)
         if lastTerminalConfigInheritancePanelId == panelId {

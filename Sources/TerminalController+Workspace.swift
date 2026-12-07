@@ -36,6 +36,7 @@ extension TerminalController {
             "selected": selected,
             "pinned": workspace.isPinned,
             "listening_ports": workspace.listeningPorts,
+            "jobs": workspace.trackedJobs.map(\.payload),
             "current_directory": v2OrNull(workspace.currentDirectory),
             "custom_color": v2OrNull(workspace.customColor),
             "branch": v2OrNull(branch),

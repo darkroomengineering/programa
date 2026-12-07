@@ -88,6 +88,7 @@ enum V2CommandCatalog {
         "surface.reorder",
         "surface.report_agent_state",
         "surface.report_git_branch",
+        "surface.report_job",
         "surface.report_ports",
         "surface.report_pr",
         "surface.report_pwd",

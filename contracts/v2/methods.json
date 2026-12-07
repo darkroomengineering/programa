@@ -4039,6 +4039,56 @@
       },
       "threading": "off_main"
     },
+    "surface.report_job": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Report a tracked command start or outcome for a terminal surface.",
+      "errors": [
+        "invalid_params"
+      ],
+      "focus_intent": false,
+      "handler": "v2SurfaceReportJob",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "exited"
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "state",
+          "surface_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "surface.report_ports": {
       "auth_required": true,
       "debug_only": false,
@@ -5394,7 +5444,7 @@
     "workspace.list": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Workspace (tab) lifecycle, ordering, and metadata. (list).",
+      "description": "List workspaces with their metadata and tracked jobs.",
       "errors": [
         "invalid_params",
         "not_found",
