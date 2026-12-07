@@ -353,6 +353,8 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     var date: Date? = nil
     /// How many numbered options a question has, when the Mac could tell. Nil when unknown.
     var optionCount: Int? = nil
+    /// The first question's option labels, in menu order, when the Mac could tell. Nil from older Macs.
+    var optionLabels: [String]? = nil
     /// What the agent's hook reported it wants to do. Nil from older Macs and for agents whose hook reports none.
     var request: ApprovalRequest? = nil
 

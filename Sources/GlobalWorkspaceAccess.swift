@@ -573,7 +573,7 @@ final class GlobalWorkspaceAccess {
 
     func notePrompt(
         workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil,
-        request: ApprovalRequest? = nil, requestID: String? = nil
+        optionLabels: [String]? = nil, request: ApprovalRequest? = nil, requestID: String? = nil
     ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
@@ -590,16 +590,17 @@ final class GlobalWorkspaceAccess {
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
         let normalized = Self.revealed(text)
         let options = valueKind == .question ? optionCount : nil
+        let labels = valueKind == .question ? optionLabels : nil
         let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
-        // A repeat report changes nothing; one with a corrected option count replaces the prompt.
+        // A repeat report changes nothing. A corrected option count or labels replace the prompt.
         if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,
            current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options,
-           current.value.request == shownRequest { return }
+           current.value.optionLabels == labels, current.value.request == shownRequest { return }
         let replacedOpenPrompt = prompts[target].map { $0.isOpen && $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
-                optionCount: options, request: shownRequest
+                optionCount: options, optionLabels: labels, request: shownRequest
             ),
             session: currentSession, shownSince: since, requestID: requestID
         )

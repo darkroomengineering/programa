@@ -23,7 +23,7 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     /// reports that dialog as a generic `permission_prompt`, so this is the only way to
     /// tell a question from a tool-approval prompt.
     var pendingQuestion: String? = nil
-    var pendingQuestionOptions: Int? = nil
+    var pendingQuestionLabels: [String]? = nil
     /// The open tool approval, from its PermissionRequest until its Notification reads it.
     var pendingPermission: ClaudePendingPermission? = nil
     var startedAt: TimeInterval
@@ -85,7 +85,7 @@ final class ClaudeHookSessionStore {
         lastSubtitle: String? = nil,
         lastBody: String? = nil,
         pendingQuestion: String? = nil,
-        pendingQuestionOptions: Int? = nil,
+        pendingQuestionLabels: [String]? = nil,
         transcriptPath: String? = nil
     ) throws {
         let normalized = normalizeSessionId(sessionId)
@@ -121,7 +121,7 @@ final class ClaudeHookSessionStore {
             }
             if let pendingQuestion = normalizeOptional(pendingQuestion) {
                 record.pendingQuestion = pendingQuestion
-                record.pendingQuestionOptions = pendingQuestionOptions
+                record.pendingQuestionLabels = pendingQuestionLabels
             }
             if let transcriptPath = normalizeOptional(transcriptPath) {
                 record.transcriptPath = transcriptPath
@@ -137,7 +137,7 @@ final class ClaudeHookSessionStore {
         try withLockedState { state in
             guard state.sessions[normalized] != nil else { return }
             state.sessions[normalized]?.pendingQuestion = nil
-            state.sessions[normalized]?.pendingQuestionOptions = nil
+            state.sessions[normalized]?.pendingQuestionLabels = nil
         }
     }
 
@@ -281,8 +281,8 @@ struct AgentHookNotification {
     /// Decides whether the notification blocks the agent ("Permission"/"Waiting" do).
     /// Equals `subtitle` except for providers whose notification event is always one kind.
     let classifiedSubtitle: String
-    /// The options of the open AskUserQuestion, when the notification is for one.
-    var optionCount: Int? = nil
+    /// The first question's option labels in menu order, when this notification is for AskUserQuestion.
+    var optionLabels: [String]? = nil
     var request: PermissionDetail? = nil
 }
 
@@ -524,7 +524,7 @@ extension ProgramaCLI {
         var summary = summary
         if let question = session?.pendingQuestion {
             return AgentHookNotification(
-                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionCount: session?.pendingQuestionOptions
+                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionLabels: session?.pendingQuestionLabels
             )
         } else if summary.subtitle != "Permission", let session,
            let savedBody = session.lastBody, !savedBody.isEmpty,
@@ -733,7 +733,7 @@ extension ProgramaCLI {
             classifiedSubtitle: notification.classifiedSubtitle,
             sessionId: ctx.parsed.sessionId,
             pid: pid,
-            optionCount: notification.optionCount, request: notification.request
+            optionLabels: notification.optionLabels, request: notification.request
         )
     }
 
@@ -850,7 +850,7 @@ extension ProgramaCLI {
                 lastSubtitle: "Waiting",
                 lastBody: question,
                 pendingQuestion: question,
-                pendingQuestionOptions: askUserQuestionOptionCount(ctx.parsed.object)
+                pendingQuestionLabels: askUserQuestionOptionLabels(ctx.parsed.object)
             )
             // Don't clear notifications or set status here.
             // The Notification hook fires right after and will use the saved question.

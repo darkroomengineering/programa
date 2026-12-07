@@ -566,6 +566,12 @@ extension TerminalController {
 
         // A question's menu numbers 1 to 9; any other count is dropped rather than failing the report.
         let optionCount = v2Int(params, "option_count").flatMap { (1...9).contains($0) ? $0 : nil }
+        let optionLabels: [String]?
+        if let optionCount, let labels = params["option_labels"] as? [String], labels.count == optionCount {
+            optionLabels = labels.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }
+        } else {
+            optionLabels = nil
+        }
 
         let request = kind == "permission" ? ApprovalRequest(socketParams: params["request"]) : nil
         let rawRequestId = v2RawString(params, "request_id")?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -585,7 +591,7 @@ extension TerminalController {
             GlobalWorkspaceAccess.shared.notePrompt(
                 workspace: tab, surfaceID: sid, kind: kind, session: sessionKey,
                 text: body.isEmpty ? (subtitle.isEmpty ? resolvedTitle : subtitle) : body, optionCount: optionCount,
-                request: request, requestID: requestId
+                optionLabels: optionLabels, request: request, requestID: requestId
             )
             let payload = needsInputFields.merging(["title": resolvedTitle]) { $1 }
             // Routes take this call here, in this hop, so the banner decision and the gates move
