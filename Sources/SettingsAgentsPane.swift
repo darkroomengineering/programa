@@ -12,6 +12,8 @@ struct SettingsAgentsPane: View {
     private var autoResumeAgents = AgentAutoResumeSettings.defaultAutoResumeAgents
     @AppStorage(LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey)
     private var reapLeftoverAgentProcesses = LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses
+    @AppStorage(KeepAwakeSettings.keepAwakeKey)
+    private var keepMacAwake = KeepAwakeSettings.defaultKeepAwake
     @AppStorage(AgentScreenDetectionSettings.enabledKey)
     private var agentScreenDetectionEnabled = AgentScreenDetectionSettings.defaultEnabled
     @AppStorage(DraftGuardSettings.enabledKey) private var holdAgentTextWhileTyping = DraftGuardSettings.defaultEnabled
@@ -35,6 +37,8 @@ struct SettingsAgentsPane: View {
                     .settingsRow(.autoResumeAgents)
                 Toggle(isOn: $reapLeftoverAgentProcesses) { SettingsItem.reapLeftoverAgentProcesses.label }
                     .settingsRow(.reapLeftoverAgentProcesses)
+                Toggle(isOn: $keepMacAwake) { SettingsItem.keepMacAwake.label }
+                    .settingsRow(.keepMacAwake)
                 Toggle(isOn: $agentScreenDetectionEnabled) { SettingsItem.agentScreenDetection.label }
                     .accessibilityIdentifier("SettingsAgentScreenDetectionToggle")
                     .settingsRow(.agentScreenDetection)

@@ -136,6 +136,7 @@ enum SettingsReset {
             LastPaneCloseWarningSettings.confirmCloseLastPaneKey: LastPaneCloseWarningSettings.defaultConfirmCloseLastPane,
             AgentAutoResumeSettings.autoResumeAgentsKey: AgentAutoResumeSettings.defaultAutoResumeAgents,
             LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey: LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
+            KeepAwakeSettings.keepAwakeKey: KeepAwakeSettings.defaultKeepAwake,
             CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey: CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
             ReviewDiffRendererSettings.rendererKey: ReviewDiffRendererSettings.defaultRenderer.rawValue,
             ShortcutHintDebugSettings.alwaysShowHintsKey: ShortcutHintDebugSettings.defaultAlwaysShowHints,

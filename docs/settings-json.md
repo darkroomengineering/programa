@@ -31,7 +31,7 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces` and `reviewDiffRenderer` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents` and `reapLeftoverAgentProcesses` in Settings > Agents.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces` and `reviewDiffRenderer` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -44,6 +44,7 @@ General app preferences, spread over several Settings categories: `newWorkspaceP
 | `confirmCloseLastPane` | boolean | `true` | Ask before closing a workspace's last tab closes the workspace, or the window when it is the last workspace. When off, an idle last tab closes without asking; a running process still asks. Shell `exit` never asks. |
 | `saveScrollbackOnQuit` | boolean | `true` | Save terminal scrollback when Programa quits and restore it on the next launch. When `false`, terminal scrollback is not written to disk. |
 | `autoResumeAgents` | boolean | `true` | Resume Claude Code, Codex and OpenCode sessions that were running at quit when their pane is restored. |
+| `keepMacAwake` | boolean | `true` | While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep, and the Mac sleeps normally two minutes after the last agent goes idle. Closing the lid still sleeps the Mac unless it is on power with an external display. |
 | `reapLeftoverAgentProcesses` | boolean | `true` | When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with `nohup` are kept. See [Processes an agent leaves behind](workspace-interface.md#processes-an-agent-leaves-behind). |
 | `commandPaletteSearchesAllSurfaces` | boolean | `false` | Search every surface in the command palette switcher instead of only the active workspace. |
 | `reviewDiffRenderer` | string | `"pierre"` | How the Review panel draws diffs. One of: `pierre` (split view with syntax colors and word-level changes, drawn in a web view), `native` (the plain built-in list, which uses less memory on very large diffs). |

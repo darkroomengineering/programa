@@ -539,6 +539,9 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["reapLeftoverAgentProcesses"]) {
             snapshot.managedUserDefaults[LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey] = .bool(value)
         }
+        if let value = jsonBool(section["keepMacAwake"]) {
+            snapshot.managedUserDefaults[KeepAwakeSettings.keepAwakeKey] = .bool(value)
+        }
         if let value = jsonBool(section["commandPaletteSearchesAllSurfaces"]) {
             snapshot.managedUserDefaults[CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey] = .bool(value)
         }
@@ -1321,6 +1324,7 @@ final class ProgramaSettingsFileStore {
                     "saveScrollbackOnQuit": ScrollbackPersistenceSettings.defaultPersistScrollback,
                     "autoResumeAgents": AgentAutoResumeSettings.defaultAutoResumeAgents,
                     "reapLeftoverAgentProcesses": LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
+                    "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,
                     "commandPaletteSearchesAllSurfaces": CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
                     "reviewDiffRenderer": ReviewDiffRendererSettings.defaultRenderer.rawValue,
                 ],

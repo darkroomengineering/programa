@@ -128,6 +128,16 @@ enum LeftoverProcessReaperSettings {
     }
 }
 
+enum KeepAwakeSettings {
+    static let keepAwakeKey = "agentKeepMacAwake"
+    static let defaultKeepAwake = true
+    private static let flag = UserDefaultsFlag(key: keepAwakeKey, defaultValue: defaultKeepAwake)
+
+    static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+        flag.isEnabled(defaults: defaults)
+    }
+}
+
 enum ScrollbackPersistenceSettings {
     static let persistScrollbackKey = "sessionPersistScrollback"
     static let defaultPersistScrollback = true

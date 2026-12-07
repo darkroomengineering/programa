@@ -99,6 +99,7 @@
     "settings.app.newWorkspacePlacement.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Where new workspaces appear in the sidebar."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "サイドバーで新しいワークスペースを追加する位置です。"}}}},
     "settings.app.persistScrollback.failed" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Scrollback privacy could not be fully applied. Some older sessions may still write terminal output to disk."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "スクロールバックのプライバシー設定を完全には適用できませんでした。一部の古いセッションがターミナル出力をディスクに書き込む可能性があります。"}}}},
     "settings.app.persistScrollback.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Save terminal scrollback when Programa quits and restore it on the next launch."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Programa の終了時にターミナルのスクロールバックを保存し、次回起動時に復元します。"}}}},
+    "settings.app.keepMacAwake.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェントが作業中で iPhone がペアリングされている間、iPhone から接続できるように Mac が自動でスリープしないようにします。ディスプレイはスリープできます。"}}}},
     "settings.app.reapLeftoverAgentProcesses.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "When Claude Code exits, stop the processes it started and left running. Processes started with nohup are kept."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "Claude Code の終了時に、起動したまま残っているプロセスを停止します。nohup で起動したプロセスは残ります。"}}}},
     "settings.app.reviewDiffRenderer.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "How the Review panel draws diffs. Split View adds syntax colors and word-level changes; Plain List uses less memory on very large diffs."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "レビューパネルでの差分の表示方法です。分割表示はシンタックスカラーと単語単位の変更を表示し、プレーンリストは非常に大きな差分でメモリ使用量を抑えます。"}}}},
     "settings.app.settingsFile.help" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Settings in settings.json take precedence over the ones in this window."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "settings.json の設定は、このウインドウの設定より優先されます。"}}}},
@@ -11969,6 +11970,7 @@
         }
       }
     },
+    "settings.app.keepMacAwake" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Keep Mac Awake While Agents Run"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "エージェント実行中は Mac をスリープさせない"}}}},
     "settings.app.reapLeftoverAgentProcesses": {
       "extractionState": "manual",
       "localizations": {
