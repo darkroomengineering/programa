@@ -10,10 +10,44 @@ final class GlobalWorkspaceAccess {
         let surfaceID: UUID
     }
 
-    private struct Prompt {
+    private struct PromptRecord {
         let value: GlobalChatPrompt
         let session: AgentSessionKey
         let shownSince: TimeInterval
+    }
+
+    /// An agent's prompt from the report until it is answered. A resolved prompt is never shown or answered again,
+    /// whichever side answered first.
+    private enum Prompt {
+        enum Resolution { case terminal, companion }
+
+        case open(PromptRecord)
+        case resolved(PromptRecord, by: Resolution)
+
+        init(value: GlobalChatPrompt, session: AgentSessionKey, shownSince: TimeInterval) {
+            self = .open(PromptRecord(value: value, session: session, shownSince: shownSince))
+        }
+
+        var record: PromptRecord {
+            switch self {
+            case .open(let record), .resolved(let record, _): record
+            }
+        }
+
+        var value: GlobalChatPrompt { record.value }
+        var session: AgentSessionKey { record.session }
+        var shownSince: TimeInterval { record.shownSince }
+
+        var isOpen: Bool {
+            if case .open = self { return true }
+            return false
+        }
+
+        /// The only transition: an open prompt becomes resolved, once.
+        func resolving(by resolution: Resolution) -> Prompt {
+            if case .open(let record) = self { return .resolved(record, by: resolution) }
+            return self
+        }
     }
 
     fileprivate struct ProcessIdentity: Equatable {
@@ -152,7 +186,7 @@ final class GlobalWorkspaceAccess {
     func hasPromptUp(workspaceID: UUID, surfaceID: UUID) -> Bool {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (_, panel) = resolve(target) else { return false }
-        if prompts[target] != nil || panel.surface.activePromptHold() != nil || panel.programStatus.root?.kind == .auth { return true }
+        if prompts[target]?.isOpen == true || panel.surface.activePromptHold() != nil || panel.programStatus.root?.kind == .auth { return true }
         if case .promptShowing = panel.surface.draftGate { return true }
         return false
     }
@@ -253,6 +287,7 @@ final class GlobalWorkspaceAccess {
             keys = ["escape"]
         }
         guard sent else { return false }
+        prompts[target] = stored.resolving(by: .companion)
         TerminalController.shared.v2NoteSocketSubmit(text: "", keys: keys, terminalPanel: panel)
         panel.surface.forceRefresh(reason: "globalChat.answer")
         return true
@@ -412,7 +447,10 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    func notePrompt(workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil) {
+    func notePrompt(
+        workspace: Workspace, surfaceID: UUID, kind: String?, session: AgentSessionKey, text: String, optionCount: Int? = nil,
+        request: ApprovalRequest? = nil
+    ) {
         guard !isPrivate(workspace) else { return }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         remember(session, for: target)
@@ -427,14 +465,16 @@ final class GlobalWorkspaceAccess {
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
         let normalized = Self.revealed(text)
         let options = valueKind == .question ? optionCount : nil
+        let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
         // A repeat report changes nothing; one with a corrected option count replaces the prompt.
-        if let current = prompts[target], current.session == currentSession, current.shownSince == since,
-           current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options { return }
-        let replacedOpenPrompt = prompts[target].map { $0.shownSince == since && $0.session == currentSession } ?? false
+        if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,
+           current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options,
+           current.value.request == shownRequest { return }
+        let replacedOpenPrompt = prompts[target].map { $0.isOpen && $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
                 id: UUID(), kind: valueKind, text: normalized, date: .now,
-                optionCount: options
+                optionCount: options, request: shownRequest
             ),
             session: currentSession, shownSince: since
         )
@@ -455,6 +495,15 @@ final class GlobalWorkspaceAccess {
             })
             prompts = prompts.filter { retained.contains($0.key) }
         }
+    }
+
+    /// The terminal's prompt gate closed: someone answered it at the Mac, or the agent moved on. An answer the phone
+    /// sent is already resolved, so only the first of the two sides to answer counts. Both sides then see it gone.
+    func promptClosed(workspaceID: UUID, surfaceID: UUID) {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        if let prompt = prompts[target] { prompts[target] = prompt.resolving(by: .terminal) }
+        AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
+        MobileChatChangeSignal.shared.note(.list, .global)
     }
 
     func noteHookChange(
@@ -527,7 +576,7 @@ final class GlobalWorkspaceAccess {
     }
 
     private func activePrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {
-        guard let prompt = prompts[target],
+        guard let prompt = prompts[target], prompt.isOpen,
               case .promptShowing(let showing, let since, _, .agent) = panel.surface.draftGate,
               showing?.rawValue == prompt.value.kind.rawValue, since == prompt.shownSince,
               hookSession(for: target, presence: presence) == prompt.session else { return nil }
@@ -649,6 +698,14 @@ final class GlobalWorkspaceAccess {
     /// the terminal holds. Line breaks and tabs stay as they are. Capped at 4096 bytes, since a
     /// marker is up to 12 bytes and every open prompt rides in each companion snapshot; text past
     /// the cap ends in "…", so a card never passes a cut command off as whole.
+    nonisolated static func revealed(_ request: ApprovalRequest) -> ApprovalRequest {
+        ApprovalRequest(
+            tool: revealed(request.tool, limit: 128), command: request.command.map { revealed($0) },
+            path: request.path.map { revealed($0, limit: 512) },
+            arguments: request.arguments?.map { .init(name: revealed($0.name, limit: 64), value: revealed($0.value, limit: 512)) }
+        )
+    }
+
     nonisolated static func revealed(_ text: String, limit: Int = 4096) -> String {
         var shown = String.UnicodeScalarView()
         var bytes = 0

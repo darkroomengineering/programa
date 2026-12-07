@@ -290,6 +290,20 @@ nonisolated struct GlobalChatSurface: Codable, Identifiable, Sendable {
     let prompt: GlobalChatPrompt?
 }
 
+/// The tool call an agent asks permission for, as its hook reported it: the tool, the command or path it names,
+/// and its other arguments. The values are shown to the owner as data and never run.
+nonisolated struct ApprovalRequest: Codable, Sendable, Hashable {
+    struct Argument: Codable, Sendable, Hashable {
+        let name: String
+        let value: String
+    }
+
+    let tool: String
+    var command: String? = nil
+    var path: String? = nil
+    var arguments: [Argument]? = nil
+}
+
 nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable { case question, permission }
     let id: UUID
@@ -299,6 +313,8 @@ nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
     var date: Date? = nil
     /// How many numbered options a question has, when the Mac could tell. Nil when unknown.
     var optionCount: Int? = nil
+    /// What the agent's hook reported it wants to do. Nil from older Macs and for agents whose hook reports none.
+    var request: ApprovalRequest? = nil
 
     static let runPrefix = "Permission to run: "
 
