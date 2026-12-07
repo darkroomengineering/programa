@@ -505,6 +505,12 @@ final class GlobalWorkspaceAccess {
                 workspaceID: workspace.id, surfaceID: surfaceID
             )
         }
+        if let stored = prompts[target] {
+            PhonePushNotifier.shared.promptOpened(
+                workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: bounded(workspace.title, bytes: 256),
+                agent: GlobalChatProvider(rawValue: currentSession.provider)?.title, prompt: stored.value
+            )
+        }
         if prompts.count > Self.maximumEvents {
             let retained = Set(journal.lazy.filter { $0.kind == .needsInput }.map {
                 Target(workspaceID: $0.workspaceID, surfaceID: $0.surfaceID)
@@ -570,6 +576,13 @@ final class GlobalWorkspaceAccess {
         ))
         if journal.count > Self.maximumEvents { journal.removeFirst(journal.count - Self.maximumEvents) }
         if let onEvent, let event = journal.last { Task { onEvent(event) } }
+        if kind == .completed {
+            PhonePushNotifier.shared.turnCompleted(
+                workspaceID: workspace.id, surfaceID: panel.id, workspaceTitle: bounded(workspace.title, bytes: 256),
+                agent: hookSessions[Target(workspaceID: workspace.id, surfaceID: panel.id)]
+                    .flatMap { GlobalChatProvider(rawValue: $0.provider)?.title }
+            )
+        }
     }
 
     private func resolve(_ target: Target) -> (Workspace, TerminalPanel)? {

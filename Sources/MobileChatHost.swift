@@ -47,6 +47,7 @@ actor MobileChatHost {
             identity: identity, openWorkspaces: openWorkspaces, globalRequest: globalRequest, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
+        await PhonePushNotifier.shared.attach(host)
         return host
     }
 
@@ -75,6 +76,40 @@ actor MobileChatHost {
 
     func pairedDeviceName() -> String? {
         identity.peer?.name
+    }
+
+    /// The paired phone's APNs token, when it has registered one.
+    func pushTarget() -> (token: String, sandbox: Bool)? {
+        guard accepting, let push = identity.peer?.push else { return nil }
+        return (push.token, push.sandbox)
+    }
+
+    /// Whether the phone holds a live push stream, which it opens only while the app is in the foreground.
+    var phoneIsForeground: Bool { subscriber != nil }
+
+    func dropPushToken(_ token: String) {
+        guard let peer = identity.peer, peer.push?.token == token else { return }
+        savePush(nil, for: peer)
+    }
+
+    private func registerPush(token: String, sandbox: Bool) -> MobileChatResponse {
+        let token = token.lowercased()
+        guard let peer = identity.peer, (32...200).contains(token.utf8.count),
+              token.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }) else {
+            return .failure(.invalidRequest)
+        }
+        if peer.push?.token == token, peer.push?.sandbox == sandbox { return .pushRegistered }
+        return savePush(.init(token: token, sandbox: sandbox), for: peer) ? .pushRegistered : .failure(.storage)
+    }
+
+    @discardableResult
+    private func savePush(_ push: MobileChatIdentity.Peer.Push?, for peer: MobileChatIdentity.Peer) -> Bool {
+        let replacement = MobileChatIdentity(
+            secret: identity.secret, peer: .init(id: peer.id, name: peer.name, push: push)
+        )
+        do { try storage.save(replacement) } catch { return false }
+        identity = replacement
+        return true
     }
 
     func setJobs(_ jobs: MobileChatJobs) {
@@ -121,6 +156,7 @@ actor MobileChatHost {
     }
 
     func close() async {
+        await PhonePushNotifier.shared.detach(self)
         accepting = false
         invitation = nil
         accepts?.cancel()
@@ -223,6 +259,7 @@ actor MobileChatHost {
             return .paired
         }
         guard identity.peer?.id == peerID else { return .failure(.unauthorized) }
+        if case let .registerPush(token, sandbox) = request { return registerPush(token: token, sandbox: sandbox) }
         if case let .global(request) = request {
             let result = await globalRequest(request) { [weak self] in
                 await self?.isAuthorized(peerID) ?? false
@@ -273,8 +310,14 @@ private enum MobileChatHostError: Error {
 
 private struct MobileChatIdentity: Codable {
     struct Peer: Codable {
+        struct Push: Codable {
+            let token: String
+            let sandbox: Bool
+        }
+
         let id: String
         let name: String
+        var push: Push? = nil
     }
 
     let secret: Data
