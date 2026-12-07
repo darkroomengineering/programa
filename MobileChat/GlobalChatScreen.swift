@@ -46,6 +46,8 @@ struct GlobalChatScreen: View {
     @State private var state: LoadState = .loading
     /// Whether the Mac's push stream is up, so the poll loop only backs it up.
     @State private var live = false
+    /// A pushed frame arrived while the owner's action was in flight and was not applied.
+    @State private var droppedPush = false
     @State private var draft = ""
     @State private var workspaceID: UUID?
     /// Terminal output added to the draft, sent with it as untrusted data.
@@ -1690,10 +1692,18 @@ struct GlobalChatScreen: View {
     }
 
     /// A frame the Mac pushed, applied like a poll's answer and only while no action of the owner is in flight, so a
-    /// frame built before the action never replaces its result.
+    /// frame built before the action never replaces its result. The Mac does not repeat a frame, so a dropped one is
+    /// refetched when the action ends, and a poll already in flight is discarded for the newer frame.
     private func receive(_ response: GlobalChatResponse) async {
-        guard case .ready = requestState else { return }
+        guard case .ready = requestState else { droppedPush = true; return }
+        requestState = .ready(UUID())
         await take(response, recordFocus: isVisible && isFocused && scenePhase == .active)
+    }
+
+    private func refreshIfPushWasDropped() async {
+        guard droppedPush else { return }
+        droppedPush = false
+        await refresh(recordFocus: false)
     }
 
     private func take(_ response: GlobalChatResponse, recordFocus: Bool) async {
@@ -1716,16 +1726,21 @@ struct GlobalChatScreen: View {
     @discardableResult private func mutate(_ command: GlobalChatRequest) async -> Bool {
         guard let response = await performMutation(command) else { return false }
         accept(response, from: .action)
+        await refreshIfPushWasDropped()
         if case .snapshot = response { return true }
         return false
     }
 
     private func loadEarlier(before boundary: UUID) async {
         guard history.canLoad, let response = await performMutation(.history(before: boundary)) else { return }
-        guard case let .messages(messages) = response else { accept(response, from: .action); return }
-        let existing = Set(history.messages.map(\.id)).union([boundary])
-        let older = messages.filter { !existing.contains($0.id) }
-        history = older.isEmpty ? .exhausted(history.messages) : .available(older + history.messages)
+        if case let .messages(messages) = response {
+            let existing = Set(history.messages.map(\.id)).union([boundary])
+            let older = messages.filter { !existing.contains($0.id) }
+            history = older.isEmpty ? .exhausted(history.messages) : .available(older + history.messages)
+        } else {
+            accept(response, from: .action)
+        }
+        await refreshIfPushWasDropped()
     }
 
     private func performMutation(_ command: GlobalChatRequest) async -> GlobalChatResponse? {
