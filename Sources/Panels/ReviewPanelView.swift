@@ -248,12 +248,19 @@ struct ReviewPanelView: View {
             Text(commentAdmissionError ?? "")
         }
         .alert(String(localized: "review.checkpoint.revertFailed", defaultValue: "Could not revert files"), isPresented: Binding(
-            get: { panel.checkpointRestoreError != nil },
-            set: { if !$0 { panel.checkpointRestoreError = nil } }
-        )) {
-            Button(String(localized: "common.ok", defaultValue: "OK"), role: .cancel) { panel.checkpointRestoreError = nil }
-        } message: {
-            Text(panel.checkpointRestoreError ?? "")
+            get: { panel.checkpointRestoreFailure != nil },
+            set: { if !$0 { panel.dismissCheckpointRestoreFailure() } }
+        ), presenting: panel.checkpointRestoreFailure) { failure in
+            if failure.canOverwrite {
+                Button(String(localized: "review.checkpoint.confirm.overwrite", defaultValue: "Revert anyway"), role: .destructive) {
+                    panel.revertCheckpoint(failure.checkpoint, overwriteConflicts: true)
+                }
+                Button(String(localized: "review.checkpoint.confirm.cancel", defaultValue: "Cancel"), role: .cancel) {}
+            } else {
+                Button(String(localized: "common.ok", defaultValue: "OK"), role: .cancel) {}
+            }
+        } message: { failure in
+            Text(failure.message)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .background {
@@ -390,18 +397,18 @@ struct ReviewPanelView: View {
         .disabled(panel.isRestoringCheckpoint)
         .alert(title, isPresented: $isConfirmingCheckpointRevert) {
             Button(String(localized: "review.checkpoint.confirm.revert", defaultValue: "Revert"), role: .destructive) {
-                panel.revertToLatestCheckpoint()
+                panel.revertCheckpoint(checkpoint)
             }
             Button(String(localized: "review.checkpoint.confirm.cancel", defaultValue: "Cancel"), role: .cancel) {}
         } message: {
             Text(isUndo
                 ? String(
                     localized: "review.checkpoint.undo.message",
-                    defaultValue: "Puts the files in this repository back the way they were before the last revert. The agent's conversation is not changed. Your current files are saved first."
+                    defaultValue: "Restores the files affected by the last revert. Your current files are saved first."
                 )
                 : String(
                     localized: "review.checkpoint.revert.message",
-                    defaultValue: "Restores the files in this repository to how they were when the agent's last turn started. The agent's conversation is not rewound. Your current files are saved first, so you can undo this."
+                    defaultValue: "Reverses the file changes from the agent’s last turn. Your current files are saved first so you can undo the revert."
                 ))
         }
     }

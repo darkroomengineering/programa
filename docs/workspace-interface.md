@@ -235,23 +235,21 @@ refreshes once a second while it is open.
 
 ### Turn checkpoints
 
-Each time an agent starts a turn in a pane, Programa saves the files of that pane's git
-repository as a checkpoint. A prompt answered in the middle of a turn does not start a new
-one. The checkpoint holds tracked and untracked files and respects `.gitignore`; it lives under
-`refs/programa/checkpoints/` and never touches the repository's index, `HEAD` or branches.
-Programa keeps the newest 20 checkpoints per pane. It skips a checkpoint when more than 500
+Programa saves the files of the pane’s git repository at the start and end of an agent turn.
+Answering a prompt in the middle of the turn keeps the same checkpoint. The snapshots include
+tracked and untracked files, respect `.gitignore`, and live under `refs/programa/checkpoints/`.
+Programa keeps the newest 20 checkpoints per pane. It skips a snapshot when more than 500
 paths have changed or an untracked file is larger than 10 MB. Closing the workspace deletes
-its checkpoints. Saving a checkpoint also deletes any other workspace's checkpoints in the same
-repository that are more than 7 days old, which covers workspaces from before a restart.
+its checkpoints. Saving a checkpoint also deletes other workspaces’ checkpoints in the same
+repository after 7 days.
 
-To undo an agent's last turn, open the review panel for that pane (the sidebar's Review link,
-`programa review open`, or the command palette) and click **Revert Files to Before Last Turn**
-in its header. After you confirm, the files go back to how they were when the turn started:
-changed files are restored and files created since then are deleted. The agent's conversation is
-not rewound. Programa saves your current files first, so the same button then reads **Undo File
-Revert** and puts them back. A revert never changes the index, `HEAD`, ignored files or
-submodules. If the current files cannot be saved first (over the same limits), nothing changes
-and the panel says why.
+To undo the agent’s last turn, open Review for that pane and click **Revert Files to Before Last
+Turn**. Review compares the two snapshots, restores files the turn edited or deleted, and removes
+files the turn created. Other edits are preserved. If any affected paths have changed since the
+turn ended, Review lists them and leaves the working tree untouched. Choose **Revert anyway** to
+overwrite those changes. The revert requires both snapshots and a safety save. **Undo File Revert**
+uses that save to restore the files affected by the revert. The index, `HEAD`, submodules, and the
+agent’s conversation are unaffected.
 
 ## Resume an agent session
 

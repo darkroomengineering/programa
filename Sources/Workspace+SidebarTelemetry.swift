@@ -674,23 +674,26 @@ extension Workspace {
                 }
             }
         } else if next == .working, previous != .working {
-            saveTurnCheckpoint(panelId: panelId)
+            beginTurnCheckpoint(panelId: panelId)
             clearReviewNudge(panelId: panelId)
             runReviewNudgeProbe(panelId: panelId, kind: .baseline)
         } else if next == .idle, previous == .working || previous == .blocked {
+            if let turn = reviewCheckpointTurns.removeValue(forKey: panelId) {
+                ReviewCheckpointStore.queue.async { turn.finish() }
+            }
             runReviewNudgeProbe(panelId: panelId, kind: .turnEnd(baseline: reviewTurns[panelId]?.baseline))
         }
     }
 
-    /// Snapshots the surface's repo files at turn start so the review panel can revert the turn.
-    /// Runs whether or not a review panel is open, unlike the nudge probe.
-    private func saveTurnCheckpoint(panelId: UUID) {
-        guard let directory = sidebarResolvedDirectory(for: panelId) else { return }
-        reviewCheckpointDirectories.insert(directory)
-        let workspaceId = id
-        ReviewCheckpointStore.queue.async {
-            ReviewCheckpointStore.save(directory: directory, workspaceId: workspaceId, surfaceId: panelId)
+    private func beginTurnCheckpoint(panelId: UUID) {
+        guard let directory = sidebarResolvedDirectory(for: panelId) else {
+            reviewCheckpointTurns.removeValue(forKey: panelId)
+            return
         }
+        reviewCheckpointDirectories.insert(directory)
+        let turn = ReviewCheckpointStore.Turn(directory: directory, workspaceId: id, surfaceId: panelId)
+        reviewCheckpointTurns[panelId] = turn
+        ReviewCheckpointStore.queue.async { turn.begin() }
     }
 
     func clearReviewNudge(panelId: UUID) {
@@ -927,6 +930,9 @@ extension Workspace {
         }
         if reviewTurns.keys.contains(where: { !validSurfaceIds.contains($0) }) {
             reviewTurns = reviewTurns.filter { validSurfaceIds.contains($0.key) }
+        }
+        if reviewCheckpointTurns.keys.contains(where: { !validSurfaceIds.contains($0) }) {
+            reviewCheckpointTurns = reviewCheckpointTurns.filter { validSurfaceIds.contains($0.key) }
         }
         let didPruneListeningPorts = surfaceListeningPorts.keys.contains(where: {
             !validSurfaceIds.contains($0)
