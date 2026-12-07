@@ -590,7 +590,8 @@ final class GlobalWorkspaceAccess {
         let raw = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
         let normalized = Self.revealed(text)
         let options = valueKind == .question ? optionCount : nil
-        let labels = valueKind == .question ? optionLabels : nil
+        // Labels get the prompt text's hidden-character markers and a byte cap, since every open prompt rides in each companion snapshot.
+        let labels = valueKind == .question ? optionLabels?.map { Self.revealed($0, limit: 256) } : nil
         let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
         // A repeat report changes nothing. A corrected option count or labels replace the prompt.
         if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,

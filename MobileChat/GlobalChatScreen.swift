@@ -2102,21 +2102,28 @@ struct GlobalChatScreen: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let labels = prompt.optionLabels, !labels.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(Array(labels.prefix(9).enumerated()), id: \.offset) { offset, label in
-                            let number = offset + 1
-                            Button {
-                                sendPick(prompt.id, number: number, pick: pick)
-                            } label: {
-                                Text(verbatim: label.isEmpty ? "\(number)." : "\(number). \(label)")
-                                    .multilineTextAlignment(.leading)
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(Array(labels.prefix(9).enumerated()), id: \.offset) { offset, label in
+                                let number = offset + 1
+                                Button {
+                                    sendPick(prompt.id, number: number, pick: pick)
+                                } label: {
+                                    // The number is its own Text so a label with right-to-left text cannot reorder it.
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Text(verbatim: "\(number).").monospacedDigit()
+                                        Text(verbatim: label).multilineTextAlignment(.leading)
+                                    }
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel(label.isEmpty ? String(localized: "global.pick.option", defaultValue: "Option \(number)") : label)
                             }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel(label.isEmpty ? String(localized: "global.pick.option", defaultValue: "Option \(number)") : label)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxHeight: 320)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                         ForEach(1...max(1, min(9, prompt.optionCount ?? 9)), id: \.self) { number in
