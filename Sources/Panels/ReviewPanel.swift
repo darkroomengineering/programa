@@ -80,9 +80,9 @@ final class ReviewPanel: Panel, ObservableObject {
         let error: ReviewCheckpointError
         let message: String
 
-        var canOverwrite: Bool {
-            if case .conflicts = error { return true }
-            return false
+        var conflictPaths: Set<String>? {
+            guard case .conflicts(let paths) = error else { return nil }
+            return Set(paths)
         }
     }
 
@@ -299,7 +299,7 @@ final class ReviewPanel: Panel, ObservableObject {
         }
     }
 
-    func revertCheckpoint(_ checkpoint: ReviewCheckpoint, overwriteConflicts: Bool = false) {
+    func revertCheckpoint(_ checkpoint: ReviewCheckpoint, confirmedConflictPaths: Set<String> = []) {
         guard !isRestoringCheckpoint else { return }
         let generation = restoreOperation.generation &+ 1
         restoreOperation = .running(generation: generation, previous: nil)
@@ -313,7 +313,7 @@ final class ReviewPanel: Panel, ObservableObject {
                 workspaceId: workspaceId,
                 surfaceId: surfaceId,
                 expectedCommit: checkpoint.commit,
-                overwriteConflicts: overwriteConflicts
+                confirmedConflictPaths: confirmedConflictPaths
             )
             DispatchQueue.main.async {
                 guard let self, self.restoreOperation.isRunning,
@@ -325,7 +325,10 @@ final class ReviewPanel: Panel, ObservableObject {
                 case .failure(let error):
                     let failure = CheckpointRestoreFailure(checkpoint: checkpoint, error: error, message: Self.message(for: error))
                     self.restoreOperation = .settled(generation: generation, value: failure)
-                    if case .commandFailed = error { self.refresh() }
+                    switch error {
+                    case .commandFailed, .conflicts: self.refresh()
+                    default: break
+                    }
                 }
             }
         }

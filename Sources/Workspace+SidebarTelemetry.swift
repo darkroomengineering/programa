@@ -402,7 +402,7 @@ extension Workspace {
             route: route
         )
         notePromptGate(panelId: panelId, state: state, promptKind: promptKind, reporter: reporter)
-        noteReviewNudgeTurnEdge(panelId: panelId, previous: current?.state, next: state)
+        noteReviewNudgeTurnEdge(panelId: panelId, previous: current?.state, next: state, at: now)
         // Event-driven half of surface.wait's `agent_state` condition (#166 task 2) and
         // agent.prompt's internal working/idle watch (#166 task 3) -- see
         // AgentStateWaitRegistry's doc comment in TerminalController+SurfaceWait.swift for why
@@ -450,6 +450,7 @@ extension Workspace {
         panelId: UUID, source: AgentStateSource = .hooks, force: Bool = false,
         programClear: ProgramRootClear = .unsigned
     ) {
+        let now = Date()
         let closer: PromptReporter?
         if force || source == .hooks || programClear == .signed
             || (programClear == .shellPrompt && panelsShellReturnedSincePromptArmed.contains(panelId)) {
@@ -473,6 +474,9 @@ extension Workspace {
                 return
             }
             panelAgentPresence[panelId]?.route = nil
+            if route.state == .working || route.state == .blocked {
+                finishTurnCheckpoint(panelId: panelId, at: now)
+            }
             closePromptGate(panelId: panelId, by: closer)
             SocketEventBroadcaster.shared.publishAgentState(
                 workspaceId: id, surfaceId: panelId, state: nil, previousState: route.state, source: nil,
@@ -493,6 +497,10 @@ extension Workspace {
             return
         }
         panelAgentPresence.removeValue(forKey: panelId)
+        if !printedClear, current.state == .working || current.state == .blocked
+            || current.route?.state == .working || current.route?.state == .blocked {
+            finishTurnCheckpoint(panelId: panelId, at: now)
+        }
         closePromptGate(panelId: panelId, by: closer)
         notifyAgentStateWaiters(panelId: panelId, state: nil, source: nil)
         // Routes see the clear too: a held delivery ends rather than outliving the agent. It
@@ -661,7 +669,7 @@ extension Workspace {
     /// probes the surface's repo once and nudges only if its change fingerprint moved since the
     /// turn started; a new turn (-> working) drops that surface's nudge and records the baseline.
     /// Never opens or focuses anything: the sidebar only offers the review.
-    func noteReviewNudgeTurnEdge(panelId: UUID, previous: AgentActivityState?, next: AgentActivityState) {
+    func noteReviewNudgeTurnEdge(panelId: UUID, previous: AgentActivityState?, next: AgentActivityState, at now: Date) {
         if next == .working, previous == .blocked {
             // Same turn resuming after a prompt: keep its baseline (and any baseline probe in flight).
             if panelReviewNudges[panelId] != nil {
@@ -674,24 +682,27 @@ extension Workspace {
                 }
             }
         } else if next == .working, previous != .working {
-            beginTurnCheckpoint(panelId: panelId)
+            beginTurnCheckpoint(panelId: panelId, at: now)
             clearReviewNudge(panelId: panelId)
             runReviewNudgeProbe(panelId: panelId, kind: .baseline)
         } else if next == .idle, previous == .working || previous == .blocked {
-            if let turn = reviewCheckpointTurns.removeValue(forKey: panelId) {
-                ReviewCheckpointStore.queue.async { turn.finish() }
-            }
+            finishTurnCheckpoint(panelId: panelId, at: now)
             runReviewNudgeProbe(panelId: panelId, kind: .turnEnd(baseline: reviewTurns[panelId]?.baseline))
         }
     }
 
-    private func beginTurnCheckpoint(panelId: UUID) {
+    private func finishTurnCheckpoint(panelId: UUID, at endedAt: Date) {
+        guard let turn = reviewCheckpointTurns.removeValue(forKey: panelId) else { return }
+        ReviewCheckpointStore.queue.async { turn.finish(at: endedAt) }
+    }
+
+    private func beginTurnCheckpoint(panelId: UUID, at startedAt: Date) {
         guard let directory = sidebarResolvedDirectory(for: panelId) else {
             reviewCheckpointTurns.removeValue(forKey: panelId)
             return
         }
         reviewCheckpointDirectories.insert(directory)
-        let turn = ReviewCheckpointStore.Turn(directory: directory, workspaceId: id, surfaceId: panelId)
+        let turn = ReviewCheckpointStore.Turn(directory: directory, workspaceId: id, surfaceId: panelId, startedAt: startedAt)
         reviewCheckpointTurns[panelId] = turn
         ReviewCheckpointStore.queue.async { turn.begin() }
     }

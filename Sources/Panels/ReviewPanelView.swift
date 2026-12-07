@@ -251,9 +251,9 @@ struct ReviewPanelView: View {
             get: { panel.checkpointRestoreFailure != nil },
             set: { if !$0 { panel.dismissCheckpointRestoreFailure() } }
         ), presenting: panel.checkpointRestoreFailure) { failure in
-            if failure.canOverwrite {
+            if let conflictPaths = failure.conflictPaths {
                 Button(String(localized: "review.checkpoint.confirm.overwrite", defaultValue: "Revert anyway"), role: .destructive) {
-                    panel.revertCheckpoint(failure.checkpoint, overwriteConflicts: true)
+                    panel.revertCheckpoint(failure.checkpoint, confirmedConflictPaths: conflictPaths)
                 }
                 Button(String(localized: "review.checkpoint.confirm.cancel", defaultValue: "Cancel"), role: .cancel) {}
             } else {
