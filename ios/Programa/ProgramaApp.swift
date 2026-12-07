@@ -103,6 +103,12 @@ private struct ProgramaHome: View {
         let paired: Bool
     }
 
+    private struct PushActivity: Equatable {
+        let foreground: Bool
+        let paired: Bool
+        let supported: Bool
+    }
+
     private struct WorkspaceCloseRequest {
         let jobID: UUID
         let referenceID: UUID
@@ -136,7 +142,10 @@ private struct ProgramaHome: View {
                     PairMacView(store: store)
                 case let .online(mac), let .offline(mac, _):
                     if store.supportsGlobalChat {
-                        GlobalChatScreen(isVisible: path.isEmpty, request: store.global)
+                        GlobalChatScreen(
+                            isVisible: path.isEmpty, request: store.global,
+                            pushed: store.globalPush, isLive: store.streaming
+                        )
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {
                                     Menu {
@@ -193,6 +202,9 @@ private struct ProgramaHome: View {
             @unknown default:
                 break
             }
+        }
+        .task(id: PushActivity(foreground: scenePhase != .background, paired: store.connection.mac != nil, supported: store.supportsPush)) {
+            if scenePhase != .background { await store.streamPushes() }
         }
         .onChange(of: path) { _, path in
             selectedTask = path.last?.jobID?.uuidString

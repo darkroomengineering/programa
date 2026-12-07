@@ -28,7 +28,9 @@ final class GlobalChatUsageLimits {
     private static let maximumCards = 16
     private static let maximumSeen = 64
     private let workspaces = GlobalWorkspaceAccess.shared
-    private var cards: [Card] = []
+    private var cards: [Card] = [] {
+        didSet { MobileChatChangeSignal.shared.note(.global) }
+    }
     /// Terminals waiting to be read, and whether a hook reported a usage-limit stop for each.
     private var pendingScans: [Target: Bool] = [:]
     /// Notices already offered, by terminal and line, with when they stop counting: a stale

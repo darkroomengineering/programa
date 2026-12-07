@@ -5,6 +5,18 @@ enum MobileChatWire {
     static let maximumRequestBytes = 40 * 1024
     static let maximumResponseBytes = 256 * 1024
     static let maximumPromptBytes = 16 * 1024
+    static let maximumFrameBytes = maximumResponseBytes
+    static let heartbeatSeconds = 10
+
+    /// A pushed frame is its length as four big-endian bytes, then that many bytes of JSON.
+    static func frame(_ body: Data) -> Data {
+        var length = UInt32(body.count).bigEndian
+        return Data(bytes: &length, count: 4) + body
+    }
+
+    static func frameLength(_ header: Data) -> Int {
+        header.reduce(0) { $0 << 8 | Int($1) }
+    }
 }
 
 nonisolated enum MobileChatRequest: Codable, Sendable {
@@ -15,6 +27,10 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     case history(jobID: UUID, before: UUID?)
     case closeWorkspace(jobID: UUID, referenceID: UUID)
     case global(GlobalChatRequest)
+    /// Opens a long-lived stream of `MobileChatPush` frames on this connection instead of one answer. `epoch` and
+    /// `after` name the last frame a previous stream delivered; nil asks for everything. Sent only when the
+    /// snapshot's `supportsPush` is set, so a Mac that cannot decode it is never asked.
+    case subscribe(epoch: UUID?, after: Int64?)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -38,11 +54,13 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let supportsWorkspaceTasks: Bool?
     let supportsClosingWorkspaces: Bool?
     let supportsGlobalChat: Bool?
+    /// Whether this Mac answers `.subscribe`. Nil from older Macs.
+    let supportsPush: Bool?
 
     init(
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
         supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
-        supportsGlobalChat: Bool? = nil
+        supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
@@ -50,7 +68,27 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         self.supportsWorkspaceTasks = supportsWorkspaceTasks
         self.supportsClosingWorkspaces = supportsClosingWorkspaces
         self.supportsGlobalChat = supportsGlobalChat
+        self.supportsPush = supportsPush
     }
+}
+
+/// One frame of a `.subscribe` stream. `response` is the Mac's current answer for `topic`, the same value a
+/// `.list` or `.global(.snapshot)` request would return, so a phone applies it as it applies a poll. A frame
+/// without a topic is a heartbeat: it proves the stream is up and says every change up to `sequence` was sent.
+/// Sequences restart when the Mac relaunches, which `epoch` tells apart.
+nonisolated struct MobileChatPush: Codable, Sendable {
+    enum Topic: String, Codable, Sendable, CaseIterable { case list, global }
+
+    let epoch: UUID
+    let sequence: Int64
+    let topic: Topic?
+    let response: MobileChatResponse?
+}
+
+/// A `.global` frame the phone received, handed to the chat screen to apply like a poll's answer.
+nonisolated struct GlobalChatPushed: Identifiable, Sendable {
+    let id = UUID()
+    let response: GlobalChatResponse
 }
 
 nonisolated enum GlobalChatProvider: String, CaseIterable, Codable, Sendable {

@@ -35,7 +35,9 @@ actor MobileChatJobs {
     private var repositories: [MobileChatRepositoryConfiguration]
     private var claudeExecutable: URL
     private let worktreesDirectory: String
-    private var records: [UUID: Record] = [:]
+    private var records: [UUID: Record] = [:] {
+        didSet { MobileChatChangeSignal.shared.note(.list) }
+    }
     private var active: Set<UUID> = []
 
     private static let simultaneousJobs = 4
@@ -113,7 +115,7 @@ actor MobileChatJobs {
     func handle(_ request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
         guard !peerID.isEmpty, peerID.utf8.count <= 256 else { return .failure(.unauthorized) }
         switch request {
-        case .pair, .global:
+        case .pair, .global, .subscribe:
             return .failure(.invalidRequest)
         case .list:
             return .snapshot(MobileChatSnapshot(

@@ -18,9 +18,10 @@ actor MobileChatHost {
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
     private var accepting = true
-    private var admissions = Set<UUID>()
+    var admissions = Set<UUID>()
     private var attempts = 0
-    private var connections: [UUID: Connection] = [:]
+    var connections: [UUID: Connection] = [:]
+    var subscriber: UUID?
 
     static func start(
         jobs: MobileChatJobs?,
@@ -68,7 +69,7 @@ actor MobileChatHost {
     }
 
     /// Whether `peerID` is still the paired phone and the host still accepts requests.
-    private func isAuthorized(_ peerID: String) -> Bool {
+    func isAuthorized(_ peerID: String) -> Bool {
         accepting && identity.peer?.id == peerID
     }
 
@@ -180,6 +181,13 @@ actor MobileChatHost {
             let stream = try await connection.acceptBi()
             let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
             let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
+            if case let .subscribe(epoch, after) = request {
+                deadline.cancel()
+                await serveSubscription(
+                    stream: stream, connection: connection, id: id, peerID: peerID, epoch: epoch, after: after
+                )
+                return
+            }
             let response = await response(for: request, peerID: peerID)
             guard accepting, admissions.contains(id) else { return }
             let encoded = try JSONEncoder().encode(response)
@@ -195,7 +203,7 @@ actor MobileChatHost {
         }
     }
 
-    private func response(for request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
+    func response(for request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
         guard accepting else { return .failure(.unavailable) }
         if case let .pair(code, deviceName) = request {
             guard let name = validName(deviceName) else { return .failure(.invalidRequest) }
@@ -242,7 +250,7 @@ actor MobileChatHost {
             repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces,
             supportsWorkspaceTasks: snapshot.supportsWorkspaceTasks,
             supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces,
-            supportsGlobalChat: true
+            supportsGlobalChat: true, supportsPush: true
         ))
     }
 
