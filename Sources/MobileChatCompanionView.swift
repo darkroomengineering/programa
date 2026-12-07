@@ -317,6 +317,9 @@ final class MobileChatCompanionModel {
                     self?.deviceChanged(name, serviceID: id)
                 }
             }
+            PhonePushNotifier.shared.isSharing = { [weak self] in
+                self?.activeConnectionID == id && self?.shareGlobalChat == true
+            }
             let name = await host.pairedDeviceName()
             if name == nil {
                 configuration.shareOpenWorkspaces = nil

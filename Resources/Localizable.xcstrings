@@ -69,6 +69,86 @@
     "mcp.docsSearch.invalidQuery" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Enter at least one search term."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "検索語を 1 つ以上入力してください。"}}}},
     "mcp.docsSearch.invalidLimit" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The limit must be an integer between 1 and %lld."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "上限には 1 から %lld までの整数を指定してください。"}}}},
     "mcp.docsSearch.unavailable" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Unable to read the bundled Programa documentation."}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "同梱されている Programa のドキュメントを読み込めません。"}}}},
+    "phonePush.body.completed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished and is ready for you."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了しました。確認できます。"
+          }
+        }
+      }
+    },
+    "phonePush.body.permission" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks for your approval."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認を求めています。"
+          }
+        }
+      }
+    },
+    "phonePush.body.permissionTool" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks permission to use %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の使用許可を求めています。"
+          }
+        }
+      }
+    },
+    "phonePush.body.question" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has a question for you."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問があります。"
+          }
+        }
+      }
+    },
+    "phonePush.title.fallback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programa"
+          }
+        }
+      }
+    },
     "settings.color.useDefault" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use Default"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトを使用"}}}},
     "settings.color.useDefaultFor" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Use the default %@"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "デフォルトの%@を使用"}}}},
     "settings.section.glass" : {"extractionState" : "manual", "localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Glass"}}, "ja" : {"stringUnit" : {"state" : "translated", "value" : "ガラス"}}}},

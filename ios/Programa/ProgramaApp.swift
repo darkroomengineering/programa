@@ -13,6 +13,8 @@ struct MacWorkspaceShareLink: View {
 }
 
 @main struct ProgramaApp: App {
+    @UIApplicationDelegateAdaptor(ProgramaAppDelegate.self) private var delegate
+
     var body: some Scene {
         WindowGroup {
             ProgramaHome()
@@ -29,6 +31,7 @@ private struct ProgramaHome: View {
     @State private var showForget = false
     @State private var workspaceClosure: WorkspaceClosure = .idle
     @State private var restoredSelection = false
+    private let notifications = NotificationBridge.shared
 
     private enum Route: Hashable {
         case job(UUID)
@@ -109,6 +112,12 @@ private struct ProgramaHome: View {
         let supported: Bool
     }
 
+    private struct NotificationActivity: Equatable {
+        let paired: Bool
+        let token: String?
+        let foreground: Bool
+    }
+
     private struct WorkspaceCloseRequest {
         let jobID: UUID
         let referenceID: UUID
@@ -132,6 +141,12 @@ private struct ProgramaHome: View {
         }
     }
 
+    private var requestedTerminal: GlobalChatTerminalRequest? {
+        notifications.route.map {
+            GlobalChatTerminalRequest(id: $0.id, workspaceID: $0.workspaceID, surfaceID: $0.surfaceID, promptID: $0.promptID)
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             Group {
@@ -144,7 +159,8 @@ private struct ProgramaHome: View {
                     if store.supportsGlobalChat {
                         GlobalChatScreen(
                             isVisible: path.isEmpty, request: store.global,
-                            pushed: store.globalPush, isLive: store.streaming
+                            pushed: store.globalPush, isLive: store.streaming,
+                            requestedTerminal: requestedTerminal
                         )
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {
@@ -205,6 +221,17 @@ private struct ProgramaHome: View {
         }
         .task(id: PushActivity(foreground: scenePhase != .background, paired: store.connection.mac != nil, supported: store.supportsPush)) {
             if scenePhase != .background { await store.streamPushes() }
+        }
+        .task(id: store.connection.mac != nil) {
+            if store.connection.mac != nil { await notifications.enable() }
+        }
+        .task(id: NotificationActivity(
+            paired: store.connection.mac != nil, token: notifications.deviceToken, foreground: scenePhase == .active
+        )) {
+            if scenePhase == .active, store.connection.mac != nil, let token = notifications.deviceToken { await store.registerPushToken(token) }
+        }
+        .onChange(of: notifications.route, initial: true) { _, route in
+            if route != nil { path.removeAll() }
         }
         .onChange(of: path) { _, path in
             selectedTask = path.last?.jobID?.uuidString

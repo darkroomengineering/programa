@@ -28,6 +28,9 @@ ROW_REGISTRY = ROOT / "Sources" / "SettingsRowRegistry.swift"
 
 # settings.json keys with no Settings window row, on purpose.
 FILE_ONLY_KEYS = {
+    "phonePush.keyPath": "A credential path for the iPhone alert key; set in the file, not the window.",
+    "phonePush.keyID": "A credential id for the iPhone alert key; set in the file, not the window.",
+    "phonePush.teamID": "A credential id for the iPhone alert key; set in the file, not the window.",
     "windows.shortcuts": "Read by the Windows app only.",
     "windows.shell": "Read by the Windows app only.",
     "windows.startingDirectory": "Read by the Windows app only.",

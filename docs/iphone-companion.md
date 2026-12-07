@@ -211,6 +211,32 @@ an older Mac never gets a `subscribe`. With the stream up, the phone polls every
 a backstop; while it is down, the phone polls at its usual pace. Programa on Windows does not
 offer the stream yet, so an iPhone paired with it polls.
 
+## Alerts when the app is closed
+
+The iPhone can get a push notification when an agent asks a question, wants approval or finishes,
+even with the app closed or the phone locked. Tapping it opens that agent's terminal in Global.
+Each Mac sends the alerts itself, straight to Apple's push service; there is no relay server.
+
+1. In Apple Developer, create an APNs key (Certificates, Identifiers & Profiles, Keys, enable
+   Apple Push Notifications service) and download the `.p8` file once. Note its key ID and your team ID.
+2. Keep the file outside any repository, for example `~/.config/programa/AuthKey_ABC123DEFG.p8`.
+3. Add the three `phonePush` keys to `~/.config/programa/settings.json` (see `docs/settings-json.md`):
+
+```json
+{ "phonePush": { "keyPath": "~/.config/programa/AuthKey_ABC123DEFG.p8", "keyID": "ABC123DEFG", "teamID": "TEAM123456" } }
+```
+
+With any of the three empty, the Mac sends nothing and logs that once. The iPhone asks for
+notification permission right after pairing and sends its device token to the Mac whenever the app
+comes to the foreground. Builds run from Xcode use the APNs sandbox; TestFlight and App Store
+builds use production, and the phone tells the Mac which.
+
+The Mac skips an alert while the phone has its live stream open (the app is in the foreground).
+Each prompt alerts once, a terminal at most once every 20 seconds for prompts and 60 seconds for
+finished turns, and the Mac at most 8 alerts a minute. An alert carries the workspace and agent
+name and a short scrubbed line: paths, links and key-like words become "…", and an approval names
+only the tool, never the command.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose

@@ -260,6 +260,29 @@
         }
       }
     },
+    "phonePush": {
+      "title": "phonePush",
+      "description": "Push alerts to the paired iPhone through Apple's push service, sent straight from this Mac. Needs an APNs key from your Apple Developer account. Read from the file only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keyPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the APNs authentication key (.p8 file). A leading ~ is expanded. Empty turns iPhone alerts off."
+        },
+        "keyID": {
+          "type": "string",
+          "default": "",
+          "description": "The 10-character key ID shown next to the key in Apple Developer."
+        },
+        "teamID": {
+          "type": "string",
+          "default": "",
+          "description": "Your Apple Developer team ID, the 10-character value from the Membership page."
+        }
+      }
+    },
     "customCommands": {
       "title": "customCommands",
       "description": "Custom command trust settings from Settings > Custom Commands.",

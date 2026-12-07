@@ -50,6 +50,8 @@ import Observation
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
     private(set) var globalPush: GlobalChatPushed?
     private var pushCursor: (epoch: UUID, sequence: Int64)?
+    /// The device token the Mac accepted during this foreground, so it is sent again at the next one.
+    private var registeredToken: String?
     private var globalSequence: Int64 = -1
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
@@ -94,6 +96,7 @@ import Observation
 
     func forgetMac() async {
         guard let mac = connection.mac else { return }
+        _ = try? await client.request(.registerPush(token: "", sandbox: NotificationBridge.usesSandbox), on: mac)
         pairingGeneration = UUID()
         connection = .forgetting
         workspaceSnapshot = .unavailable
@@ -105,6 +108,7 @@ import Observation
             supportsGlobalChat = false
             supportsPush = false
             pushCursor = nil
+            registeredToken = nil
             globalPush = nil
             jobs = []
             acknowledged = [:]
@@ -114,7 +118,20 @@ import Observation
         }
     }
 
+    /// Tells the paired Mac this phone's APNs token. A Mac that predates notifications drops the connection, so a
+    /// failure is ignored here and neither marks the Mac offline nor retries before the next launch.
+    func registerPushToken(_ token: String) async {
+        guard let mac = connection.mac, registeredToken != token else { return }
+        let generation = pairingGeneration
+        let response = try? await client.request(
+            .registerPush(token: token, sandbox: NotificationBridge.usesSandbox), on: mac
+        )
+        guard pairingGeneration == generation, case .pushRegistered? = response else { return }
+        registeredToken = token
+    }
+
     func suspend() async {
+        registeredToken = nil
         snapshotGeneration += 1
         retainLastWorkspaceSnapshot()
         await client.disconnect()

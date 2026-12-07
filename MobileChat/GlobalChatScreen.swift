@@ -10,12 +10,21 @@ let globalChatMonoStyle: Font.TextStyle = .callout
 import UIKit
 #endif
 
+/// A request to open one agent terminal, such as the one a tapped notification names. A new `id` is a new request.
+struct GlobalChatTerminalRequest: Equatable, Identifiable {
+    let id: UUID
+    let workspaceID: UUID
+    let surfaceID: UUID?
+    let promptID: UUID?
+}
+
 struct GlobalChatScreen: View {
     let isVisible: Bool
     let isFocused: Bool
     let request: @MainActor (GlobalChatRequest) async -> GlobalChatResponse
     let pushed: GlobalChatPushed?
     let isLive: Bool
+    let requestedTerminal: GlobalChatTerminalRequest?
     let openWorkspace: ((UUID) -> Void)?
     let importHistory: (() -> Void)?
     let signIn: ((GlobalChatProvider) -> Void)?
@@ -26,6 +35,7 @@ struct GlobalChatScreen: View {
         request: @escaping @MainActor (GlobalChatRequest) async -> GlobalChatResponse,
         pushed: GlobalChatPushed? = nil,
         isLive: Bool = false,
+        requestedTerminal: GlobalChatTerminalRequest? = nil,
         openWorkspace: ((UUID) -> Void)? = nil,
         importHistory: (() -> Void)? = nil,
         signIn: ((GlobalChatProvider) -> Void)? = nil
@@ -35,6 +45,7 @@ struct GlobalChatScreen: View {
         self.request = request
         self.pushed = pushed
         self.isLive = isLive
+        self.requestedTerminal = requestedTerminal
         self.openWorkspace = openWorkspace
         self.importHistory = importHistory
         self.signIn = signIn
@@ -53,6 +64,7 @@ struct GlobalChatScreen: View {
     /// Terminal output added to the draft, sent with it as untrusted data.
     @State private var draftExcerpt: String?
     @State private var sheet: Sheet?
+    @State private var openedRequest: UUID?
     @State private var confirmingClear = false
     @State private var handoff = ""
     @State private var requestState: RequestState = .ready(UUID())
@@ -77,6 +89,30 @@ struct GlobalChatScreen: View {
             if case let .ready(snapshot) = self { return snapshot.busy }
             return false
         }
+
+        var isReady: Bool {
+            if case .ready = self { return true }
+            return false
+        }
+    }
+
+    /// Opens the terminal a notification named once the snapshot that lists it has arrived. A workspace that is
+    /// gone by then leaves the chat as it is.
+    private func openRequestedTerminal() {
+        guard let requested = requestedTerminal, openedRequest != requested.id,
+              case let .ready(snapshot) = state else { return }
+        openedRequest = requested.id
+        guard let workspace = snapshot.workspaces.first(where: { $0.id == requested.workspaceID }) else { return }
+        let surface: GlobalChatSurface?
+        if let id = requested.surfaceID {
+            surface = workspace.surfaces.first { $0.id == id }
+        } else {
+            surface = workspace.surfaces.first { $0.prompt != nil } ?? workspace.surfaces.first
+        }
+        guard let surface else { return }
+        // An answer applies only to the prompt the notification named, never to a later one in the same terminal.
+        let prompt = surface.prompt.flatMap { $0.id == requested.promptID ? $0 : nil }
+        sheet = .terminal(.init(workspaceID: workspace.id, id: surface.id, prompt: prompt))
     }
 
     /// `returning` waits for the first snapshot after focus comes back; `away` is an absence of an hour or more. `live`
@@ -242,6 +278,8 @@ struct GlobalChatScreen: View {
             }
         }
         .onChange(of: isLive, initial: true) { _, isLive in live = isLive }
+        .onChange(of: requestedTerminal?.id, initial: true) { openRequestedTerminal() }
+        .onChange(of: state.isReady) { openRequestedTerminal() }
         .onChange(of: pushed?.id) {
             if let pushed { Task { await receive(pushed.response) } }
         }
