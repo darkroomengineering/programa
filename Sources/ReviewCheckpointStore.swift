@@ -1,3 +1,5 @@
+import CryptoKit
+import Darwin
 import Foundation
 
 /// One saved working-tree snapshot under `refs/programa/checkpoints/<workspace>/<surface>/<seq>`.
@@ -87,12 +89,14 @@ enum ReviewCheckpointStore {
         private let directory: String
         private let workspaceId: UUID
         private let surfaceId: UUID
+        private let startedAt: Date
         private var start: (root: String, checkpoint: ReviewCheckpoint)?
 
-        init(directory: String, workspaceId: UUID, surfaceId: UUID) {
+        init(directory: String, workspaceId: UUID, surfaceId: UUID, startedAt: Date = Date()) {
             self.directory = directory
             self.workspaceId = workspaceId
             self.surfaceId = surfaceId
+            self.startedAt = startedAt
         }
 
         @discardableResult
@@ -108,18 +112,39 @@ enum ReviewCheckpointStore {
         }
 
         @discardableResult
-        func finish() -> Bool {
+        func finish(at endedAt: Date = Date()) -> Bool {
             dispatchPrecondition(condition: .onQueue(ReviewCheckpointStore.queue))
             guard let start else { return false }
             self.start = nil
-            return recordTurnEnd(repoRoot: start.root, checkpoint: start.checkpoint)
+            return recordTurnEnd(
+                repoRoot: start.root, checkpoint: start.checkpoint, startedAt: startedAt, endedAt: endedAt
+            )
         }
     }
 
-    private static func recordTurnEnd(repoRoot: String, checkpoint: ReviewCheckpoint) -> Bool {
-        guard checkpoint.kind == .turnStart, checkpoint.expectedCommit == nil,
-              let tree = try? snapshotTree(repoRoot: repoRoot, hasHead: headCommit(repoRoot: repoRoot) != nil).get(),
-              let end = try? makeCommit(repoRoot: repoRoot, tree: tree, subject: baselineSubject).get(),
+    private static func recordTurnEnd(
+        repoRoot: String, checkpoint: ReviewCheckpoint, startedAt: Date, endedAt: Date
+    ) -> Bool {
+        guard checkpoint.kind == .turnStart, checkpoint.expectedCommit == nil, startedAt <= endedAt,
+              let captured = try? snapshotTree(repoRoot: repoRoot, hasHead: headCommit(repoRoot: repoRoot) != nil).get(),
+              let changes = try? treeChanges(repoRoot: repoRoot, from: checkpoint.tree, to: captured).get()
+        else { return false }
+        let turnChanges = changes.filter {
+            guard !$0.isGitlink, let timestamp = changeTimestamp($0, repoRoot: repoRoot) else { return false }
+            return startedAt <= timestamp && timestamp <= endedAt
+        }
+        let tree: String
+        if turnChanges.count == changes.count {
+            tree = captured
+        } else if turnChanges.isEmpty {
+            tree = checkpoint.tree
+        } else {
+            guard let filtered = try? projectedTree(repoRoot: repoRoot, current: checkpoint.tree, changes: turnChanges).get(),
+                  let recorded = try? treeChanges(repoRoot: repoRoot, from: checkpoint.tree, to: filtered).get(),
+                  Set(recorded.map(\.path)) == Set(turnChanges.map(\.path)) else { return false }
+            tree = filtered
+        }
+        guard let end = try? makeCommit(repoRoot: repoRoot, tree: tree, subject: baselineSubject).get(),
               let paired = try? makeCommit(
                 repoRoot: repoRoot, tree: checkpoint.tree, subject: subjectPrefix + checkpoint.kind.rawValue + pairedSuffix,
                 parent: end
@@ -144,7 +169,7 @@ enum ReviewCheckpointStore {
         workspaceId: UUID,
         surfaceId: UUID,
         expectedCommit: String? = nil,
-        overwriteConflicts: Bool = false
+        confirmedConflictPaths: Set<String> = []
     ) -> Result<Void, ReviewCheckpointError> {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else {
             return .failure(.notGitRepository)
@@ -162,18 +187,21 @@ enum ReviewCheckpointStore {
             guard !scope.isEmpty else { return .success(()) }
             let current = try snapshotTree(repoRoot: repoRoot, hasHead: headCommit(repoRoot: repoRoot) != nil).get()
             let paths = Set(scope.map(\.path))
-            let later = try treeChanges(repoRoot: repoRoot, from: baseline, to: current).get()
-            let laterPaths = Set(later.map(\.path))
-            let laterParents = Set(later.flatMap { parentPaths(of: $0.path) })
-            let conflicts = paths.filter { path in
-                laterPaths.contains(path) || laterParents.contains(path) ||
-                    parentPaths(of: path).contains(where: laterPaths.contains)
-            }.sorted()
-            guard overwriteConflicts || conflicts.isEmpty else { return .failure(.conflicts(conflicts)) }
-
             let changes = try treeChanges(repoRoot: repoRoot, from: current, to: target.tree).get()
                 .filter { paths.contains($0.path) }
             guard !changes.isEmpty else { return .success(()) }
+
+            let later = try treeChanges(repoRoot: repoRoot, from: baseline, to: current).get()
+            let laterPaths = Set(later.map(\.path))
+            let laterParents = Set(later.flatMap { parentPaths(of: $0.path) })
+            let conflicts = changes.map(\.path).filter { path in
+                laterPaths.contains(path) || laterParents.contains(path) ||
+                    parentPaths(of: path).contains(where: laterPaths.contains)
+            }.sorted()
+            guard conflicts.allSatisfy(confirmedConflictPaths.contains) else {
+                return .failure(.conflicts(conflicts))
+            }
+
             let deletes = Set(changes.filter(\.deletesPath).map(\.path))
             let blocked = changes.filter { change in
                 change.isGitlink || !canApply(change, repoRoot: repoRoot, deletes: deletes)
@@ -192,10 +220,24 @@ enum ReviewCheckpointStore {
                 tree: current, kind: saveKind, parent: projectedCommit, paired: true
             ).get()
 
-            let undeleted = deletes.sorted().filter { !removeFile(repoRoot: repoRoot, path: $0) }
-            let writes = changes.filter { !$0.deletesPath }.map(\.path)
-            if !writes.isEmpty {
-                try checkout(repoRoot: repoRoot, tree: target.tree, paths: writes).get()
+            var lateConflicts: [String] = []
+            var undeleted: [String] = []
+            for change in changes where change.deletesPath {
+                guard matchesSnapshot(change, repoRoot: repoRoot) else {
+                    lateConflicts.append(change.path)
+                    continue
+                }
+                if !removeFile(repoRoot: repoRoot, path: change.path) { undeleted.append(change.path) }
+            }
+            for change in changes where !change.deletesPath {
+                switch checkout(repoRoot: repoRoot, tree: target.tree, change: change) {
+                case .success: break
+                case .failure(.conflicts(let paths)): lateConflicts += paths
+                case .failure(let error): throw error
+                }
+            }
+            if !lateConflicts.isEmpty {
+                return .failure(.conflicts(lateConflicts.sorted()))
             }
             if !undeleted.isEmpty {
                 return .failure(.commandFailed("could not remove \(undeleted.joined(separator: ", "))"))
@@ -398,6 +440,7 @@ enum ReviewCheckpointStore {
         let path: String
         let oldMode: String
         let newMode: String
+        let oldObject: String
         let newObject: String
 
         var deletesPath: Bool { newMode == "000000" }
@@ -423,7 +466,7 @@ enum ReviewCheckpointStore {
             guard header.count == 5, header[0].hasPrefix(":") else { continue }
             changes.append(TreeChange(
                 path: path, oldMode: String(header[0].dropFirst()), newMode: String(header[1]),
-                newObject: String(header[3])
+                oldObject: String(header[2]), newObject: String(header[3])
             ))
         }
         return .success(changes)
@@ -431,6 +474,30 @@ enum ReviewCheckpointStore {
 
     private static func parentPaths(of path: String) -> [String] {
         path.indices.filter { path[$0] == "/" }.map { String(path[..<$0]) }
+    }
+
+    /// A removed entry has no inode to date. Its nearest surviving parent records the removal
+    /// (or a later directory edit, in which case the deletion is conservatively excluded).
+    private static func changeTimestamp(_ change: TreeChange, repoRoot: String) -> Date? {
+        var info = stat()
+        guard stat(repoRoot, &info) == 0 else { return nil }
+        for path in parentPaths(of: change.path) + [change.path] {
+            var entry = stat()
+            guard lstat(repoRoot + "/" + path, &entry) == 0 else {
+                guard change.deletesPath, errno == ENOENT else { return nil }
+                break
+            }
+            info = entry
+            if info.st_mode & S_IFMT != S_IFDIR, path != change.path {
+                guard change.deletesPath else { return nil }
+                break
+            }
+        }
+        func date(_ timestamp: timespec) -> Date {
+            Date(timeIntervalSince1970: Double(timestamp.tv_sec) + Double(timestamp.tv_nsec) / 1_000_000_000)
+        }
+        // ctime also catches replacement and mode changes that kept an old mtime.
+        return max(date(info.st_mtimespec), date(info.st_ctimespec))
     }
 
     private static func canApply(_ change: TreeChange, repoRoot: String, deletes: Set<String>) -> Bool {
@@ -490,24 +557,62 @@ enum ReviewCheckpointStore {
         return .success(tree)
     }
 
-    /// `git checkout <tree> -- <paths>` against a throwaway index: the files are written with the
+    private static func matchesSnapshot(_ change: TreeChange, repoRoot: String) -> Bool {
+        for parent in parentPaths(of: change.path) {
+            var info = stat()
+            if lstat(repoRoot + "/" + parent, &info) != 0 {
+                return errno == ENOENT && change.oldMode == "000000"
+            }
+            guard info.st_mode & S_IFMT == S_IFDIR else { return false }
+        }
+        let path = repoRoot + "/" + change.path
+        var before = stat()
+        if lstat(path, &before) != 0 {
+            return errno == ENOENT && change.oldMode == "000000"
+        }
+        guard change.oldMode != "000000" else { return false }
+        let object: String?
+        switch before.st_mode & S_IFMT {
+        case S_IFREG where change.oldMode.hasPrefix("100"):
+            object = output(repoRoot: repoRoot, ["hash-object", "--path=\(change.path)", "--", change.path])?
+                .trimmingCharacters(in: .newlines)
+        case S_IFLNK where change.oldMode == "120000":
+            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: path) else { return false }
+            var blob = Data("blob \(destination.utf8.count)\0".utf8)
+            blob.append(contentsOf: destination.utf8)
+            if change.oldObject.count == 64 {
+                object = SHA256.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+            } else {
+                object = Insecure.SHA1.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+            }
+        default:
+            return false
+        }
+        // Reject a replacement or write that happened while the hash was being computed.
+        var after = stat()
+        return object == change.oldObject && lstat(path, &after) == 0
+            && before.st_dev == after.st_dev && before.st_ino == after.st_ino
+            && before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec
+            && before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec
+    }
+
+    /// `git checkout <tree> -- <path>` against a throwaway index: the files are written with the
     /// repo's checkout rules (modes, symlinks, smudge filters) while the real index stays as is.
-    private static func checkout(repoRoot: String, tree: String, paths: [String]) -> Result<Void, ReviewCheckpointError> {
+    private static func checkout(repoRoot: String, tree: String, change: TreeChange) -> Result<Void, ReviewCheckpointError> {
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("programa-checkpoint-\(UUID().uuidString)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-            try Data(paths.joined(separator: "\0").utf8).write(to: scratch.appendingPathComponent("paths"))
         } catch {
-            return .failure(.commandFailed("checkout pathspec file: \(error.localizedDescription)"))
+            return .failure(.commandFailed("checkout index directory: \(error.localizedDescription)"))
         }
         defer { try? FileManager.default.removeItem(at: scratch) }
+        guard matchesSnapshot(change, repoRoot: repoRoot) else {
+            return .failure(.conflicts([change.path]))
+        }
         let result = run(
             repoRoot: repoRoot,
-            [
-                "--literal-pathspecs", "checkout", tree,
-                "--pathspec-from-file=\(scratch.appendingPathComponent("paths").path)", "--pathspec-file-nul",
-            ],
+            ["--literal-pathspecs", "checkout", tree, "--", change.path],
             environment: ["GIT_INDEX_FILE": scratch.appendingPathComponent("index").path],
             timeout: treeTimeout
         )
@@ -521,16 +626,11 @@ enum ReviewCheckpointStore {
     /// leaves empty, stopping at the repo root. Directories are never removed recursively.
     /// Returns false when the path is still there afterwards; an already-missing path is success.
     private static func removeFile(repoRoot: String, path: String) -> Bool {
-        let fileManager = FileManager.default
         let fullPath = (repoRoot as NSString).appendingPathComponent(path)
-        guard let type = (try? fileManager.attributesOfItem(atPath: fullPath))?[.type] as? FileAttributeType else {
-            return true
-        }
-        guard type != .typeDirectory, (try? fileManager.removeItem(atPath: fullPath)) != nil else { return false }
+        guard unlink(fullPath) == 0 else { return errno == ENOENT }
         var parent = (fullPath as NSString).deletingLastPathComponent
         while parent.count > repoRoot.count, parent.hasPrefix(repoRoot + "/"),
-              (try? fileManager.contentsOfDirectory(atPath: parent))?.isEmpty == true {
-            try? fileManager.removeItem(atPath: parent)
+              rmdir(parent) == 0 {
             parent = (parent as NSString).deletingLastPathComponent
         }
         return true

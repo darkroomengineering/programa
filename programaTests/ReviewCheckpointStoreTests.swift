@@ -27,8 +27,12 @@ final class ReviewCheckpointStoreTests: XCTestCase {
         try FileManager.default.removeItem(atPath: path("deleted.txt", in: repo))
         try write("new\n", to: "created/new.txt", in: repo)
 
-        finish(turn)
+        let endedAt = Date()
         try write("later\n", to: "other.txt", in: repo)
+        try FileManager.default.setAttributes(
+            [.modificationDate: endedAt.addingTimeInterval(1)], ofItemAtPath: path("other.txt", in: repo)
+        )
+        XCTAssertTrue(ReviewCheckpointStore.queue.sync { turn.finish(at: endedAt) })
         let result = ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)
         XCTAssertEqual(try resultError(result), nil)
 
@@ -63,8 +67,18 @@ final class ReviewCheckpointStoreTests: XCTestCase {
         XCTAssertEqual(try read("deleted.txt", in: repo), "later")
         XCTAssertEqual(ReviewCheckpointStore.list(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId).count, 1)
 
+        try write("new conflict", to: "clean.txt", in: repo)
+        let retry = ReviewCheckpointStore.restore(
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId,
+            confirmedConflictPaths: ["conflict.txt", "deleted.txt"]
+        )
+        XCTAssertEqual(try resultError(retry), .conflicts(["clean.txt", "conflict.txt", "deleted.txt"]))
+        XCTAssertEqual(try read("clean.txt", in: repo), "new conflict")
+        XCTAssertEqual(try read("conflict.txt", in: repo), "later")
+
         let forced = ReviewCheckpointStore.restore(
-            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId, overwriteConflicts: true
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId,
+            confirmedConflictPaths: ["clean.txt", "conflict.txt", "deleted.txt"]
         )
         XCTAssertNil(try resultError(forced))
         XCTAssertEqual(try read("conflict.txt", in: repo), "before")
@@ -90,7 +104,8 @@ final class ReviewCheckpointStoreTests: XCTestCase {
         let (_, ref) = try beginTurn(in: repo)
         try write("changed", to: "file.txt", in: repo)
         let result = ReviewCheckpointStore.restore(
-            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId, overwriteConflicts: true
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId,
+            confirmedConflictPaths: ["file.txt"]
         )
         XCTAssertEqual(try resultError(result), .turnEndUnavailable)
         XCTAssertEqual(try read("file.txt", in: repo), "changed")
