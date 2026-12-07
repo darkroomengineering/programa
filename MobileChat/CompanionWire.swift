@@ -210,6 +210,17 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// The uncommitted changes of one terminal's repository, read-only. Sent only when the snapshot's
     /// `supportsDiff` is set, so a Mac that cannot decode it is never asked.
     case diff(workspaceID: UUID, surfaceID: UUID)
+    /// Adds a review comment on a line of the diff, the same comment the Review panel on the Mac holds. Answered
+    /// with the refreshed `.diff`. The four actions below are sent only when the snapshot's `supportsDiffActions`
+    /// is set, so a Mac that cannot decode them is never asked.
+    case reviewComment(workspaceID: UUID, surfaceID: UUID, filePath: String, startLine: Int, endLine: Int, text: String)
+    case reviewRemoveComment(workspaceID: UUID, surfaceID: UUID, commentID: UUID)
+    /// Sends every pending review comment to the agent as one message.
+    case reviewSend(workspaceID: UUID, surfaceID: UUID)
+    /// Sends the agent a message naming one changed file (and the owner's comments on it), asking it to fix it.
+    case askToFix(workspaceID: UUID, surfaceID: UUID, filePath: String)
+    /// Restores one tracked file to the last commit. Never touches a path outside the terminal's repository.
+    case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -410,6 +421,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var supportsClear: Bool? = nil
     /// Whether this Mac accepts `.diff(workspaceID:surfaceID:)`. Nil from older Macs.
     var supportsDiff: Bool? = nil
+    /// Whether this Mac accepts the review actions on `.diff`: comments, send, ask to fix and revert. Nil from older Macs.
+    var supportsDiffActions: Bool? = nil
     /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
     /// the first Clear and from older Macs.
     var clearedThrough: UUID? = nil

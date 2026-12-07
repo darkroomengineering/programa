@@ -204,6 +204,16 @@ final class GlobalChatController {
         return updated
     }
 
+    private func diffAction(
+        _ action: GlobalChatDiffActions.Action, _ workspaceID: UUID, _ surfaceID: UUID,
+        _ isAuthorized: @escaping GlobalChatAuthorization, _ allowsTyping: @escaping @MainActor () -> Bool
+    ) async -> GlobalChatResponse {
+        await GlobalChatDiffActions.perform(
+            action, workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces,
+            isAuthorized: isAuthorized, allowsTyping: allowsTyping
+        )
+    }
+
     /// Async only for Ship, which asks GitHub before typing; every other request answers at once.
     /// `isAuthorized` is asked again after Ship's GitHub check, and `allowsTyping` after that, on
     /// the main actor with nothing awaited before the keystrokes. A message's turn asks both again
@@ -228,23 +238,22 @@ final class GlobalChatController {
             }
             return .terminal(terminal)
         case let .diff(workspaceID, surfaceID):
-            guard let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
-                return .failure(.unavailable)
-            }
-            // Git runs off the main actor; a slow repository must not freeze the app.
-            let diff = await Task.detached(priority: .userInitiated) {
-                GlobalChatDiffBuilder.build(
-                    workspaceID: workspaceID, surfaceID: surfaceID,
-                    snapshot: ReviewDiffProber.diffSnapshot(
-                        directory: directory, mode: .uncommitted, baseBranch: "", inspectUntracked: false
-                    )
-                )
-            }.value
-            // Sharing or the terminal's privacy may have changed while git ran.
-            guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
-                return .failure(.unavailable)
-            }
-            return .diff(diff)
+            return await GlobalChatDiffActions.diff(
+                workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized
+            )
+        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text):
+            return await diffAction(
+                .comment(path: filePath, startLine: startLine, endLine: endLine, text: text),
+                workspaceID, surfaceID, isAuthorized, allowsTyping
+            )
+        case let .reviewRemoveComment(workspaceID, surfaceID, commentID):
+            return await diffAction(.removeComment(commentID), workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .reviewSend(workspaceID, surfaceID):
+            return await diffAction(.send, workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .askToFix(workspaceID, surfaceID, filePath):
+            return await diffAction(.askToFix(path: filePath), workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .revertFile(workspaceID, surfaceID, filePath):
+            return await diffAction(.revert(path: filePath), workspaceID, surfaceID, isAuthorized, allowsTyping)
         case let .markSeen(through, ids):
             let last = history.events.last?.id ?? 0
             guard through >= 0, through <= last,
@@ -1201,7 +1210,7 @@ final class GlobalChatController {
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
-            supportsPick: true, supportsClear: true, supportsDiff: true, clearedThrough: history.clearedThrough
+            supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, clearedThrough: history.clearedThrough
         )
     }
 

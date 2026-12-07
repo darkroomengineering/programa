@@ -174,6 +174,12 @@ final class GlobalWorkspaceAccess {
         return workspace.panelDirectories[panel.id]
     }
 
+    /// The workspace of a terminal the phone may read the diff of, for the same terminals `diffDirectory` answers.
+    func reviewWorkspace(workspaceID: UUID, surfaceID: UUID) -> Workspace? {
+        guard diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else { return nil }
+        return resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID))?.0
+    }
+
     /// The end of what a terminal shows, at most `bytes` long, with hidden characters made visible. Nil for a
     /// private or gone terminal and while a sign-in prompt is up, the same terminals the preview refuses.
     func outputTail(workspaceID: UUID, surfaceID: UUID, bytes: Int) -> String? {
