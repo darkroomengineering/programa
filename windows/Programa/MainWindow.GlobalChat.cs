@@ -169,15 +169,19 @@ public sealed partial class MainWindow
                     if (!Visible(window, workspace) || !seen.Add(workspace.Id)) continue;
                     var workspaceGuid = GlobalIds.For(workspace.Id);
                     var surfaces = new List<GlobalChatSurface>();
+                    GlobalChatPullRequest? ready = null;
                     foreach (var terminal in Terminals(window, workspace))
                     {
                         var target = new Target(workspaceGuid, GlobalIds.For(terminal.SurfaceId));
+                        // The first tab's open pull request whose checks passed, as the macOS sidebar orders them.
+                        if (ready is null && window.SurfacePullRequest(terminal.SurfaceId) is { State: "open", Checks: "pass" } pullRequest)
+                            ready = new GlobalChatPullRequest(pullRequest.Number, Utf8Text.Bounded(pullRequest.Label, 64), target.SurfaceId);
                         var prompt = ActivePrompt(target, terminal);
                         if (prompt is not null) live.Add(target);
                         surfaces.Add(new GlobalChatSurface(target.SurfaceId, Utf8Text.Bounded(window.TabTitle(terminal), 256),
                             GlobalChatNames.ProviderFor(terminal.EffectiveStatus?.App), Activity(terminal.AgentState.State), prompt));
                     }
-                    result.Add(new GlobalChatWorkspace(workspaceGuid, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), surfaces));
+                    result.Add(new GlobalChatWorkspace(workspaceGuid, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), surfaces, ready));
                 }
             foreach (var stale in _prompts.Keys.Where(key => !live.Contains(key)).ToList()) _prompts.Remove(stale);
             return result;

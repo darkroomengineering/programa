@@ -51,6 +51,9 @@ public sealed class CompanionTests
             Global($$$"""{"terminal":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}"}}"""));
         Assert.AreEqual(new GlobalChatRequest.Answer(id, true), Global($$$"""{"answer":{"promptID":"{{{id}}}","allow":true}}"""));
         Assert.AreEqual(new GlobalChatRequest.Dismiss(id), Global($$$"""{"dismiss":{"actionID":"{{{id}}}"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.Stop(id), Global($$$"""{"stop":{"turnID":"{{{id}}}"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.Clear(id), Global($$$"""{"clear":{"id":"{{{id}}}"}}"""));
+        Assert.IsNull(Global("""{"stop":{"turnID":"nope"}}"""));
         // A Swift enum case with a value always wraps it in "_0"; a bare request is not one.
         Assert.IsNull(Decode("""{"global":{"snapshot":{}}}"""));
         Assert.IsNull(Global($$$"""{"send":{"id":"{{{id}}}","text":"hi","workspaceID":"nope","providerRevision":"{{{revision}}}"}}"""));
@@ -104,6 +107,22 @@ public sealed class CompanionTests
         Assert.AreEqual("overseer", value["persona"]!.GetValue<string>());
         Assert.AreEqual("Ultra", value["identity"]!["name"]!.GetValue<string>());
         Assert.IsFalse(value.AsObject().ContainsKey("pendingAction"));
+        Assert.IsFalse(value.AsObject().ContainsKey("runningTurn"));
+        Assert.IsFalse(value.AsObject().ContainsKey("clearedThrough"));
+        Assert.IsTrue(value["supportsClear"]!.GetValue<bool>());
+        Assert.IsFalse(value["workspaces"]![0]!.AsObject().ContainsKey("readyPullRequest"));
+
+        var turn = Guid.NewGuid();
+        var running = snapshot with
+        {
+            Workspaces = [new GlobalChatWorkspace(Workspace, "api", [], new GlobalChatPullRequest(12, "PR", Surface))],
+            RunningTurn = turn, ClearedThrough = turn,
+        };
+        var busy = Parse(CompanionWire.Global(new GlobalChatResponse.Snapshot(running)))["global"]!["_0"]!["snapshot"]!["_0"]!;
+        Assert.AreEqual(CompanionWire.Uuid(turn), busy["runningTurn"]!.GetValue<string>());
+        Assert.AreEqual(CompanionWire.Uuid(turn), busy["clearedThrough"]!.GetValue<string>());
+        var ready = busy["workspaces"]![0]!["readyPullRequest"]!;
+        Assert.AreEqual((12, "PR", CompanionWire.Uuid(Surface)), (ready["number"]!.GetValue<int>(), ready["label"]!.GetValue<string>(), ready["surfaceID"]!.GetValue<string>()));
 
         Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"disabled"}}}}""",
             Encoding.UTF8.GetString(CompanionWire.Global(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled))));

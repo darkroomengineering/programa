@@ -64,12 +64,18 @@ public sealed partial class MainWindow
     {
         var found = new List<ReportedPullRequest>();
         foreach (var surfaceId in surfaceIds)
-        {
-            var branch = _branches.GetValueOrDefault(surfaceId);
-            if (_reportedPullRequests.TryGetValue(surfaceId, out var reported) && (reported.Branch is null || reported.Branch == branch)) found.Add(reported);
-            else if (PullRequestKey(surfaceId) is { } key && _pullRequests.GetValueOrDefault(key) is { } looked)
-                found.Add(new ReportedPullRequest(looked.Number, "PR", looked.Url, looked.State, key.Branch, null));
-        }
+            if (SurfacePullRequest(surfaceId) is { } pullRequest) found.Add(pullRequest);
         return found.DistinctBy(pullRequest => (pullRequest.Label.ToLowerInvariant(), pullRequest.Number, pullRequest.Url)).ToList();
+    }
+
+    /// <summary>One tab's pull request: the one its shell reported (when it is for the tab's branch), else the one
+    /// looked up for its branch.</summary>
+    private ReportedPullRequest? SurfacePullRequest(string surfaceId)
+    {
+        var branch = _branches.GetValueOrDefault(surfaceId);
+        if (_reportedPullRequests.TryGetValue(surfaceId, out var reported) && (reported.Branch is null || reported.Branch == branch)) return reported;
+        return PullRequestKey(surfaceId) is { } key && _pullRequests.GetValueOrDefault(key) is { } looked
+            ? new ReportedPullRequest(looked.Number, "PR", looked.Url, looked.State, key.Branch, looked.Checks)
+            : null;
     }
 }

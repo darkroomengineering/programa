@@ -350,4 +350,17 @@
   <data name="UsageWarningSevenDay" xml:space="preserve"><value>7-day</value></data>
   <data name="UsageWarningSetting" xml:space="preserve"><value>Usage Warnings</value></data>
   <data name="UsageWarningSettingSubtitle" xml:space="preserve"><value>Notify when a Claude, Codex or Antigravity 5-hour or 7-day usage window reaches 80%.</value></data>
+  <data name="GlobalStop" xml:space="preserve"><value>Stop Responding</value></data>
+  <data name="GlobalClear" xml:space="preserve"><value>Clear Conversation</value></data>
+  <data name="GlobalClearTitle" xml:space="preserve"><value>Clear Conversation?</value></data>
+  <data name="GlobalClearConfirm" xml:space="preserve"><value>Clear</value></data>
+  <data name="GlobalClearMessage" xml:space="preserve"><value>The conversation will be hidden on this PC and your iPhone. Ultra keeps its context, so it can still answer questions about earlier messages, and every message stays saved.</value></data>
+  <data name="GlobalNeedsYouTitle" xml:space="preserve"><value>What Needs You</value></data>
+  <data name="GlobalNeedsYouExpand" xml:space="preserve"><value>Shows each terminal.</value></data>
+  <data name="GlobalNeedsYouCollapse" xml:space="preserve"><value>Hides the list.</value></data>
+  <data name="GlobalNeedsYouWaitingCount" xml:space="preserve"><value>{0} waiting on you</value></data>
+  <data name="GlobalNeedsYouReadyCount" xml:space="preserve"><value>{0} ready</value></data>
+  <data name="GlobalNeedsYouReply" xml:space="preserve"><value>Reply</value></data>
+  <data name="GlobalNeedsYouWaiting" xml:space="preserve"><value>Waiting on You</value></data>
+  <data name="GlobalNeedsYouReady" xml:space="preserve"><value>Ready for Review</value></data>
 </root>

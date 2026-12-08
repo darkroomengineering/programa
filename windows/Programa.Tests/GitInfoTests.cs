@@ -110,6 +110,27 @@ public sealed class PullRequestTests
         Assert.AreEqual(new PullRequestInfo(1, "merged", "https://x/1"), PullRequests.Preferred("""[{"number":1,"state":"MERGED","url":"https://x/1","updatedAt":"2026-11-02T00:00:00Z"},{"number":3,"state":"CLOSED","url":"https://x/3","updatedAt":"2026-11-03T00:00:00Z"}]"""));
         Assert.IsNull(PullRequests.Preferred("[]"));
     }
+
+    [TestMethod]
+    public void ChecksReadAsTheMacOSProbeReadsThem()
+    {
+        static string? Checks(string rollup) => PullRequests.Preferred($$$"""[{"number":4,"state":"OPEN","url":"https://x/4","updatedAt":"","statusCheckRollup":{{{rollup}}}}]""")?.Checks;
+        const string Passed = """{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}""";
+        const string Skipped = """{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED"}""";
+        const string Running = """{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}""";
+        const string Failed = """{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"}""";
+        const string StatusPending = """{"__typename":"StatusContext","state":"PENDING"}""";
+        const string StatusError = """{"__typename":"StatusContext","state":"ERROR"}""";
+        Assert.AreEqual("pass", Checks($"[{Passed},{Skipped}]"));
+        Assert.AreEqual("pending", Checks($"[{Passed},{Running}]"));
+        Assert.AreEqual("pending", Checks($"[{StatusPending},{Passed}]"));
+        // Any failure wins, even over a check still running.
+        Assert.AreEqual("fail", Checks($"[{Running},{Failed}]"));
+        Assert.AreEqual("fail", Checks($"[{Passed},{StatusError}]"));
+        Assert.IsNull(Checks("[]"));
+        Assert.IsNull(Checks("null"));
+        Assert.IsNull(PullRequests.Preferred("""[{"number":4,"state":"OPEN","url":"https://x/4","updatedAt":""}]""")!.Checks);
+    }
 }
 
 [TestClass]

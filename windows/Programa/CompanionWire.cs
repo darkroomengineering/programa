@@ -71,6 +71,8 @@ internal static class CompanionWire
             "dismiss" => Id(value, "actionID") is { } action ? new GlobalChatRequest.Dismiss(action) : null,
             "answer" => Id(value, "promptID") is { } prompt && value["allow"] is JsonValue allow && allow.TryGetValue<bool>(out var allowed)
                 ? new GlobalChatRequest.Answer(prompt, allowed) : null,
+            "stop" => Id(value, "turnID") is { } turn ? new GlobalChatRequest.Stop(turn) : null,
+            "clear" => Id(value, "id") is { } id ? new GlobalChatRequest.Clear(id) : null,
             _ => null,
         };
     }
@@ -167,6 +169,10 @@ internal static class CompanionWire
                 ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
             };
         if (value.Issue is { } issue) snapshot["issue"] = Camel(issue.ToString());
+        if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
+        // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
+        snapshot["supportsClear"] = true;
+        if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
     }
 
@@ -182,7 +188,19 @@ internal static class CompanionWire
         return node;
     }
 
-    private static JsonObject Workspace(GlobalChatWorkspace workspace) => new()
+    private static JsonObject Workspace(GlobalChatWorkspace workspace)
+    {
+        var node = WorkspaceNode(workspace);
+        if (workspace.ReadyPullRequest is { } ready)
+        {
+            var pullRequest = new JsonObject { ["number"] = ready.Number, ["label"] = ready.Label };
+            if (ready.SurfaceId is { } surface) pullRequest["surfaceID"] = Uuid(surface);
+            node["readyPullRequest"] = pullRequest;
+        }
+        return node;
+    }
+
+    private static JsonObject WorkspaceNode(GlobalChatWorkspace workspace) => new()
     {
         ["id"] = Uuid(workspace.Id),
         ["title"] = workspace.Title,
