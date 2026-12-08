@@ -224,6 +224,62 @@ final class ConfigFixSweepCONFTests: XCTestCase {
         XCTAssertNil(store.currentParseError())
     }
 
+    // MARK: - app.reviewPanel: who may open the Review panel
+
+    func testReviewPanelSettingParsesEachValueAndFlagsAnInvalidOne() throws {
+        let defaults = UserDefaults.standard
+        let backupsKey = "programa.settingsFile.backups.v1"
+        let key = ReviewPanelSettings.key
+        let previousBackups = defaults.data(forKey: backupsKey)
+        let previousValue = defaults.object(forKey: key)
+        defer {
+            if let previousBackups { defaults.set(previousBackups, forKey: backupsKey) } else { defaults.removeObject(forKey: backupsKey) }
+            if let previousValue { defaults.set(previousValue, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+
+        let directory = try makeDirectory("settingsReviewPanel")
+        let settingsURL = directory.appendingPathComponent("settings.json")
+        let themeConfig = directory.appendingPathComponent("config.ghostty")
+        let themeStore = TerminalThemeStore(
+            fileManager: .default, managedConfigURL: themeConfig, configSearchURLs: [themeConfig]
+        )
+        defaults.removeObject(forKey: backupsKey)
+        defaults.removeObject(forKey: key)
+        XCTAssertEqual(ReviewPanelSettings.current(), .onDemand, "unset means on demand")
+
+        try write(#"{ "app": { "reviewPanel": "agentsToo" } }"#, to: settingsURL)
+        let store = ProgramaSettingsFileStore(
+            primaryPath: settingsURL.path,
+            fallbackPath: nil,
+            fileManager: .default,
+            notificationCenter: NotificationCenter(),
+            terminalThemeStore: themeStore,
+            terminalThemeReloadHandler: {},
+            startWatching: false
+        )
+        XCTAssertEqual(ReviewPanelSettings.current(), .agentsToo)
+        XCTAssertTrue(store.isManagedByFile(defaultsKey: key))
+
+        for value in ReviewPanelSettings.Opens.allCases {
+            try write(#"{ "app": { "reviewPanel": "\#(value.rawValue)" } }"#, to: settingsURL)
+            store.reload()
+            XCTAssertEqual(ReviewPanelSettings.current(), value)
+            XCTAssertEqual(
+                ProgramaSettingsFileStore.problems(inFileAt: settingsURL.path)?.map(\.keyPath), [],
+                "\(value.rawValue) is a valid value"
+            )
+        }
+
+        try write(#"{ "app": { "reviewPanel": "sometimes" } }"#, to: settingsURL)
+        XCTAssertEqual(ProgramaSettingsFileStore.problems(inFileAt: settingsURL.path)?.map(\.keyPath), ["app.reviewPanel"])
+    }
+
+    func testReviewPanelOpenersFollowTheSetting() {
+        XCTAssertEqual(ReviewPanelSettings.defaultOpens, .onDemand)
+        XCTAssertEqual(ReviewPanelSettings.Opens.allCases.filter(\.allowsUserOpen), [.onDemand, .agentsToo])
+        XCTAssertEqual(ReviewPanelSettings.Opens.allCases.filter(\.allowsAgentOpen), [.agentsToo])
+    }
+
     // MARK: - CONF-09: pull request lookup backoff and throttle
 
     func testPullRequestLookupBackoffDoublesAndCaps() {

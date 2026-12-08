@@ -50,6 +50,8 @@ launch_and_wait() {
 
   # Force socket mode for deterministic automation runs, independent of prior user settings.
   defaults write com.darkroom.programa.debug socketControlMode -string full >/dev/null 2>&1 || true
+  # The review.* tests open a Review panel over the socket, which the default setting refuses.
+  defaults write com.darkroom.programa.debug reviewPanel -string agentsToo >/dev/null 2>&1 || true
 
   # Launch directly with UI test mode enabled so startup follows deterministic test codepaths.
   PROGRAMA_TAG="$RUN_TAG" PROGRAMA_UI_TEST_MODE=1 "$APP/Contents/MacOS/Programa DEV" >/dev/null 2>&1 &
