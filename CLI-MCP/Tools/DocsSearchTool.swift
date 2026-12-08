@@ -4,6 +4,7 @@ import MCP
 enum DocsSearchTool {
     private static let defaultLimit = 8
     private static let maximumLimit = 50
+    private static let snippetWidth = 300
     private static let contractPath = "contracts/v2/methods.json"
     private static let identifierPunctuation = CharacterSet(charactersIn: "._")
 
@@ -68,9 +69,14 @@ enum DocsSearchTool {
         }
     }
 
-    static func search(_ arguments: [String: Value]) throws -> [String: Any] {
+    static func search(_ arguments: [String: Value], socketMethodsByToolName: [String: String]) throws -> [String: Any] {
+        func canonicalTerm(_ token: Substring) -> String {
+            let term = token.trimmingCharacters(in: identifierPunctuation).lowercased()
+            return socketMethodsByToolName[term] ?? term
+        }
+
         let query = arguments["query"]?.stringValue ?? ""
-        let queryTerms = Set(terms(in: query))
+        let queryTerms = Set(tokens(in: query[...]).map(canonicalTerm).filter { !$0.isEmpty })
         guard !queryTerms.isEmpty else {
             throw MCPError.invalidParams(String(
                 localized: "mcp.docsSearch.invalidQuery",
@@ -98,19 +104,28 @@ enum DocsSearchTool {
                 var score = 0
                 var bestLineScore = 0
                 var bestLine = section.lowerBound
+                var bestMatch: Substring?
                 for index in section {
-                    let frequency = terms(in: document.lines[index]).count(where: queryTerms.contains)
+                    var firstMatch: Substring?
+                    let frequency = tokens(in: document.lines[index]).count { token in
+                        guard queryTerms.contains(canonicalTerm(token)) else { return false }
+                        if firstMatch == nil { firstMatch = token }
+                        return true
+                    }
                     let lineScore = index == section.lowerBound ? frequency * 3 : frequency
                     score += lineScore
                     if lineScore > bestLineScore {
                         bestLineScore = lineScore
                         bestLine = index
+                        bestMatch = firstMatch
                     }
                 }
-                guard score > 0 else { continue }
+                guard let bestMatch else { continue }
                 let start = max(section.lowerBound, bestLine - 1)
                 let end = min(section.upperBound, bestLine + 4)
-                let snippet = document.lines[start..<end].map { String($0.prefix(300)) }.joined(separator: "\n")
+                let snippet = (start..<end).map { index in
+                    snippetLine(document.lines[index], around: index == bestLine ? bestMatch : nil)
+                }.joined(separator: "\n")
                 matches.append((score, document.path, start + 1, snippet))
             }
         }
@@ -145,10 +160,15 @@ enum DocsSearchTool {
         }
     }
 
-    private static func terms(in text: some StringProtocol) -> [String] {
-        text.lowercased()
-            .split { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "_" }
-            .map { $0.trimmingCharacters(in: identifierPunctuation) }
-            .filter { !$0.isEmpty }
+    private static func tokens(in text: Substring) -> [Substring] {
+        text.split { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "_" }
+    }
+
+    private static func snippetLine(_ line: Substring, around match: Substring?) -> String {
+        let prefix = line.prefix(snippetWidth)
+        guard let match, match.endIndex > prefix.endIndex else { return String(prefix) }
+        let context = max(0, snippetWidth - match.count) / 2
+        let start = line.index(match.startIndex, offsetBy: -context, limitedBy: line.startIndex) ?? line.startIndex
+        return String(line[start...].prefix(snippetWidth))
     }
 }

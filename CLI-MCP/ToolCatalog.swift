@@ -178,6 +178,7 @@ enum ToolCatalog {
 
     static func register(on server: Server) async {
         let toolsByName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
+        let socketMethodsByToolName = toolsByName.mapValues(\.socketMethod)
         let mcpTools = all.map { tool in
             Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema)
         } + [DocsSearchTool.definition]
@@ -189,7 +190,16 @@ enum ToolCatalog {
         await server.withMethodHandler(CallTool.self) { params in
             let arguments = params.arguments ?? [:]
             if params.name == DocsSearchTool.definition.name {
-                return Self.successResult(try DocsSearchTool.search(arguments))
+                do {
+                    return Self.successResult(try DocsSearchTool.search(arguments, socketMethodsByToolName: socketMethodsByToolName))
+                } catch MCPError.invalidParams(let detail) {
+                    let message = detail ?? MCPError.invalidParams(nil).localizedDescription
+                    return CallTool.Result(
+                        content: [.text(text: message, annotations: nil, _meta: nil)],
+                        structuredContent: .object(["code": .string("invalid_params"), "message": .string(message)]),
+                        isError: true
+                    )
+                }
             }
 
             guard let tool = toolsByName[params.name] else {

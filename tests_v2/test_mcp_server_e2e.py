@@ -352,6 +352,21 @@ def _assert_docs_search_works_without_socket(mcp_binary: str) -> None:
                       and match["snippet"].lstrip().startswith('"surface.wait": {') for match in methods),
                   f"Expected the surface.wait contract entry, got {methods}")
 
+            aliases = mcp.call_tool_structured("docs_search", {"query": "workspace_list"})["results"]
+            _must(any(match["path"] == "contracts/v2/methods.json"
+                      and match["snippet"].lstrip().startswith('"workspace.list": {') for match in aliases),
+                  f"Expected the workspace.list contract entry for workspace_list, got {aliases}")
+
+            late_matches = mcp.call_tool_structured("docs_search", {"query": "appbrowsers"})["results"]
+            _must(any(match["path"] == "docs/environment-variables.md"
+                      and "#appbrowsers" in match["snippet"] for match in late_matches),
+                  f"Expected the browser reference near the end of the environment variable entry, got {late_matches}")
+
+            for arguments in ({"query": "workspace", "limit": 51}, {"query": "   "}):
+                invalid = mcp.request("tools/call", {"name": "docs_search", "arguments": arguments})
+                _must(invalid.get("isError") is True and invalid["structuredContent"]["code"] == "invalid_params",
+                      f"Expected a tool-level invalid_params result for {arguments}, got {invalid}")
+
             default = mcp.call_tool_structured("docs_search", {"query": "workspace"})["results"]
             first = mcp.call_tool_structured("docs_search", {"query": "workspace", "limit": 1})["results"]
             _must(len(default) == 8 and first == default[:1],
