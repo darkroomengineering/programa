@@ -67,7 +67,7 @@ Sidebar settings from Settings > Appearance: `showClaudeQuota` in its Sidebar se
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `matchTerminalBackground` | boolean | `false` | Use the terminal background instead of the sidebar tint. macOS 14 and 15 only: on macOS 26 and later the sidebar uses the system sidebar glass. |
-| `showClaudeQuota` | boolean | `true` | Show the Provider Usage button in the sidebar footer, which opens Claude and OpenAI rate limit usage. See [workspace-interface.md](workspace-interface.md#provider-usage). |
+| `showClaudeQuota` | boolean | `true` | Show the Provider Usage button in the sidebar footer, which opens Claude, OpenAI and Antigravity rate limit usage. See [workspace-interface.md](workspace-interface.md#provider-usage). |
 
 ## `automation`
 

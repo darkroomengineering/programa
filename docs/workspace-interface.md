@@ -181,7 +181,7 @@ or use `0` to disable warnings.
 ## Provider usage
 
 The gauge button in the sidebar footer, labeled Provider Usage, opens a popover with how much of
-your Claude and OpenAI rate limits is left. It reads the numbers each time you open it and
+your Claude, OpenAI and Antigravity rate limits is left. It reads the numbers each time you open it and
 shows "Loading usage…" until the first answer arrives.
 
 - **Claude** appears when the `claude` command is installed and signed in, and Claude Code has
@@ -190,11 +190,18 @@ shows "Loading usage…" until the first answer arrives.
   (the 5 hour window) and **Weekly**, whichever the file has.
 - **OpenAI** appears when the `codex` command (or the Codex app) is installed and signed in.
   Its header shows your plan and credits, and its rows are the windows Codex reports, such as
-  **Current window** and **Weekly**.
+  **Current window** and **Weekly**. A credit balance shows rounded to two decimals, for
+  example "7,599.80 credits".
+- **Antigravity** appears when the `agy` command (1.1.11 or later) is installed and signed in.
+  Programa runs `agy -p /usage --output-format json` in the background, in a private empty
+  folder with auto-update and browser sign-in blocked, and shows one row per model group and
+  window, such as **Gemini · Weekly** and **Gemini · 5h**. A window nothing has used yet shows
+  no reset time. If `agy` is signed out or does not answer with a usage report, the section is
+  left out; a run that times out shows an error line.
 
 Each row shows the percentage left, a bar of what remains, and when the window resets. The bar
 turns orange once 60% is used and red at 85%. A provider that could not be read shows an error
-line instead of rows. With neither provider available, the popover says "No usage available".
+line instead of rows. With no provider available, the popover says "No usage available".
 
 Turn the button off with **Show Provider Usage** in Settings > Appearance, or
 `sidebarAppearance.showClaudeQuota` in [settings.json](settings-json.md#sidebarappearance).
