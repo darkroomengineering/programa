@@ -8,13 +8,15 @@ import Combine
 // MARK: - Agent PID Sweep
 
 extension TabManager {
+    private static let inactiveAgentPIDSweepInterval: TimeInterval = 120
+
     /// Periodically checks agent PIDs associated with status entries.
     /// If a process has exited (SIGKILL, crash, etc.), clears the stale status entry.
     /// This is the safety net for cases where no hook fires (e.g. SIGKILL).
     func startAgentPIDSweepTimer() {
         guard !isStopped, agentPIDSweepTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(5))
+        scheduleAgentPIDSweepTimer(timer, isActive: NSApp.isActive)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isStopped else { return }
@@ -31,8 +33,7 @@ extension TabManager {
     func startWorkspaceGitMetadataPollTimer() {
         guard !isStopped, workspaceGitMetadataPollTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        let interval = Self.workspaceGitMetadataPollInterval
-        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+        scheduleWorkspaceGitMetadataPollTimer(timer, isActive: NSApp.isActive)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isStopped, NSApp.isActive else { return }
@@ -52,8 +53,7 @@ extension TabManager {
     func startSelectedWorkspaceGitMetadataPollTimer() {
         guard !isStopped, selectedWorkspaceGitMetadataPollTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        let interval = Self.selectedWorkspaceGitMetadataPollInterval
-        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+        scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: NSApp.isActive)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isStopped, self.isFrontmostForGitMetadataPolling else { return }
@@ -62,6 +62,57 @@ extension TabManager {
         }
         timer.resume()
         selectedWorkspaceGitMetadataPollTimer = timer
+    }
+
+    func pausePeriodicTimersForInactiveApp() {
+        if let timer = agentPIDSweepTimer {
+            scheduleAgentPIDSweepTimer(timer, isActive: false)
+        }
+        if let timer = workspaceGitMetadataPollTimer {
+            scheduleWorkspaceGitMetadataPollTimer(timer, isActive: false)
+        }
+        if let timer = selectedWorkspaceGitMetadataPollTimer {
+            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: false)
+        }
+    }
+
+    func resumePeriodicTimersForActiveApp() {
+        if let timer = agentPIDSweepTimer {
+            scheduleAgentPIDSweepTimer(timer, isActive: true)
+        }
+        if let timer = workspaceGitMetadataPollTimer {
+            scheduleWorkspaceGitMetadataPollTimer(timer, isActive: true)
+        }
+        if let timer = selectedWorkspaceGitMetadataPollTimer {
+            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: true)
+        }
+    }
+
+    private func scheduleAgentPIDSweepTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
+        if isActive {
+            timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(10))
+        } else {
+            let interval = Self.inactiveAgentPIDSweepInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(30))
+        }
+    }
+
+    private func scheduleWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
+        if isActive {
+            let interval = Self.workspaceGitMetadataPollInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+        } else {
+            timer.schedule(deadline: .distantFuture)
+        }
+    }
+
+    private func scheduleSelectedWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
+        if isActive {
+            let interval = Self.selectedWorkspaceGitMetadataPollInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+        } else {
+            timer.schedule(deadline: .distantFuture)
+        }
     }
 
     private var isFrontmostForGitMetadataPolling: Bool {

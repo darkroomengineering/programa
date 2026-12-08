@@ -69,7 +69,7 @@ private struct SidebarUsageButton: View {
     private let buttonSize = SidebarFooterControlLayout.buttonSize
     private let iconSize = ChromeScale.toolbarIconSize
 
-    @StateObject private var store = ProviderUsageStore()
+    @ObservedObject private var store = ProviderUsageStore.shared
     @State private var isPopoverPresented = false
 
     var body: some View {
@@ -382,9 +382,9 @@ struct ArrowlessPopoverAnchor<PopoverContent: View>: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.anchorView = nsView
-        context.coordinator.updateRootView(AnyView(content()))
 
         if isPresented {
+            context.coordinator.updateRootView(AnyView(content()))
             context.coordinator.present(
                 preferredEdge: preferredEdge,
                 detachedGap: detachedGap
@@ -406,7 +406,11 @@ struct ArrowlessPopoverAnchor<PopoverContent: View>: NSViewRepresentable {
         @Binding var isPresented: Bool
 
         weak var anchorView: NSView?
-        private let hostingController = NSHostingController(rootView: AnyView(EmptyView()))
+        private let hostingController: NSHostingController<AnyView> = {
+            let controller = NSHostingController(rootView: AnyView(EmptyView()))
+            controller.safeAreaRegions = []
+            return controller
+        }()
         private var popover: NSPopover?
 
         init(isPresented: Binding<Bool>) {
@@ -456,6 +460,7 @@ struct ArrowlessPopoverAnchor<PopoverContent: View>: NSViewRepresentable {
 
         func popoverDidClose(_ notification: Notification) {
             popover = nil
+            hostingController.rootView = AnyView(EmptyView())
             if isPresented {
                 isPresented = false
             }
@@ -582,10 +587,18 @@ private struct SidebarFooterIconButtonStyleBody: View {
     let configuration: SidebarFooterIconButtonStyle.Configuration
 
     @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
 
     var body: some View {
         configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(isEnabled && isHovered ? 0.08 : 0))
+            )
             .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }
 

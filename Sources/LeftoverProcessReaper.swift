@@ -70,12 +70,11 @@ final class LeftoverProcessReaper {
     /// polling once the setting is back on.
     private var pollingSuspended = false
     private var owners: [pid_t: Owner] = [:]
+    private var lastActivitySnapshotAt: [pid_t: DispatchTime] = [:]
     private var cancelSnapshotTimer: (() -> Void)?
 
-    // SHORTCUT: ownership snapshots every 10 s. ceiling: anything an agent launches in its
-    // last ~10 s of life is missed and survives. upgrade: if leftovers are still reported,
-    // follow forks with kqueue NOTE_FORK on each owner instead of polling.
-    static let snapshotInterval: DispatchTimeInterval = .seconds(10)
+    static let snapshotInterval: DispatchTimeInterval = .seconds(60)
+    private static let activitySnapshotMinIntervalNanos: UInt64 = 10_000_000_000
     static let initialSnapshotDelay: DispatchTimeInterval = .seconds(3)
     static let reapGrace: DispatchTimeInterval = .seconds(2)
     static let killGrace: DispatchTimeInterval = .seconds(3)
@@ -101,6 +100,8 @@ final class LeftoverProcessReaper {
             queue.async { [self] in startTracking(pid: pid) }
         } else if suspended {
             queue.async { [self] in resumePolling() }
+        } else {
+            queue.async { [self] in refreshSnapshotIfStale(owner: pid) }
         }
     }
 
@@ -156,6 +157,17 @@ final class LeftoverProcessReaper {
         snapshot(owners: Set(owners.keys))
     }
 
+    private func refreshSnapshotIfStale(owner pid: pid_t) {
+        guard owners[pid] != nil else { return }
+        let now = DispatchTime.now()
+        if let last = lastActivitySnapshotAt[pid],
+           now.uptimeNanoseconds &- last.uptimeNanoseconds < Self.activitySnapshotMinIntervalNanos {
+            return
+        }
+        lastActivitySnapshotAt[pid] = now
+        snapshot(owners: [pid])
+    }
+
     private func ensureSnapshotTimer() {
         guard cancelSnapshotTimer == nil else { return }
         cancelSnapshotTimer = system.startTimer(Self.snapshotInterval, queue) { [weak self] in
@@ -203,6 +215,7 @@ final class LeftoverProcessReaper {
     }
 
     private func reap(owner pid: pid_t) {
+        lastActivitySnapshotAt.removeValue(forKey: pid)
         guard let owner = owners.removeValue(forKey: pid) else { return }
         untrack(pid)
         if owners.isEmpty {
@@ -265,7 +278,7 @@ extension LeftoverProcessReaper.System {
             runAfter: { delay, queue, work in queue.asyncAfter(deadline: .now() + delay, execute: work) },
             startTimer: { interval, queue, handler in
                 let timer = DispatchSource.makeTimerSource(queue: queue)
-                timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(2))
+                timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(10))
                 timer.setEventHandler(handler: handler)
                 timer.resume()
                 return { timer.cancel() }

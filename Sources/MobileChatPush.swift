@@ -91,6 +91,14 @@ nonisolated final class MobileChatChangeSignal: Sendable {
         topics.forEach(note)
     }
 
+    /// Records a single topic directly in the ring without scheduling another coalesced wake.
+    /// Used by the push sweep when it already built and diffed a fresh response.
+    func recordNow(_ topic: Topic) -> Int64 {
+        state.withLock { state in
+            state.ring.record([topic])[topic] ?? state.ring.head
+        }
+    }
+
     private func flush() {
         // The listener runs outside the lock so a `deliver` that calls `note`, `attach` or `detach` cannot deadlock.
         let (listener, stamped, head) = state.withLock { state in
@@ -221,12 +229,9 @@ extension MobileChatHost {
                     if case .failure(.unauthorized) = answer { return }
                     let body = try encoder.encode(answer)
                     guard sent[topic] != body else { continue }
-                    // A difference nobody signalled becomes a change, so it gets a sequence like any other.
-                    guard let sequence else {
-                        signal.note(topic)
-                        continue
-                    }
-                    let push = MobileChatPush(epoch: attachment.epoch, sequence: sequence, topic: topic, response: answer)
+                    // A difference discovered by the sweep gets a sequence immediately without rebuilding or re-encoding.
+                    let effectiveSequence = sequence ?? signal.recordNow(topic)
+                    let push = MobileChatPush(epoch: attachment.epoch, sequence: effectiveSequence, topic: topic, response: answer)
                     let frame = try encoder.encode(push)
                     // A snapshot over the limit stays with the phone's fallback poll, which fails the same way.
                     guard frame.count <= MobileChatWire.maximumFrameBytes else { continue }

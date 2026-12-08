@@ -1731,8 +1731,8 @@ class TerminalController {
         connection: SocketConnection,
         requestPolicy: SocketRequestPolicy
     ) -> String {
-        // v1 access-mode gating applies to v2 as well. We can't know which v2 method maps
-        // to which v1 command without parsing, so parse first and then apply allow-list.
+        // Socket access-mode gating applies per method name, so parse the JSON
+        // request first and then check the allow-list.
 
         guard let data = jsonLine.data(using: .utf8) else {
             return v2Encode(["ok": false, "error": ["code": "invalid_utf8", "message": "Invalid UTF-8"]])
@@ -1971,20 +1971,6 @@ class TerminalController {
             return v2Result(id: id, self.v2SurfaceReportAgentState(params: params))
         case "surface.clear_agent_state":
             return v2Result(id: id, self.v2SurfaceClearAgentState(params: params))
-        case "agent.event":
-            return v2Result(id: id, self.v2AgentEvent(params: params))
-        case "agent.needs_input":
-            return v2Result(id: id, self.v2AgentNeedsInput(params: params))
-        case "agent.ask":
-            return v2Result(id: id, self.v2AgentAsk(params: params))
-        case "agent.ask.close":
-            return v2Result(id: id, self.v2AgentAskClose(params: params))
-
-        // Agent detection (screen manifests)
-        case "agent.detection.list":
-            return v2Result(id: id, self.v2AgentDetectionList(params: params))
-        case "agent.detection.classify":
-            return v2Result(id: id, self.v2AgentDetectionClassify(params: params))
 
         // Panes
         case "pane.list":
@@ -2047,8 +2033,6 @@ class TerminalController {
             return v2Result(id: id, self.v2SurfaceReadText(params: params))
         case "surface.wait":
             return v2Result(id: id, self.v2SurfaceWait(params: params))
-        case "agent.prompt":
-            return v2Result(id: id, self.v2AgentPrompt(params: params))
 
         // Socket event subscriptions (#167)
         case "subscribe":

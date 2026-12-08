@@ -98,6 +98,49 @@ enum TerminalDirectoryOpenTarget: String, CaseIterable {
         Set(commandPaletteShortcutTargets.filter { $0.isAvailable(in: environment) })
     }
 
+    private static let cacheQueue = DispatchQueue(label: "com.darkroom.programa.terminal-open-targets", qos: .utility)
+    private static let cacheLock = NSLock()
+    private static var cachedLiveTargets: Set<Self>?
+    private static var cachedLiveTargetsUpdatedAt: Date?
+    private static var isRefreshingLiveTargets = false
+    private static let liveTargetsCacheTTL: TimeInterval = 60
+
+    /// Returns cached live target availability without blocking the main thread on
+    /// repeated LaunchServices IPC calls, refreshing asynchronously when stale.
+    static func cachedAvailableTargets() -> Set<Self> {
+        let now = Date()
+        cacheLock.lock()
+        let cached = cachedLiveTargets
+        let updatedAt = cachedLiveTargetsUpdatedAt
+        let isRefreshing = isRefreshingLiveTargets
+        let isStale = updatedAt.map { now.timeIntervalSince($0) >= liveTargetsCacheTTL } ?? true
+        if cached != nil && isStale && !isRefreshing {
+            isRefreshingLiveTargets = true
+        }
+        cacheLock.unlock()
+
+        if let cached {
+            if isStale && !isRefreshing {
+                cacheQueue.async {
+                    let fresh = availableTargets(in: .live)
+                    cacheLock.lock()
+                    cachedLiveTargets = fresh
+                    cachedLiveTargetsUpdatedAt = Date()
+                    isRefreshingLiveTargets = false
+                    cacheLock.unlock()
+                }
+            }
+            return cached
+        }
+
+        let initial = availableTargets(in: .live)
+        cacheLock.lock()
+        cachedLiveTargets = initial
+        cachedLiveTargetsUpdatedAt = now
+        cacheLock.unlock()
+        return initial
+    }
+
     var commandPaletteCommandId: String {
         "palette.terminalOpenDirectory.\(rawValue)"
     }

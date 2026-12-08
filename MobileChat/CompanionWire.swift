@@ -244,6 +244,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// The current screen of a terminal for a live view, answered with `.liveTerminal`. A nil `surfaceID` names the
     /// workspace's focused terminal. Sent by the Mac host for each tick of a `.liveTerminal` stream, never by a phone.
     case liveScreen(workspaceID: UUID, surfaceID: UUID?)
+    /// Launches a real Programa workspace on a new worktree for a granted repository directly from the phone,
+    /// without going through an Ultron LLM turn.
+    case launchTask(id: UUID, repositoryID: UUID, title: String, prompt: String, provider: GlobalChatProvider? = nil)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -452,6 +455,14 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var supportsDiffActions: Bool? = nil
     /// Whether this Mac accepts `.input(workspaceID:surfaceID:text:key:)`. Nil from older Macs.
     var supportsInput: Bool? = nil
+    /// Whether this Mac accepts `.subscribe(epoch:after:)` push streams. Nil from older Macs.
+    var supportsPush: Bool? = nil
+    /// Whether this Mac accepts `.liveTerminal(workspaceID:surfaceID:)` streams. Nil from older Macs.
+    var supportsLiveTerminal: Bool? = nil
+    /// Whether this Mac accepts `.launchTask(...)` directly from Mission Control. Nil from older Macs.
+    var supportsDirectTaskLaunch: Bool? = nil
+    /// Whether the paired iPhone is currently allowed to type into terminals on this Mac. Nil from older Macs.
+    var allowsTerminalControl: Bool? = nil
     /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
     /// the first Clear and from older Macs.
     var clearedThrough: UUID? = nil

@@ -296,8 +296,27 @@ struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
 }
 
 enum SettingsSearchIndex {
+    private static let cacheLock = NSLock()
+    private static var cachedKey: (localeIdentifier: String, shortcutRevision: UInt64)?
+    private static var cachedEntries: [SettingsSearchEntry]?
+
     /// Every row, in window order: the fixed rows, then one per keyboard shortcut action.
-    static func entries(bundle: Bundle = .main, locale: Locale = .current) -> [SettingsSearchEntry] {
+    static func entries(
+        bundle: Bundle = .main,
+        locale: Locale = .current,
+        shortcutRevision: UInt64? = nil
+    ) -> [SettingsSearchEntry] {
+        if bundle == .main, let shortcutRevision {
+            cacheLock.lock()
+            if let key = cachedKey,
+               key.localeIdentifier == locale.identifier,
+               key.shortcutRevision == shortcutRevision,
+               let entries = cachedEntries {
+                cacheLock.unlock()
+                return entries
+            }
+            cacheLock.unlock()
+        }
         let fixed = SettingsItem.allCases.map { item in
             SettingsSearchEntry(
                 id: item.rawValue,
@@ -319,7 +338,14 @@ enum SettingsSearchIndex {
                 keywords: [action.rawValue]
             )
         }
-        return fixed + shortcuts
+        let result = fixed + shortcuts
+        if bundle == .main, let shortcutRevision {
+            cacheLock.lock()
+            cachedKey = (locale.identifier, shortcutRevision)
+            cachedEntries = result
+            cacheLock.unlock()
+        }
+        return result
     }
 
     /// Rows whose title, description, settings.json key, keywords or category contain every word of

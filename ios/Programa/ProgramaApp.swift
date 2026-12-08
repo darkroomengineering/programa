@@ -26,16 +26,25 @@ private struct ProgramaHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("selectedTask") private var selectedTask: String?
     @State private var store = CompanionStore()
+    @State private var selectedTab: AppTab = .missionControl
     @State private var path: [Route] = []
     @State private var showComposer = false
+    @State private var showTaskLauncher = false
     @State private var showForget = false
     @State private var workspaceClosure: WorkspaceClosure = .idle
     @State private var restoredSelection = false
     private let notifications = NotificationBridge.shared
 
+    private enum AppTab: Hashable {
+        case missionControl
+        case ultron
+    }
+
     private enum Route: Hashable {
         case job(UUID)
         case workspace(WorkspaceSelection)
+        case liveTerminal(workspaceID: UUID, surfaceID: UUID?, title: String)
+        case diff(workspaceID: UUID, surfaceID: UUID)
         case inbox
 
         var jobID: UUID? {
@@ -157,28 +166,58 @@ private struct ProgramaHome: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                switch store.connection {
-                case .loading, .forgetting:
-                    ProgressView()
-                case .unpaired, .pairing:
+        Group {
+            switch store.connection {
+            case .loading, .forgetting:
+                ProgressView()
+            case .unpaired, .pairing:
+                NavigationStack {
                     PairMacView(store: store)
-                case let .online(mac), let .offline(mac, _):
-                    if store.supportsGlobalChat {
-                        GlobalChatScreen(
-                            isVisible: path.isEmpty, request: store.global,
-                            pushed: store.globalPush, isLive: store.streaming,
-                            requestedTerminal: requestedTerminal,
-                            liveTerminal: store.supportsLiveTerminal ? { store.liveTerminal(workspaceID: $0, surfaceID: $1) } : nil
-                        )
+                        .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
+                }
+            case let .online(mac), let .offline(mac, _):
+                if store.supportsGlobalChat {
+                    TabView(selection: $selectedTab) {
+                        NavigationStack(path: $path) {
+                            MissionControlView(
+                                store: store,
+                                mac: mac,
+                                onOpenLiveTerminal: { workspaceID, surfaceID, title in
+                                    path.append(.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, title: title))
+                                },
+                                onOpenDiff: { workspaceID, surfaceID in
+                                    path.append(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+                                },
+                                onNewTask: { showTaskLauncher = true },
+                                onOpenLegacyInbox: { path.append(.inbox) },
+                                onForgetMac: { showForget = true }
+                            )
+                            .navigationDestination(for: Route.self) { route in
+                                destination(for: route, mac: mac)
+                            }
+                        }
+                        .tabItem {
+                            Label(
+                                String(localized: "tab.missionControl", defaultValue: "Workspaces"),
+                                systemImage: "square.stack.3d.up"
+                            )
+                        }
+                        .tag(AppTab.missionControl)
+
+                        NavigationStack {
+                            GlobalChatScreen(
+                                isVisible: selectedTab == .ultron,
+                                request: store.global,
+                                pushed: store.globalPush,
+                                isLive: store.streaming,
+                                requestedTerminal: requestedTerminal,
+                                liveTerminal: store.supportsLiveTerminal ? { store.liveTerminal(workspaceID: $0, surfaceID: $1) } : nil
+                            )
+                            .navigationTitle(String(localized: "tab.ultron", defaultValue: "Ultron"))
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {
                                     Menu {
                                         Section(mac.name) {
-                                            Button { path.append(.inbox) } label: {
-                                                Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
-                                            }
                                             Button(role: .destructive) { showForget = true } label: {
                                                 Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
                                             }
@@ -188,23 +227,25 @@ private struct ProgramaHome: View {
                                     }
                                 }
                             }
-                    } else {
-                        inbox(mac)
+                        }
+                        .tabItem {
+                            Label(
+                                String(localized: "tab.ultron", defaultValue: "Ultron"),
+                                systemImage: "sparkles"
+                            )
+                        }
+                        .tag(AppTab.ultron)
                     }
-                }
-            }
-            .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
-            .navigationDestination(for: Route.self) { route in
-                switch route {
-                case let .job(id):
-                    ConversationView(store: store, jobID: id)
-                case let .workspace(selection):
-                    WorkspaceDetail(store: store, selection: selection)
-                case .inbox:
-                    if let mac = store.connection.mac {
+                    .sheet(isPresented: $showTaskLauncher) {
+                        DirectTaskLauncherSheet(store: store)
+                    }
+                } else {
+                    NavigationStack(path: $path) {
                         inbox(mac)
-                            .navigationTitle(String(localized: "global.inbox", defaultValue: "Companion Inbox"))
-                            .task { await store.refresh() }
+                            .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
+                            .navigationDestination(for: Route.self) { route in
+                                destination(for: route, mac: mac)
+                            }
                     }
                 }
             }
@@ -215,10 +256,15 @@ private struct ProgramaHome: View {
                 await store.launch()
                 if !restoredSelection, store.connection.mac != nil {
                     await store.refresh()
-                    restoredSelection = true
+                    if case .online = store.connection {
+                        restoredSelection = true
+                    }
                     if !store.supportsGlobalChat, path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask) {
                         path = [.job(id)]
                     }
+                }
+                if store.supportsGlobalChat {
+                    await store.refreshGlobalSnapshot()
                 }
                 if path.isEmpty, !store.supportsGlobalChat { await store.refreshInbox() }
             case .background:
@@ -439,6 +485,50 @@ private struct ProgramaHome: View {
         }
     }
 
+    @ViewBuilder
+    private func destination(for route: Route, mac: PairedMac) -> some View {
+        switch route {
+        case let .job(id):
+            ConversationView(store: store, jobID: id)
+        case let .workspace(selection):
+            WorkspaceDetail(store: store, selection: selection)
+        case let .liveTerminal(workspaceID, surfaceID, title):
+            LiveTerminalView(workspaceID: workspaceID, surfaceID: surfaceID) {
+                store.liveTerminal(workspaceID: $0, surfaceID: $1)
+            }
+            .navigationTitle(title)
+            .toolbar {
+                if let surfaceID {
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink {
+                            GlobalChatDiffView(
+                                isVisible: true,
+                                actions: store.globalSnapshot?.supportsDiffActions == true,
+                                workspaceID: workspaceID,
+                                surfaceID: surfaceID,
+                                request: store.global
+                            )
+                        } label: {
+                            Text(String(localized: "global.diff.open", defaultValue: "Changes"))
+                        }
+                    }
+                }
+            }
+        case let .diff(workspaceID, surfaceID):
+            GlobalChatDiffView(
+                isVisible: true,
+                actions: store.globalSnapshot?.supportsDiffActions == true,
+                workspaceID: workspaceID,
+                surfaceID: surfaceID,
+                request: store.global
+            )
+        case .inbox:
+            inbox(mac)
+                .navigationTitle(String(localized: "global.inbox", defaultValue: "Companion Inbox"))
+                .task { await store.refresh() }
+        }
+    }
+
     private func workspaceLabel(_ workspace: MobileChatWorkspace) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workspace.title)
@@ -449,6 +539,371 @@ private struct ProgramaHome: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct MissionControlView: View {
+    let store: CompanionStore
+    let mac: PairedMac
+    let onOpenLiveTerminal: (UUID, UUID?, String) -> Void
+    let onOpenDiff: (UUID, UUID) -> Void
+    let onNewTask: () -> Void
+    let onOpenLegacyInbox: () -> Void
+    let onForgetMac: () -> Void
+
+    @State private var busyPromptIDs: Set<UUID> = []
+
+    private var workspaces: [GlobalChatWorkspace] {
+        store.globalSnapshot?.workspaces ?? []
+    }
+
+    private var pendingPrompts: [(workspace: GlobalChatWorkspace, surface: GlobalChatSurface, prompt: GlobalChatPrompt)] {
+        workspaces.flatMap { workspace in
+            workspace.surfaces.compactMap { surface in
+                surface.prompt.map { (workspace, surface, $0) }
+            }
+        }
+    }
+
+    private var readyPRWorkspaces: [GlobalChatWorkspace] {
+        workspaces.filter { $0.readyPullRequest != nil }
+    }
+
+    var body: some View {
+        List {
+            if case let .offline(_, issue) = store.connection {
+                Section {
+                    Label(issue.label, systemImage: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if store.allowsTerminalControl == false {
+                Section {
+                    Label(
+                        String(
+                            localized: "mission.readOnlyHint",
+                            defaultValue: "Remote Control is off on your Mac. Enable iPhone Remote Control in Settings > Integrations to type and launch tasks."
+                        ),
+                        systemImage: "lock"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            if !pendingPrompts.isEmpty || !readyPRWorkspaces.isEmpty {
+                Section(String(localized: "mission.needsYou", defaultValue: "Needs You")) {
+                    ForEach(pendingPrompts, id: \.prompt.id) { item in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(item.workspace.title)
+                                    .font(.headline)
+                                Spacer()
+                                Text(item.surface.title)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(item.prompt.text)
+                                .font(.subheadline)
+                                .lineLimit(4)
+                            HStack(spacing: 10) {
+                                if item.prompt.kind == .permission {
+                                    Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
+                                        answer(item.prompt.id, allow: false)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    if item.prompt.reportsWholeCommand {
+                                        Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
+                                            answer(item.prompt.id, allow: true)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    }
+                                } else if item.prompt.kind == .question, let labels = item.prompt.optionLabels, !labels.isEmpty {
+                                    ForEach(Array(labels.prefix(3).enumerated()), id: \.offset) { idx, label in
+                                        Button(label) {
+                                            pick(item.prompt.id, number: idx + 1)
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+                                Spacer()
+                                Button {
+                                    onOpenLiveTerminal(item.workspace.id, item.surface.id, item.surface.title)
+                                } label: {
+                                    Image(systemName: "terminal")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(String(localized: "live.open", defaultValue: "Live Terminal"))
+                            }
+                            .disabled(busyPromptIDs.contains(item.prompt.id))
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    ForEach(readyPRWorkspaces) { workspace in
+                        if let pr = workspace.readyPullRequest {
+                            Button {
+                                onOpenLiveTerminal(workspace.id, pr.surfaceID, workspace.title)
+                            } label: {
+                                HStack {
+                                    Label(workspace.title, systemImage: "checkmark.seal.fill")
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(pr.label)
+                                        .font(.caption)
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(String(localized: "mission.workspaces", defaultValue: "Workspaces")) {
+                if workspaces.isEmpty {
+                    if store.globalSnapshot == nil {
+                        ProgressView()
+                    } else {
+                        ContentUnavailableView(
+                            String(localized: "mission.empty.title", defaultValue: "No Open Workspaces"),
+                            systemImage: "terminal",
+                            description: Text(String(localized: "mission.empty.detail", defaultValue: "Tap + to launch a new agent workspace on your Mac."))
+                        )
+                    }
+                } else {
+                    ForEach(workspaces) { workspace in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(workspace.title)
+                                    .font(.headline)
+                                Spacer()
+                                if let pr = workspace.readyPullRequest {
+                                    Text(pr.label)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(.green.opacity(0.16), in: Capsule())
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            ForEach(workspace.surfaces) { surface in
+                                HStack(spacing: 8) {
+                                    Button {
+                                        onOpenLiveTerminal(workspace.id, surface.id, surface.title)
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Circle()
+                                                .fill(statusColor(for: surface))
+                                                .frame(width: 8, height: 8)
+                                            Text(surface.title)
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            if let provider = surface.provider {
+                                                Text(provider.title)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            if let activity = surface.activity {
+                                                Text(activity.label)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if store.globalSnapshot?.supportsDiff == true {
+                                        Button {
+                                            onOpenDiff(workspace.id, surface.id)
+                                        } label: {
+                                            Image(systemName: "doc.text.magnifyingglass")
+                                                .font(.caption)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                        .accessibilityLabel(String(localized: "global.diff.open", defaultValue: "Changes"))
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .navigationTitle(mac.name)
+        .refreshable {
+            await store.refresh()
+            await store.refreshGlobalSnapshot()
+        }
+        .task {
+            if store.globalSnapshot == nil {
+                await store.refreshGlobalSnapshot()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: onNewTask) {
+                    Label(String(localized: "mission.newTask", defaultValue: "New Task"), systemImage: "plus")
+                }
+                .disabled(store.repositories.isEmpty)
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Menu {
+                    Section(mac.name) {
+                        Button {
+                            Task {
+                                await store.refresh()
+                                await store.refreshGlobalSnapshot()
+                            }
+                        } label: {
+                            Label(String(localized: "mission.refresh", defaultValue: "Refresh"), systemImage: "arrow.clockwise")
+                        }
+                        if !store.jobs.isEmpty {
+                            Button(action: onOpenLegacyInbox) {
+                                Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
+                            }
+                        }
+                        Button(role: .destructive, action: onForgetMac) {
+                            Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
+                        }
+                    }
+                } label: {
+                    Label(mac.name, systemImage: "ellipsis")
+                }
+            }
+        }
+    }
+
+    private func statusColor(for surface: GlobalChatSurface) -> Color {
+        if surface.prompt != nil || surface.activity == .blocked { return .orange }
+        if surface.activity == .working { return .green }
+        return .secondary.opacity(0.5)
+    }
+
+    private func answer(_ promptID: UUID, allow: Bool) {
+        busyPromptIDs.insert(promptID)
+        Task {
+            _ = await store.global(.answer(promptID: promptID, allow: allow))
+            await store.refreshGlobalSnapshot()
+            busyPromptIDs.remove(promptID)
+        }
+    }
+
+    private func pick(_ promptID: UUID, number: Int) {
+        busyPromptIDs.insert(promptID)
+        Task {
+            _ = await store.global(.pick(promptID: promptID, number: number))
+            await store.refreshGlobalSnapshot()
+            busyPromptIDs.remove(promptID)
+        }
+    }
+}
+
+private struct DirectTaskLauncherSheet: View {
+    let store: CompanionStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedRepositoryID: UUID?
+    @State private var provider: GlobalChatProvider = .claude
+    @State private var title = ""
+    @State private var prompt = ""
+    @State private var isLaunching = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(String(localized: "mission.task.target", defaultValue: "Workspace")) {
+                    Picker(String(localized: "mission.task.repo", defaultValue: "Repository"), selection: $selectedRepositoryID) {
+                        ForEach(store.repositories) { repo in
+                            Text(repo.name).tag(Optional(repo.id))
+                        }
+                    }
+                    Picker(String(localized: "mission.task.agent", defaultValue: "Agent"), selection: $provider) {
+                        Text(GlobalChatProvider.claude.title).tag(GlobalChatProvider.claude)
+                        Text(GlobalChatProvider.codex.title).tag(GlobalChatProvider.codex)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section(String(localized: "mission.task.details", defaultValue: "Task")) {
+                    TextField(
+                        String(localized: "mission.task.titlePlaceholder", defaultValue: "Short title (optional)"),
+                        text: $title
+                    )
+                    TextField(
+                        String(localized: "mission.task.promptPlaceholder", defaultValue: "What should the agent work on?"),
+                        text: $prompt,
+                        axis: .vertical
+                    )
+                    .lineLimit(4...10)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(String(localized: "mission.newTask", defaultValue: "New Task"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "mission.task.launch", defaultValue: "Launch")) {
+                        launch()
+                    }
+                    .disabled(isLaunching || selectedRepositoryID == nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                if selectedRepositoryID == nil {
+                    selectedRepositoryID = store.repositories.first?.id
+                }
+                if let currentProvider = store.globalSnapshot?.provider {
+                    provider = currentProvider
+                }
+            }
+        }
+    }
+
+    private func launch() {
+        guard let repoID = selectedRepositoryID else { return }
+        isLaunching = true
+        errorMessage = nil
+        Task {
+            let response = await store.launchTask(
+                repositoryID: repoID,
+                title: title,
+                prompt: prompt,
+                provider: provider
+            )
+            isLaunching = false
+            switch response {
+            case .snapshot:
+                dismiss()
+            case let .failure(issue):
+                errorMessage = switch issue {
+                case .disabled:
+                    String(localized: "mission.task.error.disabled", defaultValue: "Enable iPhone Remote Control on your Mac to launch tasks.")
+                case .invalid:
+                    String(localized: "mission.task.error.invalid", defaultValue: "Select a valid repository and enter a task prompt.")
+                case .busy:
+                    String(localized: "mission.task.error.busy", defaultValue: "Your Mac is busy. Try again in a moment.")
+                default:
+                    String(localized: "mission.task.error.failed", defaultValue: "Could not launch the task on your Mac.")
+                }
+            default:
+                dismiss()
+            }
+        }
     }
 }
 

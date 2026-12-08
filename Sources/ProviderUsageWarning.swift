@@ -147,7 +147,7 @@ final class ProviderUsageWarningMonitor {
         post: ((_ title: String, _ body: String) -> Void)? = nil,
         canDeliver: (() -> Bool)? = nil
     ) {
-        self.store = store ?? ProviderUsageStore()
+        self.store = store ?? ProviderUsageStore.shared
         self.defaults = defaults
         self.now = now
         // Denied permission makes the notification store open a settings sheet that takes key

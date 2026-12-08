@@ -283,6 +283,7 @@ final class MainSidebarSplitViewController: NSSplitViewController {
         TerminalWindowPortalRegistry.beginInteractiveGeometryResize()
         pendingAnimations += 1
         NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.18
             context.allowsImplicitAnimation = true
             sidebarItem.animator().isCollapsed = collapsed
         }, completionHandler: { [weak self] in

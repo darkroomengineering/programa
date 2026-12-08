@@ -47,6 +47,12 @@ import Observation
     private(set) var supportsPush = false
     /// Whether the Mac answers `.liveTerminal`, from the last snapshot.
     private(set) var supportsLiveTerminal = false
+    /// Whether the Mac accepts `.launchTask(...)` directly from Mission Control.
+    private(set) var supportsDirectTaskLaunch = false
+    /// Whether the paired iPhone is currently allowed to type into terminals on the Mac.
+    private(set) var allowsTerminalControl: Bool? = nil
+    /// Latest global snapshot (workspaces, surfaces, prompts, cards) for Mission Control.
+    private(set) var globalSnapshot: GlobalChatSnapshot?
     /// Whether the push stream is up. While it is, polling is only a fallback.
     private(set) var streaming = false
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
@@ -219,6 +225,7 @@ import Observation
         case let (.global?, .global(response)?):
             guard push.sequence >= globalSequence else { return }
             globalSequence = push.sequence
+            applyGlobalCapabilities(from: response)
             globalPush = GlobalChatPushed(response: response)
         default:
             break
@@ -267,10 +274,40 @@ import Observation
         await refresh()
     }
 
+    private func applyGlobalCapabilities(from response: GlobalChatResponse) {
+        guard case let .snapshot(snapshot) = response else { return }
+        globalSnapshot = snapshot
+        if snapshot.supportsPush == true { supportsPush = true }
+        if snapshot.supportsLiveTerminal == true { supportsLiveTerminal = true }
+        if snapshot.supportsDirectTaskLaunch == true { supportsDirectTaskLaunch = true }
+        if let allows = snapshot.allowsTerminalControl { allowsTerminalControl = allows }
+    }
+
+    func refreshGlobalSnapshot() async {
+        guard supportsGlobalChat else { return }
+        _ = await global(.snapshot)
+    }
+
+    func launchTask(
+        repositoryID: UUID,
+        title: String,
+        prompt: String,
+        provider: GlobalChatProvider?
+    ) async -> GlobalChatResponse {
+        await global(.launchTask(
+            id: UUID(),
+            repositoryID: repositoryID,
+            title: title,
+            prompt: prompt,
+            provider: provider
+        ))
+    }
+
     func global(_ command: GlobalChatRequest) async -> GlobalChatResponse {
         guard supportsGlobalChat else { return .failure(.disabled) }
         do {
             guard case let .global(response) = try await request(.global(command)) else { return .failure(.unavailable) }
+            applyGlobalCapabilities(from: response)
             return response
         } catch CompanionIssue.refused(.unauthorized) {
             return .failure(.disabled)

@@ -1632,9 +1632,15 @@ final class SessionWALStore {
     ///   escrow claim (`meta.json` carries the retrieval token, and the orphan
     ///   sweeps age a directory by `lastHeartbeatAt`, so a live escrowed
     ///   session's heartbeat must keep moving even with capture off).
+    private var hasWritersNeedingFrameCapture: Bool {
+        writersBySurfaceId.values.contains {
+            $0.frameCaptureInFlight || $0.totalBytesWrittenEver != $0.lastFrameCaptureBytes
+        }
+    }
+
     private func refreshTimers() {
         let hasWriters = !writersBySurfaceId.isEmpty
-        if hasWriters, capturePolicy.enabled {
+        if hasWriters, capturePolicy.enabled, hasWritersNeedingFrameCapture {
             if frameCaptureTimer == nil {
                 let timer = DispatchSource.makeTimerSource(queue: writeQueue)
                 let interval = SessionWALPolicy.frameCaptureCheckInterval
@@ -1727,7 +1733,12 @@ final class SessionWALStore {
         let dueWriters = writersBySurfaceId.values
             .filter { Self.shouldAttemptFrameCapture(writer: $0, now: now) }
             .sorted { $0.context.surfaceId < $1.context.surfaceId }
-        guard !dueWriters.isEmpty else { return }
+        guard !dueWriters.isEmpty else {
+            if !hasWritersNeedingFrameCapture {
+                refreshTimers()
+            }
+            return
+        }
 
         let spacing = SessionWALPolicy.frameCaptureInterval / Double(dueWriters.count)
         for (index, writer) in dueWriters.enumerated() {
@@ -1818,6 +1829,7 @@ final class SessionWALStore {
             return
         }
         writer.lastFrameCaptureBytes = reservedTotalBytes
+        refreshTimers()
     }
 
     private func drainAllWriters() {
@@ -1835,6 +1847,9 @@ final class SessionWALStore {
         let now = Date()
         if let capture, hadBytes {
             appendToWAL(capture, writer: writer, at: now, forceSync: forceWALSync)
+            if frameCaptureTimer == nil, capturePolicy.enabled {
+                refreshTimers()
+            }
         } else if writer.hasUnsynchronizedWALWrites,
                   forceWALSync
                     || now.timeIntervalSince(writer.lastWALSyncAt) >= SessionWALPolicy.walSyncInterval {

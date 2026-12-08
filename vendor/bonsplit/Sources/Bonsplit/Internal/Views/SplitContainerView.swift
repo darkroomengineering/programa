@@ -566,6 +566,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         /// tree's pane hosts can no longer read the controller from their
         /// environment.
         var isTornDown: (() -> Bool)?
+        private var dragEndMonitor: Any?
 
         init(
             splitState: SplitState,
@@ -576,6 +577,35 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             self.dividerLifecycle = .awaitingLayout(
                 token: UUID(), attempts: 0, interaction: .idle(position: splitState.dividerPosition)
             )
+        }
+
+        deinit {
+            removeDragEndMonitor()
+        }
+
+        private func installDragEndMonitor() {
+            guard dragEndMonitor == nil else { return }
+            dragEndMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+                self?.finishDividerDragIfNeeded()
+                return event
+            }
+        }
+
+        private func removeDragEndMonitor() {
+            if let monitor = dragEndMonitor {
+                NSEvent.removeMonitor(monitor)
+                dragEndMonitor = nil
+            }
+        }
+
+        private func finishDividerDragIfNeeded() {
+            removeDragEndMonitor()
+            guard isDragging else { return }
+            isDragging = false
+#if DEBUG
+            dlog("divider.dragEnd split=\(splitState.id.uuidString.prefix(5)) source=mouseUpMonitor")
+#endif
+            onGeometryChange?(false)
         }
 
         func finishInitialDividerPosition() {
@@ -757,6 +787,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
                 }
 #endif
                 isDragging = false
+                removeDragEndMonitor()
                 return
             }
 
@@ -836,6 +867,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             let hitRect = dividerRect.insetBy(dx: -5, dy: -5)
             if dividerHitRectContains(location, rect: hitRect) {
                 isDragging = true
+                installDragEndMonitor()
 #if DEBUG
                 dlog(
                     "divider.dragStart split=\(splitState.id.uuidString.prefix(5)) loc=\(debugPointString(location)) divider=\(debugRectString(dividerRect)) hit=\(debugRectString(hitRect))"
@@ -875,6 +907,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
                 }
 #endif
                 isDragging = false
+                removeDragEndMonitor()
             }
             // During structural updates (pane↔split), arranged subviews can be temporarily removed.
             // Avoid persisting a dividerPosition derived from a transient 1-subview layout.
@@ -916,6 +949,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
                     dlog("divider.dragEnd split=\(splitState.id.uuidString.prefix(5))")
 #endif
                     isDragging = false
+                    removeDragEndMonitor()
                 }
 
                 // Only update the model when the user is actively dragging. For other resizes

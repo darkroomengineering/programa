@@ -573,6 +573,9 @@ final class WindowCommandPaletteOverlayController: NSObject {
             }
             updateFocusLockForWindowState()
         } else {
+            if case .hidden = paletteState, containerView.isHidden {
+                return
+            }
             stopFocusLockTimer()
             paletteState = .hidden
             if let window, isPaletteResponder(window.firstResponder) {
