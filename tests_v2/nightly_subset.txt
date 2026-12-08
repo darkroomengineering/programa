@@ -23,6 +23,7 @@ test_command_palette_shortcut_hint_sync.py
 test_command_palette_switcher_all_windows.py
 test_command_palette_window_scope.py
 test_ctrl_socket.py
+test_deep_split_chain_stays_responsive.py
 test_focus_notification_dismiss.py
 test_focus_transition_workspace_split_race.py
 test_initial_terminal_interactive_and_rendering.py
