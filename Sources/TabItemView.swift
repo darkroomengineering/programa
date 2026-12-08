@@ -1653,6 +1653,7 @@ struct TabItemView: View, Equatable {
                         sidebarPortLink(port)
                     } else {
                         Text(verbatim: ":\(port)")
+                            .fixedSize()
                     }
                 }
                 if job.ports.count > sidebarVisiblePortLimit {
@@ -1694,6 +1695,7 @@ struct TabItemView: View, Equatable {
             Text(verbatim: ":\(port)").underline()
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .safeHelp(String(localized: "sidebar.port.openTooltip", defaultValue: "Open localhost:\(String(port))"))
     }
 
