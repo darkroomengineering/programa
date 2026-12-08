@@ -1405,14 +1405,14 @@ final class TerminalTabAgentIconTests: XCTestCase {
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .inferred)
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
         XCTAssertNil(workspace.panelAgentPresence[panelId])
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
     func testForegroundSwitchToAnotherAgentReplacesTheLogo() throws {
@@ -1423,11 +1423,11 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["claude"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredAgent, "claude-code")
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconClaudeCode")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconClaudeCode"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
         XCTAssertNil(workspace.panelAgentPresence[panelId])
@@ -1468,10 +1468,10 @@ final class TerminalTabAgentIconTests: XCTestCase {
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .hooks)
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: [])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
     }
 
     func testTabIconAssetFollowsInferredAgentAndSkipsAgentsWithoutLogo() throws {
