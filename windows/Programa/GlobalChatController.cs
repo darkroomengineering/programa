@@ -52,12 +52,16 @@ internal sealed class GlobalChatController
         public bool Imported { get; set; }
         public Guid? InterruptedTurn { get; set; }
         public Dictionary<Guid, Delivery> Deliveries { get; set; } = [];
+        /// <summary>The last message Clear hid; the transcript shows only what came after it.</summary>
+        public Guid? ClearedThrough { get; set; }
+        public DateTimeOffset? ClearedAt { get; set; }
 
         public History Copy() => new()
         {
             Provider = Provider, ProviderChosen = ProviderChosen, ProviderRevision = ProviderRevision, SessionId = SessionId,
             Handoff = Handoff, Messages = [.. Messages], Operations = [.. Operations], Events = [.. Events],
             SeenThrough = SeenThrough, Imported = Imported, InterruptedTurn = InterruptedTurn, Deliveries = new(Deliveries),
+            ClearedThrough = ClearedThrough, ClearedAt = ClearedAt,
         };
     }
 
@@ -81,6 +85,8 @@ internal sealed class GlobalChatController
     private bool _storageFailed;
     private long _lastRuntimeEvent;
     private GlobalChatAction? _pendingAction;
+    /// <summary>Stops the running turn (not an import); null once Stop was pressed, while the provider winds down.</summary>
+    private CancellationTokenSource? _turnStop;
 
     /// <summary>Raised on the UI thread when a turn or import ends.</summary>
     internal event Action? Changed;
@@ -131,9 +137,23 @@ internal sealed class GlobalChatController
                 UpdateEvents();
                 return new GlobalChatResponse.Snapshot(Snapshot());
             case GlobalChatRequest.History history:
-                var index = _history.Messages.FindIndex(message => message.Id == history.Before);
-                if (index < 0) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
-                return new GlobalChatResponse.Messages(VisibleMessages(_history.Messages.Take(index).ToList()));
+                return Earlier(history.Before, _history.Messages, _history.ClearedThrough) is { } page
+                    ? new GlobalChatResponse.Messages(page)
+                    : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
+            case GlobalChatRequest.Clear clear:
+                if (Cleared(_history, clear.Id, DateTimeOffset.UtcNow) is { } cleared && !Store(cleared)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
+                break;
+            case GlobalChatRequest.Stop stop:
+                // A turn that already ended needs nothing, so a repeated Stop still gets a snapshot.
+                if (_running == stop.TurnId && _turnStop is { } cancel)
+                {
+                    _turnStop = null;
+                    cancel.Cancel();
+                    var updated = _history.Copy();
+                    updated.InterruptedTurn = null;
+                    if (!Store(updated)) _issue = GlobalChatIssue.Storage;
+                }
+                break;
             case GlobalChatRequest.Terminal terminal:
                 return _workspaces.Terminal(terminal.WorkspaceId, terminal.SurfaceId) is { } found
                     ? new GlobalChatResponse.Terminal(found)
@@ -223,6 +243,7 @@ internal sealed class GlobalChatController
         updated.Operations.Add(id);
         if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         _running = id;
+        _turnStop = new CancellationTokenSource();
         _issue = null;
         _pendingAction = null;
         var provider = _history.Provider;
@@ -230,12 +251,12 @@ internal sealed class GlobalChatController
         var canFallBack = !(_history.ProviderChosen ?? provider != GlobalChatProvider.Codex);
         var (persona, identity) = _settings();
         var prompt = ProviderPrompt(text, workspaceId, current, _history.Handoff, persona, identity);
-        _ = RunTurnAsync(id, provider, canFallBack, prompt, _history.SessionId, current, workspaceId);
+        _ = RunTurnAsync(id, provider, canFallBack, prompt, _history.SessionId, current, workspaceId, _turnStop.Token);
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
 
     private async Task RunTurnAsync(Guid id, GlobalChatProvider provider, bool canFallBack, string prompt, string? sessionId,
-        IReadOnlyList<GlobalChatWorkspace> current, Guid? workspaceId)
+        IReadOnlyList<GlobalChatWorkspace> current, Guid? workspaceId, CancellationToken stop)
     {
         var directory = Path.Combine(_directory, "Agent");
         try
@@ -245,20 +266,26 @@ internal sealed class GlobalChatController
             GlobalProviderReply reply;
             try
             {
-                reply = await _runner.RunAsync(provider, prompt, sessionId, directory, CancellationToken.None);
+                reply = await _runner.RunAsync(provider, prompt, sessionId, directory, stop);
             }
-            catch (GlobalProviderException error) when (canFallBack && error.Error is GlobalProviderRunError.AuthenticationRequired or GlobalProviderRunError.ExecutableUnavailable)
+            catch (GlobalProviderException error) when (!stop.IsCancellationRequested && canFallBack && error.Error is GlobalProviderRunError.AuthenticationRequired or GlobalProviderRunError.ExecutableUnavailable)
             {
                 used = provider == GlobalChatProvider.Codex ? GlobalChatProvider.Claude : GlobalChatProvider.Codex;
                 // When the other provider cannot run either, the first failure is reported, so a
                 // signed-out primary still offers its Sign In action.
                 GlobalProviderReply? fallback;
-                try { fallback = await _runner.RunAsync(used, prompt, null, directory, CancellationToken.None); }
+                try { fallback = await _runner.RunAsync(used, prompt, null, directory, stop); }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception) { fallback = null; }
                 reply = fallback ?? throw error;
             }
             var chosen = used;
             _post(() => Complete(id, chosen, reply, current, workspaceId));
+        }
+        catch (Exception) when (stop.IsCancellationRequested)
+        {
+            // Stopped: the runner returns once the provider and its tools have exited, and the turn ends with no reply.
+            _post(() => Stopped(id));
         }
         catch (Exception error)
         {
@@ -267,9 +294,19 @@ internal sealed class GlobalChatController
         }
     }
 
+    private void Stopped(Guid id)
+    {
+        if (_running != id) return;
+        _running = null;
+        Changed?.Invoke();
+    }
+
     private void Complete(Guid id, GlobalChatProvider provider, GlobalProviderReply reply, IReadOnlyList<GlobalChatWorkspace> current, Guid? selectedWorkspace)
     {
         if (_running != id) return;
+        // A reply that raced a Stop is dropped, as the owner asked for none.
+        if (_turnStop is null) { Stopped(id); return; }
+        _turnStop = null;
         var answer = ParseAnswer(reply.Text);
         bool Includes(Target target) =>
             (selectedWorkspace is null || selectedWorkspace == target.WorkspaceId)
@@ -293,6 +330,8 @@ internal sealed class GlobalChatController
     private void Fail(Guid id, GlobalChatIssue issue)
     {
         if (_running != id) return;
+        if (_turnStop is null) { Stopped(id); return; }
+        _turnStop = null;
         var updated = _history.Copy();
         updated.InterruptedTurn = null;
         _running = null;
@@ -318,7 +357,9 @@ internal sealed class GlobalChatController
                 {
                     var updated = _history.Copy();
                     updated.Imported = true;
-                    updated.Messages.InsertRange(0, imported);
+                    // After Clear's mark, so what was imported shows.
+                    var cut = updated.ClearedThrough is { } mark ? updated.Messages.FindIndex(message => message.Id == mark) : -1;
+                    updated.Messages.InsertRange(cut + 1, imported);
                     issue = Store(updated) ? null : GlobalChatIssue.Storage;
                 }
                 _issue = issue;
@@ -341,11 +382,46 @@ internal sealed class GlobalChatController
 
     private GlobalChatSnapshot Snapshot()
     {
-        var messages = VisibleMessages(_history.Messages);
+        var shown = Shown(_history.Messages, _history.ClearedThrough);
+        var messages = VisibleMessages(shown);
         var (persona, identity) = _settings();
-        return new GlobalChatSnapshot(messages, messages.Count < _history.Messages.Count, _workspaces.Snapshot(),
+        return new GlobalChatSnapshot(messages, messages.Count < shown.Count, _workspaces.Snapshot(),
             _history.Events.TakeLast(50).ToList(), _history.SeenThrough, _history.Provider, _history.ProviderRevision,
-            persona, identity, _running is not null, _pendingAction, _running is null ? _issue : null);
+            persona, identity, _running is not null, _pendingAction, _running is null ? _issue : null)
+        {
+            RunningTurn = _turnStop is null ? null : _running,
+            ClearedThrough = _history.ClearedThrough,
+        };
+    }
+
+    /// <summary>The messages after Clear's mark; all of them before the first Clear, or when the mark is gone.</summary>
+    internal static List<GlobalChatMessage> Shown(IReadOnlyList<GlobalChatMessage> messages, Guid? mark)
+    {
+        var cut = mark is { } id ? messages.ToList().FindIndex(message => message.Id == id) : -1;
+        return [.. messages.Skip(cut + 1)];
+    }
+
+    /// <summary>The page of shown messages before <paramref name="id"/>, or null when it is not in the conversation. A
+    /// boundary at or before the mark has nothing earlier to show, which is an empty page, not a failure.</summary>
+    internal static List<GlobalChatMessage>? Earlier(Guid id, IReadOnlyList<GlobalChatMessage> messages, Guid? mark)
+    {
+        var list = messages.ToList();
+        var index = list.FindIndex(message => message.Id == id);
+        if (index < 0) return null;
+        var cut = mark is { } markId ? list.FindIndex(message => message.Id == markId) : -1;
+        return cut >= index ? [] : VisibleMessages(list.GetRange(cut + 1, index - cut - 1));
+    }
+
+    /// <summary>The history after Clear <paramref name="id"/> ran, or null when that Clear already ran. Every
+    /// message, the provider session and the rest stay as they are, so Ultra keeps its context.</summary>
+    private static History? Cleared(History history, Guid id, DateTimeOffset now)
+    {
+        if (history.Operations.Contains(id)) return null;
+        var updated = history.Copy();
+        updated.ClearedThrough = history.Messages.LastOrDefault()?.Id ?? history.ClearedThrough;
+        updated.ClearedAt = now;
+        updated.Operations.Add(id);
+        return updated;
     }
 
     private bool Store(History state)

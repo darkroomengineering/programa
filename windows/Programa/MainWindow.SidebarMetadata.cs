@@ -57,7 +57,7 @@ public sealed partial class MainWindow
     private IEnumerable<TerminalView> TerminalsOf(WorkspaceSnapshot workspace) =>
         workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => _terminals.GetValueOrDefault(surface.Id)).OfType<TerminalView>();
 
-    /// <summary>The macOS workspace.sidebar_state payload. Windows does not track a dirty tree or PR checks; those are null.</summary>
+    /// <summary>The macOS workspace.sidebar_state payload. Windows does not track a dirty tree, which is null; PR checks come from `gh`.</summary>
     private object SidebarState(WorkspaceSnapshot workspace)
     {
         var metadata = SidebarMetadata.Of(workspace.Id);

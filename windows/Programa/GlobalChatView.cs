@@ -52,6 +52,14 @@ internal sealed class GlobalChatView : Grid
     private readonly TextBlock _status = new() { FontSize = 12, Opacity = 0.7 };
     private readonly DropDownButton _provider = new() { CornerRadius = new CornerRadius(12) };
     private readonly Button _import = new() { Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+    private readonly Button _clear = new() { Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+    /// <summary>What Needs You, pinned above the transcript.</summary>
+    private readonly Border _needsYou = new() { MaxWidth = 720, Margin = new Thickness(16, 8, 16, 0), CornerRadius = new CornerRadius(16), Visibility = Visibility.Collapsed };
+    private bool _needsYouExpanded;
+    private string? _needsYouKey;
+    private Guid? _clearedThrough;
+    /// <summary>Each open prompt's card in the transcript, so What Needs You can bring it into view.</summary>
+    private readonly Dictionary<Guid, FrameworkElement> _promptCards = [];
     private readonly StackPanel _transcript = new() { Spacing = 18, MaxWidth = 720, Padding = new Thickness(16) };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly TextBox _draft = new()
@@ -75,6 +83,7 @@ internal sealed class GlobalChatView : Grid
         AutomationProperties.SetAutomationId(this, "GlobalChat");
 
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -84,28 +93,38 @@ internal sealed class GlobalChatView : Grid
         AutomationProperties.SetName(_import, Localizer.Get("GlobalImport"));
         _import.Content = new FontIcon { Glyph = "", FontSize = 14 };
         _import.Click += (_, _) => _importHistory();
+        ToolTipService.SetToolTip(_clear, Localizer.Get("GlobalClear"));
+        AutomationProperties.SetName(_clear, Localizer.Get("GlobalClear"));
+        _clear.Content = new FontIcon { Glyph = "\uE75C", FontSize = 14 };
+        _clear.Click += (_, _) => _ = ClearAsync();
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _name, _status } };
         var header = new Grid { Padding = new Thickness(16, 10, 16, 10), ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(_avatar);
         header.Children.Add(titles);
         header.Children.Add(_provider);
         header.Children.Add(_import);
+        header.Children.Add(_clear);
         SetColumn(titles, 1);
         SetColumn(_provider, 2);
         SetColumn(_import, 3);
+        SetColumn(_clear, 4);
         var headerBorder = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] };
         Children.Add(headerBorder);
+        _needsYou.Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        Children.Add(_needsYou);
+        SetRow(_needsYou, 1);
 
         _scroll.Content = _transcript;
         _transcript.HorizontalAlignment = HorizontalAlignment.Stretch;
         _body.Children.Add(_scroll);
         _body.Children.Add(_failure);
         Children.Add(_body);
-        SetRow(_body, 1);
+        SetRow(_body, 2);
 
         AutomationProperties.SetAutomationId(_draft, "GlobalChatComposer");
         _draft.PreviewKeyDown += OnComposerKey;
@@ -113,7 +132,12 @@ internal sealed class GlobalChatView : Grid
         _send.Content = new FontIcon { Glyph = "", FontSize = 14, Foreground = new SolidColorBrush(Colors.White) };
         AutomationProperties.SetName(_send, Localizer.Get("GlobalSend"));
         ToolTipService.SetToolTip(_send, Localizer.Get("GlobalSend"));
-        _send.Click += (_, _) => Submit(_draft.Text, fromDraft: true);
+        _send.Click += (_, _) =>
+        {
+            // While a turn runs, the button stops it.
+            if (_snapshot?.RunningTurn is { } turn) Mutate(new GlobalChatRequest.Stop(turn));
+            else Submit(_draft.Text, fromDraft: true);
+        };
         var field = new Grid();
         field.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         field.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -129,7 +153,7 @@ internal sealed class GlobalChatView : Grid
             Margin = new Thickness(16, 4, 16, 12),
         };
         Children.Add(composer);
-        SetRow(composer, 2);
+        SetRow(composer, 3);
 
         _timer = DispatcherQueue.CreateTimer();
         _timer.Tick += (_, _) => Refresh(recordFocus: _isFocused());
@@ -205,6 +229,13 @@ internal sealed class GlobalChatView : Grid
                     var known = _earlier.Select(item => item.Id).ToHashSet();
                     _earlier.AddRange(previous.Messages.Take(boundary).Where(item => !known.Contains(item.Id)));
                 }
+                // A Clear hides everything loaded so far.
+                if (snapshot.ClearedThrough != _clearedThrough)
+                {
+                    _clearedThrough = snapshot.ClearedThrough;
+                    _earlier.Clear();
+                    _earlierExhausted = false;
+                }
                 _snapshot = snapshot;
                 _loadIssue = null;
                 break;
@@ -245,6 +276,8 @@ internal sealed class GlobalChatView : Grid
         RenderProviderMenu(snapshot);
         _import.Visibility = _controller.CanImport ? Visibility.Visible : Visibility.Collapsed;
         _import.IsEnabled = !snapshot.Busy;
+        _clear.Visibility = snapshot.Messages.Count > 0 || _earlier.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RenderNeedsYou(snapshot);
         _draft.PlaceholderText = snapshot.Persona switch
         {
             GlobalChatPersona.Kawaii => Localizer.Get("GlobalPersonaKawaiiMessage"),
@@ -295,6 +328,118 @@ internal sealed class GlobalChatView : Grid
         _provider.Flyout = menu;
     }
 
+    /// <summary>What Needs You, as macOS: one item is a single row straight to it; several collapse to one line of
+    /// counts that opens the list. Rebuilt only when what it shows changes.</summary>
+    private void RenderNeedsYou(GlobalChatSnapshot snapshot)
+    {
+        var groups = GlobalChatNeedsYou.Groups(snapshot.Workspaces);
+        var items = groups.SelectMany(group => group.Items).ToList();
+        if (items.Count < 2) _needsYouExpanded = false;
+        var key = string.Join('|', items.Select(item => $"{item.Id}:{item.Kind}:{item.Title}:{item.Detail}:{item.PromptId}")) + _needsYouExpanded;
+        if (key == _needsYouKey) return;
+        _needsYouKey = key;
+        if (items.Count == 0)
+        {
+            _needsYou.Visibility = Visibility.Collapsed;
+            _needsYou.Child = null;
+            return;
+        }
+        var panel = new StackPanel { Padding = new Thickness(14, 2, 14, 2) };
+        if (items.Count == 1) panel.Children.Add(NeedsYouRow(items[0]));
+        else
+        {
+            var counts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            foreach (var (kind, kindItems) in groups)
+            {
+                if (counts.Children.Count > 0) counts.Children.Add(new TextBlock { Text = "·", Opacity = 0.5 });
+                counts.Children.Add(new FontIcon { Glyph = NeedsYouGlyph(kind), FontSize = 13, Foreground = new SolidColorBrush(NeedsYouTint(kind)) });
+                counts.Children.Add(new TextBlock { Text = NeedsYouCount(kind, kindItems.Count), FontWeight = FontWeights.Medium });
+            }
+            var line = new Grid { MinHeight = 32 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            counts.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(counts);
+            var chevron = new FontIcon { Glyph = _needsYouExpanded ? "\uE70E" : "\uE70D", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+            SetColumn(chevron, 1);
+            line.Children.Add(chevron);
+            var toggle = new Button
+            {
+                Content = line, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0),
+            };
+            AutomationProperties.SetName(toggle, Localizer.Get("GlobalNeedsYouTitle"));
+            AutomationProperties.SetItemStatus(toggle, string.Join(", ", groups.Select(group => NeedsYouCount(group.Kind, group.Items.Count))));
+            AutomationProperties.SetHelpText(toggle, Localizer.Get(_needsYouExpanded ? "GlobalNeedsYouCollapse" : "GlobalNeedsYouExpand"));
+            toggle.Click += (_, _) =>
+            {
+                _needsYouExpanded = !_needsYouExpanded;
+                if (_snapshot is { } current) RenderNeedsYou(current);
+            };
+            panel.Children.Add(toggle);
+            if (_needsYouExpanded)
+            {
+                var list = new StackPanel { Spacing = 2, Padding = new Thickness(0, 0, 0, 8) };
+                foreach (var (kind, kindItems) in groups)
+                {
+                    var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+                    heading.Children.Add(new FontIcon { Glyph = NeedsYouGlyph(kind), FontSize = 11, Foreground = new SolidColorBrush(NeedsYouTint(kind)) });
+                    heading.Children.Add(new TextBlock { Text = Localizer.Get(kind == GlobalChatNeedsYou.Kind.Waiting ? "GlobalNeedsYouWaiting" : "GlobalNeedsYouReady"), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(NeedsYouTint(kind)) });
+                    AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+                    list.Children.Add(heading);
+                    foreach (var item in kindItems) list.Children.Add(NeedsYouRow(item));
+                }
+                panel.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+                panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 260 });
+            }
+        }
+        _needsYou.Child = panel;
+        _needsYou.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>A waiting terminal brings its prompt card into view (or opens its workspace when the card is not
+    /// shown); a ready pull request opens its workspace.</summary>
+    private Button NeedsYouRow(GlobalChatNeedsYou.Item item)
+    {
+        var row = new Grid { ColumnSpacing = 8, MinHeight = 28 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(new FontIcon { Glyph = NeedsYouGlyph(item.Kind), FontSize = 13, Foreground = new SolidColorBrush(NeedsYouTint(item.Kind)), VerticalAlignment = VerticalAlignment.Center });
+        var titles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(new TextBlock { Text = item.Title, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (item.Detail is { } detail) titles.Children.Add(new TextBlock { Text = detail, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis });
+        SetColumn(titles, 1);
+        row.Children.Add(titles);
+        FrameworkElement trailing = item.Kind == GlobalChatNeedsYou.Kind.Waiting
+            ? new TextBlock { Text = Localizer.Get("GlobalNeedsYouReply"), FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(NeedsYouTint(item.Kind)) }
+            : new FontIcon { Glyph = "\uE76C", FontSize = 11, Opacity = 0.5 };
+        trailing.VerticalAlignment = VerticalAlignment.Center;
+        SetColumn(trailing, 2);
+        row.Children.Add(trailing);
+        var button = new Button
+        {
+            Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0),
+        };
+        AutomationProperties.SetName(button, item.Detail is { } named ? $"{item.Title}, {named}" : item.Title);
+        button.Click += (_, _) =>
+        {
+            _needsYouExpanded = false;
+            if (item.PromptId is { } prompt && _promptCards.TryGetValue(prompt, out var card)) card.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true });
+            else _openWorkspace(item.WorkspaceId);
+            if (_snapshot is { } current) RenderNeedsYou(current);
+        };
+        return button;
+    }
+
+    private static string NeedsYouCount(GlobalChatNeedsYou.Kind kind, int count) =>
+        string.Format(Localizer.Get(kind == GlobalChatNeedsYou.Kind.Waiting ? "GlobalNeedsYouWaitingCount" : "GlobalNeedsYouReadyCount"), count);
+
+    private static string NeedsYouGlyph(GlobalChatNeedsYou.Kind kind) => kind == GlobalChatNeedsYou.Kind.Waiting ? "\uE8BD" : "\uE73E";
+
+    private static Color NeedsYouTint(GlobalChatNeedsYou.Kind kind) => kind == GlobalChatNeedsYou.Kind.Waiting ? Colors.Orange : Colors.SeaGreen;
+
     private void BuildTranscript(GlobalChatSnapshot snapshot)
     {
         _transcript.Children.Clear();
@@ -312,9 +457,10 @@ internal sealed class GlobalChatView : Grid
         foreach (var message in messages) _transcript.Children.Add(MessageRow(message, snapshot));
         if (snapshot.PendingAction is { } action) _transcript.Children.Add(PendingAction(action));
         if (CatchUp(snapshot) is { } catchUp) _transcript.Children.Add(catchUp);
+        _promptCards.Clear();
         foreach (var workspace in snapshot.Workspaces)
             foreach (var surface in workspace.Surfaces)
-                if (surface.Prompt is { } prompt) _transcript.Children.Add(PromptCard(prompt, workspace, surface));
+                if (surface.Prompt is { } prompt) _transcript.Children.Add(_promptCards[prompt.Id] = PromptCard(prompt, workspace, surface));
         if (snapshot.Busy)
         {
             var thinking = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { Avatar(snapshot.Identity.Emoji, 26, true) } };
@@ -567,11 +713,17 @@ internal sealed class GlobalChatView : Grid
     private bool CanSend(string text) =>
         _snapshot is { Busy: false } && text.Trim().Length > 0 && Utf8Text.Bytes(text) <= GlobalChatController.MaximumPromptBytes;
 
+    /// <summary>Send, or Stop Responding while a turn runs, as on macOS.</summary>
     private void UpdateSendButton()
     {
-        var enabled = CanSend(_draft.Text);
+        var stopping = _snapshot?.RunningTurn is not null;
+        var enabled = stopping || CanSend(_draft.Text);
         _send.IsEnabled = enabled;
         _send.Background = new SolidColorBrush(enabled ? Accent : Tint(Colors.Gray, 0.35));
+        ((FontIcon)_send.Content).Glyph = stopping ? "\uE71A" : "\uE74A";
+        var label = Localizer.Get(stopping ? "GlobalStop" : "GlobalSend");
+        AutomationProperties.SetName(_send, label);
+        ToolTipService.SetToolTip(_send, label);
     }
 
     /// <summary>A suggestion is sent as it is and never written into the draft.</summary>
@@ -608,6 +760,19 @@ internal sealed class GlobalChatView : Grid
     }
 
     // Dialogs
+
+    /// <summary>Clear Conversation: hides what is shown here and on the iPhone; Ultra keeps its context and every message.</summary>
+    private async Task ClearAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = Localizer.Get("GlobalClearTitle"),
+            Content = new TextBlock { Text = Localizer.Get("GlobalClearMessage"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Localizer.Get("GlobalClearConfirm"), CloseButtonText = Localizer.Get("GlobalCancel"), DefaultButton = ContentDialogButton.Close,
+        };
+        if (await _showDialog(dialog) != ContentDialogResult.Primary) return;
+        Mutate(new GlobalChatRequest.Clear(Guid.NewGuid()));
+    }
 
     /// <summary>Switching providers starts a fresh session; the owner reviews the notes that carry over.</summary>
     private async Task HandoffAsync(GlobalChatProvider provider)

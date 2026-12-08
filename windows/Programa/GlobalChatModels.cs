@@ -90,7 +90,10 @@ internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, stri
 
 internal sealed record GlobalChatSurface(Guid Id, string Title, GlobalChatProvider? Provider, GlobalChatActivity? Activity, GlobalChatPrompt? Prompt);
 
-internal sealed record GlobalChatWorkspace(Guid Id, string Title, IReadOnlyList<GlobalChatSurface> Surfaces);
+/// <summary>An open pull request whose checks passed, and the terminal it belongs to.</summary>
+internal sealed record GlobalChatPullRequest(int Number, string Label, Guid? SurfaceId);
+
+internal sealed record GlobalChatWorkspace(Guid Id, string Title, IReadOnlyList<GlobalChatSurface> Surfaces, GlobalChatPullRequest? ReadyPullRequest = null);
 
 internal sealed record GlobalChatAction(Guid Id, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string Text);
 
@@ -102,7 +105,13 @@ internal sealed record GlobalChatMessage(Guid Id, GlobalChatRole Role, string Te
 internal sealed record GlobalChatSnapshot(
     IReadOnlyList<GlobalChatMessage> Messages, bool HasEarlier, IReadOnlyList<GlobalChatWorkspace> Workspaces,
     IReadOnlyList<GlobalChatEvent> Events, long SeenThrough, GlobalChatProvider Provider, Guid ProviderRevision,
-    GlobalChatPersona Persona, GlobalChatIdentity Identity, bool Busy, GlobalChatAction? PendingAction, GlobalChatIssue? Issue);
+    GlobalChatPersona Persona, GlobalChatIdentity Identity, bool Busy, GlobalChatAction? PendingAction, GlobalChatIssue? Issue)
+{
+    /// <summary>The owner message whose turn Stop can end; null while idle, during an import, and once Stop was pressed.</summary>
+    internal Guid? RunningTurn { get; init; }
+    /// <summary>The last message Clear hid; a screen that sees it change drops the earlier pages it loaded.</summary>
+    internal Guid? ClearedThrough { get; init; }
+}
 
 /// <summary>What the chat screen asks the controller (macOS GlobalChatRequest).</summary>
 internal abstract record GlobalChatRequest
@@ -116,6 +125,10 @@ internal abstract record GlobalChatRequest
     internal sealed record Deliver(Guid ActionId) : GlobalChatRequest;
     internal sealed record Dismiss(Guid ActionId) : GlobalChatRequest;
     internal sealed record Answer(Guid PromptId, bool Allow) : GlobalChatRequest;
+    /// <summary>Ends the running turn <paramref name="TurnId"/> without a reply.</summary>
+    internal sealed record Stop(Guid TurnId) : GlobalChatRequest;
+    /// <summary>Hides the conversation so far without ending it; once per <paramref name="Id"/>.</summary>
+    internal sealed record Clear(Guid Id) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>
@@ -189,5 +202,41 @@ internal static class GlobalChatText
     {
         try { return Localizer.Get(key) is { Length: > 0 } text ? text : fallback; }
         catch (Exception) { return fallback; }
+    }
+}
+
+/// <summary>What needs the owner right now, as macOS's GlobalChatNeedsYou: terminals waiting on an answer, and
+/// workspaces whose pull request passed its checks while none of their agents is waiting or working. Agents that
+/// are only working stay out of it, since they need nothing yet.</summary>
+internal static class GlobalChatNeedsYou
+{
+    internal enum Kind { Waiting, Ready }
+
+    /// <summary>Detail is the terminal's title when its workspace has several, or the pull request ("PR #12").</summary>
+    internal sealed record Item(string Id, Kind Kind, Guid WorkspaceId, Guid? SurfaceId, Guid? PromptId, string Title, string? Detail);
+
+    /// <summary>The waiting items, then the ready ones; a kind with none is left out.</summary>
+    internal static List<(Kind Kind, List<Item> Items)> Groups(IEnumerable<GlobalChatWorkspace> workspaces)
+    {
+        var waiting = new List<Item>();
+        var ready = new List<Item>();
+        foreach (var workspace in workspaces)
+        {
+            var busy = false;
+            foreach (var surface in workspace.Surfaces)
+            {
+                if (surface.Prompt is not null || surface.Activity == GlobalChatActivity.Blocked)
+                {
+                    waiting.Add(new Item($"{workspace.Id}/{surface.Id}", Kind.Waiting, workspace.Id, surface.Id, surface.Prompt?.Id,
+                        workspace.Title, workspace.Surfaces.Count > 1 ? surface.Title : null));
+                    busy = true;
+                }
+                else if (surface.Activity == GlobalChatActivity.Working) busy = true;
+            }
+            if (!busy && workspace.ReadyPullRequest is { } pullRequest)
+                ready.Add(new Item(workspace.Id.ToString(), Kind.Ready, workspace.Id, pullRequest.SurfaceId ?? workspace.Surfaces.FirstOrDefault()?.Id, null,
+                    workspace.Title, $"{pullRequest.Label} #{pullRequest.Number}"));
+        }
+        return new[] { (Kind.Waiting, waiting), (Kind.Ready, ready) }.Where(group => group.Item2.Count > 0).ToList();
     }
 }

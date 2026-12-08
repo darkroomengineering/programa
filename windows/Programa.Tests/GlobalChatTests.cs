@@ -54,11 +54,13 @@ public sealed class GlobalChatTests
     private sealed class FakeRunner : IGlobalChatRunner
     {
         internal readonly List<(GlobalChatProvider Provider, string Prompt, string? Session)> Calls = [];
+        internal CancellationToken LastToken;
         internal Func<GlobalChatProvider, Task<GlobalProviderReply>> Answer = _ => Task.FromResult(new GlobalProviderReply("""{"reply":"All quiet.","followUp":null,"preview":null}""", "11111111-1111-1111-1111-111111111111"));
 
         public Task<GlobalProviderReply> RunAsync(GlobalChatProvider provider, string prompt, string? sessionId, string directory, CancellationToken token)
         {
             Calls.Add((provider, prompt, sessionId));
+            LastToken = token;
             return Answer(provider);
         }
     }
@@ -372,5 +374,99 @@ public sealed class GlobalChatTests
         Assert.IsTrue(MainWindow.GlobalAccess.IsAgentImage("claude.exe", GlobalChatProvider.Claude));
         Assert.IsTrue(MainWindow.GlobalAccess.IsAgentImage("codex-x86_64-pc-windows-msvc.exe", GlobalChatProvider.Codex));
         Assert.IsFalse(MainWindow.GlobalAccess.IsAgentImage("pwsh.exe", GlobalChatProvider.Claude));
+    }
+
+    [TestMethod]
+    public void StopEndsTheRunningTurnWithoutAReply()
+    {
+        var pending = new TaskCompletionSource<GlobalProviderReply>();
+        var runner = new FakeRunner { Answer = _ => pending.Task };
+        var controller = Controller(runner: runner);
+        var revision = Current(controller).ProviderRevision;
+        var id = Guid.NewGuid();
+        Assert.AreEqual(id, Snapshot(controller.Handle(new GlobalChatRequest.Send(id, "hello", null, revision))).RunningTurn);
+        // Stopping another turn does nothing.
+        Assert.AreEqual(id, Snapshot(controller.Handle(new GlobalChatRequest.Stop(Guid.NewGuid()))).RunningTurn);
+        Assert.IsFalse(runner.LastToken.IsCancellationRequested);
+
+        var stopping = Snapshot(controller.Handle(new GlobalChatRequest.Stop(id)));
+        Assert.IsTrue(runner.LastToken.IsCancellationRequested);
+        // Busy until the provider has exited, with nothing left to stop.
+        Assert.IsTrue(stopping.Busy);
+        Assert.IsNull(stopping.RunningTurn);
+        Assert.IsNull(Snapshot(controller.Handle(new GlobalChatRequest.Stop(id))).RunningTurn);
+        // A reply that still arrives is dropped.
+        pending.SetResult(new GlobalProviderReply("too late", null));
+        var done = Current(controller);
+        Assert.IsFalse(done.Busy);
+        Assert.IsNull(done.Issue);
+        Assert.AreEqual(GlobalChatRole.User, done.Messages[^1].Role);
+
+        // A provider that ends because it was stopped also leaves no reply, and the next turn runs.
+        var cancelled = new TaskCompletionSource<GlobalProviderReply>();
+        runner.Answer = _ => cancelled.Task;
+        var second = Guid.NewGuid();
+        controller.Handle(new GlobalChatRequest.Send(second, "again", null, revision));
+        controller.Handle(new GlobalChatRequest.Stop(second));
+        cancelled.SetCanceled(runner.LastToken);
+        Assert.IsFalse(Current(controller).Busy);
+        Assert.IsNull(Current(controller).Issue);
+        runner.Answer = _ => Task.FromResult(new GlobalProviderReply("plain text", null));
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "third", null, revision));
+        Assert.AreEqual("plain text", Current(controller).Messages[^1].Text);
+    }
+
+    [TestMethod]
+    public void ClearHidesTheConversationButKeepsItAndTheSession()
+    {
+        var runner = new FakeRunner();
+        var controller = Controller(runner: runner);
+        var revision = Current(controller).ProviderRevision;
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "first", null, revision));
+        var before = Current(controller);
+        Assert.AreEqual(2, before.Messages.Count);
+        Assert.IsNull(before.ClearedThrough);
+
+        var clear = Guid.NewGuid();
+        var cleared = Snapshot(controller.Handle(new GlobalChatRequest.Clear(clear)));
+        Assert.AreEqual(0, cleared.Messages.Count);
+        Assert.IsFalse(cleared.HasEarlier);
+        Assert.AreEqual(before.Messages[^1].Id, cleared.ClearedThrough);
+        // Nothing before the mark comes back as an earlier page.
+        Assert.AreEqual(0, ((GlobalChatResponse.Messages)controller.Handle(new GlobalChatRequest.History(before.Messages[^1].Id))).Value.Count);
+
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "second", null, revision));
+        var after = Current(controller);
+        CollectionAssert.AreEqual(new[] { "second", "All quiet." }, after.Messages.Select(message => message.Text).ToArray());
+        Assert.AreEqual(0, ((GlobalChatResponse.Messages)controller.Handle(new GlobalChatRequest.History(after.Messages[0].Id))).Value.Count);
+        // Ultra keeps its context: the provider session goes on.
+        Assert.AreEqual("11111111-1111-1111-1111-111111111111", runner.Calls[^1].Session);
+        // The same Clear again changes nothing; the mark survives a restart.
+        Assert.AreEqual(2, Snapshot(controller.Handle(new GlobalChatRequest.Clear(clear))).Messages.Count);
+        Assert.AreEqual(before.Messages[^1].Id, Current(Controller(runner: runner)).ClearedThrough);
+        Assert.AreEqual(2, Current(Controller(runner: runner)).Messages.Count);
+    }
+
+    [TestMethod]
+    public void WhatNeedsYouListsWaitingTerminalsThenReadyPullRequests()
+    {
+        var prompt = new GlobalChatPrompt(Guid.NewGuid(), GlobalChatPromptKind.Permission, "Run tests?");
+        GlobalChatSurface Surface(string title, GlobalChatActivity? activity, GlobalChatPrompt? shown = null) => new(Guid.NewGuid(), title, GlobalChatProvider.Claude, activity, shown);
+        var waiting = new GlobalChatWorkspace(Guid.NewGuid(), "api", [Surface("claude", GlobalChatActivity.Idle, prompt), Surface("codex", GlobalChatActivity.Idle)], new GlobalChatPullRequest(3, "PR", null));
+        var blocked = new GlobalChatWorkspace(Guid.NewGuid(), "web", [Surface("claude", GlobalChatActivity.Blocked)]);
+        var ready = new GlobalChatWorkspace(Guid.NewGuid(), "docs", [Surface("claude", GlobalChatActivity.Idle)], new GlobalChatPullRequest(12, "PR", null));
+        var working = new GlobalChatWorkspace(Guid.NewGuid(), "site", [Surface("claude", GlobalChatActivity.Working)], new GlobalChatPullRequest(7, "PR", null));
+        var quiet = new GlobalChatWorkspace(Guid.NewGuid(), "notes", [Surface("claude", null)]);
+
+        var groups = GlobalChatNeedsYou.Groups([waiting, blocked, ready, working, quiet]);
+        CollectionAssert.AreEqual(new[] { GlobalChatNeedsYou.Kind.Waiting, GlobalChatNeedsYou.Kind.Ready }, groups.Select(group => group.Kind).ToArray());
+        var first = groups[0].Items[0];
+        // A workspace with several terminals names the one waiting, and the item carries the prompt to answer.
+        Assert.AreEqual(("api", (string?)"claude", (Guid?)prompt.Id), (first.Title, first.Detail, first.PromptId));
+        Assert.AreEqual(("web", (string?)null), (groups[0].Items[1].Title, groups[0].Items[1].Detail));
+        // A waiting or working workspace is not ready for review, whatever its pull request says.
+        var item = groups[1].Items.Single();
+        Assert.AreEqual(("docs", (string?)"PR #12", (Guid?)ready.Surfaces[0].Id), (item.Title, item.Detail, item.SurfaceId));
+        Assert.AreEqual(0, GlobalChatNeedsYou.Groups([working, quiet]).Count);
     }
 }
