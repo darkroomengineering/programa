@@ -617,7 +617,7 @@ final class GlobalWorkspaceAccess {
             )
         }
         if let stored = prompts[target] {
-            PhonePushNotifier.shared.promptOpened(
+            GlobalChatOutbox.shared.promptOpened(
                 workspaceID: workspace.id, surfaceID: surfaceID, workspaceTitle: bounded(workspace.title, bytes: 256),
                 agent: GlobalChatProvider(rawValue: currentSession.provider)?.title, prompt: stored.value
             )
@@ -637,6 +637,7 @@ final class GlobalWorkspaceAccess {
         if let prompt = prompts[target] {
             prompts[target] = prompt.resolving(by: .terminal)
             noteResolved(target)
+            GlobalChatOutbox.shared.promptClosed(promptID: prompt.value.id)
         }
         AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
         MobileChatChangeSignal.shared.note(.list, .global)
@@ -691,7 +692,7 @@ final class GlobalWorkspaceAccess {
         if journal.count > Self.maximumEvents { journal.removeFirst(journal.count - Self.maximumEvents) }
         if let onEvent, let event = journal.last { Task { onEvent(event) } }
         if kind == .completed {
-            PhonePushNotifier.shared.turnCompleted(
+            GlobalChatOutbox.shared.turnCompleted(
                 workspaceID: workspace.id, surfaceID: panel.id, workspaceTitle: bounded(workspace.title, bytes: 256),
                 agent: hookSessions[Target(workspaceID: workspace.id, surfaceID: panel.id)]
                     .flatMap { GlobalChatProvider(rawValue: $0.provider)?.title }

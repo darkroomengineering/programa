@@ -18,6 +18,8 @@
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		A2961F0000000000000000A1 /* APNsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000A2 /* APNsClient.swift */; };
 		A2961F0000000000000000B1 /* PhonePushNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000B2 /* PhonePushNotifier.swift */; };
+		A2961F0000000000000000E1 /* GlobalChatOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000E2 /* GlobalChatOutbox.swift */; };
+		A2961F0000000000000000D1 /* GlobalChatAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000D2 /* GlobalChatAttention.swift */; };
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
 		1C2013000000000000000001 /* GlobalChatCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2013000000000000000002 /* GlobalChatCards.swift */; };
 		1C2150000000000000000001 /* GlobalChatDispatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2150000000000000000002 /* GlobalChatDispatch.swift */; };
@@ -92,6 +94,7 @@
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
 		GCDT000001 /* GlobalChatDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCDT000002 /* GlobalChatDispatchTests.swift */; };
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
+		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
@@ -616,6 +619,8 @@
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000A2 /* APNsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APNsClient.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000B2 /* PhonePushNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushNotifier.swift; sourceTree = "<group>"; };
+		A2961F0000000000000000E2 /* GlobalChatOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatOutbox.swift; sourceTree = "<group>"; };
+		A2961F0000000000000000D2 /* GlobalChatAttention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttention.swift; sourceTree = "<group>"; };
 		AB1C00000000000000000191 /* GlobalChatAutopilot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAutopilot.swift; sourceTree = "<group>"; };
 		1C2013000000000000000002 /* GlobalChatCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatCards.swift; sourceTree = "<group>"; };
 		1C2150000000000000000002 /* GlobalChatDispatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatch.swift; sourceTree = "<group>"; };
@@ -687,6 +692,7 @@
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
 		GCDT000002 /* GlobalChatDispatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatchTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
+		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
@@ -1236,6 +1242,8 @@
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					A2961F0000000000000000A2 /* APNsClient.swift */,
 					A2961F0000000000000000B2 /* PhonePushNotifier.swift */,
+					A2961F0000000000000000E2 /* GlobalChatOutbox.swift */,
+					A2961F0000000000000000D2 /* GlobalChatAttention.swift */,
 					AB1C00000000000000000191 /* GlobalChatAutopilot.swift */,
 					1C2013000000000000000002 /* GlobalChatCards.swift */,
 					1C2150000000000000000002 /* GlobalChatDispatch.swift */,
@@ -1718,6 +1726,7 @@
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
+					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
@@ -1949,6 +1958,8 @@
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					A2961F0000000000000000A1 /* APNsClient.swift in Sources */,
 					A2961F0000000000000000B1 /* PhonePushNotifier.swift in Sources */,
+					A2961F0000000000000000E1 /* GlobalChatOutbox.swift in Sources */,
+					A2961F0000000000000000D1 /* GlobalChatAttention.swift in Sources */,
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
 					1C2013000000000000000001 /* GlobalChatCards.swift in Sources */,
 					1C2150000000000000000001 /* GlobalChatDispatch.swift in Sources */,
@@ -2311,6 +2322,7 @@
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
+					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
