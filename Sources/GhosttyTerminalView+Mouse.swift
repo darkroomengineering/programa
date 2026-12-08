@@ -908,6 +908,21 @@ extension GhosttyNSView {
         ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, modsFromEvent(event))
     }
 
+    /// Right-button drags reach mouse-reporting apps (tmux's right-click menu
+    /// highlights on drag). They share the left-drag position path.
+    override func rightMouseDragged(with event: NSEvent) {
+        mouseDragged(with: event)
+    }
+
+    /// Only the middle button is forwarded, matching `otherMouseDown`/`otherMouseUp`.
+    override func otherMouseDragged(with event: NSEvent) {
+        guard event.buttonNumber == 2 else {
+            super.otherMouseDragged(with: event)
+            return
+        }
+        mouseDragged(with: event)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         NotificationCenter.default.post(name: .ghosttyDidReceiveWheelScroll, object: self)
         guard let surface = surface else { return }
