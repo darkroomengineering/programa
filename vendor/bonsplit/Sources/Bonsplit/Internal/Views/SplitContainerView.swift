@@ -108,15 +108,23 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     /// does not observe their state. The root observes every split below it
     /// and renders the tree again on the next turn when one changes. Only
     /// split state is read in the observation scope: pane content observes
-    /// itself inside its own host.
+    /// itself inside its own host. A tree holds one armed observation at a
+    /// time, and it fires once before the render re-arms it, so repeated SwiftUI
+    /// updates cannot stack observers that each queue a full render.
     private func updateTrackingNestedSplits(_ splitView: NSSplitView, coordinator: Coordinator) {
         updateSplitView(splitView, coordinator: coordinator)
+        guard coordinator.observedSplitStateID != splitState.id else { return }
+        coordinator.observationGeneration += 1
+        let generation = coordinator.observationGeneration
+        coordinator.observedSplitStateID = splitState.id
         withObservationTracking {
             _ = controller.isInteractive
             Self.observeNestedSplits(of: splitState)
         } onChange: { [weak coordinator] in
             DispatchQueue.main.async {
-                coordinator?.renderTree?()
+                guard let coordinator, coordinator.observationGeneration == generation else { return }
+                coordinator.observedSplitStateID = nil
+                coordinator.renderTree?()
             }
         }
     }
@@ -549,6 +557,10 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         /// Renders the tree again after a change observed anywhere in it.
         /// Installed by the root's `updateNSView`.
         var renderTree: (() -> Void)?
+        /// The split whose subtree has an armed observation, or nil when none
+        /// is armed. `observationGeneration` invalidates a superseded one.
+        var observedSplitStateID: UUID?
+        var observationGeneration = 0
         /// Answers whether the BonsplitController behind this tree is gone.
         /// Deferred divider work checks it before laying out: a torn-down
         /// tree's pane hosts can no longer read the controller from their
