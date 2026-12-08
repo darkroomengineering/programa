@@ -31,7 +31,7 @@ public sealed partial class MainWindow
         ["checkmark"] = 0xE73E, ["xmark"] = 0xE711, ["exclamationmark.triangle"] = 0xE7BA, ["exclamationmark"] = 0xE783,
         ["info"] = 0xE946, ["hammer"] = 0xE90F, ["wrench"] = 0xE90F, ["bolt"] = 0xE945, ["clock"] = 0xE823,
         ["terminal"] = 0xE756, ["gear"] = 0xE713, ["gearshape"] = 0xE713, ["bell"] = 0xEA8F, ["star"] = 0xE734,
-        ["doc"] = 0xE8A5, ["folder"] = 0xE8B7, ["globe"] = 0xE774, ["magnifyingglass"] = 0xE721, ["person"] = 0xE77B,
+        ["doc"] = 0xE8A5, ["doc.on.doc"] = 0xE8C8, ["folder"] = 0xE8B7, ["globe"] = 0xE774, ["magnifyingglass"] = 0xE721, ["person"] = 0xE77B,
         ["play"] = 0xE768, ["pause"] = 0xE769, ["stop"] = 0xE71A, ["arrow.clockwise"] = 0xE72C, ["ladybug"] = 0xEBE8,
         ["lock"] = 0xE72E, ["network"] = 0xE968, ["sparkles"] = 0xE945, ["cloud"] = 0xE753, ["flag"] = 0xE7C1,
     };

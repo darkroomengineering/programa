@@ -3,7 +3,8 @@ using System.Text;
 
 namespace Programa;
 
-internal sealed record WorktreeEntry(string Path, string? Branch, string Head);
+/// <summary>One `git worktree list` entry; <see cref="Bare"/> marks a bare repository's entry, which has no checkout.</summary>
+internal sealed record WorktreeEntry(string Path, string? Branch, string Head, bool Bare = false);
 
 /// <summary>The git side of `worktree.*`, as on macOS (Sources/GitWorktreeManager.swift): a branch
 /// gets its own worktree, by default at %USERPROFILE%\.programa\worktrees\&lt;repo&gt;\&lt;branch-slug&gt;.
@@ -47,18 +48,24 @@ internal static class Worktrees
         foreach (var block in output.Replace("\r\n", "\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
         {
             string? path = null, branch = null, head = string.Empty;
+            var bare = false;
             foreach (var line in block.Split('\n'))
             {
+                if (line == "bare") bare = true;
                 if (line.StartsWith("worktree ", StringComparison.Ordinal)) path = Normalize(line[9..]);
                 else if (line.StartsWith("HEAD ", StringComparison.Ordinal)) head = line[5..];
                 else if (line.StartsWith("branch refs/heads/", StringComparison.Ordinal)) branch = line[18..];
             }
-            if (path is not null) entries.Add(new WorktreeEntry(path, branch, head));
+            if (path is not null) entries.Add(new WorktreeEntry(path, branch, head, bare));
         }
         return entries;
     }
 
-    internal static WorktreeEntry Create(string repoRoot, string branch, string? baseRef, string? path)
+    internal static WorktreeEntry Create(string repoRoot, string branch, string? baseRef, string? path) => Create(repoRoot, branch, baseRef, path, out _);
+
+    /// <summary><paramref name="branchExisted"/> says whether the branch was checked out as it was, rather than
+    /// created here, which decides whether an approved worktree setup may run unasked.</summary>
+    internal static WorktreeEntry Create(string repoRoot, string branch, string? baseRef, string? path, out bool branchExisted)
     {
         var entries = List(repoRoot);
         if (entries.Any(entry => entry.Branch == branch))
@@ -66,7 +73,7 @@ internal static class Worktrees
         var target = Normalize(path ?? DefaultPath(repoRoot, branch));
         if (Directory.Exists(target) || File.Exists(target)) throw new GitException("worktree_path_exists", $"{target} already exists.");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-        var exists = Git(repoRoot, "show-ref", "--verify", "--quiet", $"refs/heads/{branch}").Code == 0;
+        var exists = branchExisted = Git(repoRoot, "show-ref", "--verify", "--quiet", $"refs/heads/{branch}").Code == 0;
         var (code, _, error) = exists
             ? Git(repoRoot, "worktree", "add", target, branch)
             : Git(repoRoot, "worktree", "add", "-b", branch, target, baseRef ?? "HEAD");

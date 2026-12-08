@@ -55,7 +55,7 @@ checkout, not from the worktree and not from the folders above it.
 | Field | Type | Notes |
 |---|---|---|
 | `copyIgnored` | string[]? | Files or folders, relative to the main checkout, copied into the new worktree. Nothing is copied unless listed. No globs. |
-| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c`. Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
+| `script` | string? | Shell script run in the new worktree after the copy, by `/bin/zsh -l -c` (on Windows, Git for Windows' `bash -l -c`). Gets `PROGRAMA_WORKTREE_PATH`, `PROGRAMA_REPO_ROOT` (the main checkout) and `PROGRAMA_WORKTREE_BRANCH`. |
 | `timeoutSeconds` | number? | Default 300, at most 1800. The script is killed when it runs out. |
 
 A script or path that contains an invisible formatting character (Unicode category Cf, such as a
@@ -86,7 +86,8 @@ in a worktree that holds copied secrets.
 
 The steps run in the background: the workspace opens right away. The sidebar shows the current
 step, and its log records what was copied, then the script's exit status or timeout. The script's
-output goes only to its log file in `~/Library/Logs/Programa/worktree-setup/`, which keeps the
+output goes only to its log file in `~/Library/Logs/Programa/worktree-setup/`
+(`%LOCALAPPDATA%\Programa\Logs\worktree-setup\` on Windows), which keeps the
 newest 50 logs. A failed script does not remove the worktree. Callers that start an agent right
 after creating the worktree (`worktree create --agent`, `race`, `agent_spawn`) wait for the script
 to finish first. Programa waits for the script itself, not for processes it starts in the

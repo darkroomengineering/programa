@@ -22,7 +22,7 @@ internal enum TrustState { Trusted, Changed, Untrusted }
 /// workspace's directory, then the global one, and the trust store that decides what runs unasked.</summary>
 internal static class ProgramaConfig
 {
-    private static readonly JsonDocumentOptions Options = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    internal static readonly JsonDocumentOptions Options = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
     internal static string GlobalPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "programa", "programa.json");
@@ -176,29 +176,41 @@ internal static class ProgramaConfig
     // Trust
 
     /// <summary>SHA-256 of the content with comments and formatting dropped and keys sorted, so editing a
-    /// comment keeps trust and changing a command does not.</summary>
-    private static string Digest(JsonElement root)
+    /// comment keeps trust and changing a command does not. `worktreeSetup` has its own approval
+    /// (<see cref="WorktreeSetupDigest"/>), so editing only that section keeps the commands trusted.</summary>
+    private static string Digest(JsonElement root) => Convert.ToHexStringLower(SHA256.HashData(CanonicalBytes(root, skipTopLevel: "worktreeSetup")));
+
+    /// <summary>The `worktreeSetup` subtree alone, domain-separated so it never equals a whole-file digest;
+    /// null when the section is absent or a key repeats (as macOS worktreeSetupDigest).</summary>
+    internal static string? WorktreeSetupDigest(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || HasDuplicateKey(root) || !root.TryGetProperty("worktreeSetup", out var section)) return null;
+        var bytes = "programa.worktreeSetup.v1\n"u8.ToArray().Concat(CanonicalBytes(section, skipTopLevel: null)).ToArray();
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    private static byte[] CanonicalBytes(JsonElement root, string? skipTopLevel)
     {
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream)) Canonical(root, writer);
-        return Convert.ToHexStringLower(SHA256.HashData(stream.ToArray()));
+        using (var writer = new Utf8JsonWriter(stream)) Canonical(root, writer, skipTopLevel);
+        return stream.ToArray();
 
-        static void Canonical(JsonElement element, Utf8JsonWriter writer)
+        static void Canonical(JsonElement element, Utf8JsonWriter writer, string? skip)
         {
             switch (element.ValueKind)
             {
                 case JsonValueKind.Object:
                     writer.WriteStartObject();
-                    foreach (var property in element.EnumerateObject().OrderBy(property => property.Name, StringComparer.Ordinal))
+                    foreach (var property in element.EnumerateObject().Where(property => property.Name != skip).OrderBy(property => property.Name, StringComparer.Ordinal))
                     {
                         writer.WritePropertyName(property.Name);
-                        Canonical(property.Value, writer);
+                        Canonical(property.Value, writer, null);
                     }
                     writer.WriteEndObject();
                     break;
                 case JsonValueKind.Array:
                     writer.WriteStartArray();
-                    foreach (var item in element.EnumerateArray()) Canonical(item, writer);
+                    foreach (var item in element.EnumerateArray()) Canonical(item, writer, null);
                     writer.WriteEndArray();
                     break;
                 default:
@@ -253,6 +265,33 @@ internal static class ProgramaConfig
         digests[Normalize(source)] = digest;
         WriteStore(store);
     }
+
+    // Worktree setup approval: its own key next to the config's command digest, as macOS
+    // (`<config>#worktreeSetup`). Trusting the commands never approves the setup, and the reverse.
+
+    private static string WorktreeSetupKey(string source) => Normalize(source) + "#worktreeSetup";
+
+    /// <summary>Whether <paramref name="digest"/> is the `worktreeSetup` the person approved for this file.</summary>
+    internal static bool IsWorktreeSetupApproved(string source, string? digest)
+    {
+        if (digest is null) return false;
+        var store = ReadStore();
+        var root = TrustRoot(source);
+        return TrustedRoots(store).Contains(root, PathComparer) && store.GetValueOrDefault(root)?.GetValueOrDefault(WorktreeSetupKey(source)) == digest;
+    }
+
+    /// <summary>Records the approval; adds the root to the store, which trusts no command.</summary>
+    internal static void ApproveWorktreeSetup(string source, string digest)
+    {
+        var store = ReadStore();
+        var root = TrustRoot(source);
+        if (!store.TryGetValue(root, out var digests)) store[root] = digests = new Dictionary<string, string>(PathComparer);
+        digests[WorktreeSetupKey(source)] = digest;
+        WriteStore(store);
+    }
+
+    /// <summary>Whether the root holding this file is one the trust list keeps (settings.json may manage it).</summary>
+    internal static bool HasTrustedRoot(string source) => TrustedRoots(ReadStore()).Contains(TrustRoot(source), PathComparer);
 
     /// <summary>The stored roots, for the Settings editor.</summary>
     internal static List<string> StoredRoots() => ReadStore().Keys.Order(PathComparer).ToList();
