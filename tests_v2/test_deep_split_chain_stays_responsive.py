@@ -36,7 +36,11 @@ from programa_client import ProgramaClient, ProgramaClientError
 from v2_support import must as _must
 
 
-SOCKET_PATH = os.environ.get("PROGRAMA_SOCKET", "/tmp/programa-debug.sock")
+SOCKET_PATH = (
+    os.environ.get("PROGRAMA_SOCKET_PATH")
+    or os.environ.get("PROGRAMA_SOCKET")
+    or "/tmp/programa-debug.sock"
+)
 HISTORY_DIR = Path(os.path.expanduser("~/Library/Application Support/programa/session-history"))
 
 PANES = 16
