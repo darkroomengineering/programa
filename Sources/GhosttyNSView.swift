@@ -235,6 +235,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
 
     private func setup() {
         wantsLayer = true
+        clipsToBounds = true
         layer?.masksToBounds = true
         updateTrackingAreas()
         registerForDraggedTypes(Array(Self.dropTypes))

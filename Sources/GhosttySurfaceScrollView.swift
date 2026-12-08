@@ -477,11 +477,15 @@ final class GhosttySurfaceScrollView: NSView {
         scrollView.surfaceView = surfaceView
 
         documentView = NSView(frame: .zero)
+        documentView.clipsToBounds = true
+        scrollView.clipsToBounds = true
+        surfaceView.clipsToBounds = true
         scrollView.documentView = documentView
         documentView.addSubview(surfaceView)
 
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = true
         layer?.masksToBounds = true
 
         backgroundView.wantsLayer = true
