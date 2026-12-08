@@ -779,6 +779,13 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         return ghostty_input_mods_e(rawValue: mods)
     }
 
+    /// Mods for key events, including the sided bits libghostty reads to apply
+    /// `macos-option-as-alt = left|right`. Mouse and hover paths use `modsFromFlags`,
+    /// which stays side-agnostic.
+    func keyModsFromEvent(_ event: NSEvent) -> ghostty_input_mods_e {
+        programaGhosttyKeyMods(modifierFlagsRawValue: event.modifierFlags.rawValue)
+    }
+
     /// Consumed mods are modifiers that were used for text translation.
     /// Control and Command never contribute to text translation, so they
     /// should be excluded from consumed_mods.
@@ -861,4 +868,20 @@ extension NSScreen {
         if let v = deviceDescription[key] as? NSNumber { return v.uint32Value }
         return nil
     }
+}
+
+/// Translates raw `NSEvent.modifierFlags` into libghostty key mods, adding the
+/// right-hand bits from the device-dependent flags.
+nonisolated func programaGhosttyKeyMods(modifierFlagsRawValue rawValue: UInt) -> ghostty_input_mods_e {
+    let flags = NSEvent.ModifierFlags(rawValue: rawValue)
+    var mods = GHOSTTY_MODS_NONE.rawValue
+    if flags.contains(.shift) { mods |= GHOSTTY_MODS_SHIFT.rawValue }
+    if flags.contains(.control) { mods |= GHOSTTY_MODS_CTRL.rawValue }
+    if flags.contains(.option) { mods |= GHOSTTY_MODS_ALT.rawValue }
+    if flags.contains(.command) { mods |= GHOSTTY_MODS_SUPER.rawValue }
+    if rawValue & UInt(NX_DEVICERSHIFTKEYMASK) != 0 { mods |= GHOSTTY_MODS_SHIFT_RIGHT.rawValue }
+    if rawValue & UInt(NX_DEVICERCTLKEYMASK) != 0 { mods |= GHOSTTY_MODS_CTRL_RIGHT.rawValue }
+    if rawValue & UInt(NX_DEVICERALTKEYMASK) != 0 { mods |= GHOSTTY_MODS_ALT_RIGHT.rawValue }
+    if rawValue & UInt(NX_DEVICERCMDKEYMASK) != 0 { mods |= GHOSTTY_MODS_SUPER_RIGHT.rawValue }
+    return ghostty_input_mods_e(rawValue: mods)
 }
