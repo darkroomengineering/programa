@@ -755,7 +755,13 @@ final class TerminalNotificationStore: ObservableObject {
             }
             if granted {
                 self.authorizationState = .authorized
-            } else if result != .failure(.timedOut) {
+            } else if result == .failure(.timedOut) {
+                // The request never got through to the framework, so the user was not
+                // asked; leave the once-per-launch attempt available.
+                if isAutomaticRequest {
+                    self.hasRequestedAutomaticAuthorization = false
+                }
+            } else {
                 self.refreshAuthorizationStatus()
             }
             self.logAuthorization(
