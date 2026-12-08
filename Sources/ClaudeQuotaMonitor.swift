@@ -101,15 +101,21 @@ struct ProviderUsageCredits: Equatable, Sendable {
     /// not a finite number is returned as the provider sent it.
     func displayBalance(locale: Locale = .current) -> String? {
         guard let balance else { return nil }
-        guard let value = Double(balance), value.isFinite else { return balance }
-        let rounded = (value * 100).rounded() / 100
+        guard Double(balance)?.isFinite == true,
+              let value = Decimal(string: balance, locale: Locale(identifier: "en_US_POSIX")) else { return balance }
+        var unrounded = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &unrounded, 2, .plain)
+        var whole = Decimal()
+        var copy = rounded
+        NSDecimalRound(&whole, &copy, 0, .plain)
         let formatter = NumberFormatter()
         formatter.locale = locale
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = true
-        formatter.minimumFractionDigits = rounded == rounded.rounded() ? 0 : 2
+        formatter.minimumFractionDigits = rounded == whole ? 0 : 2
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: rounded)) ?? balance
+        return formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? balance
     }
 }
 
@@ -244,6 +250,9 @@ final class ProviderUsageStore: ObservableObject {
                 var collected: [(Int, ProviderUsageResult)] = []
                 for await result in group {
                     collected.append(result)
+                    // A slow provider (the Antigravity CLI can take a minute) must not hold back
+                    // the others, so each result shows as soon as it arrives.
+                    self.publishPartial(result.1, generation: generation)
                 }
                 return collected
             }
@@ -268,6 +277,13 @@ final class ProviderUsageStore: ObservableObject {
         }
         results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
         isRefreshing = false
+    }
+
+    private func publishPartial(_ result: ProviderUsageResult, generation: Int) {
+        guard generation == refreshGeneration else { return }
+        var resultByProvider = Dictionary(results.map { ($0.provider, $0) }, uniquingKeysWith: { _, new in new })
+        resultByProvider[result.provider] = result
+        results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
     }
 
     func cancelRefresh() {
