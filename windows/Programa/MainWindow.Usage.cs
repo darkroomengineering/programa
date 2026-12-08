@@ -42,25 +42,32 @@ public sealed partial class MainWindow
         _ = RefreshUsageAsync();
     }
 
+    /// <summary>Each provider's answer replaces its last one as it comes, so a slow Antigravity read never holds
+    /// up Claude and OpenAI; the refresh ring stays until the last one answers.</summary>
     private async Task RefreshUsageAsync()
     {
         _usageRefresh?.Cancel();
         var refresh = _usageRefresh = new CancellationTokenSource();
-        try
+        var pending = ProviderUsage.FetchEach(refresh.Token).ToList();
+        while (pending.Count > 0)
         {
-            var results = await ProviderUsage.FetchAllAsync(refresh.Token);
+            var done = await Task.WhenAny(pending);
+            pending.Remove(done);
+            UsageResult result;
+            try { result = await done; }
+            catch (OperationCanceledException) { return; }
             if (refresh.IsCancellationRequested) return;
-            s_usageResults = results;
+            s_usageResults = ProviderUsage.Merge(s_usageResults, result);
+            if (_usageRefresh == refresh) RenderUsage(refreshing: pending.Count > 0);
         }
-        catch (OperationCanceledException) { return; }
-        if (_usageRefresh == refresh) RenderUsage(refreshing: false);
     }
 
     private void RenderUsage(bool refreshing)
     {
         if (_usageBody is not { } body) return;
         body.Children.Clear();
-        if (s_usageResults is not { } results)
+        // Until something has usage to show or an error, a read still running shows as loading, not as empty.
+        if (s_usageResults is not { } results || (refreshing && results.All(result => result.State == "unavailable")))
         {
             var loading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 80 };
             loading.Children.Add(new ProgressRing { IsActive = true, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center });
@@ -105,6 +112,7 @@ public sealed partial class MainWindow
                 "claudeInvalid" => "UsageErrorClaudeInvalid",
                 "claudeRead" => "UsageErrorClaudeRead",
                 "codexInvalid" => "UsageErrorCodexInvalid",
+                "antigravityRead" => "UsageErrorAntigravityRead",
                 _ => "UsageErrorCodexRead",
             }), FontSize = 11, TextWrapping = TextWrapping.Wrap });
             section.Children.Add(line);
@@ -115,23 +123,27 @@ public sealed partial class MainWindow
     /// <summary>The window's name and what is left, a bar of the rest (orange from 60% used, red from 85%), and the reset.</summary>
     private static FrameworkElement UsageRow(UsageWindow window)
     {
-        var label = window.Kind switch
+        var name = window.Kind switch
         {
+            "named" => window.Name ?? string.Empty,
             "session" => Localizer.Get("UsageCurrentSession"),
             "window" => Localizer.Get("UsageCurrentWindow"),
             "weekly" => Localizer.Get("UsageWeekly"),
             _ => string.Format(Localizer.Get(window.Minutes % 1_440 == 0 ? "UsageDurationDays" : window.Minutes % 60 == 0 ? "UsageDurationHours" : "UsageDurationMinutes"),
                 window.Minutes % 1_440 == 0 ? window.Minutes / 1_440 : window.Minutes % 60 == 0 ? window.Minutes / 60 : window.Minutes),
         };
+        // Antigravity's model groups: "Gemini · Weekly".
+        var label = window.Group is { } group ? string.Format(Localizer.Get("UsageGroupedWindow"), group, name) : name;
         var left = string.Format(Localizer.Get("UsageLeft"), 100 - window.UsedPercent);
         var remaining = window.ResetsAt - DateTimeOffset.UtcNow;
-        var reset = remaining <= TimeSpan.Zero
+        // A window nothing has used has no reset time, and no reset line.
+        var reset = remaining is null ? null : remaining <= TimeSpan.Zero
             ? Localizer.Get("UsageResetsNow")
-            : string.Format(Localizer.Get("UsageResetsIn"), remaining.TotalMinutes < 60
-                ? string.Format(Localizer.Get("UsageResetMinutes"), Math.Max(1, (int)remaining.TotalMinutes))
-                : remaining.TotalHours < 24
-                    ? string.Format(Localizer.Get("UsageResetHours"), (int)remaining.TotalHours)
-                    : string.Format(Localizer.Get("UsageResetDays"), (int)remaining.TotalHours / 24));
+            : string.Format(Localizer.Get("UsageResetsIn"), remaining.Value.TotalMinutes < 60
+                ? string.Format(Localizer.Get("UsageResetMinutes"), Math.Max(1, (int)remaining.Value.TotalMinutes))
+                : remaining.Value.TotalHours < 24
+                    ? string.Format(Localizer.Get("UsageResetHours"), (int)remaining.Value.TotalHours)
+                    : string.Format(Localizer.Get("UsageResetDays"), (int)remaining.Value.TotalHours / 24));
 
         var row = new StackPanel { Spacing = 5 };
         var top = new Grid();
@@ -152,12 +164,17 @@ public sealed partial class MainWindow
                 _ => new SolidColorBrush(Colors.Red),
             },
         });
-        row.Children.Add(Secondary(reset, 10));
-        AutomationProperties.SetName(row, $"{label}, {left}, {reset}");
+        if (reset is not null) row.Children.Add(Secondary(reset, 10));
+        AutomationProperties.SetName(row, reset is null ? $"{label}, {left}" : $"{label}, {left}, {reset}");
         return row;
     }
 
-    private static string ProviderName(string provider) => Localizer.Get(provider == "claude" ? "UsageClaude" : "UsageCodex");
+    private static string ProviderName(string provider) => Localizer.Get(provider switch
+    {
+        "claude" => "UsageClaude",
+        "antigravity" => "UsageAntigravity",
+        _ => "UsageCodex",
+    });
 
     /// <summary>"Pro plan · 12.50 credits · 3 reset credits".</summary>
     private static string? SummaryText(UsageSummary? summary)

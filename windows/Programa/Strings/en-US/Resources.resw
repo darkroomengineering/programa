@@ -341,4 +341,13 @@
   <data name="SidebarJobExited" xml:space="preserve"><value>Exited</value></data>
   <data name="SidebarJobServer" xml:space="preserve"><value>Server</value></data>
   <data name="SidebarPortsOverflow" xml:space="preserve"><value>+{0}</value></data>
+  <data name="UsageAntigravity" xml:space="preserve"><value>Antigravity</value></data>
+  <data name="UsageErrorAntigravityRead" xml:space="preserve"><value>Antigravity usage could not be read.</value></data>
+  <data name="UsageGroupedWindow" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="UsageWarningTitle" xml:space="preserve"><value>Usage warning</value></data>
+  <data name="UsageWarningBody" xml:space="preserve"><value>{0}'s {1} window is at {2}%. It resets at {3}.</value></data>
+  <data name="UsageWarningFiveHour" xml:space="preserve"><value>5-hour</value></data>
+  <data name="UsageWarningSevenDay" xml:space="preserve"><value>7-day</value></data>
+  <data name="UsageWarningSetting" xml:space="preserve"><value>Usage Warnings</value></data>
+  <data name="UsageWarningSettingSubtitle" xml:space="preserve"><value>Notify when a Claude, Codex or Antigravity 5-hour or 7-day usage window reaches 80%.</value></data>
 </root>

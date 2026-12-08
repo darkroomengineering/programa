@@ -6,14 +6,17 @@ using System.Text.Json;
 namespace Programa;
 
 /// <summary>One rate-limit window. Kind is "session" (Claude's 5 hour window), "window" (a Codex window
-/// shorter than a week), "weekly", or "duration" (named by <see cref="Minutes"/>).</summary>
-internal sealed record UsageWindow(string Id, string Kind, int Minutes, int UsedPercent, DateTimeOffset ResetsAt);
+/// shorter than a week), "weekly", "duration" (named by <see cref="Minutes"/>), or "named" (an Antigravity
+/// window the CLI names itself, in <see cref="Name"/>, with no known length: Minutes is 0). Group is an
+/// Antigravity model group, shown before the window ("Gemini · Weekly"). ResetsAt is null when nothing
+/// has used the window yet.</summary>
+internal sealed record UsageWindow(string Id, string Kind, int Minutes, int UsedPercent, DateTimeOffset? ResetsAt, string? Group = null, string? Name = null);
 
 /// <summary>Codex's plan and credits; Unlimited and Balance are set only when the account has credits.</summary>
 internal sealed record UsageSummary(string? Plan, bool Unlimited, string? Balance, int? ResetCredits);
 
 /// <summary>State is "available", "unavailable" (left out of the popover) or "failed" with Error:
-/// claudeInvalid, claudeRead, codexInvalid or codexRead.</summary>
+/// claudeInvalid, claudeRead, codexInvalid, codexRead or antigravityRead.</summary>
 internal sealed record UsageResult(string Provider, string State, IReadOnlyList<UsageWindow> Windows, UsageSummary? Summary = null, string? Error = null)
 {
     internal static UsageResult Unavailable(string provider) => new(provider, "unavailable", []);
@@ -23,21 +26,35 @@ internal sealed record UsageResult(string Provider, string State, IReadOnlyList<
 
 /// <summary>Provider usage as on macOS (Sources/ClaudeQuotaMonitor.swift): Claude from the statusline's
 /// ~/.claude/tmp/rate-limits.json when `claude auth status` says signed in, OpenAI from `codex app-server`'s
-/// account and rate-limit RPCs. Read on demand, each with a 5 second limit.</summary>
+/// account and rate-limit RPCs, Antigravity from `agy -p /usage --output-format json`
+/// (Sources/AntigravityUsageFetcher.swift). Read on demand, Claude and OpenAI each with a 5 second limit,
+/// Antigravity with macOS's 90 seconds, as it asks its server.</summary>
 internal static class ProviderUsage
 {
+    /// <summary>The providers in the order the popover lists them.</summary>
+    internal static readonly string[] Providers = ["claude", "codex", "antigravity"];
+
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>NSDate.distantFuture, the latest reset time a countdown is shown for.</summary>
     private const double LatestSeconds = 64_092_211_200;
 
-    internal static async Task<List<UsageResult>> FetchAllAsync(CancellationToken token)
+    internal static async Task<List<UsageResult>> FetchAllAsync(CancellationToken token) => [.. await Task.WhenAll(FetchEach(token))];
+
+    /// <summary>One read per provider, in <see cref="Providers"/> order, so the popover can show each as it answers.</summary>
+    internal static Task<UsageResult>[] FetchEach(CancellationToken token)
     {
         var timeout = TimeSpan.FromSeconds(5);
         var claude = Task.Run(() => FetchClaudeAsync(Find("claude"), Path.Combine(Home, ".claude", "tmp", "rate-limits.json"), timeout, DateTimeOffset.UtcNow, token), token);
         var codex = Task.Run(() => Find("codex") is { } codexPath ? FetchCodexAsync(codexPath, ["app-server"], timeout, token) : Task.FromResult(UsageResult.Unavailable("codex")), token);
-        return [.. await Task.WhenAll(claude, codex)];
+        var antigravity = Task.Run(() => Find("agy") is { } agyPath ? FetchAntigravityAsync(agyPath, ["-p", "/usage", "--output-format", "json"], TimeSpan.FromSeconds(90), token) : Task.FromResult(UsageResult.Unavailable("antigravity")), token);
+        return [claude, codex, antigravity];
     }
+
+    /// <summary>The results with <paramref name="result"/> in its provider's place, in the popover's order. On the
+    /// first read, providers still out are simply missing, so the loading state ends with the first answer.</summary>
+    internal static List<UsageResult> Merge(List<UsageResult>? results, UsageResult result) =>
+        [.. (results ?? []).Where(item => item.Provider != result.Provider).Append(result).OrderBy(item => Array.IndexOf(Providers, item.Provider))];
 
     /// <summary>A provider CLI (claude, codex) as Programa runs it; also the Global chat's.</summary>
     internal static string? FindExecutable(string name) => Find(name);
@@ -112,7 +129,7 @@ internal static class ProviderUsage
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
             var windows = new List<UsageWindow>();
-            foreach (var (key, id, kind) in new[] { ("five_hour", "claude.five_hour", "session"), ("seven_day", "claude.seven_day", "weekly") })
+            foreach (var (key, id, kind, minutes) in new[] { ("five_hour", "claude.five_hour", "session", 300), ("seven_day", "claude.seven_day", "weekly", 10_080) })
             {
                 if (!root.TryGetProperty(key, out var window) || window.ValueKind == JsonValueKind.Null) continue;
                 if (window.ValueKind != JsonValueKind.Object
@@ -121,7 +138,7 @@ internal static class ProviderUsage
                     || !double.TryParse(resets.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
                     || !double.IsFinite(seconds) || seconds < 0 || seconds > LatestSeconds)
                     return null;
-                windows.Add(new UsageWindow(id, kind, 0, (int)Math.Clamp(percent, 0, 100), DateTimeOffset.UnixEpoch.AddSeconds(seconds)));
+                windows.Add(new UsageWindow(id, kind, minutes, (int)Math.Clamp(percent, 0, 100), DateTimeOffset.UnixEpoch.AddSeconds(seconds)));
             }
             if (windows.Count == 0 || !root.TryGetProperty("updated_at", out var updated) || updated.ValueKind != JsonValueKind.Number || !updated.TryGetInt64(out var millis))
                 return null;
@@ -301,18 +318,136 @@ internal static class ProviderUsage
     private static string? NonEmpty(JsonElement item, string key) =>
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String && value.GetString()!.Trim() is { Length: > 0 } text ? text : null;
 
+    // Antigravity
+
+    /// <summary>Runs the usage command in a throwaway folder whose BROWSER (and the open, xdg-open and browser
+    /// launchers ahead on PATH) always fail, so a CLI that lost its login cannot open a browser while this runs in
+    /// the background, with auto-update off. Its output is read up to 1 MB; more, a timeout or no exit is a failure.</summary>
+    internal static async Task<UsageResult> FetchAntigravityAsync(string executable, string[] arguments, TimeSpan timeout, CancellationToken token)
+    {
+        string sandbox;
+        try
+        {
+            sandbox = Directory.CreateTempSubdirectory("programa-agy-usage-").FullName;
+            var bin = Directory.CreateDirectory(Path.Combine(sandbox, "bin")).FullName;
+            foreach (var name in new[] { "open", "xdg-open", "browser" }) File.WriteAllText(Path.Combine(bin, name + ".cmd"), "@exit /b 1\r\n");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return UsageResult.Failed("antigravity", "antigravityRead"); }
+        try
+        {
+            var bin = Path.Combine(sandbox, "bin");
+            var environment = new Dictionary<string, string?>
+            {
+                ["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true",
+                ["BROWSER"] = Path.Combine(bin, "browser.cmd"),
+                ["PATH"] = bin + ";" + Environment.GetEnvironmentVariable("PATH"),
+            };
+            using var process = Start(executable, arguments, input: true, sandbox, environment);
+            if (process is null) return UsageResult.Failed("antigravity", "antigravityRead");
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(timeout);
+            try
+            {
+                // Nothing is typed in: stdin is closed at once, as macOS gives it the null device.
+                process.StandardInput.Close();
+                var output = new StringBuilder();
+                var buffer = new char[16_384];
+                var bytes = 0;
+                while (true)
+                {
+                    // WaitAsync: a pipe read does not always stop for its token.
+                    var read = await process.StandardOutput.ReadAsync(buffer, deadline.Token).AsTask().WaitAsync(deadline.Token);
+                    if (read == 0) break;
+                    output.Append(buffer, 0, read);
+                    bytes += Encoding.UTF8.GetByteCount(buffer, 0, read);
+                    if (bytes > 1_048_576) return UsageResult.Failed("antigravity", "antigravityRead");
+                }
+                await process.WaitForExitAsync(deadline.Token);
+                return ParseAntigravity(output.ToString());
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException or InvalidOperationException)
+            {
+                return UsageResult.Failed("antigravity", "antigravityRead");
+            }
+            finally { Kill(process); }
+        }
+        finally
+        {
+            try { Directory.Delete(sandbox, recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Only a successful `usage` report's command.data.groups count; any other shape, a bucket that does
+    /// not parse, or a repeated bucket id makes Antigravity unavailable rather than a guess.</summary>
+    internal static UsageResult ParseAntigravity(string json)
+    {
+        var unavailable = UsageResult.Unavailable("antigravity");
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || Text(root, "status") != "SUCCESS"
+                || !root.TryGetProperty("command", out var command) || command.ValueKind != JsonValueKind.Object || Text(command, "name") != "usage"
+                || !command.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array) return unavailable;
+            var windows = new List<UsageWindow>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in groups.EnumerateArray())
+            {
+                if (group.ValueKind != JsonValueKind.Object || Text(group, "name") is not { } name
+                    || !group.TryGetProperty("buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array) return unavailable;
+                var label = ShortGroupLabel(name);
+                foreach (var bucket in buckets.EnumerateArray())
+                {
+                    if (AntigravityWindow(bucket, label) is not { } window || !seen.Add(window.Id)) return unavailable;
+                    windows.Add(window);
+                }
+            }
+            return windows.Count == 0 ? unavailable : new UsageResult("antigravity", "available", windows);
+        }
+        catch (JsonException) { return unavailable; }
+    }
+
+    /// <summary>"Gemini Models" becomes "Gemini"; other names are kept as the CLI reports them.</summary>
+    internal static string ShortGroupLabel(string name)
+    {
+        var trimmed = name.Trim();
+        const string suffix = " models";
+        return trimmed.Length > suffix.Length && trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? trimmed[..^suffix.Length].Trim() : trimmed;
+    }
+
+    private static UsageWindow? AntigravityWindow(JsonElement bucket, string group)
+    {
+        if (bucket.ValueKind != JsonValueKind.Object || Text(bucket, "id") is not { Length: > 0 } id || Number(bucket, "remaining_fraction") is not { } fraction) return null;
+        var used = (int)Math.Round((1 - Math.Clamp(fraction, 0, 1)) * 100, MidpointRounding.AwayFromZero);
+        var resets = bucket.TryGetProperty("reset_time", out var raw) && raw.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(raw.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) && date.ToUnixTimeSeconds() > 0
+            ? date : (DateTimeOffset?)null;
+        return Text(bucket, "window") switch
+        {
+            "weekly" => new UsageWindow($"antigravity.{id}", "weekly", 10_080, used, resets, group),
+            "5h" => new UsageWindow($"antigravity.{id}", "duration", 300, used, resets, group),
+            _ => Text(bucket, "name") is { Length: > 0 } name ? new UsageWindow($"antigravity.{id}", "named", 0, used, resets, group, name) : null,
+        };
+    }
+
+    private static string? Text(JsonElement item, string key) =>
+        item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     // Processes
 
-    private static Process? Start(string executable, IEnumerable<string> arguments, bool input)
+    private static Process? Start(string executable, IEnumerable<string> arguments, bool input, string? directory = null, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var script = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
         var start = new ProcessStartInfo(script ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : executable)
         {
-            WorkingDirectory = Home, CreateNoWindow = true, UseShellExecute = false,
+            WorkingDirectory = directory ?? Home, CreateNoWindow = true, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardInput = input, StandardOutputEncoding = Encoding.UTF8,
         };
         if (script) foreach (var argument in new[] { "/d", "/c", executable }) start.ArgumentList.Add(argument);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (var (key, value) in environment ?? new Dictionary<string, string?>()) start.Environment[key] = value;
         try { return Process.Start(start); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
     }

@@ -45,6 +45,20 @@ public sealed class AgentDetectionTests
     }
 
     [TestMethod]
+    public void AChildProcessNamedInAManifestIsThatAgent()
+    {
+        var manifests = AgentDetection.Load(Bundled, Path.Combine(Bundled, "no-user-folder"));
+        // Antigravity has no screen patterns: only its process says it is running.
+        var antigravity = manifests.Single(manifest => manifest.Agent == "antigravity");
+        Assert.AreEqual(0, antigravity.States.Length);
+        Assert.AreSame(antigravity, AgentDetection.RecognizeProcess(manifests, ["conhost.exe", "agy.exe"]));
+        Assert.AreSame(antigravity, AgentDetection.RecognizeProcess(manifests, ["Antigravity.EXE"]));
+        Assert.AreEqual("aider", AgentDetection.RecognizeProcess(manifests, ["aider"])?.Agent);
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, ["pwsh.exe", "agy-helper.exe"]));
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, []));
+    }
+
+    [TestMethod]
     public void ListAndClassifyReportSourcesRejectsAndTheMatch()
     {
         var user = Directory.CreateTempSubdirectory("programa-detect-").FullName;

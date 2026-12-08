@@ -16,7 +16,7 @@ public sealed class ProviderUsageTests
         CollectionAssert.AreEqual(new[] { "session", "weekly" }, result.Windows.Select(window => window.Kind).ToArray());
         Assert.AreEqual(17, result.Windows[0].UsedPercent);
         // resets_at is epoch seconds in a string, updated_at epoch milliseconds in a number.
-        Assert.AreEqual(1_785_171_600, result.Windows[0].ResetsAt.ToUnixTimeSeconds());
+        Assert.AreEqual(1_785_171_600, result.Windows[0].ResetsAt!.Value.ToUnixTimeSeconds());
         Assert.AreEqual(1_785_168_986, updated.ToUnixTimeSeconds());
         Assert.AreEqual(100, ProviderUsage.ParseClaude(Claude(fiveHour: "140"))!.Value.Result.Windows[0].UsedPercent);
         Assert.AreEqual("claude.seven_day", ProviderUsage.ParseClaude("""{"seven_day":{"used_percentage":3,"resets_at":"1785664800"},"updated_at":1}""")!.Value.Result.Windows.Single().Id);
@@ -133,5 +133,74 @@ public sealed class ProviderUsageTests
             """$null = [Console]::In.ReadLine(); [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush(); Start-Sleep -Seconds 30"""], TimeSpan.FromSeconds(20), default);
         Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error));
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit");
+    }
+
+    private static string Antigravity(string buckets = """{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-07-27T18:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}""", string status = "SUCCESS") =>
+        $$$$"""{"status":"{{{{status}}}}","response":"ignored","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{{{{buckets}}}}]},{"name":"Claude","buckets":[{"id":"claude-flex","name":"Flex","remaining_fraction":0.904}]}]}}}""";
+
+    [TestMethod]
+    public void AntigravityUsageParsesItsGroupsAndBuckets()
+    {
+        var result = ProviderUsage.ParseAntigravity(Antigravity());
+        Assert.AreEqual(("antigravity", "available"), (result.Provider, result.State));
+        CollectionAssert.AreEqual(new[] { "antigravity.gemini-weekly", "antigravity.gemini-5h", "antigravity.claude-flex" }, result.Windows.Select(window => window.Id).ToArray());
+        var weekly = result.Windows[0];
+        Assert.AreEqual(("weekly", 10_080, 75, "Gemini"), (weekly.Kind, weekly.Minutes, weekly.UsedPercent, weekly.Group));
+        Assert.AreEqual(DateTimeOffset.Parse("2026-07-27T18:00:00Z"), weekly.ResetsAt);
+        // An unused bucket reports the epoch: no reset time.
+        Assert.AreEqual(("duration", 300, 0, (DateTimeOffset?)null), (result.Windows[1].Kind, result.Windows[1].Minutes, result.Windows[1].UsedPercent, result.Windows[1].ResetsAt));
+        Assert.AreEqual(("named", 0, 10, "Flex", "Claude"), (result.Windows[2].Kind, result.Windows[2].Minutes, result.Windows[2].UsedPercent, result.Windows[2].Name, result.Windows[2].Group));
+        Assert.AreEqual(100, ProviderUsage.ParseAntigravity(Antigravity("""{"id":"x","window":"weekly","remaining_fraction":-3}""")).Windows[0].UsedPercent);
+        Assert.AreEqual("Gemini", ProviderUsage.ShortGroupLabel("  Gemini MODELS "));
+        Assert.AreEqual("Models", ProviderUsage.ShortGroupLabel("Models"));
+
+        // Anything else hides Antigravity instead of guessing.
+        foreach (var broken in new[]
+        {
+            "{not json", "[]", Antigravity(status: "ERROR"),
+            Antigravity("""{"id":"x","window":"weekly","remaining_fraction":"0.5"}"""),
+            Antigravity("""{"id":"x","window":"weekly","remaining_fraction":true}"""),
+            Antigravity("""{"id":"","window":"weekly","remaining_fraction":0.5}"""),
+            Antigravity("""{"id":"x","window":"daily","remaining_fraction":0.5}"""),
+            Antigravity("""{"id":"claude-flex","window":"weekly","remaining_fraction":0.5}"""),
+            """{"status":"SUCCESS","command":{"name":"status","data":{"groups":[]}}}""",
+            """{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}""",
+            """{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[]}]}}}""",
+        })
+            Assert.AreEqual("unavailable", ProviderUsage.ParseAntigravity(broken).State, broken);
+    }
+
+    [TestMethod]
+    public async Task TheAntigravityCommandRunsSandboxedAndBounded()
+    {
+        var output = Path.Combine(_root, "usage.json");
+        File.WriteAllText(output, Antigravity());
+        // Fails unless auto-update is off and BROWSER is a stub that cannot open anything.
+        var agy = Path.Combine(_root, "agy.cmd");
+        File.WriteAllText(agy, $"@echo off\r\nif not \"%AGY_CLI_DISABLE_AUTO_UPDATE%\"==\"true\" exit /b 3\r\ncall \"%BROWSER%\" https://example.com && exit /b 4\r\nif not \"%~1 %~2\"==\"-p /usage\" exit /b 5\r\ntype \"{output}\"\r\n");
+        var result = await ProviderUsage.FetchAntigravityAsync(agy, ["-p", "/usage", "--output-format", "json"], TimeSpan.FromSeconds(20), default);
+        Assert.AreEqual("available", result.State, result.Error);
+        Assert.AreEqual(3, result.Windows.Count);
+
+        var clock = Stopwatch.StartNew();
+        var stuck = await ProviderUsage.FetchAntigravityAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30"], TimeSpan.FromSeconds(2), default);
+        Assert.AreEqual(("failed", "antigravityRead"), (stuck.State, stuck.Error));
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a command that does not answer is stopped at the limit");
+
+        var flood = await ProviderUsage.FetchAntigravityAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write('x' * 1100000)"], TimeSpan.FromSeconds(20), default);
+        Assert.AreEqual(("failed", "antigravityRead"), (flood.State, flood.Error));
+    }
+
+    [TestMethod]
+    public void EachAnswerTakesItsProvidersPlace()
+    {
+        var claude = new UsageResult("claude", "available", []);
+        var merged = ProviderUsage.Merge(null, UsageResult.Unavailable("antigravity"));
+        merged = ProviderUsage.Merge(merged, claude);
+        merged = ProviderUsage.Merge(merged, UsageResult.Failed("codex", "codexRead"));
+        CollectionAssert.AreEqual(new[] { "claude", "codex", "antigravity" }, merged.Select(result => result.Provider).ToArray());
+        merged = ProviderUsage.Merge(merged, new UsageResult("antigravity", "available", []));
+        Assert.AreEqual(3, merged.Count);
+        Assert.AreEqual("available", merged[2].State);
     }
 }

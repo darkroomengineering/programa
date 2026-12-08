@@ -6,7 +6,7 @@ namespace Programa;
 
 /// <summary>The app and notification settings in settings.json the Windows app honors, with the
 /// macOS keys and defaults (docs/settings-json.md): app.appearance, app.warnBeforeQuit,
-/// app.terminalTheme, app.terminalFont, notifications.sound, storage.autoCleanCaches,
+/// app.terminalTheme, app.terminalFont, notifications.sound, notifications.usageWarning, storage.autoCleanCaches,
 /// storage.lowDiskWarningGB, customCommands.trustedDirectories, sidebarAppearance.showClaudeQuota, globalChat.*, and the
 /// app.* and automation.* switches below.</summary>
 internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, string Sound, string? ThemeLight, string? ThemeDark, string? FontFamily, double? FontSize,
@@ -40,6 +40,8 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
     internal string? SocketPassword { get; init; }
     /// <summary>app.saveScrollbackOnQuit: terminals' recent output is saved with the session and shown again on restore.</summary>
     internal bool SaveScrollbackOnQuit { get; init; } = true;
+    /// <summary>notifications.usageWarning: one toast when a Claude, Codex or Antigravity 5 hour or 7 day window reaches 80%.</summary>
+    internal bool UsageWarning { get; init; } = true;
     /// <summary>automation.agentScreenDetection: agents without hooks get a status read off the screen.</summary>
     internal bool AgentScreenDetection { get; init; } = true;
     /// <summary>browser.externalAppOpenAllowlist: `app|scheme` entries that open without asking.</summary>
@@ -130,6 +132,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 ReapLeftoverAgentProcesses = Flag(app?["reapLeftoverAgentProcesses"], true),
                 SaveScrollbackOnQuit = Flag(app?["saveScrollbackOnQuit"], true),
                 AgentScreenDetection = Flag(root?["automation"]?["agentScreenDetection"], true),
+                UsageWarning = Flag(root?["notifications"]?["usageWarning"], true),
                 SocketControlMode = NormalizeSocketMode(Text(root?["automation"]?["socketControlMode"])) ?? "programaOnly",
                 SocketPassword = Text(root?["automation"]?["socketPassword"]),
                 // Only `app|scheme` entries count, as on macOS: a bare app would allow every scheme.

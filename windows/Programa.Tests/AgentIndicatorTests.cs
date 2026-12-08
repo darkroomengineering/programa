@@ -42,6 +42,7 @@ public sealed class AgentIndicatorTests
             ("claude-code", "AgentIconClaudeCode"), ("Claude", "AgentIconClaudeCode"), ("codex", "AgentIconCodex"),
             ("copilot-cli", "AgentIconCopilot"), ("github-copilot", "AgentIconCopilot"), ("cursor-agent", "AgentIconCursor"),
             ("gemini-cli", "AgentIconGeminiCLI"), ("gemini", "AgentIconGeminiCLI"), (" opencode ", "AgentIconOpenCode"),
+            ("antigravity", "AgentIconAntigravity"), ("agy", "AgentIconAntigravity"),
         })
         {
             Assert.AreEqual(asset, AgentIndicator.LogoAsset(agent), agent);

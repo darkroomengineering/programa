@@ -94,6 +94,14 @@ internal static class AgentDetection
     internal static AgentManifest? Recognize(IReadOnlyList<AgentManifest> manifests, string text) =>
         manifests.FirstOrDefault(manifest => manifest.ScreenPatterns.Any(pattern => Matches(pattern, text)));
 
+    /// <summary>The manifest whose process_names include one of the shell's child processes (agy.exe matches
+    /// "agy"), as macOS reads the foreground command; case-insensitive, with or without .exe.</summary>
+    internal static AgentManifest? RecognizeProcess(IReadOnlyList<AgentManifest> manifests, IEnumerable<string> processNames)
+    {
+        var names = processNames.Select(name => Path.GetFileNameWithoutExtension(name.Trim())).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return manifests.FirstOrDefault(manifest => manifest.ProcessNames?.Any(name => names.Contains(name)) == true);
+    }
+
     internal static bool Matches(Regex pattern, string text)
     {
         try { return pattern.IsMatch(text); }

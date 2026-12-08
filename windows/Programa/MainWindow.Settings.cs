@@ -134,6 +134,8 @@ public sealed partial class MainWindow
         var notificationSettings = new HyperlinkButton { Content = Localizer.Get("OpenWindowsNotificationSettings"), Padding = new Thickness(0) };
         notificationSettings.Click += (_, _) => _ = Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:notifications"));
         var notifications = new StackPanel { Spacing = 4, Children = { new TextBlock { Text = Localizer.Get("DesktopNotifications") }, notificationState, notificationSettings } };
+        var usageWarning = new ToggleSwitch { Header = Localizer.Get("UsageWarningSetting"), IsOn = app.UsageWarning };
+        var usageWarningNote = new TextBlock { Text = Localizer.Get("UsageWarningSettingSubtitle"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, -12, 0, 0) };
 
         var worktreeFolder = new TextBox { Header = Localizer.Get("WorktreeDirectory"), Text = worktrees.Directory };
         var autoRemove = new ToggleSwitch { Header = Localizer.Get("WorktreeAutoRemove"), IsOn = worktrees.AutoRemoveMerged };
@@ -165,7 +167,7 @@ public sealed partial class MainWindow
         bar.Items.Add(Section("SettingsGeneral", appearance, warn, placement, confirmLastTab, paletteAll, autoResume, reapLeftovers, saveScrollback, settingsFile, resetAll));
         bar.Items.Add(Section("Terminal", themeLight, themeDark, fontFamily, fontSize));
         bar.Items.Add(Section("SettingsSidebar", showUsage, showUsageNote));
-        bar.Items.Add(Section("Notifications", soundRow, notifications));
+        bar.Items.Add(Section("Notifications", soundRow, usageWarning, usageWarningNote, notifications));
         bar.Items.Add(Section("SettingsWorktrees", worktreeFolder, autoRemove, autoRemoveHours));
         bar.Items.Add(Section("StorageTitle", lowDisk, autoCleanCaches));
         bar.Items.Add(Section("SettingsCustomCommands", trustedDirectories, trustNote));
@@ -242,6 +244,7 @@ public sealed partial class MainWindow
             // An untouched picker keeps the file's macOS name, even one that shares its Windows sound with others.
             if (sound.SelectedIndex != initialSound && sound.SelectedIndex >= 0)
                 changes.Add(("notifications", "sound", soundEvents[sound.SelectedIndex] is { } chosenSound ? AppSettings.WindowsSounds.First(item => item.Event == chosenSound).Value : "none"));
+            if (usageWarning.IsOn != app.UsageWarning) changes.Add(("notifications", "usageWarning", usageWarning.IsOn));
             if (showUsage.IsOn != app.ShowProviderUsage) changes.Add(("sidebarAppearance", "showClaudeQuota", showUsage.IsOn));
             if (Blank(worktreeFolder.Text) is { } folder && !Worktrees.SamePath(folder, worktrees.Directory)) changes.Add(("worktrees", "directory", folder));
             if (autoRemove.IsOn != worktrees.AutoRemoveMerged) changes.Add(("worktrees", "autoRemoveMerged", autoRemove.IsOn));
@@ -300,7 +303,7 @@ public sealed partial class MainWindow
     [
         ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"),
         ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "saveScrollbackOnQuit"),
-        ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("sidebarAppearance", "showClaudeQuota"),
+        ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("notifications", "usageWarning"), ("sidebarAppearance", "showClaudeQuota"),
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),
         ("storage", "lowDiskWarningGB"), ("storage", "autoCleanCaches"),
         ("automation", "socketControlMode"), ("automation", "claudeCodeIntegration"), ("automation", "claudeTeamsByDefault"),
