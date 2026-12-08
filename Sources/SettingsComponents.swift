@@ -103,8 +103,74 @@ struct SettingsCardNote: View {
 
 // MARK: - Settings window form rows
 
-/// A Settings category's detail pane: a grouped form that shows the settings.json parse error on
-/// top and scrolls to and highlights the row a deep link or search result asks for.
+/// A rounded colored tile with a white SF Symbol, matching macOS System Settings.
+struct SettingsIconTile: View {
+    let symbolName: String
+    let tint: Color
+    var size: CGFloat = 20
+
+    init(_ category: SettingsCategory, size: CGFloat = 20) {
+        self.symbolName = category.symbolName
+        self.tint = category.tintColor
+        self.size = size
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+            .fill(tint.gradient)
+            .overlay {
+                Image(systemName: symbolName)
+                    .font(.system(size: size * 0.54, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .symbolRenderingMode(.monochrome)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Top header for each Settings pane: category tile, title, and one-line plain-English summary.
+private struct SettingsPaneHeader: View {
+    let category: SettingsCategory
+    @AppStorage(SocketControlSettings.appStorageKey) private var socketControlMode = SocketControlSettings.defaultMode.rawValue
+
+    private var showsOpenAccessBadge: Bool {
+        category == .automation && SocketControlSettings.migrateMode(socketControlMode) == .allowAll
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                SettingsIconTile(category, size: 28)
+                Text(category.title())
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if showsOpenAccessBadge {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                        Text(String(localized: "settings.automation.openAccessBadge", defaultValue: "Open Access"))
+                    }
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(.quaternary.opacity(0.6), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.red.opacity(0.35), lineWidth: 0.5))
+                }
+                Spacer(minLength: 0)
+            }
+            Text(category.summary())
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 38)
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+/// A Settings category's detail pane: a grouped form that shows the category header and any
+/// settings.json parse error on top, and scrolls to and highlights the row a deep link or search
+/// result asks for.
 struct SettingsForm<Content: View>: View {
     @EnvironmentObject private var navigation: SettingsNavigationModel
     @EnvironmentObject private var fileStatus: SettingsFileStatusModel
@@ -119,6 +185,9 @@ struct SettingsForm<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             Form {
+                SettingsPaneHeader(category: navigation.state.category)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
                 if let parseError = fileStatus.parseError {
                     SettingsFileParseErrorSection(message: parseError)
                 }

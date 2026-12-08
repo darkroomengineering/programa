@@ -36,6 +36,8 @@ struct SettingsGeneralPane: View {
                     Text(KeyboardShortcutSettings.settingsFileStore.settingsFileDisplayPath())
                 }
                 .settingsRow(.settingsFile)
+            } header: {
+                Text(String(localized: "settings.section.configuration", defaultValue: "Configuration"))
             } footer: {
                 Text(SettingsItem.settingsFile.help())
             }
@@ -80,6 +82,8 @@ struct SettingsGeneralPane: View {
                     SettingsItem.reviewPanel.label
                 }
                 .settingsRow(.reviewPanel)
+            } header: {
+                Text(String(localized: "settings.section.windowsAndReview", defaultValue: "Windows & Review"))
             }
 
             ExternalAppAllowlistSettingsSection()

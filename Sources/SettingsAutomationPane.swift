@@ -86,11 +86,18 @@ struct SettingsAutomationPane: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(SettingsItem.trustedDirectories.title())
-                        Text(SettingsItem.trustedDirectories.help())
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SettingsItem.trustedDirectories.title())
+                            Text(SettingsItem.trustedDirectories.help())
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button(String(localized: "settings.customCommands.addFolder", defaultValue: "Add Folder…")) {
+                            addTrustedDirectory()
+                        }
+                        .disabled(fileStatus.trustedDirectoriesManaged)
                     }
                     TextEditor(text: $trustedDirectoriesDraft)
                         .font(.system(.body, design: .monospaced))
@@ -231,5 +238,24 @@ struct SettingsAutomationPane: View {
     private func reseedTrustedDirectoriesDraft() {
         guard !trustedDirectoriesEditorFocused else { return }
         trustedDirectoriesDraft = ProgramaDirectoryTrust.shared.allTrustedPaths.joined(separator: "\n")
+    }
+
+    private func addTrustedDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = String(localized: "settings.customCommands.addFolder.prompt", defaultValue: "Trust Folder")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let path = url.path
+        var paths = trustedDirectoriesDraft
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if !paths.contains(path) {
+            paths.append(path)
+            trustedDirectoriesDraft = paths.joined(separator: "\n")
+            saveTrustedDirectories()
+        }
     }
 }

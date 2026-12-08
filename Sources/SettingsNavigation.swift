@@ -38,16 +38,80 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
 
     var symbolName: String {
         switch self {
-        case .general: "gearshape"
-        case .appearance: "paintbrush"
-        case .terminal: "terminal"
-        case .notifications: "bell.badge"
+        case .general: "gearshape.fill"
+        case .appearance: "paintbrush.fill"
+        case .terminal: "terminal.fill"
+        case .notifications: "bell.badge.fill"
         case .agents: "sparkles"
-        case .storage: "externaldrive"
-        case .automation: "bolt"
-        case .integrations: "puzzlepiece.extension"
-        case .shortcuts: "keyboard"
+        case .storage: "externaldrive.fill"
+        case .automation: "bolt.fill"
+        case .integrations: "puzzlepiece.extension.fill"
+        case .shortcuts: "keyboard.fill"
         }
+    }
+
+    var tintColor: Color {
+        switch self {
+        case .general: .gray
+        case .appearance: .blue
+        case .terminal: .mint
+        case .notifications: .red
+        case .agents: .purple
+        case .storage: .teal
+        case .automation: .orange
+        case .integrations: .indigo
+        case .shortcuts: .cyan
+        }
+    }
+
+    func summary(bundle: Bundle = .main, locale: Locale = .current) -> String {
+        switch self {
+        case .general:
+            String(localized: "settings.summary.general", defaultValue: "Workspaces, diff review, links, and your settings.json file.", bundle: bundle, locale: locale)
+        case .appearance:
+            String(localized: "settings.summary.appearance", defaultValue: "Theme, sidebar colors, minimal mode, and Liquid Glass surfaces.", bundle: bundle, locale: locale)
+        case .terminal:
+            String(localized: "settings.summary.terminal", defaultValue: "Light and dark terminal themes, font, and scrollback persistence.", bundle: bundle, locale: locale)
+        case .notifications:
+            String(localized: "settings.summary.notifications", defaultValue: "Desktop alerts, notification sounds, and provider usage warnings.", bundle: bundle, locale: locale)
+        case .agents:
+            String(localized: "settings.summary.agents", defaultValue: "Session tracking, safety guards, and Global Chat behavior.", bundle: bundle, locale: locale)
+        case .storage:
+            String(localized: "settings.summary.storage", defaultValue: "Git worktree cleanup, developer cache pruning, and disk warnings.", bundle: bundle, locale: locale)
+        case .automation:
+            String(localized: "settings.summary.automation", defaultValue: "Local control socket access and trusted project command folders.", bundle: bundle, locale: locale)
+        case .integrations:
+            String(localized: "settings.summary.integrations", defaultValue: "Darkroom apps, iPhone companion, and agent CLI hook installers.", bundle: bundle, locale: locale)
+        case .shortcuts:
+            String(localized: "settings.summary.shortcuts", defaultValue: "Customize keyboard shortcuts and multi-step chords.", bundle: bundle, locale: locale)
+        }
+    }
+
+    struct Group: Identifiable {
+        let id: String
+        let title: String
+        let categories: [SettingsCategory]
+    }
+
+    /// Semantic sidebar groups so related workspace, AI, and system settings stay together.
+    static func sidebarGroups(bundle: Bundle = .main, locale: Locale = .current) -> [Group] {
+        [
+            Group(
+                id: "workspace",
+                title: String(localized: "settings.group.workspace", defaultValue: "Workspace", bundle: bundle, locale: locale),
+                categories: [.general, .appearance, .terminal, .shortcuts]
+            ),
+            Group(
+                id: "agents",
+                title: String(localized: "settings.group.aiAgents", defaultValue: "AI & Agents", bundle: bundle, locale: locale),
+                categories: [.agents, .integrations, .notifications]
+            ),
+            Group(
+                id: "system",
+                title: String(localized: "settings.group.system", defaultValue: "System", bundle: bundle, locale: locale),
+                categories: [.storage, .automation]
+            ),
+        ]
     }
 }
 
