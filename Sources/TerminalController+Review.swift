@@ -260,6 +260,23 @@ extension TerminalController {
             )
         }
 
+        switch snapshot.error {
+        case .unknownBaseBranch(let branch):
+            return .err(
+                code: "invalid_params",
+                message: "Couldn't resolve base branch '\(branch)', 'main', or 'master'",
+                data: ["base_branch": branch]
+            )
+        case .commandFailed(let detail):
+            return .err(
+                code: "unavailable",
+                message: "A git command failed: \(detail)",
+                data: ["directory": context.directory]
+            )
+        case .notGitRepository, nil:
+            break
+        }
+
         if snapshot.files.isEmpty {
             return .ok([
                 "opened": false,
