@@ -248,6 +248,7 @@ extension CommandPaletteView {
         hasher.combine(commandsContext.snapshot.fingerprint())
         hasher.combine(programaConfigStore.configRevision)
         hasher.combine(programaLayoutStore.entries)
+        hasher.combine(ReviewPanelSettings.current())
         return hasher.finalize()
     }
     func commandPaletteSwitcherEntriesFingerprint(includeSurfaces: Bool) -> Int {
