@@ -183,7 +183,7 @@ public sealed partial class MainWindow
     }
 
     private sealed record DescribedSurface(string Id, string PaneId, string WorkspaceId, string Title, string? Cwd, bool Selected);
-    private sealed record DescribedWorkspace(string Id, int Index, string Title, bool Selected, IReadOnlyList<DescribedSurface> Surfaces);
+    private sealed record DescribedWorkspace(string Id, int Index, string Title, bool Selected, IReadOnlyList<DescribedSurface> Surfaces, IReadOnlyList<object> Jobs);
 
     private List<DescribedWorkspace> DescribeWorkspaces() => _snapshot.Workspaces.Select((workspace, index) => new DescribedWorkspace(
         workspace.Id,
@@ -201,7 +201,8 @@ public sealed partial class MainWindow
                 terminal is not null ? TabTitle(terminal) : surface.Title ?? panel?.Title ?? (markdown is not null ? Path.GetFileName(markdown) : Localizer.Get("Terminal")),
                 terminal?.WorkingDirectory ?? markdown ?? _restore.GetValueOrDefault(surface.Id)?.Cwd,
                 workspace.SelectedPaneId == pane.Id && pane.SelectedSurfaceId == surface.Id);
-        })).ToList())).ToList();
+        })).ToList(),
+        TrackedJobs.Of(workspace.Id).Select(job => job.Json()).ToList())).ToList();
 
     /// <summary>Runs a creating command, then puts the user's selection back and starts the new
     /// terminal, which may be in a workspace that is not on screen.</summary>

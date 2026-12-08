@@ -10,7 +10,7 @@ internal static class TelemetryControl
     [
         "surface.report_pwd", "surface.report_shell_state", "surface.report_git_branch", "surface.clear_git_branch",
         "surface.report_pr", "surface.clear_pr", "surface.report_ports", "surface.clear_ports", "surface.ports_kick",
-        "surface.report_tty", "surface.resolve_tty", "surface.clear_agent_state",
+        "surface.report_tty", "surface.resolve_tty", "surface.clear_agent_state", "surface.report_job",
     ];
 
     /// <summary>A tty's name as compared: trimmed, the last path component, "not a tty" none (macOS v2NormalizedTTYName).</summary>
@@ -161,6 +161,19 @@ public sealed partial class MainWindow
                 if (reason is not ("command" or "refresh")) throw new ControlException("invalid_params", "reason must be command or refresh");
                 if (Target(optional: true) is not null) RescanPorts();
                 return new { workspace_id = workspaceId, surface_id = requested, reason };
+            }
+            case "surface.report_job":
+            {
+                // A tracked build or test (`programa run-job`): running with a name, then how it ended.
+                if (requested is null) throw InvalidParam("surface_id");
+                var jobId = Guid.TryParse(Text(p, "job_id"), out var parsedJob) ? parsedJob.ToString().ToUpperInvariant() : throw InvalidParam("job_id");
+                var state = Text(p, "state") is { } rawState && TrackedJob.States.Contains(rawState) ? rawState : throw InvalidParam("state");
+                var name = Text(p, "name")?.Trim();
+                if (state == "running" && (string.IsNullOrEmpty(name) || Encoding.UTF8.GetByteCount(name) > 128 || name.Contains('\n') || name.Contains('\r')))
+                    throw InvalidParam("name");
+                if (Target(optional: false) is { } surface && !IsPanel(surface) && TrackedJobs.Report(workspaceId, jobId, surface, name, state))
+                    RefreshSidebarPorts();
+                return new { job_id = jobId, state };
             }
             case "surface.report_tty":
             {

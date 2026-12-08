@@ -270,7 +270,7 @@ pub(crate) fn run_claude_teams(args: &[String], env: Env) -> i32 {
 
 /// Ctrl+C is Claude's while it runs: this process must not exit and hand the console back.
 #[cfg(windows)]
-fn ignore_ctrl_c() {
+pub(crate) fn ignore_ctrl_c() {
     #[link(name = "kernel32")]
     extern "system" {
         fn SetConsoleCtrlHandler(
@@ -289,7 +289,7 @@ fn ignore_ctrl_c() {
 }
 
 #[cfg(not(windows))]
-fn ignore_ctrl_c() {}
+pub(crate) fn ignore_ctrl_c() {}
 
 /// The app this CLI ships with.
 fn app_executable() -> Option<std::path::PathBuf> {
