@@ -60,6 +60,11 @@ final class PortScanner: @unchecked Sendable {
     /// Keep known listeners fresh after the command-triggered burst ends.
     private var listeningPanels: Set<PanelKey> = []
 
+    /// Panels whose shell reported a command start and has not yet reported its prompt. They keep
+    /// the slow rescan alive, so a program a running command starts after the burst (`sleep 12;
+    /// agy`) is still seen, and one that exits is noticed even without a prompt report.
+    private var runningPanels: Set<PanelKey> = []
+
     /// Panels that requested a scan since the last coalesce snapshot.
     private var pendingKicks: Set<PanelKey> = []
 
@@ -130,6 +135,7 @@ final class PortScanner: @unchecked Sendable {
             let key = PanelKey(workspaceId: workspaceId, panelId: panelId)
             ttyNames.removeValue(forKey: key)
             listeningPanels.remove(key)
+            runningPanels.remove(key)
             updateListenerScanTimerLocked()
             pendingKicks.remove(key)
             if ttyNames.isEmpty {
@@ -142,6 +148,17 @@ final class PortScanner: @unchecked Sendable {
             } else if !pendingKicks.isEmpty, !burstActive {
                 startCoalesce()
             }
+        }
+    }
+
+    /// Records whether a panel's shell is running a command (shell integration's `command` and
+    /// `refresh` kicks). Only a running panel is rescanned on the slow timer.
+    func noteCommandState(workspaceId: UUID, panelId: UUID, running: Bool) {
+        queue.async { [self] in
+            let key = PanelKey(workspaceId: workspaceId, panelId: panelId)
+            guard ttyNames[key] != nil else { return }
+            if running { runningPanels.insert(key) } else { runningPanels.remove(key) }
+            updateListenerScanTimerLocked()
         }
     }
 
@@ -383,7 +400,7 @@ final class PortScanner: @unchecked Sendable {
     }
 
     private func updateListenerScanTimerLocked() {
-        guard !trackedAgentWorkspaces.isEmpty || !listeningPanels.isEmpty else {
+        guard !trackedAgentWorkspaces.isEmpty || !listeningPanels.isEmpty || !runningPanels.isEmpty else {
             listenerScanTimer?.cancel()
             listenerScanTimer = nil
             return
@@ -433,8 +450,8 @@ final class PortScanner: @unchecked Sendable {
 
     private func refreshTrackedListeners() {
         guard appVisible else { return }
-        if !burstActive, !listeningPanels.isEmpty {
-            let panelSnapshot = ttyNames.filter { listeningPanels.contains($0.key) }
+        if !burstActive, !listeningPanels.isEmpty || !runningPanels.isEmpty {
+            let panelSnapshot = ttyNames.filter { listeningPanels.contains($0.key) || runningPanels.contains($0.key) }
             finishScan(
                 generation: burstGeneration,
                 panelSnapshot: panelSnapshot,
