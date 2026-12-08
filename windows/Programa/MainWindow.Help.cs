@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     // only programa-windows.exe), so Check for Updates opens the releases page. Check and install with
     // UpdateManager once ship-windows.yml publishes releases.win.json there.
     internal const string ReleasesUrl = RepositoryUrl + "/releases/latest";
+    private const string UpdatesUrl = BuildIdentity.IsStore ? "ms-windows-store://downloadsandupdates" : ReleasesUrl;
 
     /// <summary>The Help menu's links, as on macOS.</summary>
     internal static readonly (string LabelKey, string Url)[] HelpLinks =
@@ -55,7 +56,7 @@ public sealed partial class MainWindow
         }
         menu.Items.Add(new MenuFlyoutSeparator());
         var updates = MenuItem(Localizer.Get("CheckForUpdates"), CheckForUpdates);
-        AutomationProperties.SetHelpText(updates, ReleasesUrl);
+        AutomationProperties.SetHelpText(updates, UpdatesUrl);
         menu.Items.Add(updates);
         menu.Items.Add(MenuItem(Localizer.Get("AboutPrograma"), () => _ = ShowAboutAsync()));
         return menu;
@@ -85,7 +86,7 @@ public sealed partial class MainWindow
         NewWorkspace();
     }
 
-    private static void CheckForUpdates() => OpenUrl(ReleasesUrl);
+    private static void CheckForUpdates() => OpenUrl(UpdatesUrl);
 
     private static void OpenUrl(string url) => _ = Windows.System.Launcher.LaunchUriAsync(new Uri(url));
 

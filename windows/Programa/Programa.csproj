@@ -42,7 +42,15 @@
     <AssemblyName>programa</AssemblyName>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(ProgramaMsix)' == 'true'">
+    <DefineConstants>$(DefineConstants);PROGRAMA_MSIX</DefineConstants>
+    <PublishSingleFile>false</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+  </PropertyGroup>
+
   <ItemGroup>
+    <EmbeddedResource Include="..\..\contracts\link\v1\windows-apps.json" LogicalName="AppLink.WindowsApps.json" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
@@ -51,7 +59,7 @@
          OSC color queries and repaints the screen. Program.LoadBundledConpty wires it up. -->
     <PackageReference Include="Microsoft.Windows.Console.ConPTY" Version="1.25.261109001" GeneratePathProperty="true" />
     <!-- Keep equal to windows.vpk in ship.json. -->
-    <PackageReference Include="Velopack" Version="1.2.161" />
+    <PackageReference Include="Velopack" Version="1.2.161" Condition="'$(ProgramaMsix)' != 'true'" />
     <PackageReference Include="Markdig" Version="0.38.0" />
   </ItemGroup>
 

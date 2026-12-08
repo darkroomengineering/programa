@@ -2961,7 +2961,11 @@ struct ProgramaMain {
         _ = signal(SIGPIPE, SIG_IGN)
         let cli = ProgramaCLI(args: CommandLine.arguments)
         do {
-            try cli.run()
+            if CommandLine.arguments.dropFirst().elementsEqual(["--app-link-status"]) {
+                try cli.printAppLinkIdentity()
+            } else {
+                try cli.run()
+            }
         } catch {
             if jsonOutputRequested(CommandLine.arguments) {
                 print(cli.jsonString(["ok": false, "error": jsonErrorObject(error)] as [String: Any]))

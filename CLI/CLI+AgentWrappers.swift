@@ -34,10 +34,11 @@ extension ProgramaCLI {
         )
     }
 
-    /// Resolves the `codex` CLI executable from PATH. Unlike Claude, Programa does not
-    /// ship a codex wrapper, so no skip predicate is needed.
     func resolveCodexExecutable(searchPath: String?) -> String? {
-        resolveExecutableInSearchPath("codex", searchPath: searchPath)
+        let bundledWrapper = resolvedExecutableURL()?.deletingLastPathComponent().appendingPathComponent("codex").path
+        return resolveExecutableInSearchPath("codex", searchPath: searchPath) { path in
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().path == bundledWrapper
+        }
     }
 
     private func claudeTeamsHasExplicitTeammateMode(commandArgs: [String]) -> Bool {

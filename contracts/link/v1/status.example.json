@@ -1,0 +1,8 @@
+{
+  "contract": 1,
+  "app": "browsee",
+  "bundle_id": "com.darkroom.browsee",
+  "version": "1.0.0",
+  "state": "ready",
+  "capabilities": ["mcp.stdio"]
+}

@@ -59,7 +59,7 @@ internal static class Companion
     internal static event Action? Changed;
 
     internal static string Directory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa", $"iPhone Companion{BuildIdentity.DevSuffix}");
+        BuildIdentity.DataDirectory, $"iPhone Companion{BuildIdentity.DevSuffix}");
     private static string ConfigurationPath => Path.Combine(Directory, "configuration.json");
     private static string IdentityPath => Path.Combine(Directory, "identity.bin");
 

@@ -419,6 +419,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
     }
 
+    func openMesinyerConversationFromClipboard() {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        guard let url = AppReference.mesinyerConversationURL(fromClipboard: text) else {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "mesinyerConversation.invalid", defaultValue: "Copy a Mesinyer conversation link first.")
+            presentReferenceAlert(alert)
+            return
+        }
+        Task { @MainActor in
+            let install = await Task.detached(priority: .userInitiated) { DarkroomPeer.mesinyer.installation() }.value
+            guard let install, install.verified, install.advertisesStatus else {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "mesinyerConversation.appMissing", defaultValue: "Install a current signed version of Mesinyer to open this conversation.")
+                presentReferenceAlert(alert)
+                return
+            }
+            NSWorkspace.shared.open([url], withApplicationAt: install.url, configuration: .init()) { _, error in
+                if let error {
+                    DispatchQueue.main.async { NSApp.presentError(error) }
+                }
+            }
+        }
+    }
+
     private func presentReferenceAlert(_ alert: NSAlert) {
         if let window = NSApp.keyWindow { alert.beginSheetModal(for: window) }
         else { alert.runModal() }
@@ -428,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()
+        if !isRunningUnderXCTest { ScopedAgentStatusPublisher.shared.applyPreference() }
         AgentInterruptionTracker.install()
         PaneLaunchdSpawner.sweepStaleJobs()
 
@@ -649,6 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ScopedAgentStatusPublisher.shared.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
         saveSessionSnapshot(includeScrollback: true, removeWhenEmpty: false, cleanShutdown: true)
@@ -3264,8 +3290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     @discardableResult
-    func openBrowseeMCPInstaller(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
-        openWorkspaceRunning("programa browsee install-mcp\n", event: event, debugSource: debugSource)
+    func openBrowseeMCPRegistrationStatus(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
+        openWorkspaceRunning("programa browsee status\n", event: event, debugSource: debugSource)
     }
 
     private func openWorkspaceRunning(

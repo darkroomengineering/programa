@@ -12,9 +12,6 @@ enum BrowseeApp {
     /// Kept under Codex's default 10 s MCP startup timeout, so a launch that never finishes
     /// reports this command's error instead of the client's timeout.
     static let launchWait: TimeInterval = 8
-    static let socketRelativePath = "Library/Application Support/browsee/mcp.sock"
-    /// macOS `sun_path` holds 104 bytes including the terminating NUL.
-    static let sunPathBytes = 104
 
     static func installation(home: String?, isExecutable: (String) -> Bool) -> (app: String, helper: String)? {
         var candidates = ["/Applications/browsee.app"]
@@ -28,18 +25,6 @@ enum BrowseeApp {
             }
         }
         return nil
-    }
-
-    /// The sockets whose answer means browsee runs. A socket path that does not fit `sun_path`
-    /// moves to a hashed name in browsee's fallback folder, `/tmp/browsee-<uid>/` (`socket_path`
-    /// in browsee-mcp). Only browsee's MCP sockets live there, so any socket in it counts.
-    static func probePaths(home: String, fallbackFolder: String, listFolder: (String) -> [String]) -> [String] {
-        let natural = (home as NSString).appendingPathComponent(socketRelativePath)
-        if natural.utf8.count < sunPathBytes { return [natural] }
-        return listFolder(fallbackFolder)
-            .filter { $0.hasSuffix(".sock") }
-            .sorted()
-            .map { (fallbackFolder as NSString).appendingPathComponent($0) }
     }
 
     /// `programa-<surface id>` inside a Programa pane, so each pane's agent sees only the tabs
@@ -145,45 +130,29 @@ extension ProgramaCLI {
         return "/tmp/browsee-\(geteuid())"
     }
 
-    /// The folder's entries, or none unless it is a directory this user owns, as browsee requires.
-    private func browseeOwnedFolderEntries(_ folder: String) -> [String] {
-        var info = stat()
-        guard lstat(folder, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else { return [] }
-        return (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+    private func browseeReadySocket(installation: DarkroomPeer.Installation?) -> String? {
+        BrowseeSocket.endpoint(pids: installation?.runningPIDs, home: browseeHome, fallbackFolder: browseeFallbackFolder)
     }
 
-    private func browseeIsRunning() -> Bool {
-        BrowseeApp.probePaths(home: browseeHome, fallbackFolder: browseeFallbackFolder, listFolder: browseeOwnedFolderEntries)
-            .contains { browseeSocketAccepts($0) }
+    private func browseeResolvedInstallation() -> DarkroomPeer.Installation? {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PROGRAMA_BROWSEE_OPEN_FOR_TESTING"] != nil { return nil }
+        #endif
+        return DarkroomPeer.browsee.installation()
     }
 
-    private func browseeInstallation() -> (app: String, helper: String)? {
-        BrowseeApp.installation(home: browseeHome) { FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    /// Whether browsee's MCP socket accepts a connection, which is what "running" means. The
-    /// probe closes without a session header; browsee drops such a connection.
-    private func browseeSocketAccepts(_ path: String) -> Bool {
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { return false }
-        defer { Darwin.close(descriptor) }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return false }
-        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-            buffer.copyBytes(from: bytes)
+    func browseeInstallation() -> (app: String, helper: String)? {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PROGRAMA_BROWSEE_OPEN_FOR_TESTING"] != nil {
+            return BrowseeApp.installation(home: browseeHome) { FileManager.default.isExecutableFile(atPath: $0) }
         }
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        return withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
-            }
-        }
+        #endif
+        guard let installed = browseeResolvedInstallation(), let helper = installed.entryPoint else { return nil }
+        return (installed.url.path, helper.path)
     }
 
-    /// `open -g -b`: LaunchServices starts browsee in the background without raising a window.
-    private func launchBrowseeInBackground() throws {
+    /// Launch the exact bundle resolved and verified above without raising a window.
+    private func launchBrowseeInBackground(installation: DarkroomPeer.Installation?) throws {
         let opener: String = {
             #if DEBUG
             // Tests replace the opener so they never start a real browsee. Release builds ignore it.
@@ -195,12 +164,17 @@ extension ProgramaCLI {
         }()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: opener)
-        process.arguments = ["-g", "-b", BrowseeApp.bundleIdentifier]
+        process.arguments = installation.map { ["-g", $0.url.path] } ?? ["-g", "-b", BrowseeApp.bundleIdentifier]
         // stdout is the MCP channel of the agent that started this command; keep it clean.
         process.standardOutput = FileHandle.standardError
         process.standardError = FileHandle.standardError
         try process.run()
-        process.waitUntilExit()
+        let deadline = DispatchTime.now() + .seconds(1)
+        while process.isRunning, DispatchTime.now() < deadline { usleep(5_000) }
+        if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+            throw CLIError(message: "Launch Services did not respond while opening browsee.")
+        }
         guard process.terminationStatus == 0 else {
             throw CLIError(message: "Could not start browsee: open exited with status \(process.terminationStatus).")
         }
@@ -209,30 +183,25 @@ extension ProgramaCLI {
     /// Becomes `browsee-mcp --session <id>` with this process's stdio. Starts browsee in the
     /// background first when its socket does not answer. Writes nothing to stdout.
     private func runBrowseeMCPServer(explicitSession: String?) throws {
-        guard let helper = browseeInstallation()?.helper else {
-            throw CLIError(message: "browsee is not installed: no browsee.app in ~/Applications or /Applications.")
+        let installed = browseeResolvedInstallation()
+        guard let helper = installed?.entryPoint ?? browseeInstallation().map({ URL(fileURLWithPath: $0.helper) }) else {
+            throw CLIError(message: "browsee not found with a compatible signed MCP helper.")
         }
-        if !browseeIsRunning() {
-            try launchBrowseeInBackground()
-            let deadline = Date().addingTimeInterval(BrowseeApp.launchWait)
-            var running = false
-            while !running, Date() < deadline {
+        var endpoint = browseeReadySocket(installation: installed)
+        if endpoint == nil {
+            try launchBrowseeInBackground(installation: installed)
+            let deadline = DispatchTime.now() + BrowseeApp.launchWait
+            while endpoint == nil, DispatchTime.now() < deadline {
                 usleep(200_000)
-                running = browseeIsRunning()
+                endpoint = browseeReadySocket(installation: installed)
             }
-            guard running else {
+            guard endpoint != nil else {
                 throw CLIError(message: "browsee did not start within \(Int(BrowseeApp.launchWait)) seconds. Open browsee, then restart this agent.")
             }
         }
         let session = BrowseeApp.session(explicit: explicitSession, environment: ProcessInfo.processInfo.environment)
-        // main() ignores SIGPIPE, and an ignored signal stays ignored across exec.
-        signal(SIGPIPE, SIG_DFL)
-        let arguments: [String] = [helper, "--session", session]
-        let argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
-        execv(helper, argv)
-        let reason = String(cString: strerror(errno))
-        argv.forEach { free($0) }
-        throw CLIError(message: "Could not run \(helper): \(reason)")
+        let socket = installed.flatMap { _ in endpoint }
+        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []))
     }
 
     /// Read from Claude Code's user config, not `claude mcp get`: that command health-checks the
@@ -285,9 +254,10 @@ extension ProgramaCLI {
             try runBrowseeMCPServer(explicitSession: optionValue(arguments, name: "--session"))
 
         case "status":
-            let app = browseeInstallation()?.app
+            let installed = browseeResolvedInstallation()
+            let app = installed?.url.path ?? browseeInstallation()?.app
             print("browsee: \(app ?? "not found, install browsee.app in /Applications")")
-            print("Running: \(browseeIsRunning() ? "yes" : "no")")
+            print("Running: \(app != nil && browseeReadySocket(installation: installed) != nil ? "yes" : "no")")
             let programaCLI = resolvedExecutableURL()?.path
             browseePrintClientStatus(.claude, executable: resolveClaudeExecutable(searchPath: searchPath), programaCLI: programaCLI)
             browseePrintClientStatus(.codex, executable: resolveCodexExecutable(searchPath: searchPath), programaCLI: programaCLI)

@@ -1,9 +1,12 @@
+using Darkroom.AppLink.Windows;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+#if !PROGRAMA_MSIX
 using Velopack;
+#endif
 using WinRT;
 
 namespace Programa;
@@ -13,9 +16,29 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+#if !PROGRAMA_MSIX
         // Must run before anything else, --version included: Velopack's install, update and
         // uninstall hooks start the app with arguments that are handled and exit here.
         VelopackApp.Build().Run();
+#endif
+
+        if (args.FirstOrDefault() == CompanionDiscovery.LaunchArgument)
+        {
+            using var output = SettingsCheck.Utf8Writer(Console.OpenStandardOutput());
+            using var error = SettingsCheck.Utf8Writer(Console.OpenStandardError());
+            try
+            {
+                Environment.ExitCode = CompanionDiscovery.Run(args[1..],
+                    () => BrowseeWindowsStatus.ReadAsync().GetAwaiter().GetResult(), output, error);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException
+                or TimeoutException or System.Text.Json.JsonException)
+            {
+                error.WriteLine("Couldn’t check companion apps. Try again.");
+                Environment.ExitCode = 2;
+            }
+            return;
+        }
 
         if (args.Any(argument => argument is "--version" or "-V"))
         {
@@ -32,10 +55,6 @@ public static class Program
                 : ThemesCommand.Run(args[1..], ShortcutSettings.SettingsPath, ThemesCommand.ThemeDirectories(), output, error));
         }
         var conptyLoaded = LoadBundledConpty();
-        // Markdown panels' WebView2 data lives with the app's other data, not beside the executable,
-        // whose folder an update replaces.
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER")))
-            Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa", $"WebView2{BuildIdentity.DevSuffix}"));
         if (args.Contains("--verify-native-libraries", StringComparer.Ordinal))
         {
             using var core = new CoreClient();
@@ -46,6 +65,11 @@ public static class Program
             if (!conptyLoaded || !openConsole) Environment.Exit(1);
             return;
         }
+
+        // Markdown panels' WebView2 data lives with the app's other data, not beside the executable,
+        // whose folder an update replaces.
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER")))
+            Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(BuildIdentity.DataDirectory, $"WebView2{BuildIdentity.DevSuffix}"));
 
         var smoke = BuildIdentity.IsSmoke;
 
@@ -134,8 +158,19 @@ public static class BuildIdentity
 
     /// <summary>What a development build adds to the names of its pipe and files: "-dev", or "-dev-<tag>"
     /// with PROGRAMA_DEV_TAG (letters, digits and hyphens), so tagged dev builds run side by side as
-    /// macOS reload.sh --tag builds do. Empty for an installed build.</summary>
-    public static string DevSuffix { get; } = IsSmoke ? "-smoke" : DevSuffixFor(Value, Environment.GetEnvironmentVariable("PROGRAMA_DEV_TAG"));
+    /// macOS reload.sh --tag builds do. The Store channel uses its own stable suffix.</summary>
+#if PROGRAMA_MSIX
+    internal const bool IsStore = true;
+    private static readonly Lazy<string> StoreData = new(() => Windows.Storage.ApplicationData.Current.LocalFolder.Path);
+    internal static string DataDirectory => StoreData.Value;
+#else
+    internal const bool IsStore = false;
+    internal static string DataDirectory { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa");
+#endif
+
+    public static string DevSuffix { get; } = IsSmoke ? "-smoke"
+        : IsStore ? "-store" : DevSuffixFor(Value, Environment.GetEnvironmentVariable("PROGRAMA_DEV_TAG"));
 
     internal static string DevSuffixFor(string identity, string? tag) =>
         !identity.Contains("0.0.0-dev", StringComparison.Ordinal) ? string.Empty

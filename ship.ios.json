@@ -1,5 +1,6 @@
 {
   "name": "Programa iPhone Companion",
+  "buildNumber": "githubRunAttempt",
   "version": { "file": "ios/project.yml", "yaml": "targets.Programa.settings.base.MARKETING_VERSION" },
   "notesPaths": ["ios", "MobileChat", "Sources/MobileChatCompanionView.swift", "Sources/MobileChatHost.swift", "Sources/MobileChatJobs.swift"],
   "ios": {

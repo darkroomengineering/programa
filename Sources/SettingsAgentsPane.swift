@@ -111,6 +111,7 @@ struct SettingsAgentsPane: View {
 struct SettingsIntegrationsPane: View {
     var body: some View {
         SettingsForm {
+            SettingsDarkroomApps()
             MobileChatCompanionSettings()
 
             Section {
@@ -123,8 +124,12 @@ struct SettingsIntegrationsPane: View {
                 installer("OpenCode", actionLabel: String(localized: "integration.installOpenCode", defaultValue: "Install OpenCode Integration…")) {
                     $0.openOpenCodeIntegrationInstaller(debugSource: "settings.installOpenCodeIntegration")
                 }
-                installer("browsee MCP", actionLabel: String(localized: "integration.installBrowseeMCP", defaultValue: "Install browsee MCP…")) {
-                    $0.openBrowseeMCPInstaller(debugSource: "settings.installBrowseeMCP")
+                installer(
+                    "Browsee MCP",
+                    actionLabel: String(localized: "settings.apps.browsee.registrationLabel", defaultValue: "Review Browsee MCP registrations"),
+                    buttonTitle: String(localized: "settings.apps.browsee.registration", defaultValue: "Review registration…")
+                ) {
+                    $0.openBrowseeMCPRegistrationStatus(debugSource: "settings.reviewBrowseeMCP")
                 }
             } header: {
                 Text(SettingsItem.installIntegrations.title())
@@ -138,10 +143,11 @@ struct SettingsIntegrationsPane: View {
     private func installer(
         _ name: String,
         actionLabel: String,
+        buttonTitle: String = String(localized: "settings.integrations.install", defaultValue: "Install…"),
         action: @escaping (AppDelegate) -> UUID?
     ) -> some View {
         LabeledContent {
-            Button(String(localized: "settings.integrations.install", defaultValue: "Install…")) {
+            Button(buttonTitle) {
                 guard let delegate = AppDelegate.shared, let workspaceID = action(delegate),
                       let window = delegate.mainWindowContainingWorkspace(workspaceID) else { return }
                 delegate.bringToFront(window)
