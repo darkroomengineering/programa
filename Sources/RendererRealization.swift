@@ -11,6 +11,11 @@ enum RendererRealizationSettings {
     // Reclamation is non-destructive: only Ghostty's Metal swap chain is released.
     // The PTY, terminal state, scrollback, and surface wrapper remain alive.
     static let current = Values(enabled: true, idleSeconds: 30, maxWarmRenderers: 1)
+
+    /// Under system memory pressure a hidden renderer is released without waiting out the idle window.
+    static func underMemoryPressure(_ base: Values) -> Values {
+        Values(enabled: base.enabled, idleSeconds: 0, maxWarmRenderers: base.maxWarmRenderers)
+    }
 }
 
 struct RendererRealizationPlannerInput: Sendable {
@@ -58,6 +63,7 @@ final class RendererRealizationController {
 
     private let timerQueue = DispatchQueue(label: "com.darkroom.programa.renderer-realization", qos: .utility)
     private var timer: DispatchSourceTimer?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var hasScheduledImmediatePass = false
 
     private init() {}
@@ -74,6 +80,24 @@ final class RendererRealizationController {
         }
         timer.resume()
         self.timer = timer
+        startMemoryPressureMonitoring()
+    }
+
+    private func startMemoryPressureMonitoring() {
+        guard memoryPressureSource == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.shedUnderMemoryPressure()
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    func shedUnderMemoryPressure() {
+        NSLog("memory.pressure releasing hidden terminal renderers")
+        evaluate(now: Date(), settings: RendererRealizationSettings.underMemoryPressure(RendererRealizationSettings.current))
     }
 
     func scheduleImmediatePass() {
@@ -86,8 +110,7 @@ final class RendererRealizationController {
         }
     }
 
-    func evaluate(now: Date) {
-        let settings = RendererRealizationSettings.current
+    func evaluate(now: Date, settings: RendererRealizationSettings.Values = RendererRealizationSettings.current) {
         guard settings.enabled else { return }
 
         let surfaces = TerminalSurfaceRegistry.shared.allSurfaces()
