@@ -70,7 +70,7 @@ final class GlobalChatOutbox {
     static let tickInterval: TimeInterval = 60
 
     private var core = GlobalChatOutboxCore()
-    private var queue: [GlobalChatAttention.Signal] = []
+    private var queue: [(signal: GlobalChatAttention.Signal, at: Date)] = []
     private var tick: DispatchSourceTimer?
 
     private init() {}
@@ -94,14 +94,14 @@ final class GlobalChatOutbox {
 
     private func enqueue(_ signal: GlobalChatAttention.Signal) {
         startTickIfNeeded()
-        queue.append(signal)
+        queue.append((signal, .now))
         if queue.count == 1 { Task { @MainActor [self] in drain() } }
     }
 
     private func drain() {
         let signals = queue
         queue.removeAll()
-        for signal in signals { run(core.ingest(signal, now: .now)) }
+        for (signal, at) in signals { run(core.ingest(signal, now: at)) }
     }
 
     private func run(_ effects: [GlobalChatAttention.Effect]) {

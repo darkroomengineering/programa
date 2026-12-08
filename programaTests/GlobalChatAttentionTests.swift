@@ -83,6 +83,15 @@ final class GlobalChatAttentionTests: XCTestCase {
         XCTAssertEqual(step.state, .collecting(deadline: start.addingTimeInterval(12), prompts: [late]))
     }
 
+    func testACloseStampedBeforeTheDeadlineCancelsEvenWhenTheTickRunsLater() {
+        var core = GlobalChatOutboxCore()
+        let only = prompt()
+        _ = core.ingest(.promptOpened(only), now: start)
+        XCTAssertEqual(core.ingest(.promptClosed(only.promptID), now: start.addingTimeInterval(4)), [])
+        XCTAssertEqual(core.ingest(.tick, now: start.addingTimeInterval(6)), [])
+        XCTAssertEqual(core.attention, .idle)
+    }
+
     func testACompletedTurnIsNotBatched() {
         let done = Attention.Terminal(workspaceID: UUID(), surfaceID: UUID(), workspaceTitle: "Site", agent: nil)
         let step = reduce(.idle, .turnCompleted(done))
