@@ -282,6 +282,7 @@
 			A1AD00050000000000000002 /* AppDelegate+SocketListenerNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */; };
 			A5001094 /* NotificationsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001091 /* NotificationsPage.swift */; };
 			A5001095 /* TerminalNotificationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001092 /* TerminalNotificationStore.swift */; };
+			5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */; };
 			NRTM00000006 /* NotificationSoundStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000005 /* NotificationSoundStaging.swift */; };
 			A5001303 /* SurfaceSearchOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001301 /* SurfaceSearchOverlay.swift */; };
 			AK110002 /* SearchTextFieldHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AK110001 /* SearchTextFieldHost.swift */; };
@@ -883,6 +884,7 @@
 		A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate+SocketListenerNotice.swift"; sourceTree = "<group>"; };
 		A5001091 /* NotificationsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsPage.swift; sourceTree = "<group>"; };
 		A5001092 /* TerminalNotificationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalNotificationStore.swift; sourceTree = "<group>"; };
+		5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterService.swift; sourceTree = "<group>"; };
 		NRTM00000005 /* NotificationSoundStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSoundStaging.swift; sourceTree = "<group>"; };
 		A5001301 /* SurfaceSearchOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SurfaceSearchOverlay.swift; sourceTree = "<group>"; };
 		AK110001 /* SearchTextFieldHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SearchTextFieldHost.swift; sourceTree = "<group>"; };
@@ -1471,6 +1473,7 @@
 				A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */,
 				A5001091 /* NotificationsPage.swift */,
 				A5001092 /* TerminalNotificationStore.swift */,
+				5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */,
 				NRTM00000005 /* NotificationSoundStaging.swift */,
 				A5001301 /* SurfaceSearchOverlay.swift */,
 				AK110001 /* SearchTextFieldHost.swift */,
@@ -2191,6 +2194,7 @@
 				A1AD00050000000000000002 /* AppDelegate+SocketListenerNotice.swift in Sources */,
 				A5001094 /* NotificationsPage.swift in Sources */,
 				A5001095 /* TerminalNotificationStore.swift in Sources */,
+				5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */,
 				NRTM00000006 /* NotificationSoundStaging.swift in Sources */,
 				A5001303 /* SurfaceSearchOverlay.swift in Sources */,
 				AK110002 /* SearchTextFieldHost.swift in Sources */,
