@@ -207,6 +207,37 @@ enum ReviewDiffRendererSettings {
     static let defaultRenderer = Renderer.pierre
 }
 
+/// `app.reviewPanel`: who may open a Review panel. A person's own action (pane header button,
+/// sidebar nudge, command palette, shortcut) opens one under `onDemand` and `agentsToo`;
+/// `review.open`, route actions and the phone open one only under `agentsToo`.
+enum ReviewPanelSettings {
+    enum Opens: String, CaseIterable {
+        case onDemand
+        case never
+        case agentsToo
+
+        var displayName: String {
+            switch self {
+            case .onDemand: String(localized: "settings.app.reviewPanel.onDemand", defaultValue: "On Demand")
+            case .never: String(localized: "settings.app.reviewPanel.never", defaultValue: "Never")
+            case .agentsToo: String(localized: "settings.app.reviewPanel.agentsToo", defaultValue: "When Agents Ask Too")
+            }
+        }
+
+        /// Pane header button, sidebar nudge, command palette entry and shortcut.
+        var allowsUserOpen: Bool { self != .never }
+        /// `review.open`, route `review` actions and the phone's diff comments.
+        var allowsAgentOpen: Bool { self == .agentsToo }
+    }
+
+    static let key = "reviewPanel"
+    static let defaultOpens = Opens.onDemand
+
+    static func current(defaults: UserDefaults = .standard) -> Opens {
+        defaults.string(forKey: key).flatMap(Opens.init(rawValue:)) ?? defaultOpens
+    }
+}
+
 enum ClaudeCodeIntegrationSettings {
     static let hooksEnabledKey = "claudeCodeHooksEnabled"
     static let defaultHooksEnabled = true

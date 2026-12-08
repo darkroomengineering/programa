@@ -565,6 +565,13 @@ final class ProgramaSettingsFileStore {
                 snapshot.addProblem("app.reviewDiffRenderer", expectedOneOf(ReviewDiffRendererSettings.Renderer.allCases.map(\.rawValue)))
             }
         }
+        if let raw = jsonString(section["reviewPanel"]) {
+            if let opens = ReviewPanelSettings.Opens(rawValue: raw) {
+                snapshot.managedUserDefaults[ReviewPanelSettings.key] = .string(opens.rawValue)
+            } else {
+                snapshot.addProblem("app.reviewPanel", expectedOneOf(ReviewPanelSettings.Opens.allCases.map(\.rawValue)))
+            }
+        }
         if let rawTerminalTheme = section["terminalTheme"] {
             if rawTerminalTheme is NSNull {
                 snapshot.managedCustomSettings.terminalTheme = ManagedTerminalTheme(light: nil, dark: nil)
@@ -1340,6 +1347,7 @@ final class ProgramaSettingsFileStore {
                     "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,
                     "commandPaletteSearchesAllSurfaces": CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
                     "reviewDiffRenderer": ReviewDiffRendererSettings.defaultRenderer.rawValue,
+                    "reviewPanel": ReviewPanelSettings.defaultOpens.rawValue,
                 ],
             ],
             [

@@ -2888,8 +2888,9 @@
     "review.open": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Code review panel and comments. (open).",
+      "description": "Code review panel and comments. (open). Opens a review panel only when the app.reviewPanel setting is agentsToo; under onDemand (default) and never it fails with the disabled error and opens nothing. Under agentsToo an empty diff opens nothing and returns ok with opened false and reason empty.",
       "errors": [
+        "disabled",
         "internal_error",
         "invalid_params",
         "not_found",

@@ -134,6 +134,12 @@
           "enum": ["pierre", "native"],
           "default": "pierre",
           "description": "How the Review panel draws diffs. pierre: split view with syntax colors and word-level changes, in a web view. native: the plain built-in list, which uses less memory on very large diffs."
+        },
+        "reviewPanel": {
+          "type": "string",
+          "enum": ["onDemand", "never", "agentsToo"],
+          "default": "onDemand",
+          "description": "Who may open the Review panel. onDemand: only you, with the pane header button, the sidebar link, the command palette or the shortcut; the review.open socket method, routes and the phone refuse. never: nothing opens it. agentsToo: agents, routes and the phone can open it too, but not when the diff is empty."
         }
       }
     },
