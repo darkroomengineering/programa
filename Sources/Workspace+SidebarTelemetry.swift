@@ -782,7 +782,8 @@ extension Workspace {
     /// The surface the sidebar's review affordance targets: the largest diff, ties broken by id
     /// so the row does not flip between equal surfaces.
     var reviewNudgeTarget: (panelId: UUID, fileCount: Int)? {
-        panelReviewNudges
+        guard ReviewPanelSettings.current().allowsUserOpen else { return nil }
+        return panelReviewNudges
             .max { lhs, rhs in
                 lhs.value != rhs.value ? lhs.value < rhs.value : lhs.key.uuidString > rhs.key.uuidString
             }

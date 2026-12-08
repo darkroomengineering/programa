@@ -465,6 +465,7 @@ extension Workspace {
         baseBranch: String = "origin/main",
         focus: Bool = false
     ) -> ReviewPanel? {
+        guard ReviewPanelSettings.current().allowsUserOpen else { return nil }
         guard let paneId = paneId(forPanelId: panelId) else { return nil }
         // Veto at the pane cap before constructing a panel.
         guard canAddSplitPane else { return nil }

@@ -323,7 +323,8 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
             showsSplitButtons: true,
             isZoomed: isZoomed,
             canZoom: canZoom,
-            showsOpenReview: tabs.first(where: { $0.id == selectedTabID })?.kind == "terminal",
+            showsOpenReview: bonsplitController.configuration.appearance.showsOpenReviewButton
+                && tabs.first(where: { $0.id == selectedTabID })?.kind == "terminal",
             onSelect: { [weak pane, weak bonsplitController] tabID in
                 guard let pane, let bonsplitController,
                       pane.tabs.contains(where: { $0.id == tabID.id }) else { return }
@@ -579,7 +580,8 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
                     .accessibilityHidden(true)
                     .overlay(alignment: .trailing) {
                         HStack(spacing: 6) {
-                            if pane.selectedTab?.kind == "terminal" {
+                            if bonsplitController.configuration.appearance.showsOpenReviewButton,
+                               pane.selectedTab?.kind == "terminal" {
                                 FloatingPaneButton(
                                     symbol: "plus.forwardslash.minus",
                                     title: bonsplitController.configuration.appearance.splitButtonTooltips.openReview,

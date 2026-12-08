@@ -166,7 +166,17 @@ extension TerminalController {
         return (tabManager, workspace)
     }
 
+    /// Socket and route callers are not a person acting in the UI: they open a panel only under
+    /// `agentsToo`. The pane button, sidebar link, command palette and shortcut call
+    /// `Workspace.newReviewSplit` directly and never come through here.
     nonisolated func v2ReviewOpen(params: [String: Any]) -> V2CallResult {
+        guard ReviewPanelSettings.current().allowsAgentOpen else {
+            return .err(
+                code: "disabled",
+                message: "The Review panel opens only on demand (setting app.reviewPanel); ask the user to open it",
+                data: ["setting": "app.reviewPanel", "value": ReviewPanelSettings.current().rawValue]
+            )
+        }
         let modeRaw = v2String(params, "mode") ?? "uncommitted"
         let baseBranch = v2String(params, "base_branch") ?? "origin/main"
         let focusRequested = v2Bool(params, "focus") ?? false
@@ -250,6 +260,19 @@ extension TerminalController {
             )
         }
 
+        if snapshot.files.isEmpty {
+            return .ok([
+                "opened": false,
+                "reason": "empty",
+                "source_surface_id": context.sourceSurfaceId.uuidString,
+                "source_surface_ref": v2Ref(kind: .surface, uuid: context.sourceSurfaceId),
+                "mode": context.mode.rawValue,
+                "base_branch": context.baseBranch,
+                "diffable_file_count": 0,
+                "file_count": 0
+            ])
+        }
+
         let creation: ReviewOpenCreation = v2MainSync {
             let target = ReviewWorkspaceContext(
                 windowId: context.windowId,
@@ -305,6 +328,7 @@ extension TerminalController {
             return .err(code: "internal_error", message: "Failed to create review panel", data: nil)
         case .created(let created):
             return .ok([
+                "opened": true,
                 "window_id": v2OrNull(created.windowId?.uuidString),
                 "window_ref": v2Ref(kind: .window, uuid: created.windowId),
                 "workspace_id": created.workspaceId.uuidString,

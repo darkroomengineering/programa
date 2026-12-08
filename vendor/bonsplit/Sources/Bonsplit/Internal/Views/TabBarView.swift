@@ -508,7 +508,7 @@ struct TabBarView: View {
     /// The review button opens a diff of a terminal's working tree, so it only shows while
     /// the selected tab is a terminal.
     private var showsOpenReviewButton: Bool {
-        pane.selectedTab?.kind == "terminal"
+        controller.configuration.appearance.showsOpenReviewButton && pane.selectedTab?.kind == "terminal"
     }
 
     private var openReviewButtonExtraWidth: CGFloat {
