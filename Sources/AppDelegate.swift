@@ -491,7 +491,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
         NSWindow.allowsAutomaticWindowTabbing = false
         disableNativeTabbingShortcut()
-        ensureApplicationIcon()
         if !isRunningUnderXCTest {
             configureUserNotifications()
             installMenuBarVisibilityObserver()
@@ -4960,14 +4959,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 disableMenuItemShortcut(in: submenu, action: action)
             }
         }
-    }
-
-    private func ensureApplicationIcon() {
-        // Manual light/dark override removed; the icon always tracks system
-        // appearance. Clear any stale pre-removal override so the dock-tile
-        // plugin (which reads the raw key cross-process) falls back too.
-        UserDefaults.standard.removeObject(forKey: "appIconMode")
-        AppIconAppearanceObserver.shared.startObserving()
     }
 
     func scheduleLaunchServicesBundleRegistration(

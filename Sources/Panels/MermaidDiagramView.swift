@@ -20,9 +20,7 @@ struct MermaidBlockView: View {
         return language.caseInsensitiveCompare("mermaid") == .orderedSame
     }
 
-    /// The vendored mermaid.js resource, if present in the app bundle.
-    /// See `Resources/mermaid.min.js` (not bundled in this build — see
-    /// project notes for the pending vendoring step).
+    /// The vendored `Resources/mermaid.min.js` resource, if present in the app bundle.
     private static var scriptURL: URL? {
         Bundle.main.url(forResource: "mermaid.min", withExtension: "js")
     }

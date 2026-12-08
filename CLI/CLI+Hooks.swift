@@ -1,7 +1,6 @@
 import Foundation
 import CryptoKit
 import Darwin
-import TOML
 
 struct ClaudeHookParsedInput {
     let object: [String: Any]?
