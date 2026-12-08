@@ -1106,6 +1106,11 @@ class TerminalController {
             workspace.surfaceListeningPorts[panelId] = newValue
             workspace.recomputeListeningPorts()
         }
+        PortScanner.shared.onPanelForegroundCommandsUpdated = { workspaceId, panelId, commands in
+            AgentScreenDetectionEngine.shared.noteForegroundCommands(
+                workspaceId: workspaceId, panelId: panelId, commands: commands
+            )
+        }
         PortScanner.shared.onAgentPortsUpdated = { [weak self] workspaceId, ports in
             guard let self, let tabManager = self.tabManager else { return }
             guard let workspace = tabManager.tabs.first(where: { $0.id == workspaceId }) else { return }

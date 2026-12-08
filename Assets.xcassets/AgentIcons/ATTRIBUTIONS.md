@@ -8,6 +8,7 @@ The SVGs in this folder are the agent logos shown on terminal tabs when Programa
 
 | Asset | Lobe Icons file |
 |---|---|
+| `AgentIconAntigravity` | `antigravity.svg` |
 | `AgentIconClaudeCode` | `claudecode-color.svg` |
 | `AgentIconCodex` | `codex-color.svg` |
 | `AgentIconCopilot` | `githubcopilot.svg` |
@@ -15,9 +16,9 @@ The SVGs in this folder are the agent logos shown on terminal tabs when Programa
 | `AgentIconGeminiCLI` | `geminicli-color.svg` |
 | `AgentIconOpenCode` | `opencode.svg` |
 
-Aider has no icon in Lobe Icons, so Aider terminals keep the terminal symbol.
+Aider has no icon in Lobe Icons, so Aider terminals keep the terminal symbol. Antigravity uses the monochrome file because `antigravity-color.svg` relies on masks and blur filters that Xcode's SVG compiler does not render.
 
-Local changes to each file: the `<title>` element and the inline `style` attribute are removed, and `width`/`height` of `1em` become `24`. The monochrome logos (Copilot, Cursor, OpenCode) replace `fill="currentColor"` with `#000000` for the light appearance and a second file with `#FFFFFF` for the dark appearance. Path data is re-serialized with spaces between values and explicit arc flags, because Xcode's SVG compiler rejects the compact flag form; the geometry is identical.
+Local changes to each file: the `<title>` element and the inline `style` attribute are removed, and `width`/`height` of `1em` become `24`. The monochrome logos (Antigravity, Copilot, Cursor, OpenCode) replace `fill="currentColor"` with `#000000` for the light appearance and a second file with `#FFFFFF` for the dark appearance. Path data is re-serialized with spaces between values and explicit arc flags, because Xcode's SVG compiler rejects the compact flag form; the geometry is identical.
 
 The logos are trademarks of their respective owners and are used here only to identify the tool running in a tab.
 

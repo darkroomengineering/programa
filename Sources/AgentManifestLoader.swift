@@ -26,6 +26,7 @@ final class AgentManifestLoader: @unchecked Sendable {
         "copilot-cli",
         "cursor-agent",
         "aider",
+        "antigravity",
     ]
 
     /// Where a loaded manifest came from -- exposed so callers (e.g. the `agent-detection list`

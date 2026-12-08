@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "agent": "antigravity",
+  "display_name": "Antigravity CLI",
+  "recognize": {
+    "process_names": ["agy", "antigravity"],
+    "screen_patterns": []
+  },
+  "states": []
+}

@@ -7,6 +7,8 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ## [Unreleased]
 
 ### Added
+- Antigravity (`agy`) is a known agent. A terminal running it shows the Antigravity logo in its tab and sidebar row, instead of the terminal symbol, for as long as `agy` runs. Antigravity shows no Working or Needs input status yet.
+- An agent manifest's `recognize.process_names` now works: a terminal whose foreground command matches one gets that agent's logo and an idle state until the command exits, even when the screen never shows a known banner. A hook-reported agent still wins. See `docs/agent-detection-manifests.md`.
 - `programa browsee install-mcp` registers browsee with Claude Code and Codex, so an agent in a Programa pane can open, read and click browsee tabs. Each pane's agent gets its own browsee session and sees only the tabs it opened, and when browsee is closed it starts in the background. It needs "Let other apps control my tabs" on in browsee. `File > Install browsee MCP…` runs it too. See `docs/browsee.md`.
 - A terminal pane's header has an Open Review button that opens the Review panel for that terminal's changes, the same as the Open Review shortcut.
 - Each file in the Review panel's uncommitted diff has an Edit button that lets you edit the file right in the diff. Save (or ⌘S) writes it to disk and Cancel discards the changes. If the file changed on disk while you were editing, Save refuses and asks you to edit again. Deleted, binary and very large files have no Edit button.

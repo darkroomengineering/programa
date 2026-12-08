@@ -126,6 +126,7 @@ extension TerminalController {
             )
             guard let surfaceId, validSurfaceIds.contains(surfaceId) else { return }
 
+            PortScanner.shared.noteCommandState(workspaceId: workspaceId, panelId: surfaceId, running: reason == "command")
             PortScanner.shared.kick(workspaceId: workspaceId, panelId: surfaceId)
         }
 

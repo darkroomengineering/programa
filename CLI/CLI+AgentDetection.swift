@@ -68,7 +68,7 @@ extension ProgramaCLI {
     /// this is a manually-kept-in-sync copy, used only to gate `agent-detection scaffold`'s
     /// bundled-shadowing guard below.
     private static let agentDetectionBundledIds: Set<String> = [
-        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider"
+        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider", "antigravity"
     ]
 
     private func runAgentDetectionScaffold(
@@ -99,12 +99,13 @@ extension ProgramaCLI {
         // A user override at `destinationPath` fully replaces the bundled manifest for this
         // agent id (no field merge -- AgentManifestLoader.swift's header), and a freshly
         // scaffolded manifest starts with empty `patterns` (safe -- see
-        // `agentDetectionScaffoldJSON`'s doc comment -- but inert). Scaffolding one of the seven
+        // `agentDetectionScaffoldJSON`'s doc comment -- but inert). Scaffolding one of the eight
         // bundled ids without --force would therefore silently replace working screen-based
         // detection with a manifest that detects nothing at all. Refuse by default; --force
         // seeds the new file from the bundled manifest's own patterns instead of starting blank,
         // so forcing degrades to "edit a copy of what already worked."
         var seedStates: [[String: Any]]?
+        var seedProcessNames: [String]?
         if Self.agentDetectionBundledIds.contains(agentId) {
             guard force else {
                 throw CLIError(message: """
@@ -115,6 +116,7 @@ extension ProgramaCLI {
             let manifests = listPayload["manifests"] as? [[String: Any]] ?? []
             if let match = manifests.first(where: { ($0["agent"] as? String) == agentId }) {
                 seedStates = match["states"] as? [[String: Any]]
+                seedProcessNames = match["process_names"] as? [String]
             }
         }
 
@@ -145,7 +147,9 @@ extension ProgramaCLI {
             throw CLIError(message: "agent-detection scaffold: failed to create \(destinationDirectory): \(error.localizedDescription)")
         }
 
-        let manifestJSON = agentDetectionScaffoldJSON(agentId: agentId, capturedText: capturedText, seedStates: seedStates)
+        let manifestJSON = agentDetectionScaffoldJSON(
+            agentId: agentId, capturedText: capturedText, seedStates: seedStates, seedProcessNames: seedProcessNames
+        )
         do {
             try manifestJSON.write(toFile: destinationPath, atomically: true, encoding: .utf8)
         } catch {
@@ -291,10 +295,13 @@ extension ProgramaCLI {
     /// `runAgentDetectionScaffold`'s bundled-shadowing guard), those states' own patterns are
     /// reused verbatim instead, so the result is an editable copy of a working manifest rather
     /// than a blank one.
+    /// `seedProcessNames` is the bundled manifest's `process_names`, kept as is (empty list
+    /// included), so a forced scaffold keeps recognizing the same commands.
     private func agentDetectionScaffoldJSON(
         agentId: String,
         capturedText: String,
-        seedStates: [[String: Any]]?
+        seedStates: [[String: Any]]?,
+        seedProcessNames: [String]?
     ) -> String {
         let displayName = agentDetectionDisplayName(forAgentId: agentId)
         let truncated = lastLines(capturedText, maxLines: 30)
@@ -363,7 +370,7 @@ extension ProgramaCLI {
           "agent": \(jsonEscapedString(agentId)),
           "display_name": \(jsonEscapedString(displayName)),
           "recognize": {
-            "process_names": [\(jsonEscapedString(agentId))],
+            "process_names": [\((seedProcessNames ?? [agentId]).map(jsonEscapedString).joined(separator: ", "))],
             "screen_patterns": []
           },
           "states": [
