@@ -65,8 +65,17 @@ public sealed partial class MainWindow
             if (!Worktrees.SamePath(parentRepository, requestedRepository))
                 throw new ControlException("repository_mismatch", "A helper worktree must use the parent workspace's repository", new { parent_repository = parentRepository });
             var created = JsonSerializer.SerializeToElement(await HandleWorktreeAsync("worktree.create",
-                JsonSerializer.SerializeToElement(new { repo = parentRepository, branch, @base = baseRef, layout, initial_command = initialCommand })), ControlJson);
+                JsonSerializer.SerializeToElement(new { repo = parentRepository, branch, @base = baseRef, layout, initial_command = initialCommand, wait_for_setup = true })), ControlJson);
             var workspaceId = created.GetProperty("workspace_id").GetString()!;
+            // The worktree is kept, so the caller can read the log, fix the setup and use or remove it.
+            var provision = created.GetProperty("provision");
+            if (provision.GetProperty("state").GetString() == "failed")
+            {
+                var data = JsonSerializer.Deserialize<Dictionary<string, object?>>(provision.GetRawText())!;
+                data["workspace_id"] = workspaceId;
+                data["worktree"] = created.GetProperty("worktree");
+                throw new ControlException("setup_failed", "The worktree setup failed, so the helper was not started. The worktree was kept.", data);
+            }
             return await OnUiThread(() =>
             {
                 var workspace = _snapshot.Workspaces.FirstOrDefault(item => item.Id == workspaceId)

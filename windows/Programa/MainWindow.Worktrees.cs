@@ -30,14 +30,28 @@ public sealed partial class MainWindow
                     LayoutNode? layout = null;
                     if (Text(p, "layout") is { } name)
                         layout = Layouts.Find(name)?.Layout ?? throw new ControlException("layout_not_found", $"No layout named '{name}'.");
-                    var created = Worktrees.Create(repo, Required(p, "branch"), Text(p, "base"), Text(p, "path"));
+                    var created = Worktrees.Create(repo, Required(p, "branch"), Text(p, "base"), Text(p, "path"), out var branchExisted);
                     // The first worktree git lists is the main checkout, whose workspace the new one nests under.
                     var mainCheckout = Worktrees.List(repo)[0].Path;
-                    return await OnUiThread(() => OpenWorktree(repo, created, Flag(p, "focus"), layout, Text(p, "initial_command"), mainCheckout));
+                    // Setup can run for minutes; only callers about to start an agent in the worktree wait, and
+                    // their initial command then runs once it has finished, unless it failed.
+                    var waitForSetup = Flag(p, "wait_for_setup");
+                    var initialCommand = Text(p, "initial_command");
+                    var (workspaceId, job) = await OnUiThreadAsync(() =>
+                    {
+                        var id = OpenWorktree(repo, created, Flag(p, "focus"), layout, waitForSetup ? null : initialCommand, mainCheckout);
+                        return Task.FromResult((id, StartWorktreeSetup(id, repo, created, branchExisted, canPrompt: false)));
+                    });
+                    var phase = waitForSetup ? await job.WaitAsync(TimeSpan.FromSeconds(WorktreeSetupConfig.MaxTimeoutSeconds + 60)) : job.Phase;
+                    if (waitForSetup && phase is not WorktreeSetupPhase.Failed && initialCommand is not null)
+                        await OnUiThread(() => { QueueInitialCommand(workspaceId, initialCommand); return null; });
+                    var payload = WorktreePayload(repo, created, workspaceId);
+                    payload["provision"] = phase.Payload();
+                    return payload;
                 case "worktree.open":
                     var found = Worktrees.Find(repo, Text(p, "path"), Text(p, "branch") ?? (Text(p, "path") is null ? Required(p, "branch") : null));
                     var main = Worktrees.List(repo)[0].Path;
-                    return await OnUiThread(() => OpenWorktree(repo, found, Flag(p, "focus"), null, Text(p, "initial_command"), main));
+                    return await OnUiThread(() => WorktreePayload(repo, found, OpenWorktree(repo, found, Flag(p, "focus"), null, Text(p, "initial_command"), main)));
                 default: // worktree.remove
                     var target = Worktrees.Find(repo, Text(p, "path"), Text(p, "branch") ?? (Text(p, "path") is null ? Required(p, "branch") : null));
                     if (Worktrees.SamePath(target.Path, Worktrees.List(repo)[0].Path))
@@ -61,10 +75,16 @@ public sealed partial class MainWindow
         _snapshot.Workspaces.FirstOrDefault(workspace => workspace.Panes.SelectMany(pane => pane.Surfaces)
             .Any(surface => Worktrees.Contains(path, _terminals.GetValueOrDefault(surface.Id)?.WorkingDirectory ?? _restore.GetValueOrDefault(surface.Id)?.Cwd)))?.Id;
 
+    private static Dictionary<string, object?> WorktreePayload(string repo, WorktreeEntry entry, string workspaceId) => new()
+    {
+        ["worktree"] = new { path = entry.Path, branch = entry.Branch, repo },
+        ["workspace_id"] = workspaceId,
+    };
+
     /// <summary>Opens the worktree as a workspace (or finds the one on it), with a saved layout rooted at
     /// the worktree if given, and runs <paramref name="initialCommand"/> (a Windows extension `race`
-    /// uses) in its focused terminal once the shell is ready.</summary>
-    private object OpenWorktree(string repo, WorktreeEntry entry, bool focus, LayoutNode? layout = null, string? initialCommand = null, string? mainCheckout = null)
+    /// uses) in its focused terminal once the shell is ready. Returns the workspace's id.</summary>
+    private string OpenWorktree(string repo, WorktreeEntry entry, bool focus, LayoutNode? layout = null, string? initialCommand = null, string? mainCheckout = null)
     {
         var workspaceId = WorkspaceOn(entry.Path);
         if (workspaceId is null && layout is not null)
@@ -93,10 +113,15 @@ public sealed partial class MainWindow
         }
         // A worktree other than the main checkout nests under the main checkout's workspace.
         if (mainCheckout is not null && !Worktrees.SamePath(mainCheckout, entry.Path)) NestUnderRepository(workspaceId, mainCheckout);
-        var id = workspaceId;
-        if (initialCommand is { Length: > 0 } && _snapshot.Workspaces.First(item => item.Id == id).SelectedPane?.SelectedSurfaceId is { } focused && !IsPanel(focused))
-            TerminalFor(workspaceId, focused).QueueCommand(initialCommand);
-        return new { worktree = new { path = entry.Path, branch = entry.Branch, repo }, workspace_id = workspaceId };
+        if (initialCommand is not null) QueueInitialCommand(workspaceId, initialCommand);
+        return workspaceId;
+    }
+
+    /// <summary>Types the command into the workspace's focused terminal once its shell is ready.</summary>
+    private void QueueInitialCommand(string workspaceId, string command)
+    {
+        if (command.Length > 0 && _snapshot.Workspaces.FirstOrDefault(item => item.Id == workspaceId)?.SelectedPane?.SelectedSurfaceId is { } focused && !IsPanel(focused))
+            TerminalFor(workspaceId, focused).QueueCommand(command);
     }
 
     /// <summary>Closes every workspace open on the worktree; the window keeps a fresh one if that was all.</summary>

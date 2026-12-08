@@ -231,14 +231,14 @@ public sealed partial class MainWindow
             await ShowErrorAsync(Localizer.Get("NotGitRepoTitle"), Localizer.Get("NotGitRepoMessage"));
             return;
         }
-        var (entry, code, detail) = await Task.Run<(WorktreeEntry?, string?, string?)>(() =>
+        var (entry, code, detail, branchExisted) = await Task.Run<(WorktreeEntry?, string?, string?, bool)>(() =>
         {
             try
             {
-                if (Worktrees.List(repo).FirstOrDefault(item => item.Branch == branch) is { } existing) return (null, "branch_checked_out", existing.Path);
-                return (Worktrees.Create(repo, branch, null, null), null, null);
+                if (Worktrees.List(repo).FirstOrDefault(item => item.Branch == branch) is { } existing) return (null, "branch_checked_out", existing.Path, true);
+                return (Worktrees.Create(repo, branch, null, null, out var existed), null, null, existed);
             }
-            catch (Worktrees.GitException error) { return (null, error.Code, error.Code == "worktree_path_exists" ? Worktrees.DefaultPath(repo, branch) : error.Message); }
+            catch (Worktrees.GitException error) { return (null, error.Code, error.Code == "worktree_path_exists" ? Worktrees.DefaultPath(repo, branch) : error.Message, false); }
         });
         if (entry is null)
         {
@@ -252,9 +252,11 @@ public sealed partial class MainWindow
             return;
         }
         if (_snapshot.Workspaces.FirstOrDefault(item => item.Id == folderId) is { Collapsed: true }) TryApply(new { command = "set_workspace_collapsed", workspace_id = folderId, collapsed = false });
-        OpenWorktree(repo, entry, focus: true);
-        if (WorkspaceOn(entry.Path) is { } child && child != folderId && _snapshot.Workspaces.Any(item => item.Id == folderId))
+        var child = OpenWorktree(repo, entry, focus: true);
+        if (child != folderId && _snapshot.Workspaces.Any(item => item.Id == folderId))
             TryApply(new { command = "set_workspace_parent", workspace_id = child, parent_id = folderId });
+        // Asked here, where the person is: a setup not yet approved, or a branch the main checkout does not contain.
+        StartWorktreeSetup(child, repo, entry, branchExisted, canPrompt: true);
     }
 
     private void TryApply(object command)
