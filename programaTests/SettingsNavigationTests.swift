@@ -32,6 +32,14 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(ids("liquid glass").contains(SettingsItem.overlayGlass.rawValue))
     }
 
+    func testSearchOpensDarkroomAppsFromPeerNamesAndAliases() {
+        let anchor = SettingsItem.discoveredApps.rawValue
+        for query in ["Browsee", "Mesinyer", "MCP", "Connections"] {
+            XCTAssertTrue(ids(query).contains(anchor), query)
+        }
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), .row(anchor: anchor, category: .integrations))
+    }
+
     func testSearchFindsKeyboardShortcutActionsInTheShortcutsCategory() {
         let results = SettingsSearchIndex.search("split right", in: SettingsSearchIndex.entries())
         let entry = results.first { $0.id == SettingsItem.shortcutAnchor(for: .splitRight) }

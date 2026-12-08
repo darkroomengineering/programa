@@ -66,6 +66,29 @@ section. If the variable is unset or empty, the section says the beta is invite-
 directs readers to ask in the team channel for an invitation.
 [Apple's guide to inviting external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)
 
+### iPhone App Store preparation
+
+`ship.ios.json` is the Shipit manifest for the iPhone companion. It keeps the iPhone
+marketing version independent of the desktop version. Its `githubRunAttempt` policy
+matches the TestFlight build number above, including reruns. Use a Shipit revision
+that supports this policy.
+
+Before switching internal TestFlight to Shipit, export an internal-only build on the
+protected release runner and compare it with the current workflow. Compare the same
+commit, bundle ID, version, build number, Apple team, signing entitlements and embedded
+provisioning profile. Install the result through internal TestFlight and verify QR
+pairing and a round trip with a running Mac. Keep one publisher for the internal track.
+
+The public listing uses a separate review build from `ship --config ship.ios.json release ios`
+on protected release CI. Share a working review pairing experience without relying on a
+Darkroom member’s computer or credentials. Confirm the App Store Connect record, privacy
+and support metadata, and review access before submission. Keep manual release in App
+Store Connect until review and the intended availability have been confirmed.
+
+Confirm the exported app contains `PrivacyInfo.xcprivacy` for its app-local
+preferences. Review the archive’s privacy report for linked dependencies before
+completing the App Store Connect privacy answers. [Apple required reason APIs](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+
 ## ship (shipit)
 
 `ship.json` at the repository root describes Programa for
@@ -84,6 +107,46 @@ either. Until shipit covers the rest, these checks stay only in `release.yml` an
 publish scripts: the run-number patch version, the CLI version memory guard, the embedded
 Sparkle version and provisioning profile checks, dSYMs, build attestations, the sealed
 candidate drafts and the reconciler's high-water and CI-provenance checks.
+
+### Windows executable and installer comparison
+
+The canonical Windows publisher in `release.yml` follows successful main CI and releases
+the standalone `programa-windows.exe` and its build-specific copy. The manual Velopack lane
+and its `win` channel are separate. The public download and the app's **Check for Updates**
+action currently lead to the standalone release.
+
+To compare packaging without publishing, set `PROGRAMA_WINDOWS_SHIPIT_REV` to a reviewed
+immutable Shipit commit with `stage-windows-package` and provide its read-only checkout key
+as `SHIPIT_SSH_KEY`. The next ordinary main release keeps the same already-built Windows
+publish directory as a short-lived artifact. The independent preview job downloads that
+directory and the canonical EXE pair from the same run, verifies the release revision and
+SHA-256 against both copies, and verifies that the exact main executable is inside the
+new full package. The result includes `validation.json`, the installer aliases and feed.
+The release assembly continues to consume only the canonical EXE pair. Clear
+`PROGRAMA_WINDOWS_SHIPIT_REV` to disable the preview.
+
+The preview starts with an empty feed. It preserves any Authenticode signature of the main
+executable and leaves Setup.exe unsigned. Before switching the default publisher, verify a
+signed installer in a disposable Windows profile, test the upgrade and profile preservation
+across two increasing builds, implement the app's real update-feed path, and confirm the
+intended public asset names and rollback behavior. Use Darky Body when an eligible runner
+group is available to this public repository.
+
+### Desktop cutover check
+
+Use the private Shipit runner for the signed side-by-side comparison. Compare the legacy and Shipit payloads from the same reviewed `main` SHA with the same effective version and build number. Keep the legacy publisher active while comparing artifacts. Each input directory contains the stable and versioned DMGs, its appcast, and the dSYM archive.
+
+```sh
+python3 scripts/compare-macos-release.py legacy shipit --version "$VERSION" --build "$BUILD"
+```
+
+The comparison checks the signed bundles and their helper boundaries, app identity, embedded Sparkle, stapled DMGs, immutable enclosure metadata and matching dSYMs. Signatures and notarization timestamps can differ across builds. Verify a real Sparkle update and the existing CLI memory check against the candidate before promoting. Keep the `rolling` reconciler’s protected-main and high-water checks in the publication path. Confirm that Windows installers still update in the existing release batch and retain the direct download URL.
+
+### Same-commit Shipit shadow build
+
+The optional `shadow-shipit-mac` job sends an active protected-main release’s exact source, version and build request to the private Shipit workflow. It can start before the legacy Mac payload exists. Programa polls the exact private run through Actions REST, verifies the four-file handoff and its SHA-256 manifest, then discards the downloaded copy. A failure appears in the shadow job’s summary without changing the outcome of the independent legacy release jobs. Candidate assembly, public attestations, the Windows direct payload and promotion continue through the existing workflow.
+
+To try the handoff, first configure Shipit’s protected release environment, Apple signing credentials and studio runner access. In Programa, restrict the `shipit-preview` environment to protected `main` and scope its `SHIPIT_ACTIONS_TOKEN` to dispatch and read Actions artifacts in the private Shipit repo. Once both workflows are on their protected default branches, opt in with `PROGRAMA_MAC_SHIPIT_SHADOW=true`. Leave it unset for ordinary legacy releases. Compare the private shadow result with the legacy payload from the same Programa run and complete the signed artifact, install and Sparkle update checks before changing the Mac producer.
 
 ## What `rolling` carries
 

@@ -44,6 +44,9 @@
 		B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */; };
 		2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */; };
 		48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */; };
+		A21880000000000000000002 /* ScopedAgentStatusPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21880000000000000000001 /* ScopedAgentStatusPublisher.swift */; };
+		A21880000000000000000004 /* ScopedAgentStatusTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21880000000000000000003 /* ScopedAgentStatusTransport.swift */; };
+		EF2190000000000000000002 /* SettingsDarkroomApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF2190000000000000000001 /* SettingsDarkroomApps.swift */; };
 		5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */; };
 		48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */; };
 		5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */; };
@@ -202,6 +205,8 @@
 		9FB92A523C644821B6818825 /* TrackedJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03ED185B65545A8A756D741 /* TrackedJob.swift */; };
 		7B3F9A10C2D4E5F6A7B80004 /* PortsHubStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */; };
 		E0A1B2C3D4E5F6071800A002 /* ExternalOpenPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */; };
+		EE2190000000000000000002 /* DarkroomAppDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE2190000000000000000001 /* DarkroomAppDiscovery.swift */; };
+		EE2190000000000000000003 /* DarkroomAppDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE2190000000000000000001 /* DarkroomAppDiscovery.swift */; };
 		7B3F9A10C2D4E5F6A7B80006 /* PortsHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */; };
 		7B3F9A10C2D4E5F6A7B80008 /* TerminalController+Ports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B80007 /* TerminalController+Ports.swift */; };
 		A5001542 /* TerminalPasteboardPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001544 /* TerminalPasteboardPlanner.swift */; };
@@ -358,6 +363,8 @@
 		6C9DA4528D8FCFF501A5FA8C /* programa-mcp in Copy CLI */ = {isa = PBXBuildFile; fileRef = 0AC9A9E0A68EF163F87A0C83 /* programa-mcp */; };
 		B9000031A1B2C3D4E5F60719 /* CLI+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */; };
 		B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE07000000000000000002 /* CLI+Browsee.swift */; };
+		DA2185000000000000000001 /* CLI+Apps.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2185000000000000000002 /* CLI+Apps.swift */; };
+		DB2185000000000000000001 /* CLI+AppLinkAgents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2185000000000000000002 /* CLI+AppLinkAgents.swift */; };
 		1C1375000000000000000001 /* CLI+WelcomeShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1375000000000000000002 /* CLI+WelcomeShortcuts.swift */; };
 		C0DE0C9A0000000000000001 /* CLI+CodexMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0C9A0000000000000002 /* CLI+CodexMCP.swift */; };
 		A5E100000000000000000001 /* CLI+OpenCodeMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E100000000000000000002 /* CLI+OpenCodeMCP.swift */; };
@@ -396,6 +403,7 @@
 		H1HK0002 /* HookInstallationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1HK0001 /* HookInstallationCoordinator.swift */; };
 		B900000BA1B2C3D4E5F60719 /* programa in Copy CLI */ = {isa = PBXBuildFile; fileRef = B9000004A1B2C3D4E5F60719 /* programa */; };
 		C1ADE00002A1B2C3D4E5F719 /* claude in Copy CLI */ = {isa = PBXBuildFile; fileRef = C1ADE00001A1B2C3D4E5F719 /* claude */; };
+		DC21850002A1B2C3D4E5F719 /* codex in Copy CLI */ = {isa = PBXBuildFile; fileRef = DC21850001A1B2C3D4E5F719 /* codex */; };
 		A6SC00000000000000000002 /* restore-node-options.cjs in Copy CLI */ = {isa = PBXBuildFile; fileRef = A6SC00000000000000000001 /* restore-node-options.cjs */; };
 		84E00D47E4584162AE53BC8D /* xterm-ghostty in Resources */ = {isa = PBXBuildFile; fileRef = B2E7294509CC42FE9191870E /* xterm-ghostty */; };
 		A5002000 /* THIRD_PARTY_LICENSES.md in Resources */ = {isa = PBXBuildFile; fileRef = A5002001 /* THIRD_PARTY_LICENSES.md */; };
@@ -467,6 +475,7 @@
 				C7A3000003 /* AgentEventNormalizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A3000004 /* AgentEventNormalizerTests.swift */; };
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */; };
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */; };
+		A21880000000000000000006 /* ScopedAgentStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21880000000000000000005 /* ScopedAgentStatusTests.swift */; };
 					8C4BBF2DEF6DF93F395A9EE7 /* TerminalControllerSocketSecurityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */; };
 					PRTS000002 /* PortScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PRTS000001 /* PortScannerTests.swift */; };
 		7B3F9A10C2D4E5F6A7B8000C /* PortsHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3F9A10C2D4E5F6A7B8000B /* PortsHubTests.swift */; };
@@ -531,6 +540,7 @@
 			files = (
 				B900000BA1B2C3D4E5F60719 /* programa in Copy CLI */,
 				C1ADE00002A1B2C3D4E5F719 /* claude in Copy CLI */,
+				DC21850002A1B2C3D4E5F719 /* codex in Copy CLI */,
 				A6SC00000000000000000002 /* restore-node-options.cjs in Copy CLI */,
 				6C9DA4528D8FCFF501A5FA8C /* programa-mcp in Copy CLI */,
 			);
@@ -655,6 +665,9 @@
 		102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsShortcutsPane.swift; sourceTree = "<group>"; };
 		AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAutomationPane.swift; sourceTree = "<group>"; };
 		F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAgentsPane.swift; sourceTree = "<group>"; };
+		A21880000000000000000001 /* ScopedAgentStatusPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedAgentStatusPublisher.swift; sourceTree = "<group>"; };
+		A21880000000000000000003 /* ScopedAgentStatusTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedAgentStatusTransport.swift; sourceTree = "<group>"; };
+		EF2190000000000000000001 /* SettingsDarkroomApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDarkroomApps.swift; sourceTree = "<group>"; };
 		BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAppearancePane.swift; sourceTree = "<group>"; };
 		54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsGeneralPanes.swift; sourceTree = "<group>"; };
 		EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchIndex.swift; sourceTree = "<group>"; };
@@ -808,6 +821,7 @@
 		B03ED185B65545A8A756D741 /* TrackedJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackedJob.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortsHubStore.swift; sourceTree = "<group>"; };
 		E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalOpenPolicy.swift; sourceTree = "<group>"; };
+		EE2190000000000000000001 /* DarkroomAppDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkroomAppDiscovery.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortsHubView.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B80007 /* TerminalController+Ports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Ports.swift"; sourceTree = "<group>"; };
 		A5001544 /* TerminalPasteboardPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPasteboardPlanner.swift; sourceTree = "<group>"; };
@@ -936,6 +950,7 @@
 		A5001101 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B2E7294509CC42FE9191870E /* xterm-ghostty */ = {isa = PBXFileReference; lastKnownFileType = file; path = "ghostty/terminfo/78/xterm-ghostty"; sourceTree = "<group>"; };
 		C1ADE00001A1B2C3D4E5F719 /* claude */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Resources/bin/claude"; sourceTree = SOURCE_ROOT; };
+		DC21850001A1B2C3D4E5F719 /* codex */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Resources/bin/codex"; sourceTree = SOURCE_ROOT; };
 		A6SC00000000000000000001 /* restore-node-options.cjs */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "Resources/bin/restore-node-options.cjs"; sourceTree = SOURCE_ROOT; };
 		A5002001 /* THIRD_PARTY_LICENSES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_LICENSES.md; sourceTree = SOURCE_ROOT; };
 		B9000001A1B2C3D4E5F60719 /* programa.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = programa.swift; sourceTree = "<group>"; };
@@ -965,6 +980,8 @@
 		30DC1E7B0A701824297403A5 /* FocusTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusTools.swift"; sourceTree = "<group>"; };
 		B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Markdown.swift"; sourceTree = "<group>"; };
 		B5EE07000000000000000002 /* CLI+Browsee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Browsee.swift"; sourceTree = "<group>"; };
+		DA2185000000000000000002 /* CLI+Apps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Apps.swift"; sourceTree = "<group>"; };
+		DB2185000000000000000002 /* CLI+AppLinkAgents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AppLinkAgents.swift"; sourceTree = "<group>"; };
 		1C1375000000000000000002 /* CLI+WelcomeShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+WelcomeShortcuts.swift"; sourceTree = "<group>"; };
 		C0DE0C9A0000000000000002 /* CLI+CodexMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+CodexMCP.swift"; sourceTree = "<group>"; };
 		A5E100000000000000000002 /* CLI+OpenCodeMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+OpenCodeMCP.swift"; sourceTree = "<group>"; };
@@ -1067,6 +1084,7 @@
 				C7A3000004 /* AgentEventNormalizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentEventNormalizerTests.swift; sourceTree = "<group>"; };
 				1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceManualUnreadTests.swift; sourceTree = "<group>"; };
 				EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarWidthPolicyTests.swift; sourceTree = "<group>"; };
+		A21880000000000000000005 /* ScopedAgentStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedAgentStatusTests.swift; sourceTree = "<group>"; };
 				491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalControllerSocketSecurityTests.swift; sourceTree = "<group>"; };
 				PRTS000001 /* PortScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortScannerTests.swift; sourceTree = "<group>"; };
 		7B3F9A10C2D4E5F6A7B8000B /* PortsHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortsHubTests.swift; sourceTree = "<group>"; };
@@ -1291,6 +1309,9 @@
 					102A507DEBDABE1023354973 /* SettingsShortcutsPane.swift */,
 					AA5806D6D2EFE4538DEF636D /* SettingsAutomationPane.swift */,
 					F4F272647ABD5BD0ACD6B3FC /* SettingsAgentsPane.swift */,
+					A21880000000000000000001 /* ScopedAgentStatusPublisher.swift */,
+					A21880000000000000000003 /* ScopedAgentStatusTransport.swift */,
+					EF2190000000000000000001 /* SettingsDarkroomApps.swift */,
 					BAC531A0F930E986A2FC3C6D /* SettingsAppearancePane.swift */,
 					54B811D46EBCD241CBC31798 /* SettingsGeneralPanes.swift */,
 					EAF5C4C06180C3C78CC60875 /* SettingsSearchIndex.swift */,
@@ -1455,6 +1476,7 @@
 				B03ED185B65545A8A756D741 /* TrackedJob.swift */,
 				7B3F9A10C2D4E5F6A7B80003 /* PortsHubStore.swift */,
 				E0A1B2C3D4E5F6071800A001 /* ExternalOpenPolicy.swift */,
+				EE2190000000000000000001 /* DarkroomAppDiscovery.swift */,
 				7B3F9A10C2D4E5F6A7B80005 /* PortsHubView.swift */,
 				7B3F9A10C2D4E5F6A7B80007 /* TerminalController+Ports.swift */,
 				A5001544 /* TerminalPasteboardPlanner.swift */,
@@ -1549,6 +1571,8 @@
 				B9000001A1B2C3D4E5F60719 /* programa.swift */,
 				B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */,
 				B5EE07000000000000000002 /* CLI+Browsee.swift */,
+				DA2185000000000000000002 /* CLI+Apps.swift */,
+				DB2185000000000000000002 /* CLI+AppLinkAgents.swift */,
 				1C1375000000000000000002 /* CLI+WelcomeShortcuts.swift */,
 				C0DE0C9A0000000000000002 /* CLI+CodexMCP.swift */,
 				A5E100000000000000000002 /* CLI+OpenCodeMCP.swift */,
@@ -1649,6 +1673,7 @@
 				A5002001 /* THIRD_PARTY_LICENSES.md */,
 				AMDT000008 /* AgentDetection */,
 				C1ADE00001A1B2C3D4E5F719 /* claude */,
+				DC21850001A1B2C3D4E5F719 /* codex */,
 				A6SC00000000000000000001 /* restore-node-options.cjs */,
 				DA7A10CA710E000000000001 /* Localizable.xcstrings */,
 				DA7A10CA710E000000000002 /* InfoPlist.xcstrings */,
@@ -1761,6 +1786,7 @@
 					PUC0000002 /* ProviderUsageCreditsTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
 					EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */,
+					A21880000000000000000005 /* ScopedAgentStatusTests.swift */,
 					491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */,
 					PRTS000001 /* PortScannerTests.swift */,
 					7B3F9A10C2D4E5F6A7B8000B /* PortsHubTests.swift */,
@@ -2018,6 +2044,9 @@
 					B4C0080B536225405A3FC0CF /* SettingsShortcutsPane.swift in Sources */,
 					2BDDD1ADF04E4358EF6721FC /* SettingsAutomationPane.swift in Sources */,
 					48BED6C4710B0DA532E5F117 /* SettingsAgentsPane.swift in Sources */,
+					A21880000000000000000002 /* ScopedAgentStatusPublisher.swift in Sources */,
+					A21880000000000000000004 /* ScopedAgentStatusTransport.swift in Sources */,
+					EF2190000000000000000002 /* SettingsDarkroomApps.swift in Sources */,
 					5D951D99DB143A52A1295E7F /* SettingsAppearancePane.swift in Sources */,
 					48B88AF2818FC3A02015CA62 /* SettingsGeneralPanes.swift in Sources */,
 					5582C929E24C4D5845606603 /* SettingsSearchIndex.swift in Sources */,
@@ -2187,6 +2216,7 @@
 				9FB92A523C644821B6818825 /* TrackedJob.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80004 /* PortsHubStore.swift in Sources */,
 				E0A1B2C3D4E5F6071800A002 /* ExternalOpenPolicy.swift in Sources */,
+				EE2190000000000000000002 /* DarkroomAppDiscovery.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80006 /* PortsHubView.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B80008 /* TerminalController+Ports.swift in Sources */,
 				A5001542 /* TerminalPasteboardPlanner.swift in Sources */,
@@ -2368,6 +2398,7 @@
 					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,
+					A21880000000000000000006 /* ScopedAgentStatusTests.swift in Sources */,
 					8C4BBF2DEF6DF93F395A9EE7 /* TerminalControllerSocketSecurityTests.swift in Sources */,
 					PRTS000002 /* PortScannerTests.swift in Sources */,
 					7B3F9A10C2D4E5F6A7B8000C /* PortsHubTests.swift in Sources */,
@@ -2406,6 +2437,9 @@
 				FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */,
 				FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */,
 				B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */,
+				DA2185000000000000000001 /* CLI+Apps.swift in Sources */,
+				EE2190000000000000000003 /* DarkroomAppDiscovery.swift in Sources */,
+				DB2185000000000000000001 /* CLI+AppLinkAgents.swift in Sources */,
 				1C1375000000000000000001 /* CLI+WelcomeShortcuts.swift in Sources */,
 				C0DE0C9A0000000000000001 /* CLI+CodexMCP.swift in Sources */,
 				A5E100000000000000000001 /* CLI+OpenCodeMCP.swift in Sources */,

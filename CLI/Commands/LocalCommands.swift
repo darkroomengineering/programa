@@ -123,6 +123,14 @@ extension ProgramaCLI {
                 execute: nil
             ),
             CommandDescriptor(
+                names: ["apps"],
+                helpLines: ["apps status [--json]"],
+                connectionPolicy: .local,
+                detailedUsage: "Usage: programa apps status [--json]\n\nReport installed Darkroom peers, readiness and access.",
+                grammar: CLIArgumentGrammar(valueOptions: ["session"], booleanOptions: ["json"], minPositionals: 1, maxPositionals: 2),
+                execute: nil
+            ),
+            CommandDescriptor(
                 names: ["browsee"],
                 helpLines: ["browsee <status|install-mcp|uninstall-mcp|mcp> [--session <id>] [--yes]"],
                 connectionPolicy: .local,
@@ -138,9 +146,9 @@ extension ProgramaCLI {
 
                 `mcp` is the server the clients run: it starts browsee in the background
                 when it is closed, waits up to 8 seconds for it, then runs browsee-mcp.
-                Inside a Programa pane the session is `programa-<surface id>`, so each
-                pane's agent sees only the tabs it opened; elsewhere, and in Codex, it is
-                `programa`. `--session` overrides it. browsee serves these sessions only
+                Programa's Claude Code and Codex launchers use `programa-<surface id>`,
+                so each pane's agent sees only the tabs it opened. The persistent installer
+                uses a shared session outside Programa. browsee serves these sessions only
                 while "Let other apps control my tabs" is on in its Agents settings.
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["session"], booleanOptions: ["yes", "y"], minPositionals: 1, maxPositionals: 2, shortFlags: ["-y"], validate: { command, parsed in

@@ -11,7 +11,11 @@ param(
     [string]$SignScript = $env:PROGRAMA_WINDOWS_SIGN_SCRIPT,
     # Optional fresh or empty folder that receives the whole published app, for packers such
     # as Velopack (ship.json windows.publish) that need the folder rather than the exe copies.
-    [string]$PublishDirectory = ''
+    [string]$PublishDirectory = '',
+    # Best-effort evidence for the release's isolated Shipit shadow job.
+    [string]$PreviewPublishDirectory = '',
+    # Prepare the self-contained, multi-file MSIX payload and skip the standalone executable copies.
+    [switch]$StorePackage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,6 +27,7 @@ if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
 if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
     throw "Version must be a canonical semantic version, got '$Version'."
 }
+if ($StorePackage -and [string]::IsNullOrWhiteSpace($PublishDirectory)) { throw 'A Store build needs PublishDirectory.' }
 if ($Build -cnotmatch '^[1-9][0-9]*$') { throw "Build must be a positive canonical decimal integer, got '$Build'." }
 if ($Commit -cnotmatch '^[0-9a-f]{40}$') { throw "Commit must be a 40-character lowercase hexadecimal SHA, got '$Commit'." }
 
@@ -111,7 +116,7 @@ try {
     Invoke-Checked 'WinUI publish' {
         dotnet publish $AppProject --configuration Release --runtime win-x64 --self-contained true --output $PublishRoot `
             --property:ProgramaNativeDirectory=$NativeRoot --property:ProgramaVersion=$Version `
-            --property:ProgramaBuild=$Build --property:ProgramaCommit=$Commit
+            --property:ProgramaBuild=$Build --property:ProgramaCommit=$Commit --property:ProgramaMsix=$($StorePackage.IsPresent)
     }
 
     $BuiltExecutable = Join-Path $PublishRoot 'programa.exe'
@@ -131,7 +136,13 @@ try {
     $ExpectedVersion = "programa $Version (build $Build, commit $Commit)"
     if ($ActualVersion -cne $ExpectedVersion) { throw "Version mismatch. Expected '$ExpectedVersion', got '$ActualVersion'." }
     $NativeProbe = (& $BuiltExecutable --verify-native-libraries | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $NativeProbe -cne 'ok') { throw "The single-file executable could not extract and load both native libraries. Output: '$NativeProbe'." }
+    if ($LASTEXITCODE -ne 0 -or $NativeProbe -cne 'ok') { throw "The published executable could not load its native libraries or ConPTY. Output: '$NativeProbe'." }
+
+    if ($StorePackage) {
+        Copy-Item -Path (Join-Path $PublishRoot '*') -Destination $ResolvedPublish -Recurse
+        Write-Output "Published Store payload: $ResolvedPublish"
+        return
+    }
 
     # .NET single-file apps extract their bundled payload to a per-app, per-build-hash
     # temp directory on first launch (DOTNET_BUNDLE_EXTRACT_BASE_DIR, default %TEMP%\.net).
@@ -184,6 +195,23 @@ try {
     Write-Output "Windows executable: $RollingExecutable"
     Write-Output "Archived executable: $ArchivedExecutable"
     Write-Output "SHA-256: $RollingHash"
+
+    if ($PreviewPublishDirectory) {
+        $StagedPreview = ''
+        try {
+            $Preview = [System.IO.Path]::GetFullPath($PreviewPublishDirectory)
+            if (Test-Path -LiteralPath $Preview) { throw "Preview directory already exists: $Preview" }
+            $StagedPreview = "$Preview.partial-$([Guid]::NewGuid().ToString('N'))"
+            Copy-Item -LiteralPath $PublishRoot -Destination $StagedPreview -Recurse
+            Move-Item -LiteralPath $StagedPreview -Destination $Preview
+        } catch {
+            Write-Warning "Could not retain optional Windows preview input: $_"
+        } finally {
+            if ($StagedPreview -and (Test-Path -LiteralPath $StagedPreview)) {
+                Remove-Item -LiteralPath $StagedPreview -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
 
     if ($ResolvedPublish) {
         Copy-Item -Path (Join-Path $PublishRoot '*') -Destination $ResolvedPublish -Recurse
