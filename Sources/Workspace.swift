@@ -185,7 +185,7 @@ final class Workspace: Identifiable, ObservableObject {
     /// `panelAgentStates` and `panelAgentStateSources` below are derived, read-only mirrors for the
     /// wire shapes (`agent_state`/`agent_state_source`) and call sites. See AgentActivityState.swift.
     @Published var panelAgentPresence: [UUID: AgentPresence] = [:] {
-        didSet { syncTerminalTabAgentIconAssets(previous: oldValue) }
+        didSet { syncTerminalTabAgentIcons(previous: oldValue) }
     }
     /// Read-only mirror of `panelAgentPresence.state`, kept for existing wire serialization and
     /// read call sites. Never write to this directly -- go through `updatePanelAgentState`.
