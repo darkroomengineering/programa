@@ -1,0 +1,278 @@
+import Darwin
+import Foundation
+
+/// Parses the JSON that `agy -p /usage --output-format json` prints.
+///
+/// Only the structured `command.data.groups` are read; the human-readable `response` text is
+/// ignored. Parsing is total: anything that is not a successful `usage` report, or that does not
+/// have the expected shape, is `.unavailable` so the provider stays hidden instead of showing
+/// a guess.
+enum AntigravityUsageParser {
+    static func parse(data: Data) -> ProviderUsageResult {
+        guard
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            root["status"] as? String == "SUCCESS",
+            let command = root["command"] as? [String: Any],
+            command["name"] as? String == "usage",
+            let commandData = command["data"] as? [String: Any],
+            let groups = commandData["groups"] as? [[String: Any]]
+        else {
+            return .unavailable(.antigravity)
+        }
+
+        var windows: [ProviderUsageWindow] = []
+        var seenIDs: Set<String> = []
+        for group in groups {
+            guard let groupName = group["name"] as? String,
+                  let buckets = group["buckets"] as? [[String: Any]] else {
+                return .unavailable(.antigravity)
+            }
+            let groupLabel = shortGroupLabel(groupName)
+            for bucket in buckets {
+                guard let window = parseBucket(bucket, groupLabel: groupLabel),
+                      seenIDs.insert(window.id).inserted else {
+                    return .unavailable(.antigravity)
+                }
+                windows.append(window)
+            }
+        }
+
+        guard !windows.isEmpty else { return .unavailable(.antigravity) }
+        return .available(ProviderUsageSnapshot(provider: .antigravity, windows: windows))
+    }
+
+    /// "Gemini Models" becomes "Gemini"; other names are kept as the CLI reports them.
+    static func shortGroupLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = " models"
+        guard trimmed.count > suffix.count,
+              trimmed.lowercased().hasSuffix(suffix) else {
+            return trimmed
+        }
+        return String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func parseBucket(_ bucket: [String: Any], groupLabel: String) -> ProviderUsageWindow? {
+        guard
+            let id = bucket["id"] as? String, !id.isEmpty,
+            let fractionNumber = bucket["remaining_fraction"] as? NSNumber,
+            CFGetTypeID(fractionNumber) != CFBooleanGetTypeID(),
+            fractionNumber.doubleValue.isFinite
+        else {
+            return nil
+        }
+
+        let fraction = min(max(fractionNumber.doubleValue, 0), 1)
+        let windowName: String
+        let durationMinutes: Int?
+        switch bucket["window"] as? String {
+        case "weekly":
+            windowName = String(localized: "sidebar.usage.window.weekly", defaultValue: "Weekly")
+            durationMinutes = 10_080
+        case "5h":
+            windowName = ProviderUsageDurationLabel.format(minutes: 300)
+            durationMinutes = 300
+        default:
+            guard let name = bucket["name"] as? String, !name.isEmpty else { return nil }
+            windowName = name
+            durationMinutes = nil
+        }
+
+        return ProviderUsageWindow(
+            id: "antigravity.\(id)",
+            label: String.localizedStringWithFormat(
+                String(localized: "sidebar.usage.window.grouped", defaultValue: "%1$@ · %2$@"),
+                groupLabel,
+                windowName
+            ),
+            usedPercent: Int(((1 - fraction) * 100).rounded()),
+            resetsAt: resetDate(bucket["reset_time"]),
+            durationMinutes: durationMinutes
+        )
+    }
+
+    /// A bucket nothing has used reports the Unix epoch instead of a reset time.
+    private static func resetDate(_ raw: Any?) -> Date? {
+        guard let text = raw as? String else { return nil }
+        let plain = ISO8601DateFormatter()
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = plain.date(from: text) ?? fractional.date(from: text),
+              date.timeIntervalSince1970 > 0 else {
+            return nil
+        }
+        return date
+    }
+}
+
+struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
+    let provider = ProviderUsageProvider.antigravity
+
+    private static let maximumOutputBytes = 1_048_576
+    private static let timeout: TimeInterval = 90
+
+    func fetch() async -> ProviderUsageResult {
+        guard let executableURL = Self.resolveExecutable(named: "agy") else {
+            return .unavailable(.antigravity)
+        }
+        return await Self.fetch(executableURL: executableURL, timeout: Self.timeout)
+    }
+
+    private static func fetch(executableURL: URL, timeout: TimeInterval) async -> ProviderUsageResult {
+        switch await run(executableURL: executableURL, timeout: timeout) {
+        case let .output(data):
+            return AntigravityUsageParser.parse(data: data)
+        case .failed:
+            return .failed(
+                .antigravity,
+                String(
+                    localized: "sidebar.usage.error.antigravityRead",
+                    defaultValue: "Antigravity usage could not be read."
+                )
+            )
+        }
+    }
+
+    #if DEBUG
+    static func fetchForTesting(executableURL: URL, timeout: TimeInterval) async -> ProviderUsageResult {
+        await fetch(executableURL: executableURL, timeout: timeout)
+    }
+    #endif
+
+    private enum RunOutcome {
+        case output(Data)
+        case failed
+    }
+
+    private actor BoundedCapture {
+        private var data = Data()
+        private var isFinished = false
+        private var failed = false
+
+        func append(_ chunk: Data) {
+            guard !failed else { return }
+            guard data.count + chunk.count <= AntigravityProviderUsageFetcher.maximumOutputBytes else {
+                data.removeAll(keepingCapacity: false)
+                failed = true
+                return
+            }
+            data.append(chunk)
+        }
+
+        func finish(readFailed: Bool) {
+            failed = failed || readFailed
+            isFinished = true
+        }
+
+        func snapshot() -> (data: Data, isFinished: Bool, failed: Bool) {
+            (data, isFinished, failed)
+        }
+    }
+
+    /// A private working directory holding launchers that always fail, so a CLI that has lost its
+    /// login cannot open a browser window while this runs in the background.
+    private struct Sandbox {
+        let directory: URL
+        let environment: [String: String]
+
+        init() throws {
+            let fileManager = FileManager.default
+            directory = fileManager.temporaryDirectory
+                .appendingPathComponent("programa-agy-usage-\(UUID().uuidString)", isDirectory: true)
+            let binDirectory = directory.appendingPathComponent("bin", isDirectory: true)
+            try fileManager.createDirectory(
+                at: binDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let stub = Data("#!/bin/sh\nexit 1\n".utf8)
+            for name in ["open", "xdg-open", "browser"] {
+                let url = binDirectory.appendingPathComponent(name)
+                try stub.write(to: url)
+                try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            }
+
+            var environment = ProcessInfo.processInfo.environment
+            environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+            environment["BROWSER"] = binDirectory.appendingPathComponent("browser").path
+            environment["PATH"] = [binDirectory.path, environment["PATH"] ?? "/usr/bin:/bin"]
+                .joined(separator: ":")
+            self.environment = environment
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    private static func run(executableURL: URL, timeout: TimeInterval) async -> RunOutcome {
+        guard let sandbox = try? Sandbox() else { return .failed }
+        defer { sandbox.remove() }
+
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = executableURL
+        process.arguments = ["-p", "/usage", "--output-format", "json"]
+        process.environment = sandbox.environment
+        process.currentDirectoryURL = sandbox.directory
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+
+        do {
+            try process.run()
+            try? stdout.fileHandleForWriting.close()
+        } catch {
+            return .failed
+        }
+
+        let capture = BoundedCapture()
+        let reader = Task {
+            for await chunk in ProviderUsagePipeReader.chunks(from: stdout.fileHandleForReading) {
+                await capture.append(chunk)
+            }
+            await capture.finish(readFailed: Task.isCancelled)
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
+        var snapshot = await capture.snapshot()
+        while !snapshot.isFinished, !snapshot.failed, clock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+            snapshot = await capture.snapshot()
+        }
+
+        if snapshot.isFinished, !snapshot.failed {
+            while process.isRunning, clock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        if process.isRunning {
+            terminate(process)
+        }
+        if !snapshot.isFinished {
+            reader.cancel()
+        }
+        _ = await reader.value
+        try? stdout.fileHandleForReading.close()
+
+        guard !Task.isCancelled,
+              snapshot.isFinished,
+              !snapshot.failed,
+              !process.isRunning else {
+            return .failed
+        }
+        return .output(snapshot.data)
+    }
+
+    private static func terminate(_ process: Process) {
+        guard process.isRunning else { return }
+        process.terminate()
+        let graceDeadline = Date().addingTimeInterval(0.1)
+        while process.isRunning, Date() < graceDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        if process.isRunning {
+            _ = Darwin.kill(process.processIdentifier, SIGKILL)
+        }
+    }
+}

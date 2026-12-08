@@ -101,6 +101,27 @@ final class ProviderUsageWarningTests: XCTestCase {
         XCTAssertTrue(ledger.claimWarnings(for: [untouched], now: now).isEmpty)
     }
 
+    func testSeveralGroupsWithTheSameDurationWarnOnceAndOnlyForTheMostUsed() {
+        var ledger = ProviderUsageWarningLedger()
+        func groups(gemini: Int, claude: Int, geminiResets: TimeInterval = 3_600) -> ProviderUsageResult {
+            .available(ProviderUsageSnapshot(provider: .antigravity, windows: [
+                ProviderUsageWindow(
+                    id: "g", label: "g", usedPercent: gemini,
+                    resetsAt: now.addingTimeInterval(geminiResets), durationMinutes: 300
+                ),
+                ProviderUsageWindow(
+                    id: "c", label: "c", usedPercent: claude,
+                    resetsAt: now.addingTimeInterval(7_200), durationMinutes: 300
+                ),
+            ]))
+        }
+
+        let first = ledger.claimWarnings(for: [groups(gemini: 90, claude: 10)], now: now)
+        XCTAssertEqual(first.map(\.usedPercent), [90])
+        XCTAssertTrue(ledger.claimWarnings(for: [groups(gemini: 90, claude: 10)], now: now).isEmpty)
+        XCTAssertTrue(ledger.claimWarnings(for: [groups(gemini: 92, claude: 85)], now: now).isEmpty)
+    }
+
     func testLedgerRoundTripsThroughStorage() {
         var ledger = ProviderUsageWarningLedger()
         _ = ledger.claimWarnings(for: [result(sevenDay: 90)], now: now)

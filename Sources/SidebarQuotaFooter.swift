@@ -7,6 +7,8 @@ extension ProviderUsageProvider {
             String(localized: "sidebar.usage.provider.claude", defaultValue: "Claude")
         case .codex:
             String(localized: "sidebar.usage.provider.codex", defaultValue: "OpenAI")
+        case .antigravity:
+            String(localized: "sidebar.usage.provider.antigravity", defaultValue: "Antigravity")
         }
     }
 }

@@ -76,6 +76,7 @@ enum ClaudeQuotaSnapshotParser {
 enum ProviderUsageProvider: Int, CaseIterable, Comparable, Sendable {
     case claude
     case codex
+    case antigravity
 
     static func < (lhs: ProviderUsageProvider, rhs: ProviderUsageProvider) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -215,7 +216,11 @@ final class ProviderUsageStore: ObservableObject {
     }
 
     convenience init() {
-        self.init(fetchers: [ClaudeProviderUsageFetcher(), CodexProviderUsageFetcher()])
+        self.init(fetchers: [
+            ClaudeProviderUsageFetcher(),
+            CodexProviderUsageFetcher(),
+            AntigravityProviderUsageFetcher(),
+        ])
     }
 
     func refresh() async {
