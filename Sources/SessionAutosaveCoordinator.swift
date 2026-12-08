@@ -218,10 +218,10 @@ final class SessionAutosaveCoordinator {
 
     private func completeSessionAutosaveTick(
         autosaveSnapshot: AppSessionSnapshot?,
-        autosaveFingerprint: String?,
+        autosaveFingerprint: Data?,
         now: Date,
         writeToken: UUID,
-        generation: UInt64,
+        generation: UUID,
         source: String
     ) {
         guard autosaveGeneration == generation else { return }
