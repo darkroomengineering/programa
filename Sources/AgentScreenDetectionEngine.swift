@@ -168,7 +168,7 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
     /// matches any more, a process-backed candidate and its inferred presence are removed.
     ///
     /// Hooks win: a panel whose presence a hook owns is never promoted. A screen-recognized
-    /// candidate of another agent is left alone.
+    /// candidate of another agent is left alone; a process-backed one of another agent is replaced.
     @MainActor
     func noteForegroundCommands(workspaceId: UUID, panelId: UUID, commands: [String]) {
         guard AgentScreenDetectionSettings.enabled() else { return }
@@ -196,11 +196,22 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
               (workspace.panelAgentStateSources[panelId]?.rank ?? AgentStateSource.inferred.rank) < AgentStateSource.hooks.rank
         else { return }
         if let existing {
-            guard existing.manifest.agent == manifest.agent, !existing.processBacked else { return }
+            if existing.manifest.agent == manifest.agent {
+                guard !existing.processBacked else { return }
+                lock.lock()
+                candidates[panelId]?.processBacked = true
+                lock.unlock()
+                return
+            }
+            // A process-backed candidate belongs to a process that is gone: another agent now
+            // has the foreground. A screen-recognized candidate of another agent is left alone.
+            guard existing.processBacked else { return }
             lock.lock()
-            candidates[panelId]?.processBacked = true
+            if candidates[panelId]?.generation == existing.generation { candidates.removeValue(forKey: panelId) }
             lock.unlock()
-            return
+            if workspace.panelAgentStateSources[panelId] == .inferred {
+                workspace.clearPanelAgentState(panelId: panelId, source: .inferred)
+            }
         }
         promoteCandidate(surfaceId: panelId, workspaceId: workspaceId, manifest: manifest, processBacked: true)
         workspace.updatePanelAgentState(
@@ -418,13 +429,16 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         let blockedFingerprint = resolvedState == .blocked ? classification?.blockedFingerprint : nil
         let isNewBlockedBox = resolvedState == .blocked && blockedFingerprint != current.lastReportedBlockedFingerprint
         current.lastReportedBlockedFingerprint = blockedFingerprint
-        candidates[surfaceId] = current
-        lock.unlock()
-
+        // Demote under the lock that read `processBacked`: a foreground scan promoting this
+        // candidate to process-backed must not land between the decision and the removal.
         if shouldDemote {
-            removeCandidate(surfaceId: surfaceId, generation: current.generation)
+            candidates.removeValue(forKey: surfaceId)
+            lock.unlock()
+            clearInferredState(surfaceId: surfaceId, workspaceId: current.workspaceId)
             return
         }
+        candidates[surfaceId] = current
+        lock.unlock()
 
         guard let resolvedState, resolvedState != previousReportedState || isNewBlockedBox else { return }
 
