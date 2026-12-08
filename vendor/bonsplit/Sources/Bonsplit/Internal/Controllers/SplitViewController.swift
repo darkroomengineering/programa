@@ -36,6 +36,10 @@ final class SplitViewController {
     /// updateNSView is called to toggle isHidden on the AppKit containers.
     var isInteractive: Bool = true
 
+    /// The public controller that owns this one. Pane hosts read it from their
+    /// environment, which traps once the owner is gone.
+    @ObservationIgnored weak var publicController: BonsplitController?
+
     /// Handler for file/URL drops from external apps (e.g. Finder).
     /// Receives the dropped URLs and the pane ID where the drop occurred.
     @ObservationIgnored var onFileDrop: ((_ urls: [URL], _ paneId: PaneID) -> Bool)?
