@@ -27,7 +27,7 @@ nonisolated struct GlobalChatOutboxCore: Sendable {
             default:
                 return APNsAlert(
                     title: PhonePushText.title(workspace: "", agent: nil), body: PhonePushText.waitingBody(count: passed.count),
-                    threadID: "waiting", collapseID: "waiting", userInfo: [:]
+                    threadID: "waiting", collapseID: "waiting-\(passed[0].promptID.uuidString)", userInfo: [:]
                 )
             }
         case let .completed(terminal):

@@ -100,8 +100,16 @@ final class GlobalChatAttentionTests: XCTestCase {
         guard case let .deliver(alert)? = effects.first else { return XCTFail("no alert") }
         let sent = try XCTUnwrap(core.admit(alert, now: start.addingTimeInterval(5)))
         XCTAssertTrue(sent.body.contains("3"))
-        XCTAssertEqual(sent.collapseID, "waiting")
+        XCTAssertEqual(sent.collapseID, "waiting-\(prompts[0].promptID.uuidString)")
         XCTAssertNil(sent.category)
+    }
+
+    func testTwoBatchesDoNotShareACollapseID() throws {
+        var core = GlobalChatOutboxCore()
+        let first = try XCTUnwrap(core.admit(.waiting([prompt(), prompt()]), now: start))
+        let second = try XCTUnwrap(core.admit(.waiting([prompt(), prompt()]), now: start.addingTimeInterval(30)))
+        XCTAssertEqual(first.threadID, second.threadID)
+        XCTAssertNotEqual(first.collapseID, second.collapseID)
     }
 
     func testASingleAlertKeepsTheShapeThePhoneOpens() throws {
