@@ -108,8 +108,8 @@ commands that turn started. Replies are capped at 16 KB.
 When Global answers a Codex approval prompt by itself (`globalChat.autoApprove`), that check
 runs with no tools, in its own empty folder. It never answers an approval in a terminal whose
 current turn came from a message Global sent: those wait for you until the turn ends or you answer
-one. On Windows, Global runs the provider with no tools and a 100-second limit, and has no
-**Stop** button.
+one. On Windows, Global runs the provider with no tools and a 100-second limit, and its task
+cards start only in Task Access or a checkout already on the PC: it never offers to clone.
 
 ## Cards in Global
 

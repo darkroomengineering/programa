@@ -291,7 +291,7 @@ internal sealed class GlobalChatView : Grid
         if (key == _renderKey) return;
         _renderKey = key;
         BuildTranscript(snapshot);
-        var bottom = snapshot.PendingAction?.Id ?? snapshot.Messages.LastOrDefault()?.Id;
+        var bottom = snapshot.PendingTask?.Id ?? snapshot.PendingAction?.Id ?? snapshot.Messages.LastOrDefault()?.Id;
         if (bottom != _lastBottom || _catchUpThrough is not null)
         {
             _lastBottom = bottom;
@@ -307,7 +307,7 @@ internal sealed class GlobalChatView : Grid
         string.Join(',', snapshot.Workspaces.Select(item => item.Id + item.Title)),
         string.Join(',', snapshot.Workspaces.SelectMany(item => item.Surfaces).Select(item => item.Prompt?.Id)),
         string.Join(',', snapshot.Events.Select(item => item.Id)), snapshot.SeenThrough, _catchUpThrough,
-        snapshot.Busy, snapshot.PendingAction?.Id, _issue ?? snapshot.Issue, snapshot.Identity, snapshot.Persona, snapshot.Provider);
+        snapshot.Busy, snapshot.PendingAction?.Id, snapshot.PendingTask?.Id, _issue ?? snapshot.Issue, snapshot.Identity, snapshot.Persona, snapshot.Provider);
 
     private void RenderProviderMenu(GlobalChatSnapshot snapshot)
     {
@@ -456,6 +456,7 @@ internal sealed class GlobalChatView : Grid
         }
         foreach (var message in messages) _transcript.Children.Add(MessageRow(message, snapshot));
         if (snapshot.PendingAction is { } action) _transcript.Children.Add(PendingAction(action));
+        if (snapshot.PendingTask is { } task) _transcript.Children.Add(PendingTask(task));
         if (CatchUp(snapshot) is { } catchUp) _transcript.Children.Add(catchUp);
         _promptCards.Clear();
         foreach (var workspace in snapshot.Workspaces)
@@ -584,6 +585,30 @@ internal sealed class GlobalChatView : Grid
             new TextBlock { Text = action.SurfaceTitle, FontSize = 12, Opacity = 0.7 },
             Code(action.Text),
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { send, cancel } });
+    }
+
+    /// <summary>Ultra's proposed task, shown exactly as it will run: where, its title and the whole prompt. Nothing
+    /// runs until the owner presses Start, which sends the source the card showed.</summary>
+    private FrameworkElement PendingTask(GlobalChatTaskProposal task)
+    {
+        var checkout = task.Source is GlobalChatTaskSource.Checkout;
+        var label = checkout ? string.Format(Localizer.Get("GlobalTaskStartIn"), task.RepositoryName) : Localizer.Get("GlobalTaskStart");
+        var start = new Button { Content = label, Style = AccentStyle };
+        AutomationProperties.SetName(start, string.Format(Localizer.Get("GlobalTaskStartNamed"), task.Title));
+        start.Click += (_, _) => Mutate(new GlobalChatRequest.StartTask(task.Id, task.Source));
+        var cancel = new Button { Content = Localizer.Get("GlobalCancel") };
+        AutomationProperties.SetName(cancel, string.Format(Localizer.Get("GlobalTaskCancelNamed"), task.Title));
+        cancel.Click += (_, _) => Mutate(new GlobalChatRequest.Dismiss(task.Id));
+        var content = new List<UIElement>
+        {
+            new TextBlock { Text = string.Format(Localizer.Get(checkout ? "GlobalTaskAskCheckout" : "GlobalTaskAsk"), task.RepositoryName), TextWrapping = TextWrapping.Wrap },
+        };
+        if (task.ShownPath is { } path)
+            content.Add(new TextBlock { Text = path, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        content.Add(new TextBlock { Text = task.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        content.Add(Code(task.Prompt));
+        content.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { start, cancel } });
+        return Card(Localizer.Get("GlobalTaskTitle"), "\uE7C4", Accent, [.. content]);
     }
 
     private FrameworkElement? CatchUp(GlobalChatSnapshot snapshot)

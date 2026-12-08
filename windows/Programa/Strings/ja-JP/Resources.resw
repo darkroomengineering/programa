@@ -363,4 +363,30 @@
   <data name="GlobalNeedsYouReply" xml:space="preserve"><value>返信</value></data>
   <data name="GlobalNeedsYouWaiting" xml:space="preserve"><value>あなたの対応待ち</value></data>
   <data name="GlobalNeedsYouReady" xml:space="preserve"><value>レビュー可能</value></data>
+  <data name="GlobalTaskTitle" xml:space="preserve"><value>新しいタスク</value></data>
+  <data name="GlobalTaskAsk" xml:space="preserve"><value>{0} の新しいワークツリーでこのタスクを開始できます。開始しますか？</value></data>
+  <data name="GlobalTaskAskCheckout" xml:space="preserve"><value>{0} の新しいワークツリーでこのタスクを開始できます。開始するとタスクのアクセス権にも追加され、タスクの終了後も残ります。開始しますか？</value></data>
+  <data name="GlobalTaskStart" xml:space="preserve"><value>開始</value></data>
+  <data name="GlobalTaskStartIn" xml:space="preserve"><value>{0} で開始</value></data>
+  <data name="GlobalTaskStartNamed" xml:space="preserve"><value>{0} を開始</value></data>
+  <data name="GlobalTaskCancelNamed" xml:space="preserve"><value>{0} をキャンセル</value></data>
+  <data name="GlobalTaskStarting" xml:space="preserve"><value>「{0}」を開始しています…</value></data>
+  <data name="GlobalTaskStarted" xml:space="preserve"><value>{1} の新しいワークスペースで「{0}」を開始しました。{2} がそこで作業します。質問や承認は、ほかのエージェントと同じようにこちらに届きます。</value></data>
+  <data name="GlobalTaskTimedOut" xml:space="preserve"><value>「{0}」は開始できませんでした。60秒たっても新しいワークスペースで {1} の起動が報告されなかったため、ワークスペースとワークツリーを削除しました。下の「開始」を押すと再試行できます。</value></data>
+  <data name="GlobalTaskTimedOutOpen" xml:space="preserve"><value>60秒たっても「{1}」のワークスペースで {0} の起動が報告されていません。そこではまだ何かが動いているため、確認できるよう開いたままにしました。下の「開始」を押すと、新しいワークスペースで再試行できます。</value></data>
+  <data name="GlobalTaskOpenFailed" xml:space="preserve"><value>「{0}」を開始できませんでした。設定 &gt; タスクのアクセス権 を確認してから、下の「開始」を押して再試行してください。</value></data>
+  <data name="GlobalTaskCheckoutMissing" xml:space="preserve"><value>{0} に Git チェックアウトが見つからなかったため、「{1}」は開始しませんでした。</value></data>
+  <data name="GlobalTaskGrantFull" xml:space="preserve"><value>タスクのアクセス権には既に {0} 件のリポジトリがあるため {1} を追加できず、「{2}」は開始しませんでした。設定 &gt; タスクのアクセス権 でリポジトリを削除してから、もう一度頼んでください。</value></data>
+  <data name="GlobalTaskUnavailable" xml:space="preserve"><value>「{0}」を開始できませんでした。設定 &gt; タスクのアクセス権 を確認してください。</value></data>
+  <data name="GlobalTaskUpdateRequired" xml:space="preserve"><value>iPhone から「{0}」を開始するには、まず iPhone の Programa をアップデートしてください。このバージョンでは、タスクが使うリポジトリを表示できません。この PC から開始することもできます。</value></data>
+  <data name="TaskAccessTitle" xml:space="preserve"><value>タスクのアクセス権</value></data>
+  <data name="TaskAccessDetail" xml:space="preserve"><value>Ultra はこれらのリポジトリでタスクを提案できます。「開始」を押すと、リポジトリの新しいワークツリーがワークスペースとして開き、コーディングエージェントがそこでタスクに取り組みます。Ultra がほかの Git チェックアウトで提案したタスクを開始すると、そのチェックアウトがここに追加されます。</value></data>
+  <data name="TaskAccessAdd" xml:space="preserve"><value>リポジトリを追加…</value></data>
+  <data name="TaskAccessEmpty" xml:space="preserve"><value>リポジトリはまだありません。</value></data>
+  <data name="TaskAccessRemove" xml:space="preserve"><value>削除</value></data>
+  <data name="TaskAccessRemoveNamed" xml:space="preserve"><value>{0} を削除</value></data>
+  <data name="TaskAccessAddedByUltra" xml:space="preserve"><value>Ultra のタスクを開始したときに追加されました。</value></data>
+  <data name="TaskAccessNotGit" xml:space="preserve"><value>そのフォルダは Git チェックアウト内にありません。</value></data>
+  <data name="TaskAccessFull" xml:space="preserve"><value>タスクでアクセスできるリポジトリは{0}件までです。いずれかを削除してから、もう一度お試しください。</value></data>
+  <data name="TaskAccessInvalid" xml:space="preserve"><value>Programaでタスクのアクセス権を更新できませんでした。もう一度お試しください。</value></data>
 </root>
