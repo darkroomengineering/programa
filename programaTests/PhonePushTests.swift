@@ -73,7 +73,7 @@ final class PhonePushTests: XCTestCase {
     func testRequestCarriesTheHeadersAndPayloadAPNsReads() throws {
         let alert = APNsAlert(
             title: "App", body: "Question?", threadID: "thread", collapseID: "prompt-1",
-            userInfo: ["workspaceID": "w", "surfaceID": "s"]
+            userInfo: ["workspaceID": "w", "surfaceID": "s"], category: "PROGRAMA_QUESTION"
         )
         let request = try APNsRequestBuilder.request(for: alert, token: "abcd", sandbox: true, jwt: "jwt", now: start)
         XCTAssertEqual(request.url?.host, "api.sandbox.push.apple.com")
@@ -86,9 +86,17 @@ final class PhonePushTests: XCTestCase {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let aps = try XCTUnwrap(payload["aps"] as? [String: Any])
         XCTAssertEqual(aps["thread-id"] as? String, "thread")
+        XCTAssertEqual(aps["category"] as? String, "PROGRAMA_QUESTION")
         XCTAssertEqual(payload["surfaceID"] as? String, "s")
         let production = try APNsRequestBuilder.request(for: alert, token: "abcd", sandbox: false, jwt: "jwt", now: start)
         XCTAssertEqual(production.url?.host, "api.push.apple.com")
+    }
+
+    func testAnAlertWithoutACategoryCarriesNone() throws {
+        let alert = APNsAlert(title: "App", body: "Question?", threadID: "thread", collapseID: "prompt-1", userInfo: [:])
+        let request = try APNsRequestBuilder.request(for: alert, token: "abcd", sandbox: false, jwt: "jwt", now: start)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertNil((payload["aps"] as? [String: Any])?["category"])
     }
 
     func testRejectedTokensAreRecognised() {
