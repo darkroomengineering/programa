@@ -199,13 +199,15 @@ final class UserNotificationCenterServiceTests: XCTestCase {
         let center = StallableNotificationCenter()
         center.setBehavior(.neverCallBack)
         let deadlines = ManualDeadlines()
-        let (service, _) = makeService(center: center, deadlines: deadlines)
+        let (service, queue) = makeService(center: center, deadlines: deadlines)
 
         let done = expectation(description: "completion")
         service.authorizationStatus { result in
             XCTAssertEqual(result, .failure(.timedOut))
             done.fulfill()
         }
+        queue.sync {}
+        XCTAssertEqual(center.enteredCalls, ["fetchAuthorizationStatus"], "the call must have entered the framework")
         deadlines.fireAll()
         wait(for: [done], timeout: 5)
     }
