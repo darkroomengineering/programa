@@ -15151,6 +15151,23 @@
         }
       }
     },
+    "sidebar.usage.error.antigravityRead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity usage could not be read."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravityの使用量を読み込めませんでした。"
+          }
+        }
+      }
+    },
     "sidebar.usage.loading": {
       "extractionState": "manual",
       "localizations": {
@@ -15198,6 +15215,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "OpenAI"
+          }
+        }
+      }
+    },
+    "sidebar.usage.provider.antigravity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity"
           }
         }
       }
@@ -15317,6 +15351,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@、%2$@、%3$@"
+          }
+        }
+      }
+    },
+    "sidebar.usage.window.accessibilityNoReset": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@、%2$@"
+          }
+        }
+      }
+    },
+    "sidebar.usage.window.grouped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
           }
         }
       }

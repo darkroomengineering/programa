@@ -7,6 +7,8 @@ extension ProviderUsageProvider {
             String(localized: "sidebar.usage.provider.claude", defaultValue: "Claude")
         case .codex:
             String(localized: "sidebar.usage.provider.codex", defaultValue: "OpenAI")
+        case .antigravity:
+            String(localized: "sidebar.usage.provider.antigravity", defaultValue: "Antigravity")
         }
     }
 }
@@ -160,21 +162,35 @@ struct SidebarQuotaFooter: View {
             }
             .frame(height: 4)
 
-            Text(Self.resetDescription(window.resetsAt))
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+            if let resetsAt = window.resetsAt {
+                Text(Self.resetDescription(resetsAt))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            String.localizedStringWithFormat(
+        .accessibilityLabel(Self.accessibilityLabel(for: window))
+    }
+
+    private static func accessibilityLabel(for window: ProviderUsageWindow) -> String {
+        guard let resetsAt = window.resetsAt else {
+            return String.localizedStringWithFormat(
                 String(
-                    localized: "sidebar.usage.window.accessibility",
-                    defaultValue: "%1$@, %2$@, %3$@"
+                    localized: "sidebar.usage.window.accessibilityNoReset",
+                    defaultValue: "%1$@, %2$@"
                 ),
                 window.label,
-                Self.remainingText(window.usedPercent),
-                Self.resetDescription(window.resetsAt)
+                remainingText(window.usedPercent)
             )
+        }
+        return String.localizedStringWithFormat(
+            String(
+                localized: "sidebar.usage.window.accessibility",
+                defaultValue: "%1$@, %2$@, %3$@"
+            ),
+            window.label,
+            remainingText(window.usedPercent),
+            resetDescription(resetsAt)
         )
     }
 
@@ -238,7 +254,7 @@ struct SidebarQuotaFooter: View {
                         defaultValue: "Unlimited credits"
                     )
                 )
-            } else if let balance = credits.balance {
+            } else if let balance = credits.displayBalance() {
                 components.append(
                     String.localizedStringWithFormat(
                         String(

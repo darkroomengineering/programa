@@ -76,6 +76,7 @@ enum ClaudeQuotaSnapshotParser {
 enum ProviderUsageProvider: Int, CaseIterable, Comparable, Sendable {
     case claude
     case codex
+    case antigravity
 
     static func < (lhs: ProviderUsageProvider, rhs: ProviderUsageProvider) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -86,7 +87,8 @@ struct ProviderUsageWindow: Identifiable, Equatable, Sendable {
     let id: String
     let label: String
     let usedPercent: Int
-    let resetsAt: Date
+    /// `nil` when the provider reports no pending reset, such as a window nothing has used yet.
+    let resetsAt: Date?
     /// Length of the window, when the provider reports it. Usage warnings need it.
     var durationMinutes: Int?
 }
@@ -94,6 +96,27 @@ struct ProviderUsageWindow: Identifiable, Equatable, Sendable {
 struct ProviderUsageCredits: Equatable, Sendable {
     let balance: String?
     let isUnlimited: Bool
+
+    /// The balance with grouping and at most two decimals ("7,599.80"). A balance that is
+    /// not a finite number is returned as the provider sent it.
+    func displayBalance(locale: Locale = .current) -> String? {
+        guard let balance else { return nil }
+        guard Double(balance)?.isFinite == true,
+              let value = Decimal(string: balance, locale: Locale(identifier: "en_US_POSIX")) else { return balance }
+        var unrounded = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &unrounded, 2, .plain)
+        var whole = Decimal()
+        var copy = rounded
+        NSDecimalRound(&whole, &copy, 0, .plain)
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.minimumFractionDigits = rounded == whole ? 0 : 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? balance
+    }
 }
 
 struct ProviderUsageSummary: Equatable, Sendable {
@@ -199,7 +222,11 @@ final class ProviderUsageStore: ObservableObject {
     }
 
     convenience init() {
-        self.init(fetchers: [ClaudeProviderUsageFetcher(), CodexProviderUsageFetcher()])
+        self.init(fetchers: [
+            ClaudeProviderUsageFetcher(),
+            CodexProviderUsageFetcher(),
+            AntigravityProviderUsageFetcher(),
+        ])
     }
 
     func refresh() async {
@@ -223,6 +250,9 @@ final class ProviderUsageStore: ObservableObject {
                 var collected: [(Int, ProviderUsageResult)] = []
                 for await result in group {
                     collected.append(result)
+                    // A slow provider (the Antigravity CLI can take a minute) must not hold back
+                    // the others, so each result shows as soon as it arrives.
+                    self.publishPartial(result.1, generation: generation)
                 }
                 return collected
             }
@@ -247,6 +277,13 @@ final class ProviderUsageStore: ObservableObject {
         }
         results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
         isRefreshing = false
+    }
+
+    private func publishPartial(_ result: ProviderUsageResult, generation: Int) {
+        guard generation == refreshGeneration else { return }
+        var resultByProvider = Dictionary(results.map { ($0.provider, $0) }, uniquingKeysWith: { _, new in new })
+        resultByProvider[result.provider] = result
+        results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
     }
 
     func cancelRefresh() {

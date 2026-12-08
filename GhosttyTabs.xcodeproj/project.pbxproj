@@ -29,6 +29,7 @@
 			AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */; };
 			AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000195 /* UsageLimitNotice.swift */; };
 			PUW0000001 /* ProviderUsageWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000002 /* ProviderUsageWarning.swift */; };
+			AGU0000001 /* AntigravityUsageFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGU0000002 /* AntigravityUsageFetcher.swift */; };
 			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
 			1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2006000000000000000002 /* GlobalChatNeedsYou.swift */; };
 			1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2246000000000000000002 /* GlobalChatDiff.swift */; };
@@ -97,6 +98,8 @@
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
+			AGT0000001 /* AntigravityUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGT0000002 /* AntigravityUsageTests.swift */; };
+			PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUC0000002 /* ProviderUsageCreditsTests.swift */; };
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
 			NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */; };
 			NRSP0066A1B2C3D4E5F60719 /* WindowOverlayControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */; };
@@ -631,6 +634,7 @@
 			AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatUsageLimits.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000195 /* UsageLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNotice.swift; sourceTree = "<group>"; };
 			PUW0000002 /* ProviderUsageWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarning.swift; sourceTree = "<group>"; };
+			AGU0000002 /* AntigravityUsageFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageFetcher.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
 			1C2006000000000000000002 /* GlobalChatNeedsYou.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatNeedsYou.swift; sourceTree = SOURCE_ROOT; };
 			1C2246000000000000000002 /* GlobalChatDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatDiff.swift; sourceTree = SOURCE_ROOT; };
@@ -696,6 +700,8 @@
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
+			AGT0000002 /* AntigravityUsageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageTests.swift; sourceTree = "<group>"; };
+			PUC0000002 /* ProviderUsageCreditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageCreditsTests.swift; sourceTree = "<group>"; };
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
 			NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTerminalHostView.swift; sourceTree = "<group>"; };
 			NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowOverlayControllers.swift; sourceTree = "<group>"; };
@@ -1255,6 +1261,7 @@
 					AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */,
 					AB1C00000000000000000195 /* UsageLimitNotice.swift */,
 					PUW0000002 /* ProviderUsageWarning.swift */,
+					AGU0000002 /* AntigravityUsageFetcher.swift */,
 					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
 					1C2006000000000000000002 /* GlobalChatNeedsYou.swift */,
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
@@ -1731,6 +1738,8 @@
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
+					AGT0000002 /* AntigravityUsageTests.swift */,
+					PUC0000002 /* ProviderUsageCreditsTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
 					EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */,
 					491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */,
@@ -1972,6 +1981,7 @@
 					AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */,
 					AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */,
 					PUW0000001 /* ProviderUsageWarning.swift in Sources */,
+					AGU0000001 /* AntigravityUsageFetcher.swift in Sources */,
 					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,
 					1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */,
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
@@ -2328,6 +2338,8 @@
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
+					AGT0000001 /* AntigravityUsageTests.swift in Sources */,
+					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,
 					8C4BBF2DEF6DF93F395A9EE7 /* TerminalControllerSocketSecurityTests.swift in Sources */,

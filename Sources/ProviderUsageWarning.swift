@@ -34,6 +34,7 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
             switch provider {
             case .claude: "claude.\(window.rawValue)"
             case .codex: "codex.\(window.rawValue)"
+            case .antigravity: "antigravity.\(window.rawValue)"
             }
         }
     }
@@ -59,6 +60,24 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
         Dictionary(uniqueKeysWithValues: warnedWindowEnds.map { ($0.key.storageKey, $0.value.timeIntervalSince1970) })
     }
 
+    /// A provider with several model groups reports one window per group for the same duration.
+    /// The ledger tracks one entry per provider and duration, so only the most used live one counts.
+    private static func mostUsedWindowPerDuration(_ windows: [ProviderUsageWindow], now: Date) -> [ProviderUsageWindow] {
+        var mostUsed: [ProviderUsageWarningWindow: ProviderUsageWindow] = [:]
+        var others: [ProviderUsageWindow] = []
+        for usage in windows {
+            guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes),
+                  let resetsAt = usage.resetsAt else {
+                others.append(usage)
+                continue
+            }
+            guard resetsAt > now else { continue }
+            if let current = mostUsed[window], current.usedPercent >= usage.usedPercent { continue }
+            mostUsed[window] = usage
+        }
+        return ProviderUsageWarningWindow.allCases.compactMap { mostUsed[$0] } + others
+    }
+
     /// Warnings due for `results`, recording each one so it is not returned again for the same
     /// window. Only available results count: a failed or missing read leaves the ledger alone.
     mutating func claimWarnings(
@@ -70,24 +89,25 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
 
         var warnings: [ProviderUsageWarning] = []
         for case let .available(snapshot) in results {
-            for usage in snapshot.windows {
-                guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes) else { continue }
+            for usage in Self.mostUsedWindowPerDuration(snapshot.windows, now: now) {
+                guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes),
+                      let resetsAt = usage.resetsAt else { continue }
                 let key = Key(provider: snapshot.provider, window: window)
                 guard usage.usedPercent >= threshold else {
                     // A reading under the threshold only rearms the window when the reset time
                     // moved, i.e. the provider started a new window early.
-                    if let warnedEnd = warnedWindowEnds[key], abs(warnedEnd.timeIntervalSince(usage.resetsAt)) > 60 {
+                    if let warnedEnd = warnedWindowEnds[key], abs(warnedEnd.timeIntervalSince(resetsAt)) > 60 {
                         warnedWindowEnds[key] = nil
                     }
                     continue
                 }
-                guard usage.resetsAt > now, warnedWindowEnds[key] == nil else { continue }
-                warnedWindowEnds[key] = usage.resetsAt
+                guard resetsAt > now, warnedWindowEnds[key] == nil else { continue }
+                warnedWindowEnds[key] = resetsAt
                 warnings.append(ProviderUsageWarning(
                     provider: snapshot.provider,
                     window: window,
                     usedPercent: usage.usedPercent,
-                    resetsAt: usage.resetsAt
+                    resetsAt: resetsAt
                 ))
             }
         }
@@ -177,6 +197,7 @@ final class ProviderUsageWarningMonitor {
         switch warning.provider {
         case .claude: provider = "Claude"
         case .codex: provider = "Codex"
+        case .antigravity: provider = "Antigravity"
         }
         let window: String
         switch warning.window {
