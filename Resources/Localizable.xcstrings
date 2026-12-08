@@ -153,6 +153,40 @@
         }
       }
     },
+    "phonePush.body.waiting" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld agent is waiting for you."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld agents are waiting for you."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 件のエージェントがあなたを待っています。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "phonePush.title.fallback" : {
       "localizations" : {
         "en" : {

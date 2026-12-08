@@ -30,6 +30,26 @@ nonisolated struct PhonePushLimiter: Sendable {
         }
         return true
     }
+
+    /// The prompts of `prompts` that may alert now, which go out as one alert and so use one slot of the Mac-wide cap.
+    mutating func admit(prompts: [(workspaceID: UUID, surfaceID: UUID, promptID: UUID)], now: Date) -> [UUID] {
+        recent.removeAll { now.timeIntervalSince($0) >= Self.window }
+        guard recent.count < Self.windowLimit else { return [] }
+        let passed = prompts.filter { item in
+            if promptIDs.contains(item.promptID) { return false }
+            guard let last = lastSent["prompt/\(item.workspaceID.uuidString)/\(item.surfaceID.uuidString)"] else { return true }
+            return now.timeIntervalSince(last) >= Self.promptInterval
+        }
+        guard !passed.isEmpty else { return [] }
+        recent.append(now)
+        for item in passed {
+            lastSent["prompt/\(item.workspaceID.uuidString)/\(item.surfaceID.uuidString)"] = now
+            promptIDs.append(item.promptID)
+        }
+        if promptIDs.count > 64 { promptIDs.removeFirst(promptIDs.count - 64) }
+        if lastSent.count > 256 { lastSent = lastSent.filter { now.timeIntervalSince($0.value) < Self.completedInterval } }
+        return passed.map(\.promptID)
+    }
 }
 
 /// What a phone alert says. Agent text can hold paths, URLs and keys, so only a short, scrubbed summary leaves the Mac.
@@ -81,13 +101,16 @@ nonisolated enum PhonePushText {
         }
     }
 
+    static func waitingBody(count: Int) -> String {
+        String(localized: "phonePush.body.waiting", defaultValue: "\(count) agents are waiting for you.")
+    }
+
     static var completedBody: String {
         String(localized: "phonePush.body.completed", defaultValue: "Finished and is ready for you.")
     }
 }
 
-/// Sends the paired phone an APNs alert when an agent needs the owner or finishes, unless the phone is already
-/// looking at the app. With no push key configured it does nothing and says so once.
+/// Sends the paired phone the APNs alerts `GlobalChatOutbox` admits, unless the phone is already looking at the app. With no push key configured it does nothing and says so once.
 @MainActor
 final class PhonePushNotifier {
     static let shared = PhonePushNotifier()
@@ -100,7 +123,6 @@ final class PhonePushNotifier {
     /// Whether the owner shares Global chat with the phone, which its alerts reveal. Alerts wait on it, and it is read
     /// again just before each send.
     var isSharing: @MainActor () -> Bool = { false }
-    private var limiter = PhonePushLimiter()
     private let client = APNsClient()
     private var loggedMissingKey = false
     private var lastFailure: String?
@@ -124,26 +146,9 @@ final class PhonePushNotifier {
         return APNsCredentials(keyPath: path, keyID: keyID, teamID: teamID)
     }
 
-    func promptOpened(workspaceID: UUID, surfaceID: UUID, workspaceTitle: String, agent: String?, prompt: GlobalChatPrompt) {
-        deliver(
-            kind: .prompt, workspaceID: workspaceID, surfaceID: surfaceID, promptID: prompt.id,
-            title: PhonePushText.title(workspace: workspaceTitle, agent: agent), body: PhonePushText.body(for: prompt),
-            collapseID: "prompt-\(prompt.id.uuidString)"
-        )
-    }
-
-    func turnCompleted(workspaceID: UUID, surfaceID: UUID, workspaceTitle: String, agent: String?) {
-        deliver(
-            kind: .completed, workspaceID: workspaceID, surfaceID: surfaceID, promptID: nil,
-            title: PhonePushText.title(workspace: workspaceTitle, agent: agent), body: PhonePushText.completedBody,
-            collapseID: "done-\(surfaceID.uuidString)"
-        )
-    }
-
-    private func deliver(
-        kind: PhonePushLimiter.Kind, workspaceID: UUID, surfaceID: UUID, promptID: UUID?,
-        title: String, body: String, collapseID: String
-    ) {
+    /// Sends the alert `admit` returns, once the phone is paired, not looking at the app, and the owner shares Global
+    /// chat. `admit` runs last, so an alert the phone never needed does not use up the limits.
+    func deliver(admit: @escaping @MainActor () -> APNsAlert?) {
         guard let host, isSharing() else { return }
         guard let credentials = Self.credentials() else {
             if !loggedMissingKey {
@@ -156,14 +161,7 @@ final class PhonePushNotifier {
             guard let target = await host.pushTarget() else { return }
             let foreground = await host.phoneIsForeground
             guard !foreground else { return }
-            guard let self, self.isSharing(), self.limiter.admit(
-                kind: kind, workspaceID: workspaceID, surfaceID: surfaceID, promptID: promptID, now: .now
-            ) else { return }
-            var userInfo = ["workspaceID": workspaceID.uuidString, "surfaceID": surfaceID.uuidString]
-            if let promptID { userInfo["promptID"] = promptID.uuidString }
-            let alert = APNsAlert(
-                title: title, body: body, threadID: workspaceID.uuidString, collapseID: collapseID, userInfo: userInfo
-            )
+            guard let self, self.isSharing(), let alert = admit() else { return }
             let outcome = await self.client.send(alert, to: target.token, sandbox: target.sandbox, credentials: credentials)
             switch outcome {
             case .sent:

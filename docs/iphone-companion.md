@@ -241,6 +241,10 @@ finished turns, and the Mac at most 8 alerts a minute. An alert carries the work
 name and a short scrubbed line: paths, links and key-like words become "…", and an approval names
 only the tool, never the command.
 
+Questions and approvals that open within five seconds of each other go out as one alert, "3 agents
+are waiting for you.", with no terminal to open. A prompt you answer at the Mac in that time is left
+out.
+
 ## Start an isolated task from Inbox
 
 1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose

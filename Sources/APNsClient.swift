@@ -15,6 +15,8 @@ nonisolated struct APNsAlert: Sendable {
     let threadID: String
     let collapseID: String
     let userInfo: [String: String]
+    /// The notification category the phone shows actions for. Nil sends none.
+    var category: String? = nil
 }
 
 nonisolated enum APNsOutcome: Equatable, Sendable {
@@ -53,6 +55,10 @@ nonisolated enum APNsRequestBuilder {
                 "thread-id": alert.threadID,
             ] as [String: Any],
         ]
+        if let category = alert.category, var aps = payload["aps"] as? [String: Any] {
+            aps["category"] = category
+            payload["aps"] = aps
+        }
         for (key, value) in alert.userInfo { payload[key] = value }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         return request
