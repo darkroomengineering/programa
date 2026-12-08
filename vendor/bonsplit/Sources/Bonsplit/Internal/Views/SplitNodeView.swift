@@ -39,6 +39,27 @@ class PaneDragContainerView: NSView {
     override var isOpaque: Bool { false }
 }
 
+/// Gives a pane's own hosting view the controllers its views read from the
+/// environment. A pane host is a separate `NSHostingView`, so it only inherits
+/// `BonsplitView`'s environment while it sits under that view. A host that
+/// updates while detached (a window closing, a pane turning into a split)
+/// otherwise traps on `@Environment(BonsplitController.self)`.
+struct PaneHostEnvironment: ViewModifier {
+    let controller: SplitViewController
+
+    func body(content: Content) -> some View {
+        content
+            .environment(controller)
+            .environment(controller.publicController)
+    }
+}
+
+extension View {
+    func paneHostEnvironment(_ controller: SplitViewController) -> some View {
+        modifier(PaneHostEnvironment(controller: controller))
+    }
+}
+
 /// Wrapper that uses NSHostingController for proper AppKit layout constraints
 struct SinglePaneWrapper<Content: View, EmptyContent: View>: NSViewRepresentable {
     @Environment(SplitViewController.self) private var controller
@@ -54,7 +75,7 @@ struct SinglePaneWrapper<Content: View, EmptyContent: View>: NSViewRepresentable
             contentBuilder: contentBuilder,
             emptyPaneBuilder: emptyPaneBuilder
         )
-        let hostingController = NSHostingController(rootView: paneView)
+        let hostingController = NSHostingController(rootView: AnyView(paneView.paneHostEnvironment(controller)))
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
         // This hosting view lives inside the pane, not under the titlebar; the
         // window's titlebar safe area must not inset the tab strip (it read as
@@ -96,7 +117,7 @@ struct SinglePaneWrapper<Content: View, EmptyContent: View>: NSViewRepresentable
             contentBuilder: contentBuilder,
             emptyPaneBuilder: emptyPaneBuilder
         )
-        context.coordinator.hostingController?.rootView = paneView
+        context.coordinator.hostingController?.rootView = AnyView(paneView.paneHostEnvironment(controller))
     }
 
     func makeCoordinator() -> Coordinator {
@@ -104,6 +125,6 @@ struct SinglePaneWrapper<Content: View, EmptyContent: View>: NSViewRepresentable
     }
 
     class Coordinator {
-        var hostingController: NSHostingController<PaneContainerView<Content, EmptyContent>>?
+        var hostingController: NSHostingController<AnyView>?
     }
 }
