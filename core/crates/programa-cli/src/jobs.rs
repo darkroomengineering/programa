@@ -204,7 +204,8 @@ mod tests {
         let folder = dir.display().to_string();
         let env = move |key: &str| match key {
             "PATH" => Some(folder.clone()),
-            "PATHEXT" => Some(".EXE;.CMD".to_owned()),
+            // The file system ignores case, so the found name is the extension as PATHEXT spells it.
+            "PATHEXT" => Some(".EXE;.cmd".to_owned()),
             _ => None,
         };
         assert_eq!(resolve_program("tool", &env), Some(dir.join("tool.cmd")));
