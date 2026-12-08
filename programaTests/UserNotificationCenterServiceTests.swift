@@ -273,4 +273,28 @@ final class UserNotificationCenterServiceTests: XCTestCase {
         center.setBehavior(.healthy)
         center.releaseBlockedEntry()
     }
+
+    func testRemovalsAndCategoriesQueuedBehindWedgedCallStillRunOnceItRecovers() {
+        let center = StallableNotificationCenter()
+        center.setBehavior(.blockOnEntry)
+        let deadlines = ManualDeadlines()
+        let (service, queue) = makeService(center: center, deadlines: deadlines)
+
+        service.add(makeRequest()) { _ in }
+        XCTAssertTrue(center.waitForBlockedEntry())
+
+        service.removeDeliveredNotifications(withIdentifiers: ["a"])
+        service.removeDeliveredNotifications(withIdentifiers: ["b"])
+        service.removePendingNotificationRequests(withIdentifiers: ["a"])
+        service.setNotificationCategories([])
+        deadlines.fireAll()
+
+        center.setBehavior(.healthy)
+        center.releaseBlockedEntry()
+        queue.sync {}
+        XCTAssertEqual(
+            center.enteredCalls,
+            ["submit", "setNotificationCategories", "removeDelivered", "removePending"]
+        )
+    }
 }
