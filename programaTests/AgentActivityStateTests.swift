@@ -1415,6 +1415,49 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
+    func testRunningAgentProcessKeepsItsPIDAcrossScreenSamples() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"], processIDs: ["agy": 4242])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 4242)
+
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "antigravity")
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 4242)
+
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "claude-code")
+        XCTAssertNil(workspace.panelAgentPresence[panelId]?.inferredPid)
+    }
+
+    func testPIDArrivingAfterScreenRecognitionReachesThePresence() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+        let antigravity = try XCTUnwrap(AgentManifestLoader.shared.manifest(forAgent: "antigravity"))
+        engine.promoteCandidate(surfaceId: panelId, workspaceId: workspace.id, manifest: antigravity)
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "antigravity")
+        XCTAssertNil(workspace.panelAgentPresence[panelId]?.inferredPid)
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"], processIDs: ["agy": 77])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 77)
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.state, .working)
+    }
+
+    func testHeartbeatKeepsTheIconSourceAndAChangedAgentDoesNot() {
+        let key = AgentSessionKey(provider: "codex", sessionId: "s", pid: 9)
+        let first = AgentPresence(state: .working, source: .hooks, lastEventAt: Date(timeIntervalSince1970: 1), sessionKey: key)
+        var heartbeat = first
+        heartbeat.lastEventAt = Date(timeIntervalSince1970: 50)
+        XCTAssertEqual(first.iconSource, heartbeat.iconSource)
+
+        var otherPid = first
+        otherPid.sessionKey = AgentSessionKey(provider: "codex", sessionId: "s", pid: 10)
+        XCTAssertNotEqual(first.iconSource, otherPid.iconSource)
+    }
+
     func testForegroundSwitchToAnotherAgentReplacesTheLogo() throws {
         let manager = TabManager()
         let workspace = try XCTUnwrap(manager.selectedWorkspace)

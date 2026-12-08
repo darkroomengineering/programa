@@ -14,13 +14,40 @@ enum AgentProcessRecognition {
     ) -> [String: [String]] {
         var commandsByTTY: [String: Set<String>] = [:]
         for (pid, tty) in pidToTTY {
-            guard let entry = processTable[pid],
-                  entry.foregroundGroup > 0,
-                  entry.processGroup == entry.foregroundGroup,
-                  !entry.command.isEmpty else { continue }
+            guard let entry = foregroundEntry(pid: pid, processTable: processTable) else { continue }
             commandsByTTY[tty, default: []].insert(entry.command)
         }
         return commandsByTTY.mapValues { $0.sorted() }
+    }
+
+    /// The pid behind each foreground command per tty name, keyed by lowercased command. Two
+    /// processes sharing a command name report the lower pid, so the choice is stable.
+    static func foregroundPIDs(
+        processTable: [Int: PortScanner.ProcessEntry],
+        pidToTTY: [Int: String]
+    ) -> [String: [String: pid_t]] {
+        var pidsByTTY: [String: [String: pid_t]] = [:]
+        for (pid, tty) in pidToTTY {
+            guard let entry = foregroundEntry(pid: pid, processTable: processTable) else { continue }
+            let command = entry.command.lowercased()
+            if let known = pidsByTTY[tty]?[command], known < pid_t(pid) { continue }
+            pidsByTTY[tty, default: [:]][command] = pid_t(pid)
+        }
+        return pidsByTTY
+    }
+
+    private static func foregroundEntry(pid: Int, processTable: [Int: PortScanner.ProcessEntry]) -> PortScanner.ProcessEntry? {
+        guard let entry = processTable[pid],
+              entry.foregroundGroup > 0,
+              entry.processGroup == entry.foregroundGroup,
+              !entry.command.isEmpty else { return nil }
+        return entry
+    }
+
+    /// The pid of the process a manifest's `process_names` matched, among `processIDs` as
+    /// `foregroundPIDs` returns them.
+    static func pid(for manifest: AgentManifest, in processIDs: [String: pid_t]) -> pid_t? {
+        manifest.recognize.processNames.lazy.compactMap { processIDs[$0.lowercased()] }.first
     }
 
     /// The first manifest (ordered by agent id, so the choice is stable) whose `process_names`

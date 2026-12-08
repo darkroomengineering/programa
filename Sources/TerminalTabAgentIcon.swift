@@ -103,15 +103,22 @@ enum TerminalTabAgentIconResolver {
 
 extension AgentPresence {
     /// The fields of a presence that decide its tab icon; equal values resolve to the same icon.
-    var iconSource: [String?] {
-        [sessionKey?.provider, inferredAgent, sessionKey?.pid.map(String.init)]
+    var iconSource: IconSource {
+        IconSource(provider: sessionKey?.provider, inferredAgent: inferredAgent, pid: sessionKey?.pid ?? inferredPid)
+    }
+
+    struct IconSource: Equatable {
+        var provider: String?
+        var inferredAgent: String?
+        var pid: pid_t?
     }
 }
 
 extension Workspace {
     /// The logo for one terminal panel's current agent, or nil when no agent is present or no
     /// icon can be found for it. Identity comes from the hook session key, the screen-manifest
-    /// id, then the OSC 7501 root record's `app`; the session key's pid locates the agent's app.
+    /// id, then the OSC 7501 root record's `app`; the session key's pid, or the foreground process
+    /// the screen-manifest engine matched, locates the agent's app.
     /// Looks up processes and apps, so call it from presence writes, never from view bodies.
     func terminalTabAgentIcon(forPanelId panelId: UUID) -> AgentIcon? {
         guard let presence = panelAgentPresence[panelId] else { return nil }
@@ -120,11 +127,20 @@ extension Workspace {
             presence.inferredAgent,
             presence.source == .program ? terminalPanel(for: panelId)?.programStatus.root?.app : nil,
         ].compactMap { $0 }
-        let icon = TerminalTabAgentIconResolver.icon(forAgents: identifiers, pid: presence.sessionKey?.pid)
+        let icon = TerminalTabAgentIconResolver.icon(forAgents: identifiers, pid: presence.iconSource.pid)
         if case .appBundle? = icon, let icon {
             _ = AgentIconImageResolver.image(for: icon)
         }
         return icon
+    }
+
+    /// Records the pid of the foreground process behind an inferred agent, so a tab whose agent
+    /// was recognized from its process can show that process's app icon. No-op unless the panel's
+    /// presence is inferred and the pid is new.
+    func noteInferredAgentProcess(panelId: UUID, pid: pid_t?) {
+        guard let pid, panelAgentPresence[panelId]?.source == .inferred,
+              panelAgentPresence[panelId]?.inferredPid != pid else { return }
+        panelAgentPresence[panelId]?.inferredPid = pid
     }
 
     /// The icon already resolved onto this panel's terminal tab; no lookups, safe from view bodies.

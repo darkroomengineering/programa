@@ -1106,9 +1106,9 @@ class TerminalController {
             workspace.surfaceListeningPorts[panelId] = newValue
             workspace.recomputeListeningPorts()
         }
-        PortScanner.shared.onPanelForegroundCommandsUpdated = { workspaceId, panelId, commands in
+        PortScanner.shared.onPanelForegroundCommandsUpdated = { workspaceId, panelId, commands, processIDs in
             AgentScreenDetectionEngine.shared.noteForegroundCommands(
-                workspaceId: workspaceId, panelId: panelId, commands: commands
+                workspaceId: workspaceId, panelId: panelId, commands: commands, processIDs: processIDs
             )
         }
         PortScanner.shared.onAgentPortsUpdated = { [weak self] workspaceId, ports in
