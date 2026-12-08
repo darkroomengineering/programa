@@ -124,8 +124,8 @@ extension ProgramaCLI {
                       to ~/.config/programa/agent-detection/<agent-id>.json, with the captured
                       screen embedded as reference text in each state's notes. Refuses to
                       overwrite an existing file unless --force. Also refuses <agent-id>s that
-                      match one of the seven bundled agents (claude-code, codex, gemini-cli,
-                      opencode, copilot-cli, cursor-agent, aider) unless --force, since an
+                      match one of the eight bundled agents (claude-code, codex, gemini-cli,
+                      opencode, copilot-cli, cursor-agent, aider, antigravity) unless --force, since an
                       override fully replaces the bundled manifest and a fresh scaffold starts
                       with empty patterns -- without --force this would silently disable working
                       detection for that agent. --force seeds the new file from the bundled

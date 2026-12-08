@@ -115,6 +115,15 @@ final class AgentManifestTests: XCTestCase {
         XCTAssertEqual(manifest.classify(text: text)?.bucket, "working")
     }
 
+    func testAntigravityRecognizesItsBannerAndIgnoresPlainShells() throws {
+        let manifest = try XCTUnwrap(AgentManifestLoader.shared.manifest(forAgent: "antigravity"))
+        XCTAssertTrue(manifest.recognize.processNames.contains("agy"))
+        let banner = "Welcome to the Antigravity CLI. You are currently not signed in."
+        XCTAssertTrue(manifest.recognize.screenPatterns.contains { banner.range(of: $0, options: .regularExpression) != nil })
+        XCTAssertEqual(manifest.classify(text: banner)?.bucket, "idle")
+        XCTAssertNil(manifest.classify(text: "$ ls -la\ntotal 0\n"))
+    }
+
     // MARK: - `programa agent-detection scaffold` output shape
     //
     // The CLI target can't import `AgentManifest` (separate target), so its scaffold generator

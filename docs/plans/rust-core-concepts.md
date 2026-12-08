@@ -179,8 +179,8 @@ hooks installed for agents that support them (Claude Code, Codex, OpenCode — a
 inference), (2) a screen-manifest fallback that regex-matches the visible terminal screen against
 a declarative JSON manifest per agent to infer `working`/`blocked`/`idle`/`done` (mapped to the
 3-value wire enum, `done` folds into `idle`). Bundled manifests:
-`Resources/AgentDetection/<agent>.json` for the seven ids `claude-code`, `codex`, `gemini-cli`,
-`opencode`, `copilot-cli`, `cursor-agent`, `aider`. User overrides (full replace, no merge):
+`Resources/AgentDetection/<agent>.json` for the eight ids `claude-code`, `codex`, `gemini-cli`,
+`opencode`, `copilot-cli`, `cursor-agent`, `aider`, `antigravity`. User overrides (full replace, no merge):
 `~/.config/programa/agent-detection/<agent-id>.json`. Schema v1: `agent`, `display_name`,
 `recognize.process_names`/`screen_patterns`, `states[].bucket/priority/anchor_last_n_lines/
 patterns/confidence/source_notes`. CLI: `programa agent-detection list|scaffold|test`. Socket:

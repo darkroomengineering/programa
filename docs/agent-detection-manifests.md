@@ -52,8 +52,8 @@ and verifies a user override without hand-writing JSON from scratch:
    with its source, to confirm your override is actually being picked up. If an override is
    shadowing a bundled manifest, `list` marks it as `[shadows bundled manifest]`.
 
-**`scaffold` refuses to touch one of the seven bundled agent ids** (`claude-code`, `codex`,
-`gemini-cli`, `opencode`, `copilot-cli`, `cursor-agent`, `aider`) unless you pass `--force`.
+**`scaffold` refuses to touch one of the eight bundled agent ids** (`claude-code`, `codex`,
+`gemini-cli`, `opencode`, `copilot-cli`, `cursor-agent`, `aider`, `antigravity`) unless you pass `--force`.
 Since an override *fully replaces* the bundled manifest and a fresh scaffold starts with empty
 `patterns`, scaffolding one of these without `--force` would silently kill working screen-based
 detection for that agent — you'd get no error, detection would just stop. Passing `--force`

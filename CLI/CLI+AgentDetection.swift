@@ -68,7 +68,7 @@ extension ProgramaCLI {
     /// this is a manually-kept-in-sync copy, used only to gate `agent-detection scaffold`'s
     /// bundled-shadowing guard below.
     private static let agentDetectionBundledIds: Set<String> = [
-        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider"
+        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider", "antigravity"
     ]
 
     private func runAgentDetectionScaffold(
@@ -99,7 +99,7 @@ extension ProgramaCLI {
         // A user override at `destinationPath` fully replaces the bundled manifest for this
         // agent id (no field merge -- AgentManifestLoader.swift's header), and a freshly
         // scaffolded manifest starts with empty `patterns` (safe -- see
-        // `agentDetectionScaffoldJSON`'s doc comment -- but inert). Scaffolding one of the seven
+        // `agentDetectionScaffoldJSON`'s doc comment -- but inert). Scaffolding one of the eight
         // bundled ids without --force would therefore silently replace working screen-based
         // detection with a manifest that detects nothing at all. Refuse by default; --force
         // seeds the new file from the bundled manifest's own patterns instead of starting blank,

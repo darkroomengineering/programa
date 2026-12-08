@@ -1172,14 +1172,14 @@ author their own screen-manifest for an agent programa doesn't ship a bundled ma
 override at `~/.config/programa/agent-detection/<agent-id>.json`; an override fully replaces the
 bundled manifest for that agent id -- no field merge. `scaffold` itself has no dedicated method
 -- it reuses `surface.read_text` for the screen capture and writes the starter file client-side,
-but calls `agent.detection.list` first when scaffolding one of the seven bundled agent ids (see
+but calls `agent.detection.list` first when scaffolding one of the eight bundled agent ids (see
 below), to seed the new file from the bundled manifest's own patterns.
 
 ### `agent.detection.list`
 
 `{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "shadows_bundled", "states"}]}`.
 `source` is `"bundled"` or `"override"`. `shadows_bundled` is `true` when an override exists for
-one of the seven ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
+one of the eight ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
 replaced a working bundled manifest. `states` is the full state-rule list (`bucket`, `priority`,
 `anchor_last_n_lines`, `patterns`, `confidence`, `source_notes`), included so `agent-detection
 scaffold --force` can seed a forced override from what's currently loaded instead of writing a
