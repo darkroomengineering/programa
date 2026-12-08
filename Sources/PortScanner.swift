@@ -35,6 +35,11 @@ final class PortScanner: @unchecked Sendable {
     var onPanelProcessesUpdated: (@MainActor (
         _ workspaceId: UUID, _ panelId: UUID, _ processes: [ListeningProcess]
     ) -> Void)?
+    /// The commands of each panel's foreground job (`p_comm`), delivered for every scanned panel
+    /// on every scan, an empty list when nothing runs.
+    var onPanelForegroundCommandsUpdated: (@MainActor (
+        _ workspaceId: UUID, _ panelId: UUID, _ commands: [String]
+    ) -> Void)?
     /// Same scan results as `onAgentPortsUpdated`, with the owning process of each port.
     var onAgentProcessesUpdated: (@MainActor (_ workspaceId: UUID, _ processes: [ListeningProcess]) -> Void)?
     /// Provider returns tracked agent root PIDs for the given workspaces.
@@ -284,12 +289,16 @@ final class PortScanner: @unchecked Sendable {
             processTable: processTable
         )
 
+        let commandsByTTY = AgentProcessRecognition.foregroundCommands(processTable: processTable, pidToTTY: pidToTTY)
+        let panelCommands = panelSnapshot.map { ($0.key, commandsByTTY[$0.value] ?? []) }
+
         let allPids = Set(pidToTTY.keys).union(agentPidToWorkspaces.keys)
         guard !allPids.isEmpty else {
             let panelResults = panelSnapshot.map { ($0.key, [Int]()) }
             deliverResults(
                 panelResults,
                 panelProcesses: panelSnapshot.map { ($0.key, [ListeningProcess]()) },
+                panelForegroundCommands: panelCommands,
                 workspaceIds: workspaceIds,
                 agentPortsByWorkspace: [:],
                 agentRevisions: agentRevisions,
@@ -340,6 +349,7 @@ final class PortScanner: @unchecked Sendable {
         deliverResults(
             results,
             panelProcesses: panelProcesses,
+            panelForegroundCommands: panelCommands,
             workspaceIds: workspaceIds,
             agentPortsByWorkspace: agentPortsByWorkspace,
             agentProcessesByWorkspace: agentProcessesByWorkspace,
@@ -555,6 +565,7 @@ final class PortScanner: @unchecked Sendable {
     private func deliverResults(
         _ panelResults: [(PanelKey, [Int])],
         panelProcesses: [(PanelKey, [ListeningProcess])] = [],
+        panelForegroundCommands: [(PanelKey, [String])] = [],
         workspaceIds: Set<UUID>,
         agentPortsByWorkspace: [UUID: Set<Int>],
         agentProcessesByWorkspace: [UUID: [ListeningProcess]] = [:],
@@ -563,6 +574,7 @@ final class PortScanner: @unchecked Sendable {
     ) {
         let panelCallback = applyPanelResults ? onPortsUpdated : nil
         let processCallback = applyPanelResults ? onPanelProcessesUpdated : nil
+        let commandsCallback = applyPanelResults ? onPanelForegroundCommandsUpdated : nil
         if applyPanelResults {
             for (key, ports) in panelResults {
                 if ports.isEmpty { listeningPanels.remove(key) }
@@ -570,13 +582,16 @@ final class PortScanner: @unchecked Sendable {
             }
             updateListenerScanTimerLocked()
         }
-        if panelCallback != nil || processCallback != nil {
+        if panelCallback != nil || processCallback != nil || commandsCallback != nil {
             Task { @MainActor in
                 for (key, ports) in panelResults {
                     panelCallback?(key.workspaceId, key.panelId, ports)
                 }
                 for (key, processes) in panelProcesses {
                     processCallback?(key.workspaceId, key.panelId, processes)
+                }
+                for (key, commands) in panelForegroundCommands {
+                    commandsCallback?(key.workspaceId, key.panelId, commands)
                 }
             }
         }
@@ -715,6 +730,20 @@ final class PortScanner: @unchecked Sendable {
         let parentPid: Int
         /// Controlling terminal device (`e_tdev`); `NODEV` (all ones) when the process has none.
         let ttyDevice: UInt32
+        /// `p_comm`, at most `MAXCOMLEN` characters. Read only for processes with a controlling
+        /// terminal; empty otherwise.
+        let command: String
+        let processGroup: Int
+        /// The foreground process group of the controlling terminal (`e_tpgid`).
+        let foregroundGroup: Int
+
+        init(parentPid: Int, ttyDevice: UInt32, command: String = "", processGroup: Int = 0, foregroundGroup: Int = 0) {
+            self.parentPid = parentPid
+            self.ttyDevice = ttyDevice
+            self.command = command
+            self.processGroup = processGroup
+            self.foregroundGroup = foregroundGroup
+        }
     }
 
     /// Every process in the kernel table, keyed by pid, including other users' and zombies.
@@ -744,9 +773,17 @@ final class PortScanner: @unchecked Sendable {
         var table: [Int: ProcessEntry] = [:]
         table.reserveCapacity(buffer.count)
         for process in buffer where process.kp_proc.p_pid > 0 {
+            let ttyDevice = UInt32(bitPattern: process.kp_eproc.e_tdev)
+            var comm = process.kp_proc.p_comm
+            let command = ttyDevice == UInt32.max ? "" : withUnsafeBytes(of: &comm) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
             table[Int(process.kp_proc.p_pid)] = ProcessEntry(
                 parentPid: Int(process.kp_eproc.e_ppid),
-                ttyDevice: UInt32(bitPattern: process.kp_eproc.e_tdev)
+                ttyDevice: ttyDevice,
+                command: command,
+                processGroup: Int(process.kp_eproc.e_pgid),
+                foregroundGroup: Int(process.kp_eproc.e_tpgid)
             )
         }
         return table
