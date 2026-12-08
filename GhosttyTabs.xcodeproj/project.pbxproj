@@ -97,6 +97,7 @@
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
+			PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUC0000002 /* ProviderUsageCreditsTests.swift */; };
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
 			NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */; };
 			NRSP0066A1B2C3D4E5F60719 /* WindowOverlayControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */; };
@@ -696,6 +697,7 @@
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
+			PUC0000002 /* ProviderUsageCreditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageCreditsTests.swift; sourceTree = "<group>"; };
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
 			NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTerminalHostView.swift; sourceTree = "<group>"; };
 			NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowOverlayControllers.swift; sourceTree = "<group>"; };
@@ -1731,6 +1733,7 @@
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
+					PUC0000002 /* ProviderUsageCreditsTests.swift */,
 					1D301919B10F22B8708E8883 /* WorkspaceManualUnreadTests.swift */,
 					EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */,
 					491751CE2321474474F27DCF /* TerminalControllerSocketSecurityTests.swift */,
@@ -2328,6 +2331,7 @@
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
+					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,
 					0F2C25F9170130F8DC09DD1B /* WorkspaceManualUnreadTests.swift in Sources */,
 					CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,
 					8C4BBF2DEF6DF93F395A9EE7 /* TerminalControllerSocketSecurityTests.swift in Sources */,

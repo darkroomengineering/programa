@@ -238,7 +238,7 @@ struct SidebarQuotaFooter: View {
                         defaultValue: "Unlimited credits"
                     )
                 )
-            } else if let balance = credits.balance {
+            } else if let balance = credits.displayBalance() {
                 components.append(
                     String.localizedStringWithFormat(
                         String(

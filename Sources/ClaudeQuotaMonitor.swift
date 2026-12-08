@@ -94,6 +94,21 @@ struct ProviderUsageWindow: Identifiable, Equatable, Sendable {
 struct ProviderUsageCredits: Equatable, Sendable {
     let balance: String?
     let isUnlimited: Bool
+
+    /// The balance with grouping and at most two decimals ("7,599.80"). A balance that is
+    /// not a finite number is returned as the provider sent it.
+    func displayBalance(locale: Locale = .current) -> String? {
+        guard let balance else { return nil }
+        guard let value = Double(balance), value.isFinite else { return balance }
+        let rounded = (value * 100).rounded() / 100
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.minimumFractionDigits = rounded == rounded.rounded() ? 0 : 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: rounded)) ?? balance
+    }
 }
 
 struct ProviderUsageSummary: Equatable, Sendable {
