@@ -42,6 +42,8 @@ struct SettingsAgentsPane: View {
                 Toggle(isOn: $agentScreenDetectionEnabled) { SettingsItem.agentScreenDetection.label }
                     .accessibilityIdentifier("SettingsAgentScreenDetectionToggle")
                     .settingsRow(.agentScreenDetection)
+            } header: {
+                Text(String(localized: "settings.section.agentSessions", defaultValue: "Sessions & Tracking"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(String(localized: "settings.automation.claudeCode.note", defaultValue: "When enabled, Programa wraps the claude command to inject session tracking and notification hooks. Disable if you prefer to manage Claude Code hooks yourself."))

@@ -6,8 +6,8 @@ import Bonsplit
 /// The Settings window's content size. The window keeps the size the user gives it (saved with
 /// its frame), so switching categories never resizes it.
 enum SettingsWindowMetrics {
-    static let defaultContentSize = NSSize(width: 760, height: 560)
-    static let minContentSize = NSSize(width: 640, height: 420)
+    static let defaultContentSize = NSSize(width: 840, height: 620)
+    static let minContentSize = NSSize(width: 680, height: 460)
     static let frameAutosaveName = "programa.settings.window"
 }
 
@@ -49,6 +49,7 @@ struct SettingsRootView: View {
 /// The category list, or, while the search field has text, the matching rows grouped by category.
 private struct SettingsSidebar: View {
     @ObservedObject var navigation: SettingsNavigationModel
+    @AppStorage(SocketControlSettings.appStorageKey) private var socketControlMode = SocketControlSettings.defaultMode.rawValue
     @State private var selectedResult: String?
 
     private enum Item: Hashable {
@@ -90,10 +91,29 @@ private struct SettingsSidebar: View {
     var body: some View {
         List(selection: selection) {
             if navigation.state.query.isEmpty {
-                ForEach(SettingsCategory.allCases) { category in
-                    Label(category.title(), systemImage: category.symbolName)
-                        .tag(Item.category(category))
-                        .accessibilityIdentifier("SettingsCategory.\(category.rawValue)")
+                ForEach(SettingsCategory.sidebarGroups()) { group in
+                    Section(group.title) {
+                        ForEach(group.categories) { category in
+                            HStack(spacing: 8) {
+                                SettingsIconTile(category, size: 20)
+                                Text(category.title())
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                if category == .automation
+                                    && SocketControlSettings.migrateMode(socketControlMode) == .allowAll {
+                                    Circle()
+                                        .fill(Color.red)
+                                        .frame(width: 6, height: 6)
+                                        .accessibilityLabel(
+                                            String(localized: "settings.automation.openAccessBadge", defaultValue: "Open Access")
+                                        )
+                                }
+                            }
+                            .padding(.vertical, 1)
+                            .tag(Item.category(category))
+                            .accessibilityIdentifier("SettingsCategory.\(category.rawValue)")
+                        }
+                    }
                 }
             } else {
                 searchResults

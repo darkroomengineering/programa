@@ -101,57 +101,32 @@ struct SettingsAppearancePane: View {
                 Text(String(localized: "settings.section.sidebar", defaultValue: "Sidebar"))
             }
 
-            Section {
-                Toggle(isOn: $matchTerminalBackground) { SettingsItem.matchTerminalBackground.label }
-                    .settingsRow(.matchTerminalBackground)
-
-                LabeledContent {
-                    ColorPicker(
-                        SettingsItem.sidebarTint.title(),
-                        selection: Binding(
-                            get: { Color(nsColor: NSColor(hex: sidebarTintHex) ?? .black) },
-                            set: { sidebarTintHex = NSColor($0).hexString() }
-                        ),
-                        supportsOpacity: false
-                    )
-                    .labelsHidden()
-                } label: {
-                    SettingsItem.sidebarTint.label
-                }
-                .disabled(matchTerminalBackground || sidebarTintOverridden)
-                .settingsRow(.sidebarTint)
-                if sidebarTintOverridden {
+            if sidebarBackgroundApplies {
+                Section {
+                    sidebarBackgroundRows
+                } header: {
+                    Text(String(localized: "settings.section.sidebarBackground", defaultValue: "Sidebar Background"))
+                } footer: {
                     Text(String(
-                        localized: "settings.sidebar.tint.overriddenByGhostty",
-                        defaultValue: "Your Ghostty config sets the sidebar tint for light/dark mode."
+                        localized: "settings.section.sidebarBackground.footer",
+                        defaultValue: "Used when the sidebar has no system glass: on macOS 14 and 15, or when Reduce Transparency is on."
                     ))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
                 }
-
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Slider(value: $sidebarTintOpacity, in: 0...0.7)
-                            .frame(width: 140)
-                            .accessibilityLabel(SettingsItem.sidebarTintOpacity.title())
-                        Text(sidebarTintOpacity.formatted(.percent.precision(.fractionLength(0))))
-                            .monospacedDigit()
-                            .frame(width: 40, alignment: .trailing)
+            } else {
+                Section {
+                    DisclosureGroup(String(localized: "settings.section.sidebarBackgroundFallback", defaultValue: "Fallback Tint (when Liquid Glass is off)")) {
+                        sidebarBackgroundRows
+                            .disabled(true)
                     }
-                } label: {
-                    SettingsItem.sidebarTintOpacity.label
+                } header: {
+                    Text(String(localized: "settings.section.sidebarBackground", defaultValue: "Sidebar Background"))
+                } footer: {
+                    Text(String(
+                        localized: "settings.section.sidebarBackground.footer",
+                        defaultValue: "Used when the sidebar has no system glass: on macOS 14 and 15, or when Reduce Transparency is on."
+                    ))
                 }
-                .disabled(matchTerminalBackground)
-                .settingsRow(.sidebarTintOpacity)
-            } header: {
-                Text(String(localized: "settings.section.sidebarBackground", defaultValue: "Sidebar Background"))
-            } footer: {
-                Text(String(
-                    localized: "settings.section.sidebarBackground.footer",
-                    defaultValue: "Used when the sidebar has no system glass: on macOS 14 and 15, or when Reduce Transparency is on."
-                ))
             }
-            .disabled(!sidebarBackgroundApplies)
 
             Section {
                 Toggle(isOn: $windowGlassEnabled) { SettingsItem.windowGlass.label }
@@ -166,6 +141,51 @@ struct SettingsAppearancePane: View {
                 Text(String(localized: "settings.section.glass", defaultValue: "Glass"))
             }
         }
+    }
+
+    @ViewBuilder
+    private var sidebarBackgroundRows: some View {
+        Toggle(isOn: $matchTerminalBackground) { SettingsItem.matchTerminalBackground.label }
+            .settingsRow(.matchTerminalBackground)
+
+        LabeledContent {
+            ColorPicker(
+                SettingsItem.sidebarTint.title(),
+                selection: Binding(
+                    get: { Color(nsColor: NSColor(hex: sidebarTintHex) ?? .black) },
+                    set: { sidebarTintHex = NSColor($0).hexString() }
+                ),
+                supportsOpacity: false
+            )
+            .labelsHidden()
+        } label: {
+            SettingsItem.sidebarTint.label
+        }
+        .disabled(matchTerminalBackground || sidebarTintOverridden)
+        .settingsRow(.sidebarTint)
+        if sidebarTintOverridden {
+            Text(String(
+                localized: "settings.sidebar.tint.overriddenByGhostty",
+                defaultValue: "Your Ghostty config sets the sidebar tint for light/dark mode."
+            ))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+
+        LabeledContent {
+            HStack(spacing: 8) {
+                Slider(value: $sidebarTintOpacity, in: 0...0.7)
+                    .frame(width: 140)
+                    .accessibilityLabel(SettingsItem.sidebarTintOpacity.title())
+                Text(sidebarTintOpacity.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
+            }
+        } label: {
+            SettingsItem.sidebarTintOpacity.label
+        }
+        .disabled(matchTerminalBackground)
+        .settingsRow(.sidebarTintOpacity)
     }
 
     /// A color well for an optional hex preference, with a button that returns it to the default.
