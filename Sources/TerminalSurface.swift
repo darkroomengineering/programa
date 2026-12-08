@@ -2531,6 +2531,11 @@ final class TerminalSurface: Identifiable, ObservableObject {
         if visible || wasVisible {
             noteBecameVisibleForRendererReclamation()
         }
+        if !visible && isRendererRealized {
+            Task { @MainActor in
+                RendererRealizationController.shared.noteSurfaceBecameHidden()
+            }
+        }
     }
 
     func noteBecameVisibleForRendererReclamation() {

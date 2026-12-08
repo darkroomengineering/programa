@@ -171,21 +171,7 @@ final class SessionAutosaveCoordinator {
         phase = .writing(writeToken, schedule, .none)
 #if DEBUG
         let timingStart = ProgramaTypingTiming.start()
-        let phaseStart = ProcessInfo.processInfo.systemUptime
-        var fingerprintMs: Double = 0
-        var saveMs: Double = 0
         defer {
-            let totalMs = (ProcessInfo.processInfo.systemUptime - phaseStart) * 1000.0
-            ProgramaTypingTiming.logBreakdown(
-                path: "session.autosaveTick.phase",
-                totalMs: totalMs,
-                thresholdMs: 2.0,
-                parts: [
-                    ("fingerprintMs", fingerprintMs),
-                    ("saveMs", saveMs),
-                ],
-                extra: "source=\(source)"
-            )
             ProgramaTypingTiming.logDuration(
                 path: "session.autosaveTick",
                 startedAt: timingStart,
@@ -195,17 +181,56 @@ final class SessionAutosaveCoordinator {
 #endif
 
         let now = Date()
-#if DEBUG
-        let fingerprintStart = ProcessInfo.processInfo.systemUptime
-#endif
         let autosaveSnapshot = snapshotProvider(false)
-        let autosaveFingerprint = autosaveSnapshot.flatMap {
-            SessionPersistenceStore.contentIdentity(for: $0)
+        let generation = autosaveGeneration
+        if isRunningUnderXCTest() {
+            let autosaveFingerprint = autosaveSnapshot.flatMap {
+                SessionPersistenceStore.contentIdentity(for: $0)
+            }
+            completeSessionAutosaveTick(
+                autosaveSnapshot: autosaveSnapshot,
+                autosaveFingerprint: autosaveFingerprint,
+                now: now,
+                writeToken: writeToken,
+                generation: generation,
+                source: source
+            )
+            return
         }
-#if DEBUG
-        fingerprintMs = (ProcessInfo.processInfo.systemUptime - fingerprintStart) * 1000.0
-#endif
-        guard case .writing(let currentToken, _, _) = phase, currentToken == writeToken else { return }
+        // Compute the canonical JSON + SHA-256 fingerprint off the main thread so idle 8s ticks
+        // do not serialize the full session snapshot on the UI thread.
+        sessionPersistenceQueue.async { [weak self] in
+            let autosaveFingerprint = autosaveSnapshot.flatMap {
+                SessionPersistenceStore.contentIdentity(for: $0)
+            }
+            Task { @MainActor [weak self] in
+                self?.completeSessionAutosaveTick(
+                    autosaveSnapshot: autosaveSnapshot,
+                    autosaveFingerprint: autosaveFingerprint,
+                    now: now,
+                    writeToken: writeToken,
+                    generation: generation,
+                    source: source
+                )
+            }
+        }
+    }
+
+    private func completeSessionAutosaveTick(
+        autosaveSnapshot: AppSessionSnapshot?,
+        autosaveFingerprint: Data?,
+        now: Date,
+        writeToken: UUID,
+        generation: UUID,
+        source: String
+    ) {
+        guard autosaveGeneration == generation else { return }
+        guard case .writing(let currentToken, let schedule, let prompt) = phase,
+              currentToken == writeToken else { return }
+        guard Self.shouldRunSessionAutosaveTick(isTerminatingApp: isTerminating()) else {
+            phase = .idle(schedule)
+            return
+        }
         if Self.shouldSkipSessionAutosaveForUnchangedFingerprint(
             isTerminatingApp: isTerminating(),
             includeScrollback: false,
@@ -214,8 +239,10 @@ final class SessionAutosaveCoordinator {
             lastPersistedAt: lastSessionAutosavePersistedAt,
             now: now
         ) {
-            guard case .writing(let token, let schedule, _) = phase, token == writeToken else { return }
             phase = .idle(schedule)
+            if case .waiting = prompt {
+                requestPromptSave(source: "writeCompleted", after: 0)
+            }
 #if DEBUG
             dlog(
                 "session.save.skipped reason=unchanged_autosave_fingerprint includeScrollback=0 source=\(source)"
@@ -224,10 +251,6 @@ final class SessionAutosaveCoordinator {
             return
         }
 
-#if DEBUG
-        let saveStart = ProcessInfo.processInfo.systemUptime
-#endif
-        let generation = autosaveGeneration
         saveSnapshot(false, autosaveSnapshot) { [weak self] saved in
             guard let self, self.autosaveGeneration == generation,
                   case .writing(let token, let schedule, let prompt) = self.phase,
@@ -256,9 +279,6 @@ final class SessionAutosaveCoordinator {
                 fingerprint: autosaveFingerprint
             )
         }
-#if DEBUG
-        saveMs = (ProcessInfo.processInfo.systemUptime - saveStart) * 1000.0
-#endif
     }
 
     /// Coalesced "save soon" for structural changes — a new panel finishing escrow
