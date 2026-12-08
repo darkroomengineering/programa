@@ -341,4 +341,13 @@
   <data name="SidebarJobExited" xml:space="preserve"><value>終了</value></data>
   <data name="SidebarJobServer" xml:space="preserve"><value>サーバー</value></data>
   <data name="SidebarPortsOverflow" xml:space="preserve"><value>+{0}</value></data>
+  <data name="UsageAntigravity" xml:space="preserve"><value>Antigravity</value></data>
+  <data name="UsageErrorAntigravityRead" xml:space="preserve"><value>Antigravityの使用量を読み込めませんでした。</value></data>
+  <data name="UsageGroupedWindow" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="UsageWarningTitle" xml:space="preserve"><value>使用量の警告</value></data>
+  <data name="UsageWarningBody" xml:space="preserve"><value>{0}の{1}の使用枠が{2}%に達しました。{3}にリセットされます。</value></data>
+  <data name="UsageWarningFiveHour" xml:space="preserve"><value>5時間</value></data>
+  <data name="UsageWarningSevenDay" xml:space="preserve"><value>7日間</value></data>
+  <data name="UsageWarningSetting" xml:space="preserve"><value>使用量の警告</value></data>
+  <data name="UsageWarningSettingSubtitle" xml:space="preserve"><value>Claude、Codex、Antigravityの5時間・7日間の使用枠が80%に達したときに通知します。</value></data>
 </root>

@@ -74,6 +74,11 @@ internal static class WindowRegistry
             if (Storage.Capacity() is { } capacity && lowDisk.Check(capacity.Available, AppSettings.Load().LowDiskWarningGB))
                 Notifications.ShowLowDiskWarning(capacity.Available, MainWindow.CachedReclaimableBytes);
         });
+        // Usage warnings: 30 seconds after launch, then every 5 minutes (macOS ProviderUsageWarningMonitor). The reads
+        // run off the UI thread; the toasts go out back on it.
+        Every(TimeSpan.FromSeconds(30), UsageWarnings.PollInterval, () => _ = UsageWarnings.PollAsync(
+            () => Notifications.CanShowToasts,
+            (title, body) => _dispatcher.TryEnqueue(() => Notifications.ShowAppToast(title, body))));
     }
 
     /// <summary>Runs <paramref name="tick"/> after <paramref name="first"/>, then every <paramref name="then"/>. The

@@ -157,6 +157,9 @@ internal sealed class NotificationCenter
         }
     }
 
+    /// <summary>Whether a toast would show now: registered, and Programa's notifications on in Windows.</summary>
+    internal bool CanShowToasts => _toastsRegistered && DesktopNotificationsEnabled;
+
     /// <summary>An app-level toast, tied to no terminal (route failures, routes that did not load, a
     /// route notification whose workspace closed).</summary>
     internal void ShowAppToast(string title, string body)

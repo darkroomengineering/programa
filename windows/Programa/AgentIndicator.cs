@@ -15,6 +15,7 @@ internal sealed record AgentIndicator(string State, string LabelKey, string Glyp
     /// ids, hook provider names and the agents' short names. Aider has none (Lobe Icons has no mark).</summary>
     internal static string? LogoAsset(string? agent) => agent?.Trim().ToLowerInvariant() switch
     {
+        "antigravity" or "agy" => "AgentIconAntigravity",
         "claude-code" or "claude" => "AgentIconClaudeCode",
         "codex" => "AgentIconCodex",
         "copilot-cli" or "copilot" or "github-copilot" => "AgentIconCopilot",
