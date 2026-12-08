@@ -1378,7 +1378,7 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let workspace = try XCTUnwrap(manager.selectedWorkspace)
         let panelId = try XCTUnwrap(workspace.focusedPanelId)
         let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
 
         workspace.updatePanelAgentState(
             panelId: panelId,
@@ -1386,10 +1386,10 @@ final class TerminalTabAgentIconTests: XCTestCase {
             source: .hooks,
             sessionKey: AgentSessionKey(provider: "codex", sessionId: "s1", pid: nil)
         )
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
 
         workspace.clearPanelAgentState(panelId: panelId)
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
     func testRunningAgentProcessShowsItsLogoUntilItExits() throws {
@@ -1480,10 +1480,10 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
 
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "gemini-cli")
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconGeminiCLI")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconGeminiCLI"))
 
         workspace.clearPanelAgentState(panelId: panelId)
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "aider")
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 }

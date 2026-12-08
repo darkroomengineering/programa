@@ -486,8 +486,14 @@ struct TabItemView: View, Equatable {
                     .safeHelp(worktreeFolderTooltip)
                     .accessibilityLabel(Text(worktreeFolderTooltip))
             }
-        } else if let iconAsset = indicator?.iconAsset {
-            Image(iconAsset, bundle: .main)
+        } else if case .asset(let name)? = indicator?.agentIcon {
+            Image(name, bundle: .main)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .accessibilityHidden(true)
+        } else if let agentIcon = indicator?.agentIcon, let image = AgentIconImageResolver.image(for: agentIcon) {
+            Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)

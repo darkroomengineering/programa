@@ -30,7 +30,7 @@ public struct BonsplitPaneChromeTabDescriptor {
     public let title: String
     public let icon: String?
     public let iconImageData: Data?
-    public let iconAsset: String?
+    public let agentIcon: AgentIcon?
     public let isSelected: Bool
     public let isPinned: Bool
     public let isDirty: Bool
@@ -45,7 +45,7 @@ public struct BonsplitPaneChromeTabDescriptor {
         title: String,
         icon: String?,
         iconImageData: Data?,
-        iconAsset: String? = nil,
+        agentIcon: AgentIcon? = nil,
         isSelected: Bool,
         isPinned: Bool,
         isDirty: Bool,
@@ -58,7 +58,7 @@ public struct BonsplitPaneChromeTabDescriptor {
         self.title = title
         self.icon = icon
         self.iconImageData = iconImageData
-        self.iconAsset = iconAsset
+        self.agentIcon = agentIcon
         self.isSelected = isSelected
         self.isPinned = isPinned
         self.isDirty = isDirty
