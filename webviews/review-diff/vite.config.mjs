@@ -4,6 +4,8 @@ import { HIGHLIGHTED_GRAMMAR_MODULES } from "./src/languages.ts";
 
 const grammarModulePattern = /\/@shikijs\/langs\/dist\/([^/]+)\.mjs$/;
 const shikiThemeModulePattern = /\/@shikijs\/themes\/dist\/[^/]+\.mjs$/;
+const pierreThemeModulePattern = /\/@pierre\/theme\/dist\/(pierre-[^/]+)\.mjs$/;
+const USED_PIERRE_THEMES = new Set(["pierre-dark", "pierre-light"]);
 const workerOnlyModulePattern =
   /\/@pierre\/diffs\/dist\/worker\/(worker|worker-portable|shiki-[^/]+|highlights-[^/]+|stream-tokenizer-[^/]+)\.js$/;
 const mainThreadHighlightsBackendPattern =
@@ -38,6 +40,13 @@ export default defineConfig({
         }
         if (shikiThemeModulePattern.test(id)) {
           return "export default {};";
+        }
+        const pierreTheme = id.match(pierreThemeModulePattern);
+        if (pierreTheme && !USED_PIERRE_THEMES.has(pierreTheme[1])) {
+          return "export default {};";
+        }
+        if (id.includes("/@pierre/highlights/")) {
+          return "export class LiveTokenizer {} export const codeToTokens = () => { throw new Error('highlights backend disabled'); }; export const isSupportedLanguage = () => false; export default {};";
         }
         return null;
       },

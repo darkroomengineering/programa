@@ -2009,19 +2009,6 @@ final class MarkdownPanelPointerObserverViewTests: XCTestCase {
 
 @MainActor
 final class AppIconAndFlashStyleTests: XCTestCase {
-    func testAppearanceAppIconsDecodeAtRetinaDockSizeNotDoubleIt() {
-        for name in ["AppIconDark", "AppIconLight"] {
-            guard let icon = NSImage(named: name) else {
-                XCTFail("missing \(name) in the built bundle")
-                continue
-            }
-            let maxPixels = icon.representations.map { max($0.pixelsWide, $0.pixelsHigh) }.max() ?? 0
-            XCTAssertEqual(maxPixels, 1024, "\(name) largest representation")
-            XCTAssertEqual(icon.size.width, 512, accuracy: 0.5,
-                           "\(name) must be a 512pt @2x image so AppKit does not rasterize a 2048px Dock icon")
-        }
-    }
-
     func testNavigationFlashUsesNonNotificationPresentation() {
         XCTAssertNotEqual(
             WorkspaceAttentionCoordinator.flashStyle(for: .navigation),

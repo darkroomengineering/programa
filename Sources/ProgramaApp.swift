@@ -1722,32 +1722,6 @@ struct AboutVisualEffectBackground: NSViewRepresentable {
     }
 }
 
-final class AppIconAppearanceObserver: NSObject {
-    static let shared = AppIconAppearanceObserver()
-    private var observation: NSKeyValueObservation?
-
-    private override init() { super.init() }
-
-    func startObserving() {
-        applyIconForCurrentAppearance()
-        guard observation == nil else { return }
-        observation = NSApp.observe(\.effectiveAppearance, options: []) { [weak self] _, _ in
-            DispatchQueue.main.async {
-                guard let self, self.observation != nil else { return }
-                self.applyIconForCurrentAppearance()
-            }
-        }
-    }
-
-    private func applyIconForCurrentAppearance() {
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let imageName = isDark ? "AppIconDark" : "AppIconLight"
-        if let icon = NSImage(named: imageName) {
-            NSApplication.shared.applicationIconImage = icon
-        }
-    }
-}
-
 enum ProgramaUITestCapture {
     static func appendLineIfConfigured(envKey: String, line: String) -> Bool {
         guard let url = configuredURL(for: envKey) else { return false }

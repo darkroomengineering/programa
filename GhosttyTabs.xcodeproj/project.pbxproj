@@ -234,8 +234,6 @@
 		NRTC0023 /* TerminalController+AgentPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTC0022 /* TerminalController+AgentPrompt.swift */; };
 		A5001501 /* UITestRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001511 /* UITestRecorder.swift */; };
 		A5001226 /* SocketControlSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001225 /* SocketControlSettings.swift */; };
-		D1320AA0D1320AA0D1320AA1 /* AppIconDockTilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1320AA0D1320AA0D1320AA4 /* AppIconDockTilePlugin.swift */; };
-		D1320AA0D1320AA0D1320AA2 /* ProgramaDockTilePlugin.plugin in Copy Dock Tile Plugin */ = {isa = PBXBuildFile; fileRef = D1320AA0D1320AA0D1320AA5 /* ProgramaDockTilePlugin.plugin */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A5001400 /* Panel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001410 /* Panel.swift */; };
 		A5001401 /* TerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001411 /* TerminalPanel.swift */; };
 		BA000001A1B2C3D4E5F60720 /* BrowserAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA000002A1B2C3D4E5F60720 /* BrowserAvailability.swift */; };
@@ -547,17 +545,6 @@
 			name = "Copy CLI";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D1320AA0D1320AA0D1320AA6 /* Copy Dock Tile Plugin */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				D1320AA0D1320AA0D1320AA2 /* ProgramaDockTilePlugin.plugin in Copy Dock Tile Plugin */,
-			);
-			name = "Copy Dock Tile Plugin";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		1AC2242C0000000000000003 /* Copy MCP Docs */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -616,13 +603,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = A5001050 /* GhosttyTabs */;
 			remoteInfo = GhosttyTabs;
-		};
-		D1320AA0D1320AA0D1320AA3 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A5001070 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = D1320AA0D1320AA0D1320AA8 /* ProgramaDockTilePlugin */;
-			remoteInfo = ProgramaDockTilePlugin;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -851,7 +831,6 @@
 		NRTC0009 /* TerminalController+SurfaceWait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+SurfaceWait.swift"; sourceTree = "<group>"; };
 		NRTC0010 /* TerminalController+Subscriptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Subscriptions.swift"; sourceTree = "<group>"; };
 		NRTC0022 /* TerminalController+AgentPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentPrompt.swift"; sourceTree = "<group>"; };
-		D1320AA0D1320AA0D1320AA4 /* AppIconDockTilePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconDockTilePlugin.swift; sourceTree = "<group>"; };
 			A5001511 /* UITestRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestRecorder.swift; sourceTree = "<group>"; };
 			A5001225 /* SocketControlSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocketControlSettings.swift; sourceTree = "<group>"; };
 		A5001410 /* Panel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/Panel.swift; sourceTree = "<group>"; };
@@ -1020,7 +999,6 @@
 		H1HK0001 /* HookInstallationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HookInstallationCoordinator.swift; sourceTree = "<group>"; };
 		B9000004A1B2C3D4E5F60719 /* programa */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = programa; sourceTree = BUILT_PRODUCTS_DIR; };
 		0AC9A9E0A68EF163F87A0C83 /* programa-mcp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "programa-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
-		D1320AA0D1320AA0D1320AA5 /* ProgramaDockTilePlugin.plugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ProgramaDockTilePlugin.plugin; sourceTree = BUILT_PRODUCTS_DIR; };
 				B9000011A1B2C3D4E5F60719 /* AutomationSocketUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationSocketUITests.swift; sourceTree = "<group>"; };
 					B9000013A1B2C3D4E5F60719 /* JumpToUnreadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JumpToUnreadUITests.swift; sourceTree = "<group>"; };
 					B9000016A1B2C3D4E5F60719 /* MultiWindowNotificationsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiWindowNotificationsUITests.swift; sourceTree = "<group>"; };
@@ -1170,13 +1148,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D1320AA0D1320AA0D1320AA7 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -1203,13 +1174,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F1000007A1B2C3D4E5F60718 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		D1320AA0D1320AA0D1320AA9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1244,7 +1208,7 @@
 			name = "Copy Ghostty Resources";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nGHOSTTY_DEST=\"${DEST}/ghostty\"\nTERMINFO_DEST=\"${DEST}/terminfo\"\nPROGRAMA_SHELL_DEST=\"${DEST}/shell-integration\"\nSRC_SHARE=\"${SRCROOT}/ghostty/zig-out/share\"\nGHOSTTY_SRC=\"${SRC_SHARE}/ghostty\"\nTERMINFO_SRC=\"${SRC_SHARE}/terminfo\"\nFALLBACK_GHOSTTY=\"${SRCROOT}/Resources/ghostty\"\nFALLBACK_TERMINFO=\"${SRCROOT}/Resources/ghostty/terminfo\"\nTERMINFO_OVERLAY=\"${SRCROOT}/Resources/terminfo-overlay\"\nTHEMES_OVERLAY=\"${SRCROOT}/Resources/ghostty/themes\"\nPROGRAMA_SHELL_SRC=\"${SRCROOT}/Resources/shell-integration\"\nPROGRAMA_GHOSTTY_ZSH_SRC=\"${SRCROOT}/ghostty/src/shell-integration/zsh/ghostty-integration\"\nif [ -d \"$GHOSTTY_SRC\" ]; then\n  mkdir -p \"$GHOSTTY_DEST\"\n  rsync -a --delete \"$GHOSTTY_SRC/\" \"$GHOSTTY_DEST/\"\nelif [ -d \"$FALLBACK_GHOSTTY\" ]; then\n  mkdir -p \"$GHOSTTY_DEST\"\n  rsync -a --delete \"$FALLBACK_GHOSTTY/\" \"$GHOSTTY_DEST/\"\nfi\nif [ -d \"$TERMINFO_SRC\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a --delete \"$TERMINFO_SRC/\" \"$TERMINFO_DEST/\"\nelif [ -d \"$FALLBACK_TERMINFO\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a --delete \"$FALLBACK_TERMINFO/\" \"$TERMINFO_DEST/\"\nfi\n# Overlay any programa-specific terminfo adjustments.\n# This intentionally does not use --delete so we only patch specific entries.\nif [ -d \"$TERMINFO_OVERLAY\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a \"$TERMINFO_OVERLAY/\" \"$TERMINFO_DEST/\"\nfi\n# Overlay Programa-specific themes on top of whatever ghostty themes were installed above.\n# This intentionally does not use --delete so we only add/patch specific theme files.\nif [ -d \"$THEMES_OVERLAY\" ]; then\n  mkdir -p \"$GHOSTTY_DEST/themes\"\n  rsync -a \"$THEMES_OVERLAY/\" \"$GHOSTTY_DEST/themes/\"\nfi\nif [ -d \"$GHOSTTY_DEST/themes\" ]; then\n  /usr/bin/python3 \"${SRCROOT}/scripts/generate-bundled-theme-index.py\" \"$GHOSTTY_DEST\"\nfi\nif [ -d \"$PROGRAMA_SHELL_SRC\" ]; then\n  mkdir -p \"$PROGRAMA_SHELL_DEST\"\n  # Use '/.' so dotfiles like .zshenv/.zprofile are copied too.\n  rsync -a \"$PROGRAMA_SHELL_SRC/.\" \"$PROGRAMA_SHELL_DEST/\"\nfi\nif [ -f \"$PROGRAMA_GHOSTTY_ZSH_SRC\" ]; then\n  mkdir -p \"$PROGRAMA_SHELL_DEST\"\n  rsync -a \"$PROGRAMA_GHOSTTY_ZSH_SRC\" \"$PROGRAMA_SHELL_DEST/ghostty-integration.zsh\"\nfi\nINFO_PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nCOMMIT=\"$(git -C \"${SRCROOT}\" rev-parse --short=9 HEAD 2>/dev/null || true)\"\nif [ -n \"$COMMIT\" ] && [ -f \"$INFO_PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Set :ProgramaCommit $COMMIT\" \"$INFO_PLIST\" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c \"Add :ProgramaCommit string $COMMIT\" \"$INFO_PLIST\" >/dev/null 2>&1 || true\nfi\nFINGERPRINT=\"$(\"${SRCROOT}/scripts/source-fingerprint.sh\" \"${SRCROOT}\" 2>/dev/null || true)\"\nif [ -n \"$FINGERPRINT\" ] && [ -f \"$INFO_PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Set :ProgramaSourceFingerprint $FINGERPRINT\" \"$INFO_PLIST\" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c \"Add :ProgramaSourceFingerprint string $FINGERPRINT\" \"$INFO_PLIST\" >/dev/null 2>&1 || true\nfi\n# macOS registers every app bundle that ships a Dock tile plugin as a Login Items background item, so each Debug or tagged build would add another entry. Release keeps the plugin.\nif [ \"${CONFIGURATION}\" = \"Debug\" ]; then\n  rm -rf \"${TARGET_BUILD_DIR}/${PLUGINS_FOLDER_PATH}/ProgramaDockTilePlugin.plugin\"\n  /usr/libexec/PlistBuddy -c \"Delete :NSDockTilePlugIn\" \"$INFO_PLIST\" >/dev/null 2>&1 || true\nfi\n";
+			shellScript = "set -euo pipefail\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nGHOSTTY_DEST=\"${DEST}/ghostty\"\nTERMINFO_DEST=\"${DEST}/terminfo\"\nPROGRAMA_SHELL_DEST=\"${DEST}/shell-integration\"\nSRC_SHARE=\"${SRCROOT}/ghostty/zig-out/share\"\nGHOSTTY_SRC=\"${SRC_SHARE}/ghostty\"\nTERMINFO_SRC=\"${SRC_SHARE}/terminfo\"\nFALLBACK_GHOSTTY=\"${SRCROOT}/Resources/ghostty\"\nFALLBACK_TERMINFO=\"${SRCROOT}/Resources/ghostty/terminfo\"\nTERMINFO_OVERLAY=\"${SRCROOT}/Resources/terminfo-overlay\"\nTHEMES_OVERLAY=\"${SRCROOT}/Resources/ghostty/themes\"\nPROGRAMA_SHELL_SRC=\"${SRCROOT}/Resources/shell-integration\"\nPROGRAMA_GHOSTTY_ZSH_SRC=\"${SRCROOT}/ghostty/src/shell-integration/zsh/ghostty-integration\"\nif [ -d \"$GHOSTTY_SRC\" ]; then\n  mkdir -p \"$GHOSTTY_DEST\"\n  rsync -a --delete \"$GHOSTTY_SRC/\" \"$GHOSTTY_DEST/\"\nelif [ -d \"$FALLBACK_GHOSTTY\" ]; then\n  mkdir -p \"$GHOSTTY_DEST\"\n  rsync -a --delete \"$FALLBACK_GHOSTTY/\" \"$GHOSTTY_DEST/\"\nfi\nif [ -d \"$TERMINFO_SRC\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a --delete \"$TERMINFO_SRC/\" \"$TERMINFO_DEST/\"\nelif [ -d \"$FALLBACK_TERMINFO\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a --delete \"$FALLBACK_TERMINFO/\" \"$TERMINFO_DEST/\"\nfi\n# Overlay any programa-specific terminfo adjustments.\n# This intentionally does not use --delete so we only patch specific entries.\nif [ -d \"$TERMINFO_OVERLAY\" ]; then\n  mkdir -p \"$TERMINFO_DEST\"\n  rsync -a \"$TERMINFO_OVERLAY/\" \"$TERMINFO_DEST/\"\nfi\n# Overlay Programa-specific themes on top of whatever ghostty themes were installed above.\n# This intentionally does not use --delete so we only add/patch specific theme files.\nif [ -d \"$THEMES_OVERLAY\" ]; then\n  mkdir -p \"$GHOSTTY_DEST/themes\"\n  rsync -a \"$THEMES_OVERLAY/\" \"$GHOSTTY_DEST/themes/\"\nfi\nif [ -d \"$GHOSTTY_DEST/themes\" ]; then\n  /usr/bin/python3 \"${SRCROOT}/scripts/generate-bundled-theme-index.py\" \"$GHOSTTY_DEST\"\nfi\nif [ -d \"$PROGRAMA_SHELL_SRC\" ]; then\n  mkdir -p \"$PROGRAMA_SHELL_DEST\"\n  # Use '/.' so dotfiles like .zshenv/.zprofile are copied too.\n  rsync -a \"$PROGRAMA_SHELL_SRC/.\" \"$PROGRAMA_SHELL_DEST/\"\nfi\nif [ -f \"$PROGRAMA_GHOSTTY_ZSH_SRC\" ]; then\n  mkdir -p \"$PROGRAMA_SHELL_DEST\"\n  rsync -a \"$PROGRAMA_GHOSTTY_ZSH_SRC\" \"$PROGRAMA_SHELL_DEST/ghostty-integration.zsh\"\nfi\nINFO_PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nCOMMIT=\"$(git -C \"${SRCROOT}\" rev-parse --short=9 HEAD 2>/dev/null || true)\"\nif [ -n \"$COMMIT\" ] && [ -f \"$INFO_PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Set :ProgramaCommit $COMMIT\" \"$INFO_PLIST\" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c \"Add :ProgramaCommit string $COMMIT\" \"$INFO_PLIST\" >/dev/null 2>&1 || true\nfi\nFINGERPRINT=\"$(\"${SRCROOT}/scripts/source-fingerprint.sh\" \"${SRCROOT}\" 2>/dev/null || true)\"\nif [ -n \"$FINGERPRINT\" ] && [ -f \"$INFO_PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Set :ProgramaSourceFingerprint $FINGERPRINT\" \"$INFO_PLIST\" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c \"Add :ProgramaSourceFingerprint string $FINGERPRINT\" \"$INFO_PLIST\" >/dev/null 2>&1 || true\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1481,7 +1445,6 @@
 				7B3F9A10C2D4E5F6A7B80007 /* TerminalController+Ports.swift */,
 				A5001544 /* TerminalPasteboardPlanner.swift */,
 				A5001225 /* SocketControlSettings.swift */,
-				D1320AA0D1320AA0D1320AA4 /* AppIconDockTilePlugin.swift */,
 				A5001090 /* AppDelegate.swift */,
 				H1AP0001 /* AppLifecycleCoordinator.swift */,
 				H1AP0003 /* AppTerminationState.swift */,
@@ -1689,7 +1652,6 @@
 				A5001000 /* programa.app */,
 				B9000004A1B2C3D4E5F60719 /* programa */,
 				0AC9A9E0A68EF163F87A0C83 /* programa-mcp */,
-				D1320AA0D1320AA0D1320AA5 /* ProgramaDockTilePlugin.plugin */,
 				7E7E6EF344A568AC7FEE3715 /* programaUITests.xctest */,
 				F1000002A1B2C3D4E5F60718 /* programaTests.xctest */,
 			);
@@ -1845,7 +1807,6 @@
 				A5001051 /* Sources */,
 				A5001030 /* Frameworks */,
 				A5001102 /* Resources */,
-				D1320AA0D1320AA0D1320AA6 /* Copy Dock Tile Plugin */,
 				A5001020 /* Embed Frameworks */,
 				B900000AA1B2C3D4E5F60719 /* Copy CLI */,
 				1AC2242C0000000000000003 /* Copy MCP Docs */,
@@ -1855,7 +1816,6 @@
 			);
 			dependencies = (
 				B900000EA1B2C3D4E5F60719 /* PBXTargetDependency */,
-				D1320AA0D1320AA0D1320AB1 /* PBXTargetDependency */,
 				9E4A8C05260E03BF78094309 /* PBXTargetDependency */,
 			);
 				packageProductDependencies = (
@@ -1868,23 +1828,6 @@
 			productName = GhosttyTabs;
 			productReference = A5001000 /* programa.app */;
 			productType = "com.apple.product-type.application";
-		};
-		D1320AA0D1320AA0D1320AA8 /* ProgramaDockTilePlugin */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = D1320AA0D1320AA0D1320AB4 /* Build configuration list for PBXNativeTarget "ProgramaDockTilePlugin" */;
-			buildPhases = (
-				D1320AA0D1320AA0D1320AB0 /* Sources */,
-				D1320AA0D1320AA0D1320AA7 /* Frameworks */,
-				D1320AA0D1320AA0D1320AA9 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = ProgramaDockTilePlugin;
-			productName = ProgramaDockTilePlugin;
-			productReference = D1320AA0D1320AA0D1320AA5 /* ProgramaDockTilePlugin.plugin */;
-			productType = "com.apple.product-type.bundle";
 		};
 		B9000005A1B2C3D4E5F60719 /* programa-cli */ = {
 			isa = PBXNativeTarget;
@@ -1992,7 +1935,6 @@
 			projectRoot = "";
 			targets = (
 				A5001050 /* GhosttyTabs */,
-				D1320AA0D1320AA0D1320AA8 /* ProgramaDockTilePlugin */,
 				B9000005A1B2C3D4E5F60719 /* programa-cli */,
 				0876CC543EC8317CA2464597 /* programa-mcp */,
 				CB450DF0F0B3839599082C4D /* programaUITests */,
@@ -2299,14 +2241,6 @@
 		);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D1320AA0D1320AA0D1320AB0 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				D1320AA0D1320AA0D1320AA1 /* AppIconDockTilePlugin.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 			E436EF0BA8EC9E6721A42F79 /* Sources */ = {
 				isa = PBXSourcesBuildPhase;
 				buildActionMask = 2147483647;
@@ -2541,11 +2475,6 @@
 			target = 0876CC543EC8317CA2464597 /* programa-mcp */;
 			targetProxy = 3C62DAC9DBD7260BEA5B5289 /* PBXContainerItemProxy */;
 		};
-		D1320AA0D1320AA0D1320AB1 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = D1320AA0D1320AA0D1320AA8 /* ProgramaDockTilePlugin */;
-			targetProxy = D1320AA0D1320AA0D1320AA3 /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -2692,55 +2621,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "programa-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
-		D1320AA0D1320AA0D1320AB2 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 42875290831001002;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Programa Dock Tile Plugin";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSPrincipalClass = "";
-				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.7.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.docktileplugin.debug;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				SKIP_INSTALL = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_VERSION = 5.0;
-				WRAPPER_EXTENSION = plugin;
-			};
-			name = Debug;
-		};
-		D1320AA0D1320AA0D1320AB3 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 42875290831001002;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Programa Dock Tile Plugin";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSPrincipalClass = "";
-				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.7.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.docktileplugin;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-				WRAPPER_EXTENSION = plugin;
 			};
 			name = Release;
 		};
@@ -2980,15 +2860,6 @@
 		buildConfigurations = (
 			A5001082 /* Debug */,
 			A5001083 /* Release */,
-		);
-		defaultConfigurationIsVisible = 0;
-		defaultConfigurationName = Release;
-	};
-	D1320AA0D1320AA0D1320AB4 /* Build configuration list for PBXNativeTarget "ProgramaDockTilePlugin" */ = {
-		isa = XCConfigurationList;
-		buildConfigurations = (
-			D1320AA0D1320AA0D1320AB2 /* Debug */,
-			D1320AA0D1320AA0D1320AB3 /* Release */,
 		);
 		defaultConfigurationIsVisible = 0;
 		defaultConfigurationName = Release;
