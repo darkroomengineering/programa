@@ -1357,6 +1357,8 @@ final class TerminalTabAgentIconTests: XCTestCase {
             "cursor-agent": "AgentIconCursor",
             "gemini-cli": "AgentIconGeminiCLI",
             "opencode": "AgentIconOpenCode",
+            "antigravity": "AgentIconAntigravity",
+            "agy": "AgentIconAntigravity",
         ]
         for (identifier, asset) in expected {
             XCTAssertEqual(TerminalTabAgentIconResolver.assetName(forAgent: identifier), asset, identifier)

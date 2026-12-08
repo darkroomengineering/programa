@@ -22,6 +22,8 @@ enum TerminalTabAgentIconResolver {
         "gemini-cli": "AgentIconGeminiCLI",
         "gemini": "AgentIconGeminiCLI",
         "opencode": "AgentIconOpenCode",
+        "antigravity": "AgentIconAntigravity",
+        "agy": "AgentIconAntigravity",
     ]
 
     static func assetName(forAgent identifier: String) -> String? {
