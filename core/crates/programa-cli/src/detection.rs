@@ -153,15 +153,19 @@ pub(crate) fn run_scaffold(
     let file = folder.join(format!("{agent}.json"));
     let result = (|| -> Result<bool, String> {
         let mut seed = None;
+        let mut seed_process_names = None;
         if BUNDLED.contains(&agent.as_str()) {
             if !force {
                 return Err(format!("agent-detection scaffold: '{agent}' is one of programa's bundled agents. A user override at {} fully replaces its bundled manifest (no merge) -- and a freshly scaffolded manifest starts with empty patterns, so screen-based detection for '{agent}' would silently stop working until you fill them back in. Pass --force to proceed anyway; the bundled manifest's existing patterns will be seeded into the new file so you start from a working copy, not a blank one.", file.display()));
             }
             let listed = call("agent.detection.list", json!({}))?;
-            seed = items(&listed, "manifests")
+            if let Some(entry) = items(&listed, "manifests")
                 .iter()
                 .find(|entry| entry["agent"].as_str() == Some(agent.as_str()))
-                .map(|entry| items(entry, "states").to_vec());
+            {
+                seed = Some(items(entry, "states").to_vec());
+                seed_process_names = Some(items(entry, "process_names").to_vec());
+            }
         }
         let mut read = Map::new();
         for key in ["workspace_id", "surface_id"] {
@@ -182,7 +186,12 @@ pub(crate) fn run_scaffold(
                 folder.display()
             )
         })?;
-        let text = scaffold_json(&agent, str_or_empty(&screen, "text"), seed.as_deref());
+        let text = scaffold_json(
+            &agent,
+            str_or_empty(&screen, "text"),
+            seed.as_deref(),
+            seed_process_names.as_deref(),
+        );
         std::fs::write(&file, text).map_err(|error| {
             format!(
                 "agent-detection scaffold: failed to write {}: {error}",
@@ -216,8 +225,14 @@ pub(crate) fn run_scaffold(
 }
 
 /// The starter manifest, laid out as the macOS scaffold writes it: empty patterns with a TODO in
-/// each state's notes (an empty list matches nothing), or the bundled states when seeded.
-pub(crate) fn scaffold_json(agent: &str, screen: &str, seed: Option<&[Value]>) -> String {
+/// each state's notes (an empty list matches nothing), or the bundled states and process names
+/// when seeded.
+pub(crate) fn scaffold_json(
+    agent: &str,
+    screen: &str,
+    seed: Option<&[Value]>,
+    seed_process_names: Option<&[Value]>,
+) -> String {
     let quote = |text: &str| Value::String(text.to_owned()).to_string();
     let display: String = agent
         .split('-')
@@ -278,11 +293,15 @@ pub(crate) fn scaffold_json(agent: &str, screen: &str, seed: Option<&[Value]>) -
         })
         .collect(),
     };
+    let process_names = match seed_process_names {
+        Some(names) => Value::Array(names.to_vec()).to_string(),
+        None => format!("[{}]", quote(agent)),
+    };
     format!(
-        "{{\n  \"version\": 1,\n  \"agent\": {},\n  \"display_name\": {},\n  \"recognize\": {{\n    \"process_names\": [{}],\n    \"screen_patterns\": []\n  }},\n  \"states\": [\n{}\n  ]\n}}",
+        "{{\n  \"version\": 1,\n  \"agent\": {},\n  \"display_name\": {},\n  \"recognize\": {{\n    \"process_names\": {},\n    \"screen_patterns\": []\n  }},\n  \"states\": [\n{}\n  ]\n}}",
         quote(agent),
         quote(&display),
-        quote(agent),
+        process_names,
         states.join(",\n")
     )
 }
@@ -366,7 +385,7 @@ mod tests {
     #[test]
     fn a_scaffold_is_a_manifest_the_app_reads() {
         let blank: Value =
-            serde_json::from_str(&scaffold_json("my-agent", "line one\n$ ", None)).unwrap();
+            serde_json::from_str(&scaffold_json("my-agent", "line one\n$ ", None, None)).unwrap();
         assert_eq!(blank["display_name"], "My Agent");
         assert_eq!(blank["recognize"]["process_names"], json!(["my-agent"]));
         assert_eq!(blank["states"].as_array().unwrap().len(), 3);
@@ -377,11 +396,27 @@ mod tests {
             .ends_with(
                 "(last 2 lines) for reference, delete once patterns are reviewed:\nline one\n$ "
             ));
-        let seeded: Value = serde_json::from_str(&scaffold_json("aider", "", Some(&[json!({"bucket": "blocked", "priority": 100, "anchor_last_n_lines": 12, "patterns": ["\\(y/n\\)"], "confidence": "low"})]))).unwrap();
+        let seeded: Value = serde_json::from_str(&scaffold_json("aider", "", Some(&[json!({"bucket": "blocked", "priority": 100, "anchor_last_n_lines": 12, "patterns": ["\\(y/n\\)"], "confidence": "low"})]), Some(&[json!("aider")]))).unwrap();
+        assert_eq!(seeded["recognize"]["process_names"], json!(["aider"]));
         assert_eq!(seeded["states"][0]["patterns"], json!(["\\(y/n\\)"]));
         assert!(seeded["states"][0]["source_notes"]
             .as_str()
             .unwrap()
             .starts_with("SEEDED from the bundled 'aider' manifest"));
+    }
+
+    #[test]
+    fn a_forced_scaffold_keeps_the_bundled_process_names_even_when_empty() {
+        let names = [json!("agy"), json!("antigravity")];
+        let two: Value =
+            serde_json::from_str(&scaffold_json("antigravity", "", Some(&[]), Some(&names)))
+                .unwrap();
+        assert_eq!(
+            two["recognize"]["process_names"],
+            json!(["agy", "antigravity"])
+        );
+        let none: Value =
+            serde_json::from_str(&scaffold_json("copilot-cli", "", Some(&[]), Some(&[]))).unwrap();
+        assert_eq!(none["recognize"]["process_names"], json!([]));
     }
 }
