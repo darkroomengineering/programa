@@ -477,11 +477,15 @@ final class GhosttySurfaceScrollView: NSView {
         scrollView.surfaceView = surfaceView
 
         documentView = NSView(frame: .zero)
+        documentView.clipsToBounds = true
+        scrollView.clipsToBounds = true
+        surfaceView.clipsToBounds = true
         scrollView.documentView = documentView
         documentView.addSubview(surfaceView)
 
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = true
         layer?.masksToBounds = true
 
         backgroundView.wantsLayer = true
@@ -767,6 +771,9 @@ final class GhosttySurfaceScrollView: NSView {
 
     @discardableResult
     private func synchronizeGeometryAndContent() -> Bool {
+        let preservedReviewOriginY = preservesViewportDuringLayout
+            ? max(scrollView.contentView.bounds.origin.y, 0)
+            : nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -817,7 +824,7 @@ final class GhosttySurfaceScrollView: NSView {
         updateNotificationRingPath()
         updateFlashPath(style: lastFlashStyle)
         updateFlashAppearance(style: lastFlashStyle)
-        synchronizeScrollView()
+        synchronizeScrollView(preservedReviewOriginY: preservedReviewOriginY)
         synchronizeSurfaceView()
         let didCoreSurfaceChange = synchronizeCoreSurface()
         return !sizeApproximatelyEqual(previousSurfaceSize, targetSize) || didCoreSurfaceChange
@@ -2754,36 +2761,62 @@ final class GhosttySurfaceScrollView: NSView {
         layer.path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
-    private func synchronizeScrollView(allowExplicitScrollbarSync: Bool = false) {
+    /// Whether layout must keep the clip origin the user is looking at: reviewing
+    /// scrollback, or waiting for the packet a wheel gesture asked for.
+    private var preservesViewportDuringLayout: Bool {
+        if case .awaitingWheel = scrollOwnership { return true }
+        return userScrolledAwayFromBottom
+    }
+
+    private func synchronizeScrollView(
+        allowExplicitScrollbarSync: Bool = false,
+        preservedReviewOriginY: CGFloat? = nil
+    ) {
         var didChangeGeometry = false
+        let originToPreserve = preservedReviewOriginY
+            ?? (preservesViewportDuringLayout ? max(scrollView.contentView.bounds.origin.y, 0) : nil)
         let targetDocumentHeight = documentHeight()
         if abs(documentView.frame.height - targetDocumentHeight) > 0.5 {
             documentView.frame.size.height = targetDocumentHeight
             didChangeGeometry = true
         }
 
+        // A non-flipped clip view is clamped toward its live bottom when the
+        // document or viewport height changes (a pane resize). Put the origin the
+        // user was reviewing back; a packet that Ghostty reports from a reflowed
+        // viewport replaces it below.
+        if !allowExplicitScrollbarSync, !isLiveScrolling, let originToPreserve {
+            let restored = CGPoint(
+                x: 0,
+                y: TerminalScrollbackViewport.clampedOriginY(
+                    originToPreserve,
+                    documentHeight: documentView.frame.height,
+                    viewportHeight: scrollView.contentView.bounds.height
+                )
+            )
+            if !pointApproximatelyEqual(scrollView.contentView.bounds.origin, restored) {
+                scrollView.contentView.scroll(to: restored)
+                didChangeGeometry = true
+            }
+        }
+
         if !isLiveScrolling {
             let cellHeight = surfaceView.cellSize.height
             if cellHeight > 0, let scrollbar = surfaceView.scrollbar {
-                let offsetY =
-                    CGFloat(scrollbar.total - scrollbar.offset - scrollbar.len) * cellHeight
+                let offsetY = CGFloat(scrollbar.rowsBelowViewport) * cellHeight
                 let targetOrigin = CGPoint(x: 0, y: offsetY)
-
-                // Check if we're currently at the bottom (with threshold for float drift)
                 let currentOrigin = scrollView.contentView.bounds.origin
-                let documentHeight = documentView.frame.height
-                let viewportHeight = scrollView.contentView.bounds.height
-                let distanceFromBottom = documentHeight - currentOrigin.y - viewportHeight
-                let isAtBottom = distanceFromBottom <= Self.scrollToBottomThreshold
 
-                if isAtBottom {
-                    userScrolledAwayFromBottom = false
-                }
-
-                // Passive bottom packets should not override an explicit scrollback review,
-                // but the first scrollbar packet caused by the user's own wheel input should
-                // still move the viewport to the requested scrollback position.
-                let shouldAutoScroll = !userScrolledAwayFromBottom || allowExplicitScrollbarSync
+                // Layout and document-size changes move the clip origin transiently, so
+                // they never decide follow/review here; only user scrolling and the
+                // wheel-driven packet do. Passive bottom packets must not override a
+                // scrollback review, but the first packet caused by the user's own wheel
+                // input and a non-bottom packet (Ghostty's reflowed viewport) still move it.
+                let shouldAutoScroll = TerminalScrollbackViewport.shouldSynchronizeViewport(
+                    isReviewingScrollback: userScrolledAwayFromBottom,
+                    isExplicitScrollbarSync: allowExplicitScrollbarSync,
+                    scrollbarIsAtBottom: scrollbar.isAtBottom
+                )
 
                 if shouldAutoScroll && !pointApproximatelyEqual(currentOrigin, targetOrigin) {
                     scrollView.contentView.scroll(to: targetOrigin)
@@ -2810,12 +2843,10 @@ final class GhosttySurfaceScrollView: NSView {
         let documentHeight = documentView.frame.height
         let scrollOffset = documentHeight - visibleRect.origin.y - visibleRect.height
 
-        // Track if user has scrolled away from bottom to review scrollback
-        if scrollOffset > Self.scrollToBottomThreshold {
-            userScrolledAwayFromBottom = true
-        } else if scrollOffset <= 0 {
-            userScrolledAwayFromBottom = false
-        }
+        // Track if user has scrolled away from bottom to review scrollback. The clip
+        // view is not flipped, so the live bottom is origin y == 0.
+        let distanceFromBottom = TerminalScrollbackViewport.distanceFromBottom(clipOriginY: visibleRect.origin.y)
+        userScrolledAwayFromBottom = distanceFromBottom > Self.scrollToBottomThreshold
 
         let row = Int(scrollOffset / cellHeight)
 

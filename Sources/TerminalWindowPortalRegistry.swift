@@ -267,6 +267,9 @@ enum TerminalWindowPortalRegistry {
 
     static func endInteractiveGeometryResize() {
         interactiveGeometryResizeCount = max(0, interactiveGeometryResizeCount - 1)
+        if interactiveGeometryResizeCount == 0 {
+            GhosttyNSView.flushAllWithheldSurfaceSizes()
+        }
     }
 
     static func scheduleExternalGeometrySynchronizeForAllWindows() {

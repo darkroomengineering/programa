@@ -2303,6 +2303,31 @@ final class TerminalSurface: Identifiable, ObservableObject {
         }
     }
 
+    /// Whether applying this size would only move pixels inside the grid Ghostty
+    /// already has: same scale, and no column or row can change. The caller
+    /// decides whether withholding such a write is allowed right now.
+    func isSameGridPixelResize(backingSize: CGSize, xScale: CGFloat, yScale: CGFloat) -> Bool {
+        guard let surface, lastPixelWidth > 0, lastPixelHeight > 0,
+              scaleApproximatelyEqual(xScale, lastXScale),
+              scaleApproximatelyEqual(yScale, lastYScale) else { return false }
+        let wpx = pixelDimension(from: backingSize.width)
+        let hpx = pixelDimension(from: backingSize.height)
+        guard wpx > 0, hpx > 0, wpx != lastPixelWidth || hpx != lastPixelHeight else { return false }
+        let applied = ghostty_surface_size(surface)
+        return TerminalResizeCoalescing.isSameGridPixelChange(
+            from: TerminalResizeCoalescing.AppliedGrid(
+                columns: UInt32(applied.columns),
+                rows: UInt32(applied.rows),
+                widthPx: applied.width_px,
+                heightPx: applied.height_px,
+                cellWidthPx: applied.cell_width_px,
+                cellHeightPx: applied.cell_height_px
+            ),
+            targetWidthPx: wpx,
+            targetHeightPx: hpx
+        )
+    }
+
     @discardableResult
     func updateSize(
         width: CGFloat,
