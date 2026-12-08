@@ -238,7 +238,8 @@ tend to conflict together during rebases.
 
 ### 15) Bounded app-mailbox drain
 
-- File: `src/App.zig`, `src/apprt/embedded.zig`
+- Commit: `7874946dd` (fix(app): bound the mailbox drain per tick)
+- Files: `src/App.zig`, `src/apprt/embedded.zig`
 - Summary:
   - Renderer and termio producer threads refill the 64-slot app mailbox while the main thread
     drains it, so a drain that ran until `pop()` saw an empty queue could stay inside one
