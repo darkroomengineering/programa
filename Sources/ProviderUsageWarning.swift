@@ -61,16 +61,17 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
     }
 
     /// A provider with several model groups reports one window per group for the same duration.
-    /// The ledger tracks one entry per provider and duration, so only the most used one counts.
-    private static func mostUsedWindowPerDuration(_ windows: [ProviderUsageWindow]) -> [ProviderUsageWindow] {
+    /// The ledger tracks one entry per provider and duration, so only the most used live one counts.
+    private static func mostUsedWindowPerDuration(_ windows: [ProviderUsageWindow], now: Date) -> [ProviderUsageWindow] {
         var mostUsed: [ProviderUsageWarningWindow: ProviderUsageWindow] = [:]
         var others: [ProviderUsageWindow] = []
         for usage in windows {
             guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes),
-                  usage.resetsAt != nil else {
+                  let resetsAt = usage.resetsAt else {
                 others.append(usage)
                 continue
             }
+            guard resetsAt > now else { continue }
             if let current = mostUsed[window], current.usedPercent >= usage.usedPercent { continue }
             mostUsed[window] = usage
         }
@@ -88,7 +89,7 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
 
         var warnings: [ProviderUsageWarning] = []
         for case let .available(snapshot) in results {
-            for usage in Self.mostUsedWindowPerDuration(snapshot.windows) {
+            for usage in Self.mostUsedWindowPerDuration(snapshot.windows, now: now) {
                 guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes),
                       let resetsAt = usage.resetsAt else { continue }
                 let key = Key(provider: snapshot.provider, window: window)
