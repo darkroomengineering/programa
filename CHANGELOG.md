@@ -24,6 +24,13 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - Each terminal now keeps at most 10 MB of scrollback instead of Ghostty's 50 MB, so many long-running panes use far less memory. A `scrollback-limit-bytes` in your Ghostty config still wins. See `docs/troubleshooting.md`.
 
 ### Fixed
+- Heavy output in one or more terminals can no longer stall typing and clicks in the rest of the app. Programa now handles terminal messages in short batches and returns to your input between them.
+- `clear` and Cmd+K no longer push the current prompt into the scrollback you just cleared.
+- Widening a window no longer crashes the app when the terminal holds multi-codepoint characters such as emoji sequences.
+- Fixed memory leaks on shutdown and when a terminal closed with messages still queued, and a crash in crash-reporter setup.
+- Pressing a key no longer redraws the terminal a second time, which also keeps scrollback compression from restarting on every keystroke.
+- A wide character no longer shifts a prompt click one cell too far, and a working directory you can enter but not list no longer fails to start a shell.
+- Color emoji and other color glyphs blend correctly on Metal, and a program streaming image chunks can no longer grow memory past the image storage limit.
 - A restored terminal that stays quiet, or sits in a tab you never open, keeps its scrollback across the next relaunch or crash instead of coming back blank.
 - Holding the right or middle mouse button and moving now reaches programs that read the mouse, so a tmux right-click menu follows the pointer and selects on release.
 - `macos-option-as-alt = left` or `right` now treats only that Option key as Alt. Before, Programa could not tell the two keys apart, so `left` applied to both keys and `right` to neither.
