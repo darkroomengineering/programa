@@ -2888,7 +2888,7 @@
     "review.open": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Code review panel and comments. (open). Opens a review panel only when the app.reviewPanel setting is agentsToo; under onDemand (default) and never it fails with the disabled error and opens nothing. Under agentsToo an empty diff opens nothing and returns ok with opened false and reason empty.",
+      "description": "Code review panel and comments. (open). On macOS, opens a review panel only when the app.reviewPanel setting is agentsToo; under onDemand (default) and never it fails with the disabled error and opens nothing. Under agentsToo on macOS an empty diff opens nothing and returns ok with opened false and reason empty. The disabled error and the opened result field are macOS behavior; the Windows app does not implement them.",
       "errors": [
         "disabled",
         "internal_error",
