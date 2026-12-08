@@ -83,6 +83,9 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
     private var candidates: [UUID: CandidateState] = [:]
     private let now: @Sendable () -> Date
     private let resolveWorkspace: @MainActor @Sendable (UUID, UUID?) -> Workspace?
+    private let timerQueue = DispatchQueue(label: "com.darkroom.programa.agent-screen-detection", qos: .utility)
+    private var pollTimer: DispatchSourceTimer?
+    private var pollTick: UInt64 = 0
 
     private static let startLock = NSLock()
     private nonisolated(unsafe) static var started = false
@@ -107,22 +110,26 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         defer { Self.startLock.unlock() }
         guard !Self.started else { return }
         Self.started = true
-        Thread.detachNewThread { [weak self] in
-            var tick: UInt64 = 0
-            while true {
-                Thread.sleep(forTimeInterval: Self.sampleInterval)
-                guard let self else { return }
-                guard AgentScreenDetectionSettings.enabled() else {
-                    self.clearAllCandidates()
-                    continue
-                }
-                self.sampleCandidatesOnce()
-                tick += 1
-                if tick % UInt64(Self.recognitionScanEveryNTicks) == 0 {
-                    self.runRecognitionScanOnce()
-                }
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        timer.schedule(
+            deadline: .now() + Self.sampleInterval,
+            repeating: Self.sampleInterval,
+            leeway: .milliseconds(150)
+        )
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            guard AgentScreenDetectionSettings.enabled() else {
+                self.clearAllCandidates()
+                return
+            }
+            self.sampleCandidatesOnce()
+            self.pollTick &+= 1
+            if self.pollTick % UInt64(Self.recognitionScanEveryNTicks) == 0 {
+                self.runRecognitionScanOnce()
             }
         }
+        pollTimer = timer
+        timer.resume()
     }
 
     func clearAllCandidates() {
@@ -334,40 +341,52 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         lock.unlock()
         guard !snapshot.isEmpty else { return }
 
-        for (surfaceId, candidate) in snapshot {
-            var workspaceId: UUID?
-            var sampledText: String?
-            var hooksOwned = false
-            var surfaceGone = false
+        enum CandidateReadResult {
+            case gone
+            case hooksOwned
+            case sampled(workspaceId: UUID, text: String?)
+        }
 
-            DispatchQueue.main.sync {
-                MainActor.assumeIsolated {
+        // Batch all candidate viewport reads into a single main-thread hop.
+        var results: [UUID: CandidateReadResult] = [:]
+        results.reserveCapacity(snapshot.count)
+        DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+                for surfaceId in snapshot.keys {
                     guard let located = AppDelegate.shared?.locateSurface(surfaceId: surfaceId),
                           let ws = located.tabManager.tabs.first(where: { $0.id == located.workspaceId }),
                           let terminalPanel = ws.panels[surfaceId] as? TerminalPanel else {
-                        surfaceGone = true
-                        return
+                        results[surfaceId] = .gone
+                        continue
                     }
                     guard (ws.panelAgentStateSources[surfaceId]?.rank ?? AgentStateSource.inferred.rank) < AgentStateSource.hooks.rank else {
-                        hooksOwned = true
-                        return
+                        results[surfaceId] = .hooksOwned
+                        continue
                     }
-                    workspaceId = ws.id
-                    sampledText = TerminalController.shared.readTerminalText(
+                    let text = TerminalController.shared.readTerminalText(
                         terminalPanel: terminalPanel,
                         includeScrollback: false,
                         lineLimit: Self.sampleTailLineLimit
                     )
+                    results[surfaceId] = .sampled(workspaceId: ws.id, text: text)
                 }
             }
+        }
 
-            if surfaceGone || hooksOwned {
+        for (surfaceId, candidate) in snapshot {
+            switch results[surfaceId] {
+            case .gone, .hooksOwned, .none:
                 removeCandidate(surfaceId: surfaceId, generation: candidate.generation)
-                continue
+            case .sampled(let workspaceId, let sampledText):
+                guard let sampledText else { continue }
+                processSample(
+                    surfaceId: surfaceId,
+                    workspaceId: workspaceId,
+                    manifest: candidate.manifest,
+                    text: sampledText,
+                    expectedGeneration: candidate.generation
+                )
             }
-            guard let workspaceId, let sampledText else { continue }
-
-            processSample(surfaceId: surfaceId, workspaceId: workspaceId, manifest: candidate.manifest, text: sampledText, expectedGeneration: candidate.generation)
         }
     }
 

@@ -165,7 +165,11 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         for name in [NSView.frameDidChangeNotification, NSView.boundsDidChangeNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    guard let self, let view = note.object as? NSView, view.window === self.window else { return }
+                    guard let self,
+                          !self.descriptors.isEmpty,
+                          let view = note.object as? NSView,
+                          !(view is NSClipView),
+                          view.window === self.window else { return }
                     let ancestorOfAnchor = self.descriptors.values.contains {
                         guard let anchor = $0.anchorView, anchor !== view else { return false }
                         return anchor.isDescendant(of: view)

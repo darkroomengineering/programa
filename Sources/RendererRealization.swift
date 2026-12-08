@@ -69,6 +69,11 @@ final class RendererRealizationController {
     private init() {}
 
     func start() {
+        startMemoryPressureMonitoring()
+        armTimerIfNeeded()
+    }
+
+    private func armTimerIfNeeded() {
         guard timer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: timerQueue)
         timer.schedule(deadline: .now() + 10, repeating: 20, leeway: .seconds(5))
@@ -80,7 +85,11 @@ final class RendererRealizationController {
         }
         timer.resume()
         self.timer = timer
-        startMemoryPressureMonitoring()
+    }
+
+    private func disarmTimer() {
+        timer?.cancel()
+        timer = nil
     }
 
     private func startMemoryPressureMonitoring() {
@@ -100,7 +109,12 @@ final class RendererRealizationController {
         evaluate(now: Date(), settings: RendererRealizationSettings.underMemoryPressure(RendererRealizationSettings.current))
     }
 
+    func noteSurfaceBecameHidden() {
+        armTimerIfNeeded()
+    }
+
     func scheduleImmediatePass() {
+        armTimerIfNeeded()
         guard !hasScheduledImmediatePass else { return }
         hasScheduledImmediatePass = true
         Task { @MainActor in
@@ -111,7 +125,10 @@ final class RendererRealizationController {
     }
 
     func evaluate(now: Date, settings: RendererRealizationSettings.Values = RendererRealizationSettings.current) {
-        guard settings.enabled else { return }
+        guard settings.enabled else {
+            disarmTimer()
+            return
+        }
 
         let surfaces = TerminalSurfaceRegistry.shared.allSurfaces()
         for surface in surfaces where surface.isRendererPortalVisible {
@@ -138,6 +155,16 @@ final class RendererRealizationController {
         )
         for surface in surfaces where selected.contains(surface.id) {
             surface.releaseRenderer()
+        }
+
+        // Disarm the periodic timer once no hidden realized surfaces remain to reclaim.
+        let hasHiddenRealized = surfaces.contains {
+            $0.hasLiveSurface && !$0.isRendererPortalVisible && $0.isRendererRealized
+        }
+        if hasHiddenRealized {
+            armTimerIfNeeded()
+        } else {
+            disarmTimer()
         }
     }
 }

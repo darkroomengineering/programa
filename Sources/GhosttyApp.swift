@@ -2047,38 +2047,41 @@ class GhosttyApp {
             if action.tag == GHOSTTY_ACTION_DESKTOP_NOTIFICATION {
                 let actionTitle = String(cString: action.action.desktop_notification.title)
                 let actionBody = String(cString: action.action.desktop_notification.body)
-                return performOnMain {
-                    guard let tabManager = AppDelegate.shared?.tabManager,
-                          let tabId = tabManager.selectedTabId else {
-                        return false
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let tabManager = AppDelegate.shared?.tabManager,
+                              let tabId = tabManager.selectedTabId else {
+                            return
+                        }
+                        // Suppress OSC notifications for workspaces with active hook-managed agent
+                        // sessions (Claude Code, Codex, etc.). The hook system manages notifications
+                        // with proper lifecycle tracking; raw OSC notifications would duplicate or
+                        // outlive the structured hooks.
+                        let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId) ?? tabManager
+                        if let workspace = owningManager.tabs.first(where: { $0.id == tabId }),
+                           workspace.hasHookManagedAgent {
+                            return
+                        }
+                        let tabTitle = owningManager.titleForTab(tabId) ?? "Terminal"
+                        let command = actionTitle.isEmpty ? tabTitle : actionTitle
+                        let surfaceId = tabManager.focusedSurfaceId(for: tabId)
+                        TerminalNotificationStore.shared.addNotification(
+                            tabId: tabId,
+                            surfaceId: surfaceId,
+                            title: command,
+                            subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: tabTitle),
+                            body: actionBody
+                        )
                     }
-                    // Suppress OSC notifications for workspaces with active hook-managed agent
-                    // sessions (Claude Code, Codex, etc.). The hook system manages notifications
-                    // with proper lifecycle tracking; raw OSC notifications would duplicate or
-                    // outlive the structured hooks.
-                    let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId) ?? tabManager
-                    if let workspace = owningManager.tabs.first(where: { $0.id == tabId }),
-                       workspace.hasHookManagedAgent {
-                        return true
-                    }
-                    let tabTitle = owningManager.titleForTab(tabId) ?? "Terminal"
-                    let command = actionTitle.isEmpty ? tabTitle : actionTitle
-                    let body = actionBody
-                    let surfaceId = tabManager.focusedSurfaceId(for: tabId)
-                    TerminalNotificationStore.shared.addNotification(
-                        tabId: tabId,
-                        surfaceId: surfaceId,
-                        title: command,
-                        subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: tabTitle),
-                        body: body
-                    )
-                    return true
                 }
+                return true
             }
 
             if action.tag == GHOSTTY_ACTION_RING_BELL {
-                performOnMain {
-                    self.ringBell()
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self.ringBell()
+                    }
                 }
                 return true
             }
@@ -2216,8 +2219,10 @@ class GhosttyApp {
                 return tabManager.createSplit(tabId: tabId, surfaceId: surfaceId, direction: direction) != nil
             }
         case GHOSTTY_ACTION_RING_BELL:
-            performOnMain {
-                self.ringBell()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.ringBell()
+                }
             }
             return true
         case GHOSTTY_ACTION_GOTO_SPLIT:
@@ -2514,24 +2519,25 @@ class GhosttyApp {
             let surfaceId = callbackSurfaceId
             let actionTitle = String(cString: action.action.desktop_notification.title)
             let actionBody = String(cString: action.action.desktop_notification.body)
-            performOnMain {
-                // Suppress OSC notifications for workspaces with active hook-managed agent
-                // sessions (Claude Code, Codex, etc.).
-                let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId) ?? AppDelegate.shared?.tabManager
-                if let workspace = owningManager?.tabs.first(where: { $0.id == tabId }),
-                   workspace.hasHookManagedAgent {
-                    return
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // Suppress OSC notifications for workspaces with active hook-managed agent
+                    // sessions (Claude Code, Codex, etc.).
+                    let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId) ?? AppDelegate.shared?.tabManager
+                    if let workspace = owningManager?.tabs.first(where: { $0.id == tabId }),
+                       workspace.hasHookManagedAgent {
+                        return
+                    }
+                    let tabTitle = owningManager?.titleForTab(tabId) ?? "Terminal"
+                    let command = actionTitle.isEmpty ? tabTitle : actionTitle
+                    TerminalNotificationStore.shared.addNotification(
+                        tabId: tabId,
+                        surfaceId: surfaceId,
+                        title: command,
+                        subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: tabTitle),
+                        body: actionBody
+                    )
                 }
-                let tabTitle = owningManager?.titleForTab(tabId) ?? "Terminal"
-                let command = actionTitle.isEmpty ? tabTitle : actionTitle
-                let body = actionBody
-                TerminalNotificationStore.shared.addNotification(
-                    tabId: tabId,
-                    surfaceId: surfaceId,
-                    title: command,
-                    subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: tabTitle),
-                    body: body
-                )
             }
             return true
         case GHOSTTY_ACTION_COLOR_CHANGE:

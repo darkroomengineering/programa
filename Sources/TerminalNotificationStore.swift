@@ -366,6 +366,10 @@ final class TerminalNotificationStore: ObservableObject {
         updated.insert(notification, at: 0)
         notifications = updated
         if let cooldownKey, resolvedCooldownInterval != nil {
+            if lastNotificationDateByCooldownKey.count > 128 {
+                let cutoff = now.addingTimeInterval(-3600)
+                lastNotificationDateByCooldownKey = lastNotificationDateByCooldownKey.filter { $0.value > cutoff }
+            }
             lastNotificationDateByCooldownKey[cooldownKey] = now
         }
         if !idsToClear.isEmpty {
