@@ -101,6 +101,13 @@ enum TerminalTabAgentIconResolver {
     }
 }
 
+extension AgentPresence {
+    /// The fields of a presence that decide its tab icon; equal values resolve to the same icon.
+    var iconSource: [String?] {
+        [sessionKey?.provider, inferredAgent, sessionKey?.pid.map(String.init)]
+    }
+}
+
 extension Workspace {
     /// The logo for one terminal panel's current agent, or nil when no agent is present or no
     /// icon can be found for it. Identity comes from the hook session key, the screen-manifest
@@ -149,9 +156,17 @@ extension Workspace {
 
     /// Runs after any write to `panelAgentPresence`, whichever path made it (hook, screen
     /// inference, OSC 7501, sweep, detach/attach, prune).
+    ///
+    /// A heartbeat rewrites `lastEventAt` and nothing the icon depends on, so presences that
+    /// differ only that way skip the process and app lookups. A program presence always resolves:
+    /// its `app` lives on the panel's status record, not on the presence.
     func syncTerminalTabAgentIcons(previous: [UUID: AgentPresence]) {
         for panelId in Set(previous.keys).union(panelAgentPresence.keys)
         where previous[panelId] != panelAgentPresence[panelId] {
+            if let old = previous[panelId], let new = panelAgentPresence[panelId],
+               new.source != .program, old.iconSource == new.iconSource {
+                continue
+            }
             syncTerminalTabAgentIcon(forPanelId: panelId)
         }
     }
