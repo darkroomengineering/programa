@@ -45,6 +45,8 @@ final class UserNotificationCenterService: @unchecked Sendable {
     private let timeout: TimeInterval
     private let scheduleDeadline: DeadlineScheduler
     private let deliver: Deliverer
+    private let idempotentLock = NSLock()
+    private var idempotent = IdempotentOperations()
 
     typealias DeadlineScheduler = @Sendable (_ delay: TimeInterval, _ fire: @escaping @Sendable () -> Void) -> () -> Void
     typealias Deliverer = @Sendable (_ work: @escaping @Sendable () -> Void) -> Void
@@ -72,10 +74,8 @@ final class UserNotificationCenterService: @unchecked Sendable {
     }
 
     func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
-        perform("setNotificationCategories") { completion in
-            self.center.setNotificationCategories(categories)
-            completion(.success(()))
-        } completion: { _ in }
+        withIdempotent { $0.categories = categories }
+        drainIdempotentOperations()
     }
 
     func authorizationStatus(
@@ -118,18 +118,48 @@ final class UserNotificationCenterService: @unchecked Sendable {
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
         guard !identifiers.isEmpty else { return }
-        perform("removeDeliveredNotifications") { completion in
-            self.center.removeDeliveredNotifications(withIdentifiers: identifiers)
-            completion(.success(()))
-        } completion: { _ in }
+        withIdempotent { $0.deliveredIDs.formUnion(identifiers) }
+        drainIdempotentOperations()
     }
 
     func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
         guard !identifiers.isEmpty else { return }
-        perform("removePendingNotificationRequests") { completion in
-            self.center.removePendingNotificationRequests(withIdentifiers: identifiers)
-            completion(.success(()))
-        } completion: { _ in }
+        withIdempotent { $0.pendingIDs.formUnion(identifiers) }
+        drainIdempotentOperations()
+    }
+
+    private func withIdempotent<R>(_ body: (inout IdempotentOperations) -> R) -> R {
+        idempotentLock.lock()
+        defer { idempotentLock.unlock() }
+        return body(&idempotent)
+    }
+
+    /// Category registration and removals have no result to wait for and the caller has already
+    /// forgotten them, so they are never dropped on a deadline: they stay recorded, coalesced,
+    /// until the operation queue gets to run them.
+    private func drainIdempotentOperations() {
+        let needsDrain = withIdempotent { state -> Bool in
+            guard !state.drainQueued else { return false }
+            state.drainQueued = true
+            return true
+        }
+        guard needsDrain else { return }
+        operationQueue.async {
+            let work = self.withIdempotent { state -> IdempotentOperations in
+                let taken = state
+                state = IdempotentOperations()
+                return taken
+            }
+            if let categories = work.categories {
+                self.center.setNotificationCategories(categories)
+            }
+            if !work.deliveredIDs.isEmpty {
+                self.center.removeDeliveredNotifications(withIdentifiers: Array(work.deliveredIDs))
+            }
+            if !work.pendingIDs.isEmpty {
+                self.center.removePendingNotificationRequests(withIdentifiers: Array(work.pendingIDs))
+            }
+        }
     }
 
     /// Every call is bounded: the deadline starts before queue admission and runs on its own
@@ -156,6 +186,13 @@ final class UserNotificationCenterService: @unchecked Sendable {
             if !boundsCompletion { gate.cancelDeadline() }
         }
     }
+}
+
+private struct IdempotentOperations {
+    var categories: Set<UNNotificationCategory>?
+    var deliveredIDs: Set<String> = []
+    var pendingIDs: Set<String> = []
+    var drainQueued = false
 }
 
 /// Settles one call exactly once, whichever of the callback and the deadline arrives first.
