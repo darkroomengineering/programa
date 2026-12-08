@@ -658,8 +658,9 @@ final class GlobalWorkspaceAccess {
             remember(session, for: target)
         }
         let presence = workspace.panelAgentPresence[surfaceID]
-        if activePrompt(for: target, panel: panel, presence: presence) == nil {
-            prompts.removeValue(forKey: target)
+        if activePrompt(for: target, panel: panel, presence: presence) == nil,
+           let dropped = prompts.removeValue(forKey: target) {
+            GlobalChatOutbox.shared.promptClosed(promptID: dropped.value.id)
         }
         // A new turn means the agent got its next message some other way, so its open ask is moot.
         if eventType == "turn.started" || (previous == .idle && (presence?.route?.state ?? presence?.state) == .working) {
