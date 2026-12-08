@@ -5,6 +5,7 @@
 // report/clear/aggregate state machine, not any heuristic classification.
 import XCTest
 import AppKit
+import Bonsplit
 
 private final class InferenceTestClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -1485,5 +1486,91 @@ final class TerminalTabAgentIconTests: XCTestCase {
         workspace.clearPanelAgentState(panelId: panelId)
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "aider")
         XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
+    }
+
+    private func makeIconLookup(
+        paths: [pid_t: String] = [:],
+        installed: Set<AgentIcon> = [],
+        excluded: String? = nil
+    ) -> TerminalTabAgentIconResolver.Lookup {
+        TerminalTabAgentIconResolver.Lookup(
+            executablePath: { paths[$0] },
+            appExists: { installed.contains($0) },
+            excludedAppPath: excluded
+        )
+    }
+
+    func testIconChainPrefersBundledAssetOverProcessApp() {
+        let lookup = makeIconLookup(
+            paths: [42: "/Applications/Cursor.app/Contents/MacOS/Cursor"],
+            installed: [.appBundle("/Applications/Cursor.app")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["codex"], pid: 42, lookup: lookup),
+            .asset("AgentIconCodex")
+        )
+    }
+
+    func testIconChainUsesEnclosingAppOfAgentProcessBeforeIdentifierMap() {
+        let appPath = "/Applications/Fancy Agent.app"
+        let lookup = makeIconLookup(
+            paths: [7: "\(appPath)/Contents/Frameworks/Helper.app/Contents/MacOS/helper"],
+            installed: [.appBundle(appPath), .appBundle("com.example.mapped")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(
+                forAgents: ["fancy"],
+                pid: 7,
+                lookup: lookup,
+                appBundleIdentifiers: ["fancy": "com.example.mapped"]
+            ),
+            .appBundle(appPath)
+        )
+    }
+
+    func testIconChainFallsBackToIdentifierMapWhenProcessHasNoApp() {
+        let mapped = ["fancy": "com.example.mapped"]
+        let installed = makeIconLookup(
+            paths: [7: "/usr/local/bin/fancy"],
+            installed: [.appBundle("com.example.mapped")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["Fancy "], pid: 7, lookup: installed, appBundleIdentifiers: mapped),
+            .appBundle("com.example.mapped")
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: nil, lookup: installed, appBundleIdentifiers: mapped),
+            .appBundle("com.example.mapped")
+        )
+    }
+
+    func testIconChainIsNilWhenNothingResolvesOrAppIsMissing() {
+        let mapped = ["fancy": "com.example.mapped"]
+        let nothingInstalled = makeIconLookup(paths: [7: "/Applications/Gone.app/Contents/MacOS/gone"])
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: 7, lookup: nothingInstalled, appBundleIdentifiers: mapped))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["aider"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: [], pid: nil, lookup: nothingInstalled, appBundleIdentifiers: mapped))
+    }
+
+    func testIconChainNeverOffersProgramasOwnApp() {
+        let own = "/Applications/Programa.app"
+        let lookup = makeIconLookup(
+            paths: [5: "\(own)/Contents/Resources/bin/programa"],
+            installed: [.appBundle(own)],
+            excluded: own
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["unknown"], pid: 5, lookup: lookup, appBundleIdentifiers: [:]))
+    }
+
+    func testEnclosingAppPathTakesOutermostApp() {
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.enclosingAppPath(of: "/Applications/Zed.app/Contents/MacOS/zed"),
+            "/Applications/Zed.app"
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.enclosingAppPath(of: "/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/b"),
+            "/Applications/A.app"
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.enclosingAppPath(of: "/usr/local/bin/claude"))
     }
 }
