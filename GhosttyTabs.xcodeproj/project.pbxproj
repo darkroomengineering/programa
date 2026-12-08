@@ -186,6 +186,7 @@
 			A5001004 /* GhosttyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001014 /* GhosttyConfig.swift */; };
 			A5FF0051 /* GhosttyTerminalView+Keyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0041 /* GhosttyTerminalView+Keyboard.swift */; };
 			A5FF0052 /* GhosttyTerminalView+Mouse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0042 /* GhosttyTerminalView+Mouse.swift */; };
+			A7E2C0A100000000000000A3 /* GhosttyNSView+ResizeCoalescing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */; };
 			A5FF0053 /* GhosttyTerminalView+DragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0043 /* GhosttyTerminalView+DragDrop.swift */; };
 			A5FF0054 /* GhosttyTerminalView+Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0044 /* GhosttyTerminalView+Accessibility.swift */; };
 			NRGV0001 /* GhosttyTerminalView+IME.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRGV0002 /* GhosttyTerminalView+IME.swift */; };
@@ -787,6 +788,7 @@
 			A5001014 /* GhosttyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyConfig.swift; sourceTree = "<group>"; };
 			A5FF0041 /* GhosttyTerminalView+Keyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Keyboard.swift"; sourceTree = "<group>"; };
 			A5FF0042 /* GhosttyTerminalView+Mouse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Mouse.swift"; sourceTree = "<group>"; };
+			A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyNSView+ResizeCoalescing.swift"; sourceTree = "<group>"; };
 			A5FF0043 /* GhosttyTerminalView+DragDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+DragDrop.swift"; sourceTree = "<group>"; };
 			A5FF0044 /* GhosttyTerminalView+Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Accessibility.swift"; sourceTree = "<group>"; };
 			NRGV0002 /* GhosttyTerminalView+IME.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+IME.swift"; sourceTree = "<group>"; };
@@ -1410,6 +1412,7 @@
 				A5001014 /* GhosttyConfig.swift */,
 				A5FF0041 /* GhosttyTerminalView+Keyboard.swift */,
 				A5FF0042 /* GhosttyTerminalView+Mouse.swift */,
+				A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */,
 				A5FF0043 /* GhosttyTerminalView+DragDrop.swift */,
 				A5FF0044 /* GhosttyTerminalView+Accessibility.swift */,
 				NRGV0002 /* GhosttyTerminalView+IME.swift */,
@@ -2133,6 +2136,7 @@
 				A5001004 /* GhosttyConfig.swift in Sources */,
 				A5FF0051 /* GhosttyTerminalView+Keyboard.swift in Sources */,
 				A5FF0052 /* GhosttyTerminalView+Mouse.swift in Sources */,
+				A7E2C0A100000000000000A3 /* GhosttyNSView+ResizeCoalescing.swift in Sources */,
 				A5FF0053 /* GhosttyTerminalView+DragDrop.swift in Sources */,
 				A5FF0054 /* GhosttyTerminalView+Accessibility.swift in Sources */,
 				NRGV0001 /* GhosttyTerminalView+IME.swift in Sources */,

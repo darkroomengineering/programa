@@ -173,6 +173,9 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     private var pendingSurfaceSize: CGSize?
     private var deferredSurfaceSizeRetryQueued = false
     private var lastDrawableSize: CGSize = .zero
+    /// Trailing flush for a size write withheld by pixel-only coalescing; see
+    /// `GhosttyNSView+ResizeCoalescing.swift`.
+    var coalescedSurfaceSizeFlush: DispatchWorkItem?
     var isFindEscapeSuppressionArmed = false
 #if DEBUG
     private var lastSizeSkipSignature: String?
@@ -460,6 +463,11 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         invalidateTextInputCoordinates()
     }
 
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        flushWithheldSurfaceSize()
+    }
+
     override func layout() {
         super.layout()
         updateSurfaceSize()
@@ -538,7 +546,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
 
     @discardableResult
-    func updateSurfaceSize(size: CGSize? = nil) -> Bool {
+    func updateSurfaceSize(size: CGSize? = nil, bypassCoalescing: Bool = false) -> Bool {
         guard let terminalSurface = terminalSurface else { return false }
         let size = resolvedSurfaceSize(preferred: size)
         guard size.width > 0 && size.height > 0 else {
@@ -615,6 +623,16 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
 #endif
         let xScale = backingSize.width / size.width
         let yScale = backingSize.height / size.height
+        if shouldWithholdPixelOnlyResize(
+            terminalSurface: terminalSurface,
+            window: window,
+            backingSize: backingSize,
+            xScale: xScale,
+            yScale: yScale,
+            bypass: bypassCoalescing
+        ) {
+            return false
+        }
         let layerScale = max(1.0, window.backingScaleFactor)
         let drawablePixelSize = CGSize(
             width: floor(max(0, backingSize.width)),
