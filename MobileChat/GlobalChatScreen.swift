@@ -1913,6 +1913,7 @@ struct GlobalChatScreen: View {
         @State private var replyText = ""
         @State private var replyFailed = false
         @State private var response: GlobalChatResponse?
+        @State private var isRootVisible = false
 
         var body: some View {
             NavigationStack {
@@ -1937,6 +1938,8 @@ struct GlobalChatScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { isRootVisible = true }
+                .onDisappear { isRootVisible = false }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) { dismiss() }
@@ -2010,8 +2013,9 @@ struct GlobalChatScreen: View {
             #if os(macOS)
             .frame(minWidth: 560, idealWidth: 820, minHeight: 320, idealHeight: 540)
             #endif
-            .task(id: isVisible) {
+            .task(id: isVisible && isRootVisible) {
                 guard isVisible else { response = nil; return }
+                guard isRootVisible else { return }
                 while !Task.isCancelled {
                     let next = await request(.terminal(workspaceID: target.workspaceID, surfaceID: target.id, promptID: prompt?.id))
                     guard !Task.isCancelled else { return }

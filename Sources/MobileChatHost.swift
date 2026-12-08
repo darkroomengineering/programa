@@ -217,34 +217,49 @@ actor MobileChatHost {
             let peerID = connection.remoteId().description
             guard accepting,
                   identity.peer?.id == peerID || (identity.peer == nil && invitation != nil) else { return }
-            try connection.setMaxConcurrentBiStreams(count: 1)
-            let stream = try await connection.acceptBi()
-            let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
-            let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
-            if case let .subscribe(epoch, after) = request {
-                deadline.cancel()
-                await serveSubscription(
-                    stream: stream, connection: connection, id: id, peerID: peerID, epoch: epoch, after: after
-                )
-                return
+            try connection.setMaxConcurrentBiStreams(count: 8)
+            var isFirstStream = true
+            while accepting, admissions.contains(id) {
+                let idleTask: Task<Void, Never>? = isFirstStream ? nil : Task {
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                    try? connection.close(errorCode: 0, reason: Data())
+                }
+                let stream: BiStream
+                do {
+                    stream = try await connection.acceptBi()
+                    idleTask?.cancel()
+                } catch {
+                    idleTask?.cancel()
+                    return
+                }
+                if isFirstStream {
+                    isFirstStream = false
+                    deadline.cancel()
+                }
+                let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
+                let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
+                if case let .subscribe(epoch, after) = request {
+                    await serveSubscription(
+                        stream: stream, connection: connection, id: id, peerID: peerID, epoch: epoch, after: after
+                    )
+                    return
+                }
+                if case let .liveTerminal(workspaceID, surfaceID) = request {
+                    await serveLiveTerminal(
+                        stream: stream, connection: connection, id: id, peerID: peerID, workspaceID: workspaceID, surfaceID: surfaceID
+                    )
+                    return
+                }
+                let response = await response(for: request, peerID: peerID)
+                guard accepting, admissions.contains(id) else { return }
+                let encoded = try JSONEncoder().encode(response)
+                let output = encoded.count <= MobileChatWire.maximumResponseBytes
+                    ? encoded : try JSONEncoder().encode(MobileChatResponse.failure(.unavailable))
+                let writer = stream.send()
+                try await writer.writeAll(buf: output)
+                try await writer.finish()
+                _ = try? await writer.stopped()
             }
-            if case let .liveTerminal(workspaceID, surfaceID) = request {
-                deadline.cancel()
-                await serveLiveTerminal(
-                    stream: stream, connection: connection, id: id, peerID: peerID, workspaceID: workspaceID, surfaceID: surfaceID
-                )
-                return
-            }
-            let response = await response(for: request, peerID: peerID)
-            guard accepting, admissions.contains(id) else { return }
-            let encoded = try JSONEncoder().encode(response)
-            let output = encoded.count <= MobileChatWire.maximumResponseBytes
-                ? encoded : try JSONEncoder().encode(MobileChatResponse.failure(.unavailable))
-            let writer = stream.send()
-            try await writer.writeAll(buf: output)
-            try await writer.finish()
-            // Keep the connection alive until the response's FIN is acknowledged.
-            _ = try await writer.stopped()
         } catch {
             // Connection failures can contain dial strings and peer identifiers.
         }

@@ -535,6 +535,29 @@ extension CommandPaletteView {
             return ["review", "diff", "comments"]
         }
     }
+    private static let cliPathCacheLock = NSLock()
+    private static var cachedCLIInstalledInPATH: Bool?
+    private static var cachedCLIInstalledCheckedAt: Date?
+    private static let cliPathCacheTTL: TimeInterval = 30
+
+    private static func cachedIsCLIInstalledInPATH() -> Bool {
+        let now = Date()
+        cliPathCacheLock.lock()
+        if let cached = cachedCLIInstalledInPATH,
+           let checkedAt = cachedCLIInstalledCheckedAt,
+           now.timeIntervalSince(checkedAt) < cliPathCacheTTL {
+            cliPathCacheLock.unlock()
+            return cached
+        }
+        cliPathCacheLock.unlock()
+        let value = AppDelegate.shared?.isProgramaCLIInstalledInPATH() ?? false
+        cliPathCacheLock.lock()
+        cachedCLIInstalledInPATH = value
+        cachedCLIInstalledCheckedAt = now
+        cliPathCacheLock.unlock()
+        return value
+    }
+
     func resolveCommandPaletteTerminalOpenTargets(
         for scope: CommandPaletteListScope
     ) -> Set<TerminalDirectoryOpenTarget> {
@@ -542,12 +565,12 @@ extension CommandPaletteView {
               focusedPanelContext?.panel.panelType == .terminal else {
             return []
         }
-        return TerminalDirectoryOpenTarget.availableTargets()
+        return TerminalDirectoryOpenTarget.cachedAvailableTargets()
     }
     func commandPaletteCommandsContext(
         terminalOpenTargets: Set<TerminalDirectoryOpenTarget>
     ) -> CommandPaletteCommandsContext {
-        let cliInstalledInPATH = AppDelegate.shared?.isProgramaCLIInstalledInPATH() ?? false
+        let cliInstalledInPATH = Self.cachedIsCLIInstalledInPATH()
         var snapshot = commandPaletteContextSnapshot(terminalOpenTargets: terminalOpenTargets)
         snapshot.setBool(CommandPaletteContextKeys.cliInstalledInPATH, cliInstalledInPATH)
         return CommandPaletteCommandsContext(

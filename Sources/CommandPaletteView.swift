@@ -37,8 +37,10 @@ struct CommandPaletteView: View {
         return attachCommandPaletteRequestHandlers(to: handlers)
             .background(WindowAccessor(dedupeByWindow: false) { window in
                 MainActor.assumeIsolated {
+                    let isVisible = commandPaletteController.isCommandPalettePresented
                     let overlayController = commandPaletteWindowOverlayController(for: window)
-                    overlayController.update(rootView: AnyView(commandPaletteOverlay), isVisible: commandPaletteController.isCommandPalettePresented)
+                    let rootView = isVisible ? AnyView(commandPaletteOverlay) : AnyView(EmptyView())
+                    overlayController.update(rootView: rootView, isVisible: isVisible)
                 }
             })
     }
@@ -107,7 +109,7 @@ extension CommandPaletteView {
     private var commandPaletteCommandListView: some View {
         let visibleResults = commandPaletteController.commandPaletteVisibleResults
         let selectedIndex = commandPaletteSelectedIndex(resultCount: visibleResults.count)
-        let commandPaletteListIdentity = "\(commandPaletteListScope.rawValue):\(commandPaletteController.commandPaletteQuery)"
+        let commandPaletteListIdentity = commandPaletteListScope.rawValue
         let commandPaletteListMaxHeight: CGFloat = 450
         let commandPaletteRowHeight: CGFloat = 24
         let commandPaletteEmptyStateHeight: CGFloat = 44
@@ -136,9 +138,7 @@ extension CommandPaletteView {
             Divider()
 
             ScrollView {
-                // Rebuild the full results container on scope/query transitions so
-                // stale switcher rows cannot linger above command-mode results.
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     if visibleResults.isEmpty {
                         if commandPaletteShouldShowEmptyState {
                             Text(commandPaletteEmptyStateText)

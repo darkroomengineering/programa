@@ -489,6 +489,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 self?.scheduleLaunchServicesBundleRegistration()
             }
         }
+        // Register a responsive default tooltip delay (350ms vs macOS's ~1.2s default)
+        // while still honoring any explicit user `defaults write NSInitialToolTipDelay`.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 350])
         NSWindow.allowsAutomaticWindowTabbing = false
         disableNativeTabbingShortcut()
         if !isRunningUnderXCTest {

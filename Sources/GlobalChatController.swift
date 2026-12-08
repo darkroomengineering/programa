@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 @MainActor
@@ -36,8 +37,8 @@ final class GlobalChatController {
     nonisolated static let dispatchVersion = 1
     nonisolated enum StorageError: Error { case unsafe, archiveRequired }
     private enum TaskError: Error { case unavailable, reported }
-    // SHORTCUT: one atomic history file. ceiling: 32 MiB. upgrade: rotate transcript pages before reaching the limit.
-    private static let maximumHistoryBytes = 32 * 1024 * 1024
+    private nonisolated static let maximumHistoryBytes = 32 * 1024 * 1024
+    private static let maximumRetainedMessages = 1_000
     /// The events a snapshot carries, and so the only ones a client can mark seen one by one.
     private static let eventWindow = 50
 
@@ -87,6 +88,8 @@ final class GlobalChatController {
 
     private let directory: URL
     private let historyFile: URL
+    private let historyWriteQueue = DispatchQueue(label: "com.darkroom.programa.global-chat.history", qos: .utility)
+    private let historyWriteState = OSAllocatedUnfairLock(initialState: (pending: Optional<History>.none, scheduled: false))
     private let workspaces = GlobalWorkspaceAccess.shared
     private var history: History {
         didSet { MobileChatChangeSignal.shared.note(.global) }
@@ -239,6 +242,9 @@ final class GlobalChatController {
             return .terminal(terminal)
         case let .liveScreen(workspaceID, surfaceID):
             return .liveTerminal(workspaces.liveScreen(workspaceID: workspaceID, surfaceID: surfaceID))
+        case let .launchTask(id, repositoryID, title, prompt, provider):
+            guard await isAuthorized(), allowsTyping() else { return .failure(.disabled) }
+            return launchDirectTask(id: id, repositoryID: repositoryID, title: title, prompt: prompt, provider: provider)
         case let .terminalInput(workspaceID, surfaceID, input, id):
             // Checked on the main actor right before the keystrokes, like Ship's.
             guard await isAuthorized(), allowsTyping(),
@@ -473,7 +479,7 @@ final class GlobalChatController {
         let persona = self.persona
         let identity = GlobalChatIdentity.stored()
         let activity = agentActivity(current)
-        let output = workspaceID.map { attachedOutput(current, workspaceID: $0) } ?? []
+        let output = workspaceID.map { attachedOutput(current, workspaceID: $0) } ?? activeOutput(current)
         let pinned = GlobalChatForward.pinnedTarget(ownerText: parts.map { "\($0.before)\n\($0.after)" } ?? text, selectedWorkspace: workspaceID, catalog: current)
         let readable = repositories.map(\.checkout)
         let directory = self.directory.appendingPathComponent("Agent", isDirectory: true)
@@ -690,6 +696,15 @@ final class GlobalChatController {
             }
             return Routed(target: target, note: reason, card: action)
         }
+        if targetKnown, mayType(), !followUp.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let text = followUp.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let after = workspaces.lastEventID
+            if let action = workspaces.prepare(workspaceID: target.workspaceID, surfaceID: target.surfaceID, text: text),
+               let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
+               workspaces.deliver(action) {
+                return Routed(target: target, note: String(localized: "global.forward.sent", defaultValue: "Sent to \(names). I’ll post its reply here."), sent: (action, agent, after))
+            }
+        }
         switch decision {
         case .refuse:
             return Routed()
@@ -788,6 +803,51 @@ final class GlobalChatController {
             }
     }
 
+    /// Compact live output tails from up to 3 active or waiting agent terminals when the owner did not attach a
+    /// specific workspace, so Ultron can answer status questions directly.
+    private func activeOutput(_ current: [GlobalChatWorkspace]) -> [(workspaceID: UUID, surfaceID: UUID, text: String)] {
+        let ranked = current.flatMap { workspace in
+            workspace.surfaces.filter { $0.provider != nil }.map { surface -> (priority: Int, workspaceID: UUID, surfaceID: UUID) in
+                let priority = if surface.prompt != nil { 0 }
+                    else if surface.activity == .working { 1 }
+                    else { 2 }
+                return (priority, workspace.id, surface.id)
+            }
+        }.sorted { $0.priority < $1.priority }
+        return ranked.prefix(Self.outputTailSurfaces).compactMap { entry in
+            workspaces.outputTail(workspaceID: entry.workspaceID, surfaceID: entry.surfaceID, bytes: 600)
+                .map { (entry.workspaceID, entry.surfaceID, $0) }
+        }
+    }
+
+    /// Launches a real Programa workspace directly from Mission Control without an LLM proposal turn.
+    private func launchDirectTask(
+        id: UUID, repositoryID: UUID, title: String, prompt: String, provider: GlobalChatProvider?
+    ) -> GlobalChatResponse {
+        if history.operations.contains(id) { return .snapshot(snapshot()) }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPrompt.isEmpty,
+              trimmedPrompt.utf8.count <= MobileChatWire.maximumPromptBytes,
+              let repo = MobileChatCompanionModel.shared.taskRepositories.first(where: { $0.id == repositoryID }) else {
+            return .failure(.invalid)
+        }
+        let resolvedTitle = trimmedTitle.isEmpty ? String(trimmedPrompt.prefix(48)) : trimmedTitle
+        let task = GlobalChatTaskProposal(
+            id: id,
+            source: .granted(repositoryID: repo.id),
+            repositoryName: repo.name,
+            title: resolvedTitle,
+            prompt: trimmedPrompt
+        )
+        var updated = history
+        remember(id, in: &updated)
+        updated.deliveries[id] = .sent
+        guard store(updated) else { return .failure(.storage) }
+        Task { await self.run(task, github: nil, providerOverride: provider) }
+        return .snapshot(snapshot())
+    }
+
     /// The owner pressed Start. The workspace opens in the background; what happens arrives as messages.
     private func start(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
         let granted = MobileChatCompanionModel.shared.taskRepositories
@@ -814,9 +874,13 @@ final class GlobalChatController {
     /// Opens a workspace on a new worktree, named for the task, and starts the provider Ultra uses there as a visible
     /// agent with the task prompt, under the owner's own settings. Its approvals reach the owner like any agent's. It
     /// reports starting, then success once the agent's hooks report it running, or failure with a card to try again.
-    private func run(_ task: GlobalChatTaskProposal, github: GlobalChatTaskRepositories.GitHubRepository?) async {
+    private func run(
+        _ task: GlobalChatTaskProposal,
+        github: GlobalChatTaskRepositories.GitHubRepository?,
+        providerOverride: GlobalChatProvider? = nil
+    ) async {
         let title = task.title
-        let provider = history.provider
+        let provider = providerOverride ?? history.provider
         postTaskMessage(String(localized: "global.task.starting", defaultValue: "Starting “\(title)”…"), reference: nil)
         var repository: MobileChatRepositoryConfiguration?
         var tree: MobileChatJobs.Worktree?
@@ -1222,7 +1286,10 @@ final class GlobalChatController {
             persona: persona, identity: .stored(),
             busy: busy, pendingAction: cards.pendingFollowUp, issue: issue, usageLimits: GlobalChatUsageLimits.shared.actions,
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
-            supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, supportsInput: true, clearedThrough: history.clearedThrough
+            supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, supportsInput: true,
+            supportsPush: true, supportsLiveTerminal: true, supportsDirectTaskLaunch: true,
+            allowsTerminalControl: MobileChatCompanionModel.shared.shareTerminalControl,
+            clearedThrough: history.clearedThrough
         )
     }
 
@@ -1230,11 +1297,17 @@ final class GlobalChatController {
         // History unreadable at launch is still on disk; any save would replace it with an empty conversation.
         guard !storage.gatesRequests else { return false }
         var updated = state
+        if updated.messages.count > Self.maximumRetainedMessages {
+            updated.messages = Array(updated.messages.suffix(Self.maximumRetainedMessages))
+            if let mark = updated.clearedThrough, !updated.messages.contains(where: { $0.id == mark }) {
+                updated.clearedThrough = nil
+            }
+        }
         updated.events = Array(updated.events.suffix(200))
         updated.operations = Array(updated.operations.suffix(1_024))
         let retained = Set(updated.operations)
         updated.deliveries = updated.deliveries.filter { retained.contains($0.key) }
-        guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: writeHistory) else { return false }
+        guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: enqueueHistoryWrite) else { return false }
         history = saved
         return true
     }
@@ -1290,37 +1363,64 @@ final class GlobalChatController {
         return updated
     }
 
-    private func writeHistory(_ updated: History) throws {
-        try Self.prepareStorage(directory)
+    private func enqueueHistoryWrite(_ updated: History) throws {
+        let shouldDispatch = historyWriteState.withLock { state -> Bool in
+            state.pending = updated
+            guard !state.scheduled else { return false }
+            state.scheduled = true
+            return true
+        }
+        guard shouldDispatch else { return }
+        let directory = self.directory
+        let historyFile = self.historyFile
+        let writeState = self.historyWriteState
+        historyWriteQueue.async {
+            while true {
+                let next = writeState.withLock { state -> History? in
+                    if let pending = state.pending {
+                        state.pending = nil
+                        return pending
+                    }
+                    state.scheduled = false
+                    return nil
+                }
+                guard let next else { return }
+                try? Self.writeHistoryToDisk(next, directory: directory, historyFile: historyFile)
+            }
+        }
+    }
+
+    private nonisolated static func writeHistoryToDisk(_ updated: History, directory: URL, historyFile: URL) throws {
+        try prepareStorage(directory)
         let encoded = try JSONEncoder().encode(updated)
-        guard encoded.count <= Self.maximumHistoryBytes else { throw StorageError.archiveRequired }
+        guard encoded.count <= maximumHistoryBytes else { throw StorageError.archiveRequired }
         let staged = directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: staged) }
         guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
             throw StorageError.unsafe
         }
         if FileManager.default.fileExists(atPath: historyFile.path) {
-            try Self.validateHistoryFile(historyFile)
+            try validateHistoryFile(historyFile)
             _ = try FileManager.default.replaceItemAt(historyFile, withItemAt: staged)
         } else {
             try FileManager.default.moveItem(at: staged, to: historyFile)
         }
     }
 
-    private static func prepareStorage(_ directory: URL) throws {
+    private nonisolated static func prepareStorage(_ directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try validateStorage(directory, type: .typeDirectory)
     }
 
-    private static func validateHistoryFile(_ file: URL) throws {
+    private nonisolated static func validateHistoryFile(_ file: URL) throws {
         let attributes = try validateStorage(file, type: .typeRegular)
-        guard let size = attributes[.size] as? NSNumber, size.int64Value <= Self.maximumHistoryBytes else {
+        guard let size = attributes[.size] as? NSNumber, size.int64Value <= maximumHistoryBytes else {
             throw StorageError.archiveRequired
         }
     }
 
     @discardableResult
-    private static func validateStorage(_ url: URL, type: FileAttributeType) throws -> [FileAttributeKey: Any] {
+    private nonisolated static func validateStorage(_ url: URL, type: FileAttributeType) throws -> [FileAttributeKey: Any] {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard attributes[.type] as? FileAttributeType == type,
               (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),

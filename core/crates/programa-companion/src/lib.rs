@@ -224,9 +224,23 @@ async fn exchange(connection: &Connection, shared: &Arc<Shared>) -> Option<()> {
     connection.set_max_concurrent_bi_streams(VarInt::from_u32(1));
     let (mut send, mut recv) = connection.accept_bi().await.ok()?;
     let payload = recv.read_to_end(MAXIMUM_REQUEST_BYTES).await.ok()?;
+    struct PendingGuard<'a> {
+        shared: &'a Arc<Shared>,
+        id: u64,
+    }
+
+    impl Drop for PendingGuard<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut pending) = self.shared.pending.lock() {
+                pending.remove(&self.id);
+            }
+        }
+    }
+
     let id = shared.next.fetch_add(1, Ordering::SeqCst);
     let (sender, receiver) = oneshot::channel();
     shared.pending.lock().ok()?.insert(id, sender);
+    let _pending_guard = PendingGuard { shared, id };
     let (callback, context) = (shared.callback, shared.context);
     let delivered = catch_unwind(AssertUnwindSafe(|| {
         callback(
@@ -239,13 +253,10 @@ async fn exchange(connection: &Connection, shared: &Arc<Shared>) -> Option<()> {
         )
     }));
     if delivered.is_err() {
-        shared.pending.lock().ok()?.remove(&id);
         return None;
     }
     let answer = receiver.await;
-    if let Ok(mut pending) = shared.pending.lock() {
-        pending.remove(&id);
-    }
+    drop(_pending_guard);
     let answer = answer.ok()?;
     if answer.is_empty() || answer.len() > MAXIMUM_RESPONSE_BYTES {
         return None;

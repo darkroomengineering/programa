@@ -148,34 +148,34 @@ final class CommandPaletteController: ObservableObject {
     @Published var commandPaletteWorkspaceDescriptionDraft: String = ""
     @Published var commandPaletteWorkspaceDescriptionHeight: CGFloat = CommandPaletteView.CommandPaletteMultilineTextEditorRepresentable.defaultMinimumHeight
     @Published var commandPaletteSelectedResultIndex: Int = 0
-    @Published var commandPaletteSelectionAnchorCommandID: String?
+    var commandPaletteSelectionAnchorCommandID: String?
     @Published var commandPaletteHoveredResultIndex: Int?
     @Published var commandPaletteScrollTargetIndex: Int?
     @Published var commandPaletteScrollTargetAnchor: UnitPoint?
-    @Published var commandPaletteRestoreFocusTarget: CommandPaletteView.CommandPaletteRestoreFocusTarget?
-    @Published var commandPaletteSearchCorpus: [CommandPaletteSearchCorpusEntry<String>] = []
-    @Published var commandPaletteSearchCorpusByID: [String: CommandPaletteSearchCorpusEntry<String>] = [:]
-    @Published var commandPaletteSearchCommandsByID: [String: CommandPaletteView.CommandPaletteCommand] = [:]
-    @Published var cachedCommandPaletteResults: [CommandPaletteView.CommandPaletteSearchResult] = []
+    var commandPaletteRestoreFocusTarget: CommandPaletteView.CommandPaletteRestoreFocusTarget?
+    var commandPaletteSearchCorpus: [CommandPaletteSearchCorpusEntry<String>] = []
+    var commandPaletteSearchCorpusByID: [String: CommandPaletteSearchCorpusEntry<String>] = [:]
+    var commandPaletteSearchCommandsByID: [String: CommandPaletteView.CommandPaletteCommand] = [:]
+    var cachedCommandPaletteResults: [CommandPaletteView.CommandPaletteSearchResult] = []
     @Published var commandPaletteVisibleResults: [CommandPaletteView.CommandPaletteSearchResult] = []
-    @Published var commandPaletteVisibleResultsScope: CommandPaletteView.CommandPaletteListScope?
-    @Published var commandPaletteVisibleResultsFingerprint: Int?
-    @Published var cachedCommandPaletteScope: CommandPaletteView.CommandPaletteListScope?
-    @Published var cachedCommandPaletteFingerprint: Int?
-    @Published var commandPalettePendingDismissFocusTarget: CommandPaletteView.CommandPaletteRestoreFocusTarget?
-    @Published var commandPaletteRestoreTimeoutWorkItem: DispatchWorkItem?
-    @Published var commandPalettePendingTextSelectionBehavior: CommandPaletteView.CommandPaletteTextSelectionBehavior?
-    @Published var commandPaletteSearchTask: Task<Void, Never>?
-    @Published var commandPaletteSearchRequestID: UInt64 = 0
-    @Published var commandPaletteResolvedSearchRequestID: UInt64 = 0
-    @Published var commandPaletteResolvedSearchScope: CommandPaletteView.CommandPaletteListScope?
-    @Published var commandPaletteResolvedSearchFingerprint: Int?
-    @Published var commandPaletteResolvedMatchingQuery = ""
-    @Published var commandPaletteTerminalOpenTargetAvailability: Set<TerminalDirectoryOpenTarget> = []
+    var commandPaletteVisibleResultsScope: CommandPaletteView.CommandPaletteListScope?
+    var commandPaletteVisibleResultsFingerprint: Int?
+    var cachedCommandPaletteScope: CommandPaletteView.CommandPaletteListScope?
+    var cachedCommandPaletteFingerprint: Int?
+    var commandPalettePendingDismissFocusTarget: CommandPaletteView.CommandPaletteRestoreFocusTarget?
+    var commandPaletteRestoreTimeoutWorkItem: DispatchWorkItem?
+    var commandPalettePendingTextSelectionBehavior: CommandPaletteView.CommandPaletteTextSelectionBehavior?
+    var commandPaletteSearchTask: Task<Void, Never>?
+    var commandPaletteSearchRequestID: UInt64 = 0
+    var commandPaletteResolvedSearchRequestID: UInt64 = 0
+    var commandPaletteResolvedSearchScope: CommandPaletteView.CommandPaletteListScope?
+    var commandPaletteResolvedSearchFingerprint: Int?
+    var commandPaletteResolvedMatchingQuery = ""
+    var commandPaletteTerminalOpenTargetAvailability: Set<TerminalDirectoryOpenTarget> = []
     @Published var isCommandPaletteSearchPending = false
-    @Published var commandPalettePendingActivation: CommandPaletteView.CommandPalettePendingActivation?
+    var commandPalettePendingActivation: CommandPaletteView.CommandPalettePendingActivation?
     @Published var commandPaletteResultsRevision: UInt64 = 0
-    @Published var commandPaletteUsageHistoryByCommandId: [String: CommandPaletteView.CommandPaletteUsageEntry] = [:]
+    var commandPaletteUsageHistoryByCommandId: [String: CommandPaletteView.CommandPaletteUsageEntry] = [:]
     @AppStorage(CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey)
     var commandPaletteSearchAllSurfaces = CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces
     @Published var commandPaletteShouldFocusWorkspaceDescriptionEditor = false

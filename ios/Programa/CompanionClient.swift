@@ -51,6 +51,7 @@ enum CompanionIssue: Error, Sendable {
 actor CompanionClient {
     private static let transportLog = Logger(subsystem: "com.darkroom.programa.iphone", category: "CompanionTransport")
     private var endpoint: (id: UUID, task: Task<Endpoint, Error>)?
+    private var pooledRPC: (ticket: String, connection: Connection)?
 
     func savedMac() throws -> PairedMac? {
         guard let data = try CompanionKeychain.data(account: "paired-mac") else { return nil }
@@ -77,10 +78,28 @@ actor CompanionClient {
     }
 
     func disconnect() async {
+        closePooledRPC()
         let pending = endpoint?.task
         endpoint = nil
         pending?.cancel()
         if let bound = try? await pending?.value { try? await bound.close() }
+    }
+
+    private func closePooledRPC() {
+        if let pooled = pooledRPC {
+            pooledRPC = nil
+            try? pooled.connection.close(errorCode: 0, reason: Data())
+        }
+    }
+
+    private func rpcConnection(for mac: PairedMac) async throws -> (connection: Connection, reused: Bool) {
+        if let pooled = pooledRPC, pooled.ticket == mac.ticket {
+            return (pooled.connection, true)
+        }
+        closePooledRPC()
+        let connection = try await connect(to: mac)
+        pooledRPC = (mac.ticket, connection)
+        return (connection, false)
     }
 
     func request(_ request: MobileChatRequest, on mac: PairedMac) async throws -> MobileChatResponse {
@@ -128,27 +147,38 @@ actor CompanionClient {
         try Task.checkCancellation()
         let data = try JSONEncoder().encode(request)
         guard data.count <= MobileChatWire.maximumRequestBytes else { throw CompanionIssue.refused(.invalidRequest) }
-        let connection = try await connect(to: mac)
-        defer { try? connection.close(errorCode: 0, reason: Data()) }
-        let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
-        let response = try await transport("stream") {
-            try await withTaskCancellationHandler {
-                try await Self.withDeadline(.seconds(15), abort: close) {
-                    let stream = try await connection.openBi()
-                    let send = stream.send()
-                    try await send.writeAll(buf: data)
-                    try await send.finish()
-                    return try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumResponseBytes))
+
+        for attempt in 0..<2 {
+            let (connection, reused) = try await rpcConnection(for: mac)
+            let abort: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
+            do {
+                let response = try await transport("stream") {
+                    try await withTaskCancellationHandler {
+                        try await Self.withDeadline(.seconds(15), abort: abort) {
+                            let stream = try await connection.openBi()
+                            let send = stream.send()
+                            try await send.writeAll(buf: data)
+                            try await send.finish()
+                            return try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumResponseBytes))
+                        }
+                    } onCancel: {
+                        abort()
+                    }
                 }
-            } onCancel: {
-                close()
+                do {
+                    return try JSONDecoder().decode(MobileChatResponse.self, from: response)
+                } catch {
+                    throw CompanionIssue.unexpectedReply
+                }
+            } catch {
+                closePooledRPC()
+                if reused && attempt == 0 && !(error is CancellationError) {
+                    continue
+                }
+                throw error
             }
         }
-        do {
-            return try JSONDecoder().decode(MobileChatResponse.self, from: response)
-        } catch {
-            throw CompanionIssue.unexpectedReply
-        }
+        throw CompanionIssue.unreachable
     }
 
     func connect(to mac: PairedMac) async throws -> Connection {

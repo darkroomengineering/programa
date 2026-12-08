@@ -10,13 +10,8 @@ import Bonsplit
 // is applied when the interaction ends.
 
 extension GhosttyNSView {
-    /// How long the layout must stay quiet before a withheld size is applied.
-    ///
-    /// SHORTCUT: Bonsplit divider drags and the native sidebar divider expose no
-    /// end-of-drag callback to this target, so the final size is applied after a
-    /// quiet period instead of on mouse-up. Ceiling: the exact size lands up to
-    /// this long after the last drag tick. Upgrade: flush from a real drag-end
-    /// edge once Bonsplit reports one.
+    /// Fallback settle window for applying a withheld pixel-only size if an
+    /// interactive resize finishes without emitting a drag-end callback.
     private static let coalescedSurfaceSizeSettleDelay: TimeInterval = 0.12
 
     private static let viewsWithWithheldSurfaceSize = NSHashTable<GhosttyNSView>.weakObjects()

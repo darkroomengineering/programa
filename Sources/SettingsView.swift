@@ -132,7 +132,10 @@ private struct SettingsSidebar: View {
 
     @ViewBuilder
     private var searchResults: some View {
-        let results = SettingsSearchIndex.search(navigation.state.query, in: SettingsSearchIndex.entries())
+        let results = SettingsSearchIndex.search(
+            navigation.state.query,
+            in: SettingsSearchIndex.entries(shortcutRevision: KeyboardShortcutSettingsObserver.shared.revision)
+        )
         if results.isEmpty {
             Text(String(localized: "settings.search.noResults", defaultValue: "No Results"))
                 .foregroundStyle(.secondary)

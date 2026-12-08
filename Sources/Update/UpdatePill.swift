@@ -92,16 +92,16 @@ private struct UpdatePillPopoverAnchor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         let coordinator = context.coordinator
         context.coordinator.anchorView = nsView
-        context.coordinator.updateRootView(
-            AnyView(
-                UpdatePopoverView(model: model) {
-                    [weak coordinator] in
-                    coordinator?.closeFromContent()
-                }
-            )
-        )
 
         if isPresented {
+            context.coordinator.updateRootView(
+                AnyView(
+                    UpdatePopoverView(model: model) {
+                        [weak coordinator] in
+                        coordinator?.closeFromContent()
+                    }
+                )
+            )
             context.coordinator.present()
         } else {
             context.coordinator.dismiss()
@@ -166,6 +166,7 @@ private struct UpdatePillPopoverAnchor: NSViewRepresentable {
 
         func popoverDidClose(_ notification: Notification) {
             popover = nil
+            hostingController.rootView = AnyView(EmptyView())
             if isPresented {
                 isPresented = false
             }

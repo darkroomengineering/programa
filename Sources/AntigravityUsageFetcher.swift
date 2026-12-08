@@ -211,6 +211,7 @@ struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
 
         let process = Process()
         let stdout = Pipe()
+        let exitStream = AsyncStream<Void>.makeStream()
         process.executableURL = executableURL
         process.arguments = ["-p", "/usage", "--output-format", "json"]
         process.environment = sandbox.environment
@@ -218,11 +219,16 @@ struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in
+            exitStream.continuation.yield()
+            exitStream.continuation.finish()
+        }
 
         do {
             try process.run()
             try? stdout.fileHandleForWriting.close()
         } catch {
+            exitStream.continuation.finish()
             return .failed
         }
 
@@ -235,24 +241,26 @@ struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
-        var snapshot = await capture.snapshot()
-        while !snapshot.isFinished, !snapshot.failed, clock.now < deadline, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(10))
-            snapshot = await capture.snapshot()
+        _ = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
+            await reader.value
+            return true
         }
+        var snapshot = await capture.snapshot()
 
-        if snapshot.isFinished, !snapshot.failed {
-            while process.isRunning, clock.now < deadline, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(10))
+        if snapshot.isFinished, !snapshot.failed, process.isRunning {
+            _ = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
+                for await _ in exitStream.stream { break }
+                return true
             }
         }
         if process.isRunning {
-            terminate(process)
+            ClaudeProviderUsageFetcher.terminateProcess(process)
         }
         if !snapshot.isFinished {
             reader.cancel()
         }
         _ = await reader.value
+        snapshot = await capture.snapshot()
         try? stdout.fileHandleForReading.close()
 
         guard !Task.isCancelled,
@@ -262,17 +270,5 @@ struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
             return .failed
         }
         return .output(snapshot.data)
-    }
-
-    private static func terminate(_ process: Process) {
-        guard process.isRunning else { return }
-        process.terminate()
-        let graceDeadline = Date().addingTimeInterval(0.1)
-        while process.isRunning, Date() < graceDeadline {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        if process.isRunning {
-            _ = Darwin.kill(process.processIdentifier, SIGKILL)
-        }
     }
 }

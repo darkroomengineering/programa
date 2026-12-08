@@ -210,6 +210,7 @@ extension ProviderUsageFetching {
 
 @MainActor
 final class ProviderUsageStore: ObservableObject {
+    static let shared = ProviderUsageStore()
     @Published private(set) var results: [ProviderUsageResult] = []
     @Published private(set) var isRefreshing = false
 
@@ -457,13 +458,95 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         }
     }
 
+    private actor ProcessExitWaiter {
+        private var exited = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func markExited() {
+            guard !exited else { return }
+            exited = true
+            let pending = waiters
+            waiters.removeAll()
+            for continuation in pending {
+                continuation.resume()
+            }
+        }
+
+        func wait() async {
+            if exited { return }
+            await withCheckedContinuation { continuation in
+                if exited {
+                    continuation.resume()
+                } else {
+                    waiters.append(continuation)
+                }
+            }
+        }
+    }
+
+    static func awaitUntilDeadline<T: Sendable>(
+        deadline: ContinuousClock.Instant,
+        operation: @escaping @Sendable () async -> T
+    ) async -> T? {
+        let now = ContinuousClock().now
+        guard now < deadline, !Task.isCancelled else { return nil }
+        let remaining = now.duration(to: deadline)
+        return await withTaskGroup(of: T?.self) { group in
+            group.addTask {
+                await operation()
+            }
+            group.addTask {
+                try? await Task.sleep(for: remaining)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    static func terminateProcess(_ process: Process, waitForKill: Bool = false) {
+        guard process.isRunning else { return }
+        let pid = process.processIdentifier
+        let waitExit: (Int) -> Void = { milliseconds in
+            guard process.isRunning else { return }
+            let semaphore = DispatchSemaphore(value: 0)
+            let source = DispatchSource.makeProcessSource(
+                identifier: pid,
+                eventMask: .exit,
+                queue: .global(qos: .utility)
+            )
+            source.setEventHandler {
+                semaphore.signal()
+            }
+            source.resume()
+            defer { source.cancel() }
+            if process.isRunning {
+                _ = semaphore.wait(timeout: .now() + .milliseconds(milliseconds))
+            }
+        }
+
+        process.terminate()
+        waitExit(100)
+        if process.isRunning {
+            _ = Darwin.kill(pid, SIGKILL)
+            if waitForKill {
+                waitExit(100)
+            }
+        }
+    }
+
     private static func authStatus(executableURL: URL, timeout: TimeInterval) async -> AuthStatus {
         let process = Process()
         let stdout = Pipe()
+        let exitWaiter = ProcessExitWaiter()
         process.executableURL = executableURL
         process.arguments = ["auth", "status", "--json"]
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in
+            Task { await exitWaiter.markExited() }
+        }
 
         do {
             try process.run()
@@ -481,24 +564,26 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
-        var snapshot = await capture.snapshot()
-        while !snapshot.isFinished, clock.now < deadline, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(10))
-            snapshot = await capture.snapshot()
+        _ = await awaitUntilDeadline(deadline: deadline) {
+            await reader.value
+            return true
         }
+        var snapshot = await capture.snapshot()
 
-        if snapshot.isFinished, !snapshot.failed {
-            while process.isRunning, clock.now < deadline, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(10))
+        if snapshot.isFinished, !snapshot.failed, process.isRunning {
+            _ = await awaitUntilDeadline(deadline: deadline) {
+                await exitWaiter.wait()
+                return true
             }
         }
         if process.isRunning {
-            terminate(process)
+            terminateProcess(process)
         }
         if !snapshot.isFinished {
             reader.cancel()
         }
         _ = await reader.value
+        snapshot = await capture.snapshot()
         try? stdout.fileHandleForReading.close()
 
         guard !Task.isCancelled,
@@ -556,18 +641,6 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         )
     }
 #endif
-
-    private static func terminate(_ process: Process) {
-        guard process.isRunning else { return }
-        process.terminate()
-        let deadline = Date().addingTimeInterval(0.1)
-        while process.isRunning, Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        if process.isRunning {
-            _ = Darwin.kill(process.processIdentifier, SIGKILL)
-        }
-    }
 
 }
 
@@ -813,6 +886,19 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
 
     private actor AppServerResponseInbox {
         private var responses = CollectedResponses()
+        private var waiters: [(predicate: (CollectedResponses) -> Bool, continuation: CheckedContinuation<CollectedResponses, Never>)] = []
+
+        private func notifyWaiters() {
+            var remaining: [(predicate: (CollectedResponses) -> Bool, continuation: CheckedContinuation<CollectedResponses, Never>)] = []
+            for entry in waiters {
+                if entry.predicate(responses) {
+                    entry.continuation.resume(returning: responses)
+                } else {
+                    remaining.append(entry)
+                }
+            }
+            waiters = remaining
+        }
 
         func consume(_ line: Data) {
             guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -836,15 +922,31 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
             default:
                 break
             }
+            notifyWaiters()
         }
 
         func markExceededCaptureLimit() {
             responses.exceededCaptureLimit = true
+            notifyWaiters()
         }
 
         func finish(readFailed: Bool) {
             responses.readFailed = responses.readFailed || readFailed
             responses.finished = true
+            notifyWaiters()
+        }
+
+        func waitUntil(_ predicate: @escaping @Sendable (CollectedResponses) -> Bool) async -> CollectedResponses {
+            if predicate(responses) {
+                return responses
+            }
+            return await withCheckedContinuation { continuation in
+                if predicate(responses) {
+                    continuation.resume(returning: responses)
+                } else {
+                    waiters.append((predicate: predicate, continuation: continuation))
+                }
+            }
         }
 
         func snapshot() -> CollectedResponses {
@@ -886,16 +988,12 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         do {
             try stdin.fileHandleForWriting.write(contentsOf: initializeRequestPayload())
 
-            var responses = await inbox.snapshot()
-            while responses.initializeState == .pending,
-                  !responses.exceededCaptureLimit,
-                  !responses.readFailed,
-                  !responses.finished,
-                  clock.now < deadline,
-                  !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(10))
-                responses = await inbox.snapshot()
+            let initResponses = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
+                await inbox.waitUntil {
+                    $0.initializeState != .pending || $0.exceededCaptureLimit || $0.readFailed || $0.finished
+                }
             }
+            var responses = if let initResponses { initResponses } else { await inbox.snapshot() }
 
             if responses.initializeState == .succeeded,
                !responses.exceededCaptureLimit,
@@ -904,15 +1002,12 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
                clock.now < deadline {
                 try stdin.fileHandleForWriting.write(contentsOf: usageRequestPayload())
 
-                responses = await inbox.snapshot()
-                while (responses.account == nil || responses.rateLimits == nil),
-                      !responses.exceededCaptureLimit,
-                      !responses.readFailed,
-                      clock.now < deadline,
-                      !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(10))
-                    responses = await inbox.snapshot()
+                let usageResponses = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
+                    await inbox.waitUntil {
+                        ($0.account != nil && $0.rateLimits != nil) || $0.exceededCaptureLimit || $0.readFailed || $0.finished
+                    }
                 }
+                responses = if let usageResponses { usageResponses } else { await inbox.snapshot() }
 
                 if let account = responses.account,
                    let rateLimits = responses.rateLimits,
@@ -928,7 +1023,7 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
 
         try? stdin.fileHandleForWriting.close()
         if process.isRunning {
-            terminate(process)
+            ClaudeProviderUsageFetcher.terminateProcess(process, waitForKill: true)
         }
         responseReader.cancel()
         _ = await responseReader.value
@@ -1047,21 +1142,5 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
             return Int(string)
         }
         return nil
-    }
-
-    private static func terminate(_ process: Process) {
-        guard process.isRunning else { return }
-        process.terminate()
-        let graceDeadline = Date().addingTimeInterval(0.1)
-        while process.isRunning, Date() < graceDeadline {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        if process.isRunning {
-            _ = Darwin.kill(process.processIdentifier, SIGKILL)
-            let killDeadline = Date().addingTimeInterval(0.1)
-            while process.isRunning, Date() < killDeadline {
-                Thread.sleep(forTimeInterval: 0.01)
-            }
-        }
     }
 }

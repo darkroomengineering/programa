@@ -132,6 +132,18 @@ final class MobileChatCompanionModel {
         guard case .running(let connection) = service, case .paired = connection.enrollment else { return false }
         return true
     }
+    /// Unified Remote Control toggle: enables viewing workspaces, Ultron Global Chat, and typing/launching tasks
+    /// from the paired iPhone in one switch.
+    var remoteControlEnabled: Bool {
+        get { shareGlobalChat && shareOpenWorkspaces && shareTerminalControl }
+        set {
+            guard hasPairedPhone else { return }
+            configuration.shareOpenWorkspaces = newValue
+            configuration.shareGlobalChat = newValue
+            configuration.shareTerminalControl = newValue
+            save()
+        }
+    }
     var shareOpenWorkspaces: Bool {
         get { configuration.shareOpenWorkspaces ?? false }
         set {
@@ -735,19 +747,9 @@ struct MobileChatCompanionSettings: View {
                 .disabled(model.isApplyingTaskAccess)
                 .settingsRow(.iphoneConnection)
             if model.hasPairedPhone {
-                Toggle(isOn: Binding(get: { model.shareOpenWorkspaces }, set: { model.shareOpenWorkspaces = $0 })) {
-                    Text(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
-                    Text(String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Your paired iPhone can see the names and agent status of workspaces across all Mac windows."))
-                }
-                Toggle(isOn: Binding(get: { model.shareGlobalChat }, set: { model.shareGlobalChat = $0 })) {
-                    Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
-                    Text(String(localized: "global.remote.detail", defaultValue: "Your paired iPhone can read Global chat, view terminals in all open workspaces, send messages to the agents in them, and start tasks that run agents on this Mac."))
-                }
-                if model.shareGlobalChat {
-                    Toggle(isOn: Binding(get: { model.shareTerminalControl }, set: { model.shareTerminalControl = $0 })) {
-                        Text(String(localized: "mobileChat.shareTerminalControl", defaultValue: "Allow Typing in Terminals"))
-                        Text(String(localized: "mobileChat.shareTerminalControl.detail", defaultValue: "Your paired iPhone can type into the terminals it can view, including a shell, and send keys such as Enter and Ctrl-C."))
-                    }
+                Toggle(isOn: Binding(get: { model.remoteControlEnabled }, set: { model.remoteControlEnabled = $0 })) {
+                    Text(String(localized: "mobileChat.remoteControl", defaultValue: "Enable iPhone Remote Control"))
+                    Text(String(localized: "mobileChat.remoteControl.detail", defaultValue: "Your paired iPhone can view open workspaces, approve prompts, type in live terminals, launch tasks, and use Ultron."))
                 }
             }
             if let issue = model.issue {

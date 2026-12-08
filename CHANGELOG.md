@@ -6,7 +6,11 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
 ### Added
+- The iPhone companion now opens to Mission Control (Workspaces & Agents) alongside a dedicated Ultron assistant tab. From Mission Control you can see every open workspace and terminal surface, approve waiting prompts or ready PRs in one tap, jump directly into Live Terminal or Changes, and launch new worktree agent workspaces with `+ New Task` without waiting on an LLM turn.
+- Settings > Integrations > iPhone Companion now uses a single "Enable iPhone Remote Control" switch to grant workspace viewing, Ultron chat, terminal typing, and direct task launch together.
 - The Provider Usage popover also shows your Antigravity limits. It runs `agy -p /usage` in the background and lists each model group's Weekly and 5h windows, for example "Gemini · Weekly". It appears once `agy` (1.1.11 or later) is installed and signed in, and usage warnings cover it too. See `docs/workspace-interface.md`.
 - An agent without a bundled logo shows the icon of the Mac app it runs from in its tab and sidebar row, for example an agent running inside an editor app, instead of the terminal symbol. Programa finds the app from the agent's process, and from a short list of known apps for the agents that report no process. If no app is found, the terminal symbol stays.
 - Antigravity (`agy`) is a known agent. A terminal running it shows the Antigravity logo in its tab and sidebar row, instead of the terminal symbol, for as long as `agy` runs. Antigravity shows no Working or Needs input status yet.
@@ -26,6 +30,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - Each terminal now keeps at most 10 MB of scrollback instead of Ghostty's 50 MB, so many long-running panes use far less memory. A `scrollback-limit-bytes` in your Ghostty config still wins. See `docs/troubleshooting.md`.
 
 ### Fixed
+- Faster perceived responsiveness and lower idle CPU/footprint: tooltips appear after 350ms by default, Command Palette caches IDE/CLI availability and avoids ScrollView teardown per keystroke, hidden popovers skip offscreen layout work, Provider Usage shares its cache across windows, idle background timers disarm when inactive or caught up, and iPhone companion RPCs reuse pooled QUIC connections.
 - Heavy output in one or more terminals can no longer stall typing and clicks in the rest of the app. Programa now handles terminal messages in short batches and returns to your input between them.
 - `clear` and Cmd+K no longer push the current prompt into the scrollback you just cleared.
 - Widening a window no longer crashes the app when the terminal holds multi-codepoint characters such as emoji sequences.
