@@ -76,6 +76,7 @@ public final class BonsplitController {
     public init(configuration: BonsplitConfiguration = .default) {
         self.configuration = configuration
         self.internalController = SplitViewController()
+        self.internalController.publicController = self
     }
 
     // MARK: - Tab Operations

@@ -4912,9 +4912,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             options: [.customDismissAction]
         )
 
-        let center = UNUserNotificationCenter.current()
-        center.setNotificationCategories([category])
-        center.delegate = self
+        // The delegate must be installed before launch returns; categories can block on
+        // usernotificationsd, so they go through the bounded service.
+        UNUserNotificationCenter.current().delegate = self
+        UserNotificationCenterService.shared.setNotificationCategories([category])
     }
 
     private func disableNativeTabbingShortcut() {

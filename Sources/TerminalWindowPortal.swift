@@ -64,6 +64,8 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
     override init(window: NSWindow) {
         super.init(window: window)
         hostView.wantsLayer = true
+        // View-level clip: unlike the layer mask, it survives AppKit re-creating the layer.
+        hostView.clipsToBounds = true
         hostView.layer?.masksToBounds = true
         hostView.postsFrameChangedNotifications = true
         hostView.postsBoundsChangedNotifications = true

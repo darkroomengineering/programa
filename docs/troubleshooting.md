@@ -70,6 +70,10 @@ scrollback-limit-bytes = 5000000
 wins. A restored session keeps only the last part of each terminal's history, so memory after a
 relaunch is much lower than before it.
 
+## Can't select text inside tmux
+
+tmux 3.8 turns its `mouse` option on by default, so a plain drag inside tmux selects in tmux's copy mode instead of in Programa. Hold Shift while you drag to select in Programa instead; tmux never sees a Shift-drag unless the program asks for it with `XTSHIFTESCAPE`. To stop programs from overriding that, set `mouse-shift-capture = never` in your Ghostty config. To get the old tmux behavior back, add `set -g mouse off` to `~/.tmux.conf`.
+
 ## Bug report checklist
 
 Include:

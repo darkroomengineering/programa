@@ -151,6 +151,8 @@
 			A2CV00000000000000000006 /* CommandPaletteView+Types.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CV00000000000000000007 /* CommandPaletteView+Types.swift */; };
 			DBGI00000001 /* DebugInfoReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBGI00000002 /* DebugInfoReport.swift */; };
 			A2CV00000000000000000004 /* NotificationBurstCoalescer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CV00000000000000000005 /* NotificationBurstCoalescer.swift */; };
+			A7E2C0A100000000000000A1 /* TerminalResizeCoalescing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000A2 /* TerminalResizeCoalescing.swift */; };
+			A7E2C0A100000000000000A5 /* TerminalScrollbackViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000A6 /* TerminalScrollbackViewport.swift */; };
 			A2CV00000000000000000002 /* TabManagerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CV00000000000000000003 /* TabManagerSettings.swift */; };
 			NRCV00000000000000000005 /* TabItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRCV00000000000000000006 /* TabItemView.swift */; };
 			NRCV00000000000000000003 /* FileDropOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRCV00000000000000000004 /* FileDropOverlayView.swift */; };
@@ -185,6 +187,7 @@
 			A5001004 /* GhosttyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001014 /* GhosttyConfig.swift */; };
 			A5FF0051 /* GhosttyTerminalView+Keyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0041 /* GhosttyTerminalView+Keyboard.swift */; };
 			A5FF0052 /* GhosttyTerminalView+Mouse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0042 /* GhosttyTerminalView+Mouse.swift */; };
+			A7E2C0A100000000000000A3 /* GhosttyNSView+ResizeCoalescing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */; };
 			A5FF0053 /* GhosttyTerminalView+DragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0043 /* GhosttyTerminalView+DragDrop.swift */; };
 			A5FF0054 /* GhosttyTerminalView+Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FF0044 /* GhosttyTerminalView+Accessibility.swift */; };
 			NRGV0001 /* GhosttyTerminalView+IME.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRGV0002 /* GhosttyTerminalView+IME.swift */; };
@@ -282,6 +285,7 @@
 			A1AD00050000000000000002 /* AppDelegate+SocketListenerNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */; };
 			A5001094 /* NotificationsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001091 /* NotificationsPage.swift */; };
 			A5001095 /* TerminalNotificationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001092 /* TerminalNotificationStore.swift */; };
+			5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */; };
 			NRTM00000006 /* NotificationSoundStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000005 /* NotificationSoundStaging.swift */; };
 			A5001303 /* SurfaceSearchOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001301 /* SurfaceSearchOverlay.swift */; };
 			AK110002 /* SearchTextFieldHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AK110001 /* SearchTextFieldHost.swift */; };
@@ -454,6 +458,7 @@
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */; };
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */; };
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */; };
+			5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */; };
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */; };
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */; };
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */; };
@@ -469,6 +474,8 @@
 					C1A2B3C4D5E6F70800000004 /* TerminalControllerShellStateDedupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F70800000003 /* TerminalControllerShellStateDedupTests.swift */; };
 					2BB56A710BB1FC50367E5BCF /* TabManagerSessionSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D684CFFB8CDEF89CE2D9E1 /* TabManagerSessionSnapshotTests.swift */; };
 					7C135SB00000000000000004 /* GhosttyScrollPreciseBoostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C135SB00000000000000003 /* GhosttyScrollPreciseBoostTests.swift */; };
+			A7E2C0A100000000000000B1 /* TerminalResizeCoalescingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000B2 /* TerminalResizeCoalescingTests.swift */; };
+			A7E2C0A100000000000000B3 /* TerminalScrollbackViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E2C0A100000000000000B4 /* TerminalScrollbackViewportTests.swift */; };
 					A7C2B40100000000000000A2 /* GhosttyKeyModsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C2B40100000000000000A1 /* GhosttyKeyModsTests.swift */; };
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */; };
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */; };
@@ -752,6 +759,8 @@
 			A2CV00000000000000000007 /* CommandPaletteView+Types.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Types.swift"; sourceTree = "<group>"; };
 			DBGI00000002 /* DebugInfoReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugInfoReport.swift; sourceTree = "<group>"; };
 			A2CV00000000000000000005 /* NotificationBurstCoalescer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationBurstCoalescer.swift; sourceTree = "<group>"; };
+			A7E2C0A100000000000000A2 /* TerminalResizeCoalescing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalResizeCoalescing.swift; sourceTree = "<group>"; };
+			A7E2C0A100000000000000A6 /* TerminalScrollbackViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScrollbackViewport.swift; sourceTree = "<group>"; };
 			A2CV00000000000000000003 /* TabManagerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManagerSettings.swift; sourceTree = "<group>"; };
 		NRCV00000000000000000006 /* TabItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabItemView.swift; sourceTree = "<group>"; };
 		NRCV00000000000000000004 /* FileDropOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDropOverlayView.swift; sourceTree = "<group>"; };
@@ -784,6 +793,7 @@
 			A5001014 /* GhosttyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyConfig.swift; sourceTree = "<group>"; };
 			A5FF0041 /* GhosttyTerminalView+Keyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Keyboard.swift"; sourceTree = "<group>"; };
 			A5FF0042 /* GhosttyTerminalView+Mouse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Mouse.swift"; sourceTree = "<group>"; };
+			A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyNSView+ResizeCoalescing.swift"; sourceTree = "<group>"; };
 			A5FF0043 /* GhosttyTerminalView+DragDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+DragDrop.swift"; sourceTree = "<group>"; };
 			A5FF0044 /* GhosttyTerminalView+Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+Accessibility.swift"; sourceTree = "<group>"; };
 			NRGV0002 /* GhosttyTerminalView+IME.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTerminalView+IME.swift"; sourceTree = "<group>"; };
@@ -883,6 +893,7 @@
 		A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate+SocketListenerNotice.swift"; sourceTree = "<group>"; };
 		A5001091 /* NotificationsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsPage.swift; sourceTree = "<group>"; };
 		A5001092 /* TerminalNotificationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalNotificationStore.swift; sourceTree = "<group>"; };
+		5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterService.swift; sourceTree = "<group>"; };
 		NRTM00000005 /* NotificationSoundStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSoundStaging.swift; sourceTree = "<group>"; };
 		A5001301 /* SurfaceSearchOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SurfaceSearchOverlay.swift; sourceTree = "<group>"; };
 		AK110001 /* SearchTextFieldHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SearchTextFieldHost.swift; sourceTree = "<group>"; };
@@ -1047,6 +1058,7 @@
 				D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMarkdownRendererTests.swift; sourceTree = "<group>"; };
 				B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OmnibarAndToolsTests.swift; sourceTree = "<group>"; };
 				D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAndMenuBarTests.swift; sourceTree = "<group>"; };
+		5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterServiceTests.swift; sourceTree = "<group>"; };
 				42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManagerUnitTests.swift; sourceTree = "<group>"; };
 				A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDraftGateTests.swift; sourceTree = "<group>"; };
 				14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspacePullRequestSidebarTests.swift; sourceTree = "<group>"; };
@@ -1062,6 +1074,8 @@
 				C1A2B3C4D5E6F70800000003 /* TerminalControllerShellStateDedupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalControllerShellStateDedupTests.swift; sourceTree = "<group>"; };
 				10D684CFFB8CDEF89CE2D9E1 /* TabManagerSessionSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManagerSessionSnapshotTests.swift; sourceTree = "<group>"; };
 				7C135SB00000000000000003 /* GhosttyScrollPreciseBoostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyScrollPreciseBoostTests.swift; sourceTree = "<group>"; };
+			A7E2C0A100000000000000B2 /* TerminalResizeCoalescingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalResizeCoalescingTests.swift; sourceTree = "<group>"; };
+			A7E2C0A100000000000000B4 /* TerminalScrollbackViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScrollbackViewportTests.swift; sourceTree = "<group>"; };
 				A7C2B40100000000000000A1 /* GhosttyKeyModsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyKeyModsTests.swift; sourceTree = "<group>"; };
 				7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClosedTerminalUndoStoreTests.swift; sourceTree = "<group>"; };
 				7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCloseConfirmationTests.swift; sourceTree = "<group>"; };
@@ -1361,6 +1375,8 @@
 					A2CV00000000000000000007 /* CommandPaletteView+Types.swift */,
 					DBGI00000002 /* DebugInfoReport.swift */,
 					A2CV00000000000000000005 /* NotificationBurstCoalescer.swift */,
+					A7E2C0A100000000000000A2 /* TerminalResizeCoalescing.swift */,
+					A7E2C0A100000000000000A6 /* TerminalScrollbackViewport.swift */,
 					A2CV00000000000000000003 /* TabManagerSettings.swift */,
 					NRCV00000000000000000006 /* TabItemView.swift */,
 					NRCV00000000000000000004 /* FileDropOverlayView.swift */,
@@ -1405,6 +1421,7 @@
 				A5001014 /* GhosttyConfig.swift */,
 				A5FF0041 /* GhosttyTerminalView+Keyboard.swift */,
 				A5FF0042 /* GhosttyTerminalView+Mouse.swift */,
+				A7E2C0A100000000000000A4 /* GhosttyNSView+ResizeCoalescing.swift */,
 				A5FF0043 /* GhosttyTerminalView+DragDrop.swift */,
 				A5FF0044 /* GhosttyTerminalView+Accessibility.swift */,
 				NRGV0002 /* GhosttyTerminalView+IME.swift */,
@@ -1471,6 +1488,7 @@
 				A1AD00050000000000000001 /* AppDelegate+SocketListenerNotice.swift */,
 				A5001091 /* NotificationsPage.swift */,
 				A5001092 /* TerminalNotificationStore.swift */,
+				5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */,
 				NRTM00000005 /* NotificationSoundStaging.swift */,
 				A5001301 /* SurfaceSearchOverlay.swift */,
 				AK110001 /* SearchTextFieldHost.swift */,
@@ -1723,6 +1741,7 @@
 					AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */,
 					B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */,
 					D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */,
+					5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */,
 					42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */,
 					A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */,
 					14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */,
@@ -1749,6 +1768,8 @@
 					C1A2B3C4D5E6F70800000003 /* TerminalControllerShellStateDedupTests.swift */,
 					10D684CFFB8CDEF89CE2D9E1 /* TabManagerSessionSnapshotTests.swift */,
 					7C135SB00000000000000003 /* GhosttyScrollPreciseBoostTests.swift */,
+					A7E2C0A100000000000000B2 /* TerminalResizeCoalescingTests.swift */,
+					A7E2C0A100000000000000B4 /* TerminalScrollbackViewportTests.swift */,
 					A7C2B40100000000000000A1 /* GhosttyKeyModsTests.swift */,
 					7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */,
 					7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */,
@@ -2082,6 +2103,8 @@
 					A2CV00000000000000000006 /* CommandPaletteView+Types.swift in Sources */,
 					DBGI00000001 /* DebugInfoReport.swift in Sources */,
 					A2CV00000000000000000004 /* NotificationBurstCoalescer.swift in Sources */,
+					A7E2C0A100000000000000A1 /* TerminalResizeCoalescing.swift in Sources */,
+					A7E2C0A100000000000000A5 /* TerminalScrollbackViewport.swift in Sources */,
 					A2CV00000000000000000002 /* TabManagerSettings.swift in Sources */,
 					NRCV00000000000000000005 /* TabItemView.swift in Sources */,
 					NRCV00000000000000000003 /* FileDropOverlayView.swift in Sources */,
@@ -2126,6 +2149,7 @@
 				A5001004 /* GhosttyConfig.swift in Sources */,
 				A5FF0051 /* GhosttyTerminalView+Keyboard.swift in Sources */,
 				A5FF0052 /* GhosttyTerminalView+Mouse.swift in Sources */,
+				A7E2C0A100000000000000A3 /* GhosttyNSView+ResizeCoalescing.swift in Sources */,
 				A5FF0053 /* GhosttyTerminalView+DragDrop.swift in Sources */,
 				A5FF0054 /* GhosttyTerminalView+Accessibility.swift in Sources */,
 				NRGV0001 /* GhosttyTerminalView+IME.swift in Sources */,
@@ -2191,6 +2215,7 @@
 				A1AD00050000000000000002 /* AppDelegate+SocketListenerNotice.swift in Sources */,
 				A5001094 /* NotificationsPage.swift in Sources */,
 				A5001095 /* TerminalNotificationStore.swift in Sources */,
+				5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */,
 				NRTM00000006 /* NotificationSoundStaging.swift in Sources */,
 				A5001303 /* SurfaceSearchOverlay.swift in Sources */,
 				AK110002 /* SearchTextFieldHost.swift in Sources */,
@@ -2323,6 +2348,7 @@
 					AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */,
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */,
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */,
+					5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */,
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */,
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */,
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */,
@@ -2349,6 +2375,8 @@
 					C1A2B3C4D5E6F70800000004 /* TerminalControllerShellStateDedupTests.swift in Sources */,
 					2BB56A710BB1FC50367E5BCF /* TabManagerSessionSnapshotTests.swift in Sources */,
 					7C135SB00000000000000004 /* GhosttyScrollPreciseBoostTests.swift in Sources */,
+					A7E2C0A100000000000000B1 /* TerminalResizeCoalescingTests.swift in Sources */,
+					A7E2C0A100000000000000B3 /* TerminalScrollbackViewportTests.swift in Sources */,
 					A7C2B40100000000000000A2 /* GhosttyKeyModsTests.swift in Sources */,
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */,
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */,

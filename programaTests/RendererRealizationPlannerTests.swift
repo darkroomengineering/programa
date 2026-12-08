@@ -103,4 +103,31 @@ final class RendererRealizationPlannerTests: XCTestCase {
             inputs: inputs, settings: settings(), now: 1_021
         ), [old, recent])
     }
+
+    func testMemoryPressureReleasesJustHiddenSurfacesButNeverVisibleOnes() {
+        let visible = UUID()
+        let justHidden = UUID()
+        let hiddenEarlier = UUID()
+        let inputs = [
+            input(visible, visible: true, lastVisibleAt: 1_000),
+            input(justHidden, lastVisibleAt: 999),
+            input(hiddenEarlier, lastVisibleAt: 998),
+        ]
+        let base = settings(warm: 1)
+        XCTAssertTrue(RendererRealizationPlanner.selectedSurfaceIds(
+            inputs: inputs, settings: base, now: 1_000
+        ).isEmpty)
+        XCTAssertEqual(RendererRealizationPlanner.selectedSurfaceIds(
+            inputs: inputs,
+            settings: RendererRealizationSettings.underMemoryPressure(base),
+            now: 1_000
+        ), [justHidden, hiddenEarlier])
+    }
+
+    func testMemoryPressureKeepsReclamationDisabledWhenDisabled() {
+        let pressured = RendererRealizationSettings.underMemoryPressure(settings(enabled: false))
+        XCTAssertTrue(RendererRealizationPlanner.selectedSurfaceIds(
+            inputs: [input(UUID(), lastVisibleAt: 0)], settings: pressured, now: 1_000
+        ).isEmpty)
+    }
 }

@@ -3,32 +3,6 @@ import Foundation
 import UserNotifications
 import Bonsplit
 
-// UNUserNotificationCenter.removeDeliveredNotifications(withIdentifiers:) and
-// removePendingNotificationRequests(withIdentifiers:) perform synchronous XPC to
-// usernoted under the hood. When usernoted is slow, this blocks the calling thread
-// indefinitely. These helpers dispatch the calls off the main thread so they never
-// freeze the UI.
-extension UNUserNotificationCenter {
-    private static let removalQueue = DispatchQueue(
-        label: "com.darkroom.programa.notification-removal",
-        qos: .utility
-    )
-
-    func removeDeliveredNotificationsOffMain(withIdentifiers ids: [String]) {
-        guard !ids.isEmpty else { return }
-        Self.removalQueue.async {
-            self.removeDeliveredNotifications(withIdentifiers: ids)
-        }
-    }
-
-    func removePendingNotificationRequestsOffMain(withIdentifiers ids: [String]) {
-        guard !ids.isEmpty else { return }
-        Self.removalQueue.async {
-            self.removePendingNotificationRequests(withIdentifiers: ids)
-        }
-    }
-}
-
 enum TaggedRunBadgeSettings {
     static let environmentKey = "PROGRAMA_TAG"
     private static let maxTagLength = 10
@@ -164,7 +138,7 @@ final class TerminalNotificationStore: ObservableObject {
     @Published private(set) var focusedReadIndicatorByTabId: [UUID: UUID] = [:]
     @Published private(set) var authorizationState: NotificationAuthorizationState = .unknown
 
-    private let center = UNUserNotificationCenter.current()
+    private let center = UserNotificationCenterService.shared
     private var hasRequestedAutomaticAuthorization = false
     private var hasDeferredAuthorizationRequest = false
     private var hasPromptedForSettings = false
@@ -253,13 +227,16 @@ final class TerminalNotificationStore: ObservableObject {
     }
 
     func refreshAuthorizationStatus() {
-        center.getNotificationSettings { [weak self] settings in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.authorizationState = Self.authorizationState(from: settings.authorizationStatus)
+        center.authorizationStatus { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let status):
+                self.authorizationState = Self.authorizationState(from: status)
                 self.logAuthorization(
-                    "refresh status=\(Self.authorizationStatusLabel(settings.authorizationStatus)) mapped=\(self.authorizationState.statusLabel)"
+                    "refresh status=\(Self.authorizationStatusLabel(status)) mapped=\(self.authorizationState.statusLabel)"
                 )
+            case .failure(let failure):
+                self.logAuthorization("refresh failed=\(failure)")
             }
         }
     }
@@ -392,8 +369,8 @@ final class TerminalNotificationStore: ObservableObject {
             lastNotificationDateByCooldownKey[cooldownKey] = now
         }
         if !idsToClear.isEmpty {
-            center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
-            center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
+            center.removeDeliveredNotifications(withIdentifiers: idsToClear)
+            center.removePendingNotificationRequests(withIdentifiers: idsToClear)
         }
         if shouldSuppressExternalDelivery {
             suppressedNotificationFeedbackHandler(self, notification)
@@ -411,7 +388,7 @@ final class TerminalNotificationStore: ObservableObject {
         guard !updated[index].isRead else { return }
         updated[index].isRead = true
         notifications = updated
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: [id.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
 
     /// Marks a single notification unread and bumps it to the top of the list (mirrors the
@@ -436,7 +413,7 @@ final class TerminalNotificationStore: ObservableObject {
         }
         if !idsToClear.isEmpty {
             notifications = updated
-            center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
+            center.removeDeliveredNotifications(withIdentifiers: idsToClear)
         }
     }
 
@@ -453,8 +430,8 @@ final class TerminalNotificationStore: ObservableObject {
         }
         if !idsToClear.isEmpty {
             notifications = updated
-            center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
-            center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
+            center.removeDeliveredNotifications(withIdentifiers: idsToClear)
+            center.removePendingNotificationRequests(withIdentifiers: idsToClear)
         }
     }
 
@@ -518,8 +495,8 @@ final class TerminalNotificationStore: ObservableObject {
         }
         if !idsToClear.isEmpty {
             notifications = updated
-            center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
-            center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
+            center.removeDeliveredNotifications(withIdentifiers: idsToClear)
+            center.removePendingNotificationRequests(withIdentifiers: idsToClear)
         }
     }
 
@@ -533,7 +510,7 @@ final class TerminalNotificationStore: ObservableObject {
         if let removed {
             clearFocusedReadIndicator(forTabId: removed.tabId, surfaceId: removed.surfaceId)
         }
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: [id.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
 
     func clearAll() {
@@ -541,8 +518,8 @@ final class TerminalNotificationStore: ObservableObject {
         let ids = notifications.map { $0.id.uuidString }
         notifications.removeAll()
         focusedReadIndicatorByTabId.removeAll()
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: ids)
-        center.removePendingNotificationRequestsOffMain(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+        center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
     func clearNotifications(forTabId tabId: UUID, surfaceId: UUID?) {
@@ -559,8 +536,8 @@ final class TerminalNotificationStore: ObservableObject {
         guard !idsToClear.isEmpty else { return }
         notifications = updated
         clearFocusedReadIndicator(forTabId: tabId, surfaceId: surfaceId)
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
-        center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
+        center.removeDeliveredNotifications(withIdentifiers: idsToClear)
+        center.removePendingNotificationRequests(withIdentifiers: idsToClear)
     }
 
     /// Removes the surface's notifications that ask for an answer, once the agent's prompt is answered anywhere.
@@ -572,8 +549,8 @@ final class TerminalNotificationStore: ObservableObject {
         notifications.removeAll { ids.contains($0.id) }
         clearFocusedReadIndicator(forTabId: tabId, surfaceId: surfaceId)
         let idStrings = ids.map(\.uuidString)
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: idStrings)
-        center.removePendingNotificationRequestsOffMain(withIdentifiers: idStrings)
+        center.removeDeliveredNotifications(withIdentifiers: idStrings)
+        center.removePendingNotificationRequests(withIdentifiers: idStrings)
     }
 
     /// Moves a surface's notifications to another workspace when the surface itself moves there
@@ -613,8 +590,8 @@ final class TerminalNotificationStore: ObservableObject {
         guard !idsToClear.isEmpty else { return }
         notifications = updated
         clearFocusedReadIndicator(forTabId: tabId)
-        center.removeDeliveredNotificationsOffMain(withIdentifiers: idsToClear)
-        center.removePendingNotificationRequestsOffMain(withIdentifiers: idsToClear)
+        center.removeDeliveredNotifications(withIdentifiers: idsToClear)
+        center.removePendingNotificationRequests(withIdentifiers: idsToClear)
     }
 
     /// App-level (not tab-scoped) system notification — crash-recovery notice and
@@ -634,9 +611,9 @@ final class TerminalNotificationStore: ObservableObject {
                 content: content,
                 trigger: nil
             )
-            self.center.add(request) { error in
-                if let error {
-                    NSLog("Failed to schedule app notification: \(error)")
+            self.center.add(request) { result in
+                if case .failure(let failure) = result {
+                    NSLog("Failed to schedule app notification: \(failure)")
                 }
             }
         }
@@ -675,9 +652,9 @@ final class TerminalNotificationStore: ObservableObject {
                 trigger: nil
             )
 
-            self.center.add(request) { error in
-                if let error {
-                    NSLog("Failed to schedule notification: \(error)")
+            self.center.add(request) { result in
+                if case .failure(let failure) = result {
+                    NSLog("Failed to schedule notification: \(failure)")
                 }
             }
         }
@@ -692,46 +669,54 @@ final class TerminalNotificationStore: ObservableObject {
         _ completion: @escaping (Bool) -> Void
     ) {
         logAuthorization("ensure start origin=\(origin.rawValue)")
-        center.getNotificationSettings { [weak self] settings in
-            DispatchQueue.main.async {
-                guard let self else {
-                    completion(false)
-                    return
-                }
+        center.authorizationStatus { [weak self] result in
+            guard let self else {
+                completion(false)
+                return
+            }
+            let status: UNAuthorizationStatus
+            switch result {
+            case .success(let value):
+                status = value
+            case .failure(let failure):
+                // A stalled notification daemon degrades to no notification, never a prompt.
+                self.logAuthorization("ensure failed origin=\(origin.rawValue) failure=\(failure)")
+                completion(false)
+                return
+            }
 
-                self.authorizationState = Self.authorizationState(from: settings.authorizationStatus)
-                self.logAuthorization(
-                    "ensure status origin=\(origin.rawValue) status=\(Self.authorizationStatusLabel(settings.authorizationStatus)) mapped=\(self.authorizationState.statusLabel) appActive=\(AppFocusState.isAppActive())"
-                )
-                switch settings.authorizationStatus {
-                case .authorized, .provisional, .ephemeral:
-                    completion(true)
-                case .denied:
-                    // The settings sheet takes key focus, which swallows typed input in UI
-                    // regressions and can never be dismissed there.
-                    if SessionRestorePolicy.isRunningUnderAutomatedTests() {
-                        self.logAuthorization("ensure denied origin=\(origin.rawValue) prompt_skipped_automated_tests")
-                    } else {
-                        self.logAuthorization("ensure denied origin=\(origin.rawValue) prompting_settings")
-                        self.promptToEnableNotifications()
-                    }
-                    completion(false)
-                case .notDetermined:
-                    if Self.shouldDeferAutomaticAuthorizationRequest(
-                        origin: origin,
-                        status: settings.authorizationStatus,
-                        isAppActive: AppFocusState.isAppActive()
-                    ) {
-                        self.logAuthorization("ensure deferred origin=\(origin.rawValue)")
-                        self.hasDeferredAuthorizationRequest = true
-                        completion(false)
-                    } else {
-                        self.requestAuthorizationIfNeeded(origin: origin, completion)
-                    }
-                @unknown default:
-                    self.logAuthorization("ensure unknown status origin=\(origin.rawValue)")
-                    completion(false)
+            self.authorizationState = Self.authorizationState(from: status)
+            self.logAuthorization(
+                "ensure status origin=\(origin.rawValue) status=\(Self.authorizationStatusLabel(status)) mapped=\(self.authorizationState.statusLabel) appActive=\(AppFocusState.isAppActive())"
+            )
+            switch status {
+            case .authorized, .provisional, .ephemeral:
+                completion(true)
+            case .denied:
+                // The settings sheet takes key focus, which swallows typed input in UI
+                // regressions and can never be dismissed there.
+                if SessionRestorePolicy.isRunningUnderAutomatedTests() {
+                    self.logAuthorization("ensure denied origin=\(origin.rawValue) prompt_skipped_automated_tests")
+                } else {
+                    self.logAuthorization("ensure denied origin=\(origin.rawValue) prompting_settings")
+                    self.promptToEnableNotifications()
                 }
+                completion(false)
+            case .notDetermined:
+                if Self.shouldDeferAutomaticAuthorizationRequest(
+                    origin: origin,
+                    status: status,
+                    isAppActive: AppFocusState.isAppActive()
+                ) {
+                    self.logAuthorization("ensure deferred origin=\(origin.rawValue)")
+                    self.hasDeferredAuthorizationRequest = true
+                    completion(false)
+                } else {
+                    self.requestAuthorizationIfNeeded(origin: origin, completion)
+                }
+            @unknown default:
+                self.logAuthorization("ensure unknown status origin=\(origin.rawValue)")
+                completion(false)
             }
         }
     }
@@ -759,18 +744,30 @@ final class TerminalNotificationStore: ObservableObject {
         logAuthorization(
             "request starting origin=\(origin.rawValue) automatic=\(isAutomaticRequest) hasRequestedAutomatic=\(hasRequestedAutomaticAuthorization)"
         )
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
-            DispatchQueue.main.async {
-                if granted {
-                    self.authorizationState = .authorized
-                } else {
-                    self.refreshAuthorizationStatus()
-                }
-                self.logAuthorization(
-                    "request callback origin=\(origin.rawValue) granted=\(granted) error=\(error?.localizedDescription ?? "nil") mapped=\(self.authorizationState.statusLabel)"
-                )
-                completion(granted)
+        center.requestAuthorization(options: [.alert, .sound]) { result in
+            let granted: Bool
+            switch result {
+            case .success(let value):
+                granted = value
+            case .failure(let failure):
+                granted = false
+                self.logAuthorization("request failed origin=\(origin.rawValue) failure=\(failure)")
             }
+            if granted {
+                self.authorizationState = .authorized
+            } else if result == .failure(.timedOut) {
+                // The request never got through to the framework, so the user was not
+                // asked; leave the once-per-launch attempt available.
+                if isAutomaticRequest {
+                    self.hasRequestedAutomaticAuthorization = false
+                }
+            } else {
+                self.refreshAuthorizationStatus()
+            }
+            self.logAuthorization(
+                "request callback origin=\(origin.rawValue) granted=\(granted) mapped=\(self.authorizationState.statusLabel)"
+            )
+            completion(granted)
         }
     }
 
