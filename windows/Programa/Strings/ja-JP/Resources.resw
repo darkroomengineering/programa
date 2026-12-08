@@ -335,4 +335,10 @@
   <data name="CompanionBrowseeOutsideAccessDisabled" xml:space="preserve"><value>Browsee の外部アクセスは無効です</value></data>
   <data name="CompanionRunningUnknown" xml:space="preserve"><value>インストール済み · 実行状態は不明</value></data>
   <data name="CompanionCheckFailed" xml:space="preserve"><value>連携アプリを確認できませんでした。更新して再試行してください。</value></data>
+  <data name="SidebarJobRunning" xml:space="preserve"><value>実行中</value></data>
+  <data name="SidebarJobSucceeded" xml:space="preserve"><value>成功</value></data>
+  <data name="SidebarJobFailed" xml:space="preserve"><value>失敗</value></data>
+  <data name="SidebarJobExited" xml:space="preserve"><value>終了</value></data>
+  <data name="SidebarJobServer" xml:space="preserve"><value>サーバー</value></data>
+  <data name="SidebarPortsOverflow" xml:space="preserve"><value>+{0}</value></data>
 </root>

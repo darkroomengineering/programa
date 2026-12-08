@@ -10,6 +10,7 @@ mod app;
 mod codex;
 mod detection;
 mod hook;
+mod jobs;
 mod panels;
 mod panes;
 mod permission;
@@ -173,6 +174,7 @@ Commands:
               [--label TEXT] [--resolution R] [--workspace ID] [--surface ID]
   opencode-hook <session-start|prompt-submit|stop|notification|session-end> [--cwd DIR] [--session ID]
   claude-teams [CLAUDE-ARGS...]         Claude Code with agent teams on (teammates in process)
+  run-job <NAME> -- <COMMAND> [ARGS...] Run a build or test here and show its result in the sidebar
   apps status [--json]                  Check Windows companion app presence and access
   config check [--file PATH]            Check settings.json; exits 1 when it has problems
   themes [list] | themes set <THEME> | themes set [--light T] [--dark T] [--font NAME] [--font-size N]
@@ -750,6 +752,9 @@ fn run(args: &[String], env: Env) -> i32 {
     // Every argument is Claude's, --help included, as on macOS.
     if args.first().map(String::as_str) == Some("claude-teams") {
         return system::run_claude_teams(&args[1..], env);
+    }
+    if args.first().map(String::as_str) == Some("run-job") {
+        return jobs::run_job(&args[1..], env);
     }
     if args.first().map(String::as_str) == Some("opencode-hook") {
         // Run by Programa's OpenCode plugin with --cwd and --session; stdin JSON is optional.

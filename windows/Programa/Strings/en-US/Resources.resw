@@ -335,4 +335,10 @@
   <data name="CompanionBrowseeOutsideAccessDisabled" xml:space="preserve"><value>Browsee outside access disabled</value></data>
   <data name="CompanionRunningUnknown" xml:space="preserve"><value>Installed · Running status unknown</value></data>
   <data name="CompanionCheckFailed" xml:space="preserve"><value>Couldn’t check companion apps. Refresh to try again.</value></data>
+  <data name="SidebarJobRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="SidebarJobSucceeded" xml:space="preserve"><value>Succeeded</value></data>
+  <data name="SidebarJobFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="SidebarJobExited" xml:space="preserve"><value>Exited</value></data>
+  <data name="SidebarJobServer" xml:space="preserve"><value>Server</value></data>
+  <data name="SidebarPortsOverflow" xml:space="preserve"><value>+{0}</value></data>
 </root>

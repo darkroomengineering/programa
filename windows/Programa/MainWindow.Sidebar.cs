@@ -276,7 +276,7 @@ public sealed partial class MainWindow
         text.Children.Add(metadataLines);
         var branches = new StackPanel { Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
         var pullRequests = new StackPanel { Margin = new Thickness(0, 1, 0, 0), Visibility = Visibility.Collapsed };
-        var ports = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 1, 0, 0), Visibility = Visibility.Collapsed };
+        var ports = new StackPanel { Spacing = 1, Margin = new Thickness(0, 1, 0, 0), Visibility = Visibility.Collapsed };
         text.Children.Add(branches);
         text.Children.Add(pullRequests);
         text.Children.Add(ports);
@@ -514,28 +514,56 @@ public sealed partial class MainWindow
         row.PullRequests.Visibility = pullRequests.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>The ports the workspace's programs listen on, each a link to localhost.</summary>
+    /// <summary>The workspace's tracked jobs, each with its state and ports, then the ports no running job
+    /// accounts for, as macOS: at most three ports a line, then "+N"; a running job's ports link to localhost.</summary>
     private void UpdatePortsLine(WorkspaceSnapshot workspace, SidebarRow row)
     {
-        var ports = WorkspacePorts(workspace);
-        var stamp = string.Join(',', ports);
+        var jobs = TrackedJobs.Of(workspace.Id);
+        var jobPorts = jobs.Where(job => job.State == "running").SelectMany(job => job.Ports).ToHashSet();
+        var ports = WorkspacePorts(workspace).Where(port => !jobPorts.Contains(port)).ToList();
+        var stamp = string.Join(';', jobs.Select(job => $"{job.Id}|{job.Name}|{job.State}|{string.Join(',', job.Ports)}")) + "/" + string.Join(',', ports);
         if (stamp == row.PortStamp) return;
         row.PortStamp = stamp;
         row.Ports.Children.Clear();
-        foreach (var port in ports)
+        foreach (var job in jobs)
         {
-            var link = new HyperlinkButton
-            {
-                Content = new TextBlock { Text = $":{port}", FontSize = 11, FontFamily = new FontFamily("Cascadia Mono, Consolas"), TextDecorations = Windows.UI.Text.TextDecorations.Underline },
-                Padding = new Thickness(0),
-                NavigateUri = new Uri($"http://localhost:{port}"),
-            };
-            var tooltip = string.Format(Localizer.Get("SidebarOpenPort"), port);
-            ToolTipService.SetToolTip(link, tooltip);
-            AutomationProperties.SetName(link, tooltip);
-            row.Ports.Children.Add(link);
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Opacity = 0.85 };
+            var name = job.Name.Length == 0 ? Localizer.Get("SidebarJobServer") : job.Name;
+            var nameText = new TextBlock { Text = name, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 150 };
+            ToolTipService.SetToolTip(nameText, name);
+            line.Children.Add(nameText);
+            line.Children.Add(new TextBlock { Text = Localizer.Get(job.State switch { "succeeded" => "SidebarJobSucceeded", "failed" => "SidebarJobFailed", "exited" => "SidebarJobExited", _ => "SidebarJobRunning" }), FontSize = 11 });
+            AddPorts(line, job.Ports, linked: job.State == "running");
+            row.Ports.Children.Add(line);
         }
-        row.Ports.Visibility = ports.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (ports.Count > 0)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Opacity = 0.75 };
+            AddPorts(line, ports, linked: true);
+            row.Ports.Children.Add(line);
+        }
+        row.Ports.Visibility = row.Ports.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        static void AddPorts(StackPanel line, IReadOnlyList<int> ports, bool linked)
+        {
+            var (shown, more) = TrackedJobs.Capped(ports);
+            foreach (var port in shown)
+            {
+                var text = new TextBlock { Text = $":{port}", FontSize = 11, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+                if (!linked)
+                {
+                    line.Children.Add(text);
+                    continue;
+                }
+                text.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+                var link = new HyperlinkButton { Content = text, Padding = new Thickness(0), NavigateUri = new Uri($"http://localhost:{port}") };
+                var tooltip = string.Format(Localizer.Get("SidebarOpenPort"), port);
+                ToolTipService.SetToolTip(link, tooltip);
+                AutomationProperties.SetName(link, tooltip);
+                line.Children.Add(link);
+            }
+            if (more > 0) line.Children.Add(new TextBlock { Text = string.Format(Localizer.Get("SidebarPortsOverflow"), more), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+        }
     }
 
     /// <summary>After a port scan: rows whose ports changed redraw that line.</summary>
