@@ -170,7 +170,12 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
     /// Hooks win: a panel whose presence a hook owns is never promoted. A screen-recognized
     /// candidate of another agent is left alone; a process-backed one of another agent is replaced.
     @MainActor
-    func noteForegroundCommands(workspaceId: UUID, panelId: UUID, commands: [String]) {
+    func noteForegroundCommands(
+        workspaceId: UUID,
+        panelId: UUID,
+        commands: [String],
+        processIDs: [String: pid_t] = [:]
+    ) {
         guard AgentScreenDetectionSettings.enabled() else { return }
         let manifest = AgentProcessRecognition.manifest(
             forCommands: commands,
@@ -195,12 +200,15 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         guard let workspace = resolveWorkspace(panelId, workspaceId), workspace.panels[panelId] != nil,
               (workspace.panelAgentStateSources[panelId]?.rank ?? AgentStateSource.inferred.rank) < AgentStateSource.hooks.rank
         else { return }
+        let pid = AgentProcessRecognition.pid(for: manifest, in: processIDs)
         if let existing {
             if existing.manifest.agent == manifest.agent {
-                guard !existing.processBacked else { return }
-                lock.lock()
-                candidates[panelId]?.processBacked = true
-                lock.unlock()
+                if !existing.processBacked {
+                    lock.lock()
+                    candidates[panelId]?.processBacked = true
+                    lock.unlock()
+                }
+                workspace.noteInferredAgentProcess(panelId: panelId, pid: pid)
                 return
             }
             // A process-backed candidate belongs to a process that is gone: another agent now
@@ -218,7 +226,8 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
             panelId: panelId,
             state: .idle,
             source: .inferred,
-            inferredAgent: manifest.agent
+            inferredAgent: manifest.agent,
+            inferredPid: pid
         )
     }
 

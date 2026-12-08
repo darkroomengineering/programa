@@ -36,9 +36,10 @@ final class PortScanner: @unchecked Sendable {
         _ workspaceId: UUID, _ panelId: UUID, _ processes: [ListeningProcess]
     ) -> Void)?
     /// The commands of each panel's foreground job (`p_comm`), delivered for every scanned panel
-    /// on every scan, an empty list when nothing runs.
+    /// on every scan, an empty list when nothing runs. `processIDs` maps each lowercased command
+    /// to its pid.
     var onPanelForegroundCommandsUpdated: (@MainActor (
-        _ workspaceId: UUID, _ panelId: UUID, _ commands: [String]
+        _ workspaceId: UUID, _ panelId: UUID, _ commands: [String], _ processIDs: [String: pid_t]
     ) -> Void)?
     /// Same scan results as `onAgentPortsUpdated`, with the owning process of each port.
     var onAgentProcessesUpdated: (@MainActor (_ workspaceId: UUID, _ processes: [ListeningProcess]) -> Void)?
@@ -307,7 +308,8 @@ final class PortScanner: @unchecked Sendable {
         )
 
         let commandsByTTY = AgentProcessRecognition.foregroundCommands(processTable: processTable, pidToTTY: pidToTTY)
-        let panelCommands = panelSnapshot.map { ($0.key, commandsByTTY[$0.value] ?? []) }
+        let pidsByTTY = AgentProcessRecognition.foregroundPIDs(processTable: processTable, pidToTTY: pidToTTY)
+        let panelCommands = panelSnapshot.map { ($0.key, commandsByTTY[$0.value] ?? [], pidsByTTY[$0.value] ?? [:]) }
 
         let allPids = Set(pidToTTY.keys).union(agentPidToWorkspaces.keys)
         guard !allPids.isEmpty else {
@@ -582,7 +584,7 @@ final class PortScanner: @unchecked Sendable {
     private func deliverResults(
         _ panelResults: [(PanelKey, [Int])],
         panelProcesses: [(PanelKey, [ListeningProcess])] = [],
-        panelForegroundCommands: [(PanelKey, [String])] = [],
+        panelForegroundCommands: [(PanelKey, [String], [String: pid_t])] = [],
         workspaceIds: Set<UUID>,
         agentPortsByWorkspace: [UUID: Set<Int>],
         agentProcessesByWorkspace: [UUID: [ListeningProcess]] = [:],
@@ -607,8 +609,8 @@ final class PortScanner: @unchecked Sendable {
                 for (key, processes) in panelProcesses {
                     processCallback?(key.workspaceId, key.panelId, processes)
                 }
-                for (key, commands) in panelForegroundCommands {
-                    commandsCallback?(key.workspaceId, key.panelId, commands)
+                for (key, commands, processIDs) in panelForegroundCommands {
+                    commandsCallback?(key.workspaceId, key.panelId, commands, processIDs)
                 }
             }
         }

@@ -95,6 +95,14 @@ struct TabItemView: View {
                     ? TabBarColors.activeText(for: appearance)
                     : TabBarColors.inactiveText(for: appearance)
                 let faviconImage = renderedFaviconImage ?? tab.iconImageData.flatMap { NSImage(data: $0) }
+                let agentAssetName: String? = {
+                    if case .asset(let name)? = tab.agentIcon { return name }
+                    return nil
+                }()
+                let agentAppImage: NSImage? = {
+                    guard case .appBundle? = tab.agentIcon, let icon = tab.agentIcon else { return nil }
+                    return AgentIconImageResolver.image(for: icon)
+                }()
 
                 Group {
                     if tab.isLoading {
@@ -104,8 +112,14 @@ struct TabItemView: View {
                         FaviconIconView(image: image)
                             .frame(width: iconSlotSize, height: iconSlotSize, alignment: .center)
                             .clipped()
-                    } else if let iconAsset = tab.iconAsset {
-                        Image(iconAsset, bundle: .main)
+                    } else if let agentAssetName {
+                        Image(agentAssetName, bundle: .main)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: iconSlotSize, height: iconSlotSize, alignment: .center)
+                            .clipped()
+                    } else if let agentAppImage {
+                        Image(nsImage: agentAppImage)
                             .resizable()
                             .scaledToFit()
                             .frame(width: iconSlotSize, height: iconSlotSize, alignment: .center)
@@ -125,7 +139,7 @@ struct TabItemView: View {
                     }
                 }
                 // Keep downloaded favicon bitmaps and agent logos in full color even for inactive tab bars.
-                .saturation(TabItemStyling.iconSaturation(hasRasterIcon: faviconImage != nil || tab.iconAsset != nil, tabSaturation: saturation))
+                .saturation(TabItemStyling.iconSaturation(hasRasterIcon: faviconImage != nil || agentAssetName != nil || agentAppImage != nil, tabSaturation: saturation))
                 .transaction { tx in
                     // Prevent incidental parent animations from briefly fading icon content.
                     tx.animation = nil

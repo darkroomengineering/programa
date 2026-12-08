@@ -315,6 +315,7 @@ extension Workspace {
         sessionKey: AgentSessionKey? = nil,
         transcriptPath: String? = nil,
         inferredAgent: String? = nil,
+        inferredPid: pid_t? = nil,
         programState: ProgramStatusState? = nil,
         promptKind: ProgramStatusKind? = nil,
         programVerified: Bool = false,
@@ -376,9 +377,15 @@ extension Workspace {
         }
 
         let resolvedInferredAgent = source == .inferred ? inferredAgent : nil
+        // A screen-sampler write names the agent but not its process; it keeps the pid the
+        // process scan found for the same agent.
+        let resolvedInferredPid: pid_t? = source == .inferred
+            ? inferredPid ?? (current?.inferredAgent == inferredAgent ? current?.inferredPid : nil)
+            : nil
 
         guard current?.state != state || current?.source != source || current?.sessionKey != resolvedSessionKey
                 || current?.inferredAgent != resolvedInferredAgent
+                || current?.inferredPid != resolvedInferredPid
                 || current?.programState != programState else {
             // Same state from the same writer: only the liveness clock moves. Without this a
             // long-running agent that keeps reporting `working` would read as stale at the
@@ -398,6 +405,7 @@ extension Workspace {
             lastEventAt: now,
             sessionKey: resolvedSessionKey,
             inferredAgent: resolvedInferredAgent,
+            inferredPid: resolvedInferredPid,
             programState: programState,
             route: route
         )

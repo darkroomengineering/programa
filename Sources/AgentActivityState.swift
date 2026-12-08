@@ -9,6 +9,7 @@
 // classifyAgentNotification, and OpenCode's permission.asked event, which is unconditionally
 // a permission prompt). Anything ambiguous or unclassified defaults to `.idle` — a false
 // "blocked" trains users to ignore the badge.
+import Bonsplit
 import Foundation
 
 /// Per-surface agent activity state. A surface with no entry has no detected agent (or it
@@ -86,6 +87,9 @@ struct AgentPresence: Equatable, Sendable {
     /// Manifest id of the agent the screen-manifest engine recognized (`.inferred` source only;
     /// inferred reports carry no session key, so this is the only record of who the agent is).
     var inferredAgent: String?
+    /// Pid of the foreground process that made `inferredAgent` known, when the process scan
+    /// found one; the tab icon falls back to the app that process runs from.
+    var inferredPid: pid_t?
     /// The root record's state when `source == .program`; `state` holds its legacy projection
     /// (done and error both read as `.idle`). Nil for every other source.
     var programState: ProgramStatusState?
@@ -165,8 +169,9 @@ struct SidebarAgentIndicator: Equatable {
     /// Last report from the winning presence. Same-state heartbeats refresh it, so it reads as
     /// "time since the agent last reported", not "time in this state".
     let lastEventAt: Date
-    /// Logo of the winning presence's agent (`Assets.xcassets/AgentIcons`), nil when unknown.
-    let iconAsset: String?
+    /// Logo of the winning presence's agent, nil when unknown. Read from the terminal tab, where
+    /// presence writes resolve it once.
+    let agentIcon: AgentIcon?
 
     /// Aggregates every surface's presence worst-first (blocked > working > idle), exactly as
     /// `Workspace.aggregateAgentState` does, and returns `nil` when the workspace has no
@@ -187,7 +192,7 @@ struct SidebarAgentIndicator: Equatable {
         guard let winnerEntry else { return nil }
         let winner = winnerEntry.value
         let lastEventAt = winner.lastEventAt
-        let iconAsset = workspace.terminalTabAgentIconAsset(forPanelId: winnerEntry.key)
+        let agentIcon = workspace.syncedTerminalTabAgentIcon(forPanelId: winnerEntry.key)
 
         let isStale = winner.isStale(now: now)
         switch winner.state {
@@ -200,7 +205,7 @@ struct SidebarAgentIndicator: Equatable {
                 tint: .blocked,
                 isStale: isStale,
                 lastEventAt: lastEventAt,
-                iconAsset: iconAsset
+                agentIcon: agentIcon
             )
         case .working:
             return SidebarAgentIndicator(
@@ -211,7 +216,7 @@ struct SidebarAgentIndicator: Equatable {
                 tint: .working,
                 isStale: isStale,
                 lastEventAt: lastEventAt,
-                iconAsset: iconAsset
+                agentIcon: agentIcon
             )
         case .idle where winner.programState == .done:
             return SidebarAgentIndicator(
@@ -220,7 +225,7 @@ struct SidebarAgentIndicator: Equatable {
                 tint: .done,
                 isStale: false,
                 lastEventAt: lastEventAt,
-                iconAsset: iconAsset
+                agentIcon: agentIcon
             )
         case .idle where winner.programState == .error:
             return SidebarAgentIndicator(
@@ -229,7 +234,7 @@ struct SidebarAgentIndicator: Equatable {
                 tint: .error,
                 isStale: false,
                 lastEventAt: lastEventAt,
-                iconAsset: iconAsset
+                agentIcon: agentIcon
             )
         case .idle:
             return SidebarAgentIndicator(
@@ -238,7 +243,7 @@ struct SidebarAgentIndicator: Equatable {
                 tint: .idle,
                 isStale: false,
                 lastEventAt: lastEventAt,
-                iconAsset: iconAsset
+                agentIcon: agentIcon
             )
         }
     }

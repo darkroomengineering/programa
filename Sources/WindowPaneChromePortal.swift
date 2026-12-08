@@ -1367,7 +1367,7 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
         applyStyle()
         if let data = tab.iconImageData, let image = NSImage(data: data) {
             iconView.image = image
-        } else if let asset = tab.iconAsset, let image = NSImage(named: asset) {
+        } else if let agentIcon = tab.agentIcon, let image = AgentIconImageResolver.image(for: agentIcon) {
             iconView.image = image
         } else if let icon = tab.icon {
             // Unconfigured symbols fill the whole 16pt slot; size them to the

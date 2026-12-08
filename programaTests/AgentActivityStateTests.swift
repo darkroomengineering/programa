@@ -5,6 +5,7 @@
 // report/clear/aggregate state machine, not any heuristic classification.
 import XCTest
 import AppKit
+import Bonsplit
 
 private final class InferenceTestClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -1378,7 +1379,7 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let workspace = try XCTUnwrap(manager.selectedWorkspace)
         let panelId = try XCTUnwrap(workspace.focusedPanelId)
         let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
 
         workspace.updatePanelAgentState(
             panelId: panelId,
@@ -1386,10 +1387,10 @@ final class TerminalTabAgentIconTests: XCTestCase {
             source: .hooks,
             sessionKey: AgentSessionKey(provider: "codex", sessionId: "s1", pid: nil)
         )
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
 
         workspace.clearPanelAgentState(panelId: panelId)
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
     func testRunningAgentProcessShowsItsLogoUntilItExits() throws {
@@ -1404,14 +1405,57 @@ final class TerminalTabAgentIconTests: XCTestCase {
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .inferred)
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
         XCTAssertNil(workspace.panelAgentPresence[panelId])
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
+    }
+
+    func testRunningAgentProcessKeepsItsPIDAcrossScreenSamples() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"], processIDs: ["agy": 4242])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 4242)
+
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "antigravity")
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 4242)
+
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "claude-code")
+        XCTAssertNil(workspace.panelAgentPresence[panelId]?.inferredPid)
+    }
+
+    func testPIDArrivingAfterScreenRecognitionReachesThePresence() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+        let antigravity = try XCTUnwrap(AgentManifestLoader.shared.manifest(forAgent: "antigravity"))
+        engine.promoteCandidate(surfaceId: panelId, workspaceId: workspace.id, manifest: antigravity)
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "antigravity")
+        XCTAssertNil(workspace.panelAgentPresence[panelId]?.inferredPid)
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"], processIDs: ["agy": 77])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredPid, 77)
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.state, .working)
+    }
+
+    func testHeartbeatKeepsTheIconSourceAndAChangedAgentDoesNot() {
+        let key = AgentSessionKey(provider: "codex", sessionId: "s", pid: 9)
+        let first = AgentPresence(state: .working, source: .hooks, lastEventAt: Date(timeIntervalSince1970: 1), sessionKey: key)
+        var heartbeat = first
+        heartbeat.lastEventAt = Date(timeIntervalSince1970: 50)
+        XCTAssertEqual(first.iconSource, heartbeat.iconSource)
+
+        var otherPid = first
+        otherPid.sessionKey = AgentSessionKey(provider: "codex", sessionId: "s", pid: 10)
+        XCTAssertNotEqual(first.iconSource, otherPid.iconSource)
     }
 
     func testForegroundSwitchToAnotherAgentReplacesTheLogo() throws {
@@ -1422,11 +1466,11 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAntigravity"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["claude"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.inferredAgent, "claude-code")
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconClaudeCode")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconClaudeCode"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
         XCTAssertNil(workspace.panelAgentPresence[panelId])
@@ -1467,10 +1511,10 @@ final class TerminalTabAgentIconTests: XCTestCase {
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
         XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .hooks)
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
 
         engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: [])
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconCodex"))
     }
 
     func testTabIconAssetFollowsInferredAgentAndSkipsAgentsWithoutLogo() throws {
@@ -1480,10 +1524,96 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
 
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "gemini-cli")
-        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconGeminiCLI")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconGeminiCLI"))
 
         workspace.clearPanelAgentState(panelId: panelId)
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "aider")
-        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
+    }
+
+    private func makeIconLookup(
+        paths: [pid_t: String] = [:],
+        installed: Set<AgentIcon> = [],
+        excluded: String? = nil
+    ) -> TerminalTabAgentIconResolver.Lookup {
+        TerminalTabAgentIconResolver.Lookup(
+            executablePath: { paths[$0] },
+            appExists: { installed.contains($0) },
+            excludedAppPath: excluded
+        )
+    }
+
+    func testIconChainPrefersBundledAssetOverProcessApp() {
+        let lookup = makeIconLookup(
+            paths: [42: "/Applications/Cursor.app/Contents/MacOS/Cursor"],
+            installed: [.appBundle("/Applications/Cursor.app")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["codex"], pid: 42, lookup: lookup),
+            .asset("AgentIconCodex")
+        )
+    }
+
+    func testIconChainUsesEnclosingAppOfAgentProcessBeforeIdentifierMap() {
+        let appPath = "/Applications/Fancy Agent.app"
+        let lookup = makeIconLookup(
+            paths: [7: "\(appPath)/Contents/Frameworks/Helper.app/Contents/MacOS/helper"],
+            installed: [.appBundle(appPath), .appBundle("com.example.mapped")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(
+                forAgents: ["fancy"],
+                pid: 7,
+                lookup: lookup,
+                appBundleIdentifiers: ["fancy": "com.example.mapped"]
+            ),
+            .appBundle(appPath)
+        )
+    }
+
+    func testIconChainFallsBackToIdentifierMapWhenProcessHasNoApp() {
+        let mapped = ["fancy": "com.example.mapped"]
+        let installed = makeIconLookup(
+            paths: [7: "/usr/local/bin/fancy"],
+            installed: [.appBundle("com.example.mapped")]
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["Fancy "], pid: 7, lookup: installed, appBundleIdentifiers: mapped),
+            .appBundle("com.example.mapped")
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: nil, lookup: installed, appBundleIdentifiers: mapped),
+            .appBundle("com.example.mapped")
+        )
+    }
+
+    func testIconChainIsNilWhenNothingResolvesOrAppIsMissing() {
+        let mapped = ["fancy": "com.example.mapped"]
+        let nothingInstalled = makeIconLookup(paths: [7: "/Applications/Gone.app/Contents/MacOS/gone"])
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: 7, lookup: nothingInstalled, appBundleIdentifiers: mapped))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["aider"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: [], pid: nil, lookup: nothingInstalled, appBundleIdentifiers: mapped))
+    }
+
+    func testIconChainNeverOffersProgramasOwnApp() {
+        let own = "/Applications/Programa.app"
+        let lookup = makeIconLookup(
+            paths: [5: "\(own)/Contents/Resources/bin/programa"],
+            installed: [.appBundle(own)],
+            excluded: own
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["unknown"], pid: 5, lookup: lookup, appBundleIdentifiers: [:]))
+    }
+
+    func testEnclosingAppPathTakesOutermostApp() {
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.enclosingAppPath(of: "/Applications/Zed.app/Contents/MacOS/zed"),
+            "/Applications/Zed.app"
+        )
+        XCTAssertEqual(
+            TerminalTabAgentIconResolver.enclosingAppPath(of: "/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/b"),
+            "/Applications/A.app"
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.enclosingAppPath(of: "/usr/local/bin/claude"))
     }
 }

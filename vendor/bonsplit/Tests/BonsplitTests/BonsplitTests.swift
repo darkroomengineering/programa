@@ -1048,4 +1048,42 @@ final class BonsplitTests: XCTestCase {
         }
         return event
     }
+
+    // MARK: - AgentIcon
+
+    func testTabItemDecodesLegacyPlainIconAssetStringAsAssetIcon() throws {
+        let id = UUID().uuidString
+        let json = Data("{\"id\":\"\(id)\",\"title\":\"t\",\"iconAsset\":\"AgentIconCodex\"}".utf8)
+        let tab = try JSONDecoder().decode(TabItem.self, from: json)
+        XCTAssertEqual(tab.agentIcon, .asset("AgentIconCodex"))
+    }
+
+    func testTabItemWithoutIconAssetKeyDecodesNilAgentIcon() throws {
+        let json = Data("{\"id\":\"\(UUID().uuidString)\",\"title\":\"t\"}".utf8)
+        XCTAssertNil(try JSONDecoder().decode(TabItem.self, from: json).agentIcon)
+    }
+
+    func testAgentIconRoundTripsAndKeepsAssetsAsPlainStrings() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        for icon in [AgentIcon.asset("AgentIconCodex"), .appBundle("com.example.app"), .appBundle("/Applications/X.app")] {
+            let tab = TabItem(title: "t", agentIcon: icon)
+            XCTAssertEqual(try decoder.decode(TabItem.self, from: encoder.encode(tab)).agentIcon, icon)
+        }
+        let asset = try encoder.encode(TabItem(title: "t", agentIcon: .asset("AgentIconCodex")))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: asset) as? [String: Any])
+        XCTAssertEqual(object["iconAsset"] as? String, "AgentIconCodex")
+    }
+
+    func testAgentIconAppURLResolvesExistingAppPathsOnly() {
+        XCTAssertNotNil(AgentIcon.appBundle("/System/Library/CoreServices/Finder.app").appURL)
+        XCTAssertNil(AgentIcon.appBundle("/Applications/DoesNotExist-\(UUID().uuidString).app").appURL)
+        XCTAssertNil(AgentIcon.appBundle("/System/Library/CoreServices").appURL)
+        XCTAssertNil(AgentIcon.asset("AgentIconCodex").appURL)
+    }
+
+    func testAgentIconImageResolverLoadsAppIconAndRejectsMissingApp() {
+        XCTAssertNotNil(AgentIconImageResolver.image(for: .appBundle("/System/Library/CoreServices/Finder.app")))
+        XCTAssertNil(AgentIconImageResolver.image(for: .appBundle("/Applications/DoesNotExist-\(UUID().uuidString).app")))
+    }
 }

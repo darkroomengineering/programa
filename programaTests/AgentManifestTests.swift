@@ -133,6 +133,22 @@ final class AgentManifestTests: XCTestCase {
         )
     }
 
+    func testForegroundPIDsKeepTheLowestPIDPerCommand() {
+        let table: [Int: PortScanner.ProcessEntry] = [
+            100: .init(parentPid: 1, ttyDevice: 7, command: "zsh", processGroup: 100, foregroundGroup: 200),
+            200: .init(parentPid: 100, ttyDevice: 7, command: "Agy", processGroup: 200, foregroundGroup: 200),
+            201: .init(parentPid: 200, ttyDevice: 7, command: "node", processGroup: 200, foregroundGroup: 200),
+            202: .init(parentPid: 200, ttyDevice: 7, command: "node", processGroup: 200, foregroundGroup: 200),
+            300: .init(parentPid: 100, ttyDevice: 7, command: "sleep", processGroup: 300, foregroundGroup: 200),
+        ]
+        let tty = [100: "ttys001", 200: "ttys001", 201: "ttys001", 202: "ttys001", 300: "ttys001"]
+
+        XCTAssertEqual(
+            AgentProcessRecognition.foregroundPIDs(processTable: table, pidToTTY: tty),
+            ["ttys001": ["agy": 200, "node": 201]]
+        )
+    }
+
     func testProcessNamesMatchWholeCommandNamesOfBundledManifests() throws {
         let manifests = AgentManifestLoader.shared.allManifests()
         func agent(_ commands: [String]) -> String? {
