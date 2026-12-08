@@ -4,18 +4,7 @@
   "display_name": "Antigravity CLI",
   "recognize": {
     "process_names": ["agy", "antigravity"],
-    "screen_patterns": ["Antigravity CLI"]
+    "screen_patterns": []
   },
-  "states": [
-    {
-      "bucket": "idle",
-      "priority": 0,
-      "anchor_last_n_lines": 40,
-      "patterns": [
-        "Antigravity CLI"
-      ],
-      "confidence": "needs_verification",
-      "source_notes": "Recognition only: the product name is the one string seen on a live agy 1.5.26 first-run screen (\"Welcome to the Antigravity CLI\", trust-folder prompt). No working or blocked wording has been captured, so those states are left out rather than guessed. Add them from a live session."
-    }
-  ]
+  "states": []
 }

@@ -3,7 +3,7 @@
   "agent": "copilot-cli",
   "display_name": "GitHub Copilot CLI",
   "recognize": {
-    "process_names": ["copilot"],
+    "process_names": [],
     "screen_patterns": ["GitHub Copilot"]
   },
   "states": [
