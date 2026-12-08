@@ -7,7 +7,9 @@
 // already hooks-owned. Shell integration's foreground-command telemetry
 // (`surface.report_shell_state`) carries only a bare "prompt"/"running" state, never the command
 // string, so it cannot drive recognition. The scan is not a per-keystroke poll and respects the
-// settings gate -- see `runRecognitionScanOnce()`.
+// settings gate -- see `runRecognitionScanOnce()`. A manifest's `recognize.process_names` is a
+// second recognition signal: `PortScanner` reports each terminal's foreground commands and
+// `noteForegroundCommands` promotes a match for as long as the process runs.
 //
 // Threading (mirrors `TerminalController.v2StartOutputPollLoopIfNeeded`, per root CLAUDE.md's
 // "Socket command threading policy" and the typing-latency-sensitive-paths pitfalls): a single
@@ -71,6 +73,10 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         /// approval boxes, so a new fingerprint is what re-reports (and re-arms the person-input
         /// gate the person's answer lifted). Nil after any non-blocked sample.
         var lastReportedBlockedFingerprint: Int?
+        /// The manifest's `process_names` matched this surface's foreground job. The surface
+        /// stays a candidate, reporting idle when no state pattern matches, until that process
+        /// exits (`noteForegroundCommands`), instead of demoting after `demotionGracePeriod`.
+        var processBacked = false
     }
 
     private let lock = NSLock()
@@ -129,7 +135,12 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         }
     }
 
-    func promoteCandidate(surfaceId: UUID, workspaceId: UUID, manifest: AgentManifest) {
+    func promoteCandidate(
+        surfaceId: UUID,
+        workspaceId: UUID,
+        manifest: AgentManifest,
+        processBacked: Bool = false
+    ) {
         lock.lock()
         if candidates[surfaceId] == nil {
             candidates[surfaceId] = CandidateState(
@@ -140,11 +151,64 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
                 lastClassification: nil,
                 dwell: .idle,
                 lastAnyMatchAt: now(),
-                lastReportedState: nil,
-                lastReportedBlockedFingerprint: nil
+                lastReportedState: processBacked ? .idle : nil,
+                lastReportedBlockedFingerprint: nil,
+                processBacked: processBacked
             )
         }
         lock.unlock()
+    }
+
+    // MARK: - Phase A: recognition by process name
+
+    /// Applies one panel's foreground-job commands (from `PortScanner`'s scan of the terminal's
+    /// tty). A command named in a manifest's `recognize.process_names` makes the panel a
+    /// process-backed candidate and writes an idle presence at once, so the logo shows for as
+    /// long as the process runs; the screen sampler then refines the state. When no command
+    /// matches any more, a process-backed candidate and its inferred presence are removed.
+    ///
+    /// Hooks win: a panel whose presence a hook owns is never promoted. A screen-recognized
+    /// candidate of another agent is left alone.
+    @MainActor
+    func noteForegroundCommands(workspaceId: UUID, panelId: UUID, commands: [String]) {
+        guard AgentScreenDetectionSettings.enabled() else { return }
+        let manifest = AgentProcessRecognition.manifest(
+            forCommands: commands,
+            in: AgentManifestLoader.shared.allManifests()
+        )
+        lock.lock()
+        let existing = candidates[panelId]
+        lock.unlock()
+
+        guard let manifest else {
+            guard let existing, existing.processBacked else { return }
+            lock.lock()
+            if candidates[panelId]?.generation == existing.generation { candidates.removeValue(forKey: panelId) }
+            lock.unlock()
+            if let workspace = resolveWorkspace(panelId, workspaceId),
+               workspace.panelAgentStateSources[panelId] == .inferred {
+                workspace.clearPanelAgentState(panelId: panelId, source: .inferred)
+            }
+            return
+        }
+
+        guard let workspace = resolveWorkspace(panelId, workspaceId), workspace.panels[panelId] != nil,
+              (workspace.panelAgentStateSources[panelId]?.rank ?? AgentStateSource.inferred.rank) < AgentStateSource.hooks.rank
+        else { return }
+        if let existing {
+            guard existing.manifest.agent == manifest.agent, !existing.processBacked else { return }
+            lock.lock()
+            candidates[panelId]?.processBacked = true
+            lock.unlock()
+            return
+        }
+        promoteCandidate(surfaceId: panelId, workspaceId: workspaceId, manifest: manifest, processBacked: true)
+        workspace.updatePanelAgentState(
+            panelId: panelId,
+            state: .idle,
+            source: .inferred,
+            inferredAgent: manifest.agent
+        )
     }
 
     private func removeCandidate(surfaceId: UUID, generation: UUID) {
@@ -309,14 +373,18 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         let cachedClassification = candidateForClassification.lastClassification
         lock.unlock()
 
-        let classification = textUnchanged ? cachedClassification : manifest.classify(text: text)
+        let screenClassification = textUnchanged ? cachedClassification : manifest.classify(text: text)
 
         lock.lock()
         guard var current = candidates[surfaceId],
               current.generation == candidateForClassification.generation else { lock.unlock(); return }
         current.workspaceId = workspaceId
         current.lastSampledText = text
-        current.lastClassification = classification
+        current.lastClassification = screenClassification
+        // A running recognized process is an idle agent when no state pattern matches.
+        let classification = screenClassification ?? (current.processBacked
+            ? AgentManifest.ClassificationResult(bucket: "idle", matchedPattern: "process_names")
+            : nil)
 
         var resolvedState: AgentActivityState?
         if let classification {

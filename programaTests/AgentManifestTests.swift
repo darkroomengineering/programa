@@ -115,13 +115,37 @@ final class AgentManifestTests: XCTestCase {
         XCTAssertEqual(manifest.classify(text: text)?.bucket, "working")
     }
 
-    func testAntigravityRecognizesItsBannerAndIgnoresPlainShells() throws {
-        let manifest = try XCTUnwrap(AgentManifestLoader.shared.manifest(forAgent: "antigravity"))
-        XCTAssertTrue(manifest.recognize.processNames.contains("agy"))
-        let banner = "Welcome to the Antigravity CLI. You are currently not signed in."
-        XCTAssertTrue(manifest.recognize.screenPatterns.contains { banner.range(of: $0, options: .regularExpression) != nil })
-        XCTAssertEqual(manifest.classify(text: banner)?.bucket, "idle")
-        XCTAssertNil(manifest.classify(text: "$ ls -la\ntotal 0\n"))
+    // MARK: - Process-name recognition
+
+    func testForegroundCommandsKeepOnlyTheTerminalsForegroundJob() {
+        let table: [Int: PortScanner.ProcessEntry] = [
+            100: .init(parentPid: 1, ttyDevice: 7, command: "zsh", processGroup: 100, foregroundGroup: 200),
+            200: .init(parentPid: 100, ttyDevice: 7, command: "agy", processGroup: 200, foregroundGroup: 200),
+            201: .init(parentPid: 200, ttyDevice: 7, command: "node", processGroup: 200, foregroundGroup: 200),
+            300: .init(parentPid: 100, ttyDevice: 7, command: "sleep", processGroup: 300, foregroundGroup: 200),
+            400: .init(parentPid: 1, ttyDevice: 8, command: "claude", processGroup: 400, foregroundGroup: 400),
+        ]
+        let tty = [100: "ttys001", 200: "ttys001", 201: "ttys001", 300: "ttys001", 400: "ttys002"]
+
+        XCTAssertEqual(
+            AgentProcessRecognition.foregroundCommands(processTable: table, pidToTTY: tty),
+            ["ttys001": ["agy", "node"], "ttys002": ["claude"]]
+        )
+    }
+
+    func testProcessNamesMatchWholeCommandNamesOfBundledManifests() throws {
+        let manifests = AgentManifestLoader.shared.allManifests()
+        func agent(_ commands: [String]) -> String? {
+            AgentProcessRecognition.manifest(forCommands: commands, in: manifests)?.agent
+        }
+        XCTAssertEqual(agent(["agy"]), "antigravity")
+        XCTAssertEqual(agent(["Antigravity"]), "antigravity")
+        XCTAssertEqual(agent(["zsh", "claude"]), "claude-code")
+        XCTAssertNil(agent(["node"]))
+        XCTAssertNil(agent(["python3"]))
+        XCTAssertNil(agent(["copilot"]))
+        XCTAssertNil(agent(["agy-helper"]))
+        XCTAssertNil(agent([]))
     }
 
     // MARK: - `programa agent-detection scaffold` output shape

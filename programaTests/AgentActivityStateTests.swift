@@ -1392,6 +1392,49 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
     }
 
+    func testRunningAgentProcessShowsItsLogoUntilItExits() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
+        XCTAssertNil(workspace.panelAgentPresence[panelId])
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .inferred)
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconAntigravity")
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["zsh"])
+        XCTAssertNil(workspace.panelAgentPresence[panelId])
+        XCTAssertNil(workspace.bonsplitController.tab(tabId)?.iconAsset)
+    }
+
+    func testRunningAgentProcessDoesNotReplaceHookReportedAgent() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        let tabId = try XCTUnwrap(workspace.surfaceIdFromPanelId(panelId))
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+        workspace.updatePanelAgentState(
+            panelId: panelId,
+            state: .working,
+            source: .hooks,
+            sessionKey: AgentSessionKey(provider: "codex", sessionId: "s1", pid: nil)
+        )
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: ["agy"])
+        XCTAssertEqual(workspace.panelAgentPresence[panelId]?.source, .hooks)
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panelId, commands: [])
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.iconAsset, "AgentIconCodex")
+    }
+
     func testTabIconAssetFollowsInferredAgentAndSkipsAgentsWithoutLogo() throws {
         let manager = TabManager()
         let workspace = try XCTUnwrap(manager.selectedWorkspace)
