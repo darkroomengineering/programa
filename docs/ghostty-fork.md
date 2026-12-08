@@ -13,18 +13,18 @@ When we change the fork, update this document and the parent submodule SHA.
 
 ## Current fork changes
 
-The pinned fork head is `5ea82415c` on the fork branch `inc-1731-merge-upstream`, which is also the
-fork's `main`. It is a merge of upstream `ghostty-org/ghostty` `main` (`64a6fedfd`) into the
-previous pin `e5eb93b00` (branch `inc-1723-merge-upstream`), which merged upstream into
-`60f5a29b7` (branch `inc-1281-fork-patches`), which sits on `e4b6b6bc6` (branch
-`inc-1279-merge-upstream`). Never delete these branches: the pins and their xcframework releases
-point at them. It builds with Zig 0.17.1 and carries
-eleven patch groups: display-link restart, resize stale-frame mitigation, OSC 99
+The pinned fork head is `7874946dd` on the fork branch `franco/inc-2394-upstream-sync`. It merges
+upstream `ghostty-org/ghostty` `main` (`c459db3f5`) into the previous pin `5ea82415c` (branch
+`inc-1731-merge-upstream`, the fork's `main`), which merged upstream `64a6fedfd` into `e5eb93b00`
+(branch `inc-1723-merge-upstream`), which merged upstream into `60f5a29b7` (branch
+`inc-1281-fork-patches`), which sits on `e4b6b6bc6` (branch `inc-1279-merge-upstream`). Never
+delete these branches: the pins and their xcframework releases point at them. It builds with Zig
+0.17.0 and carries twelve patch groups: display-link restart, resize stale-frame mitigation, OSC 99
 notification dispatch, color scheme mode 2031, keyboard copy mode selection API, layer-background
 flag, occluded-surface throttle, offscreen renderer realization, session introspection and revival
-APIs (which include the PTY tee), the OSC 7501 apprt action, and the macOS responsibility disclaim.
-The embedder subprocess spawn hook, NFD Hangul font resolution and the vendored libxev with its
-write-backpressure patch are described in sections 12 to 14.
+APIs (which include the PTY tee), the OSC 7501 apprt action, the macOS responsibility disclaim, and
+the bounded app-mailbox drain. The embedder subprocess spawn hook, NFD Hangul font resolution and
+the vendored libxev with its write-backpressure patch are described in sections 12 to 14.
 
 ### 1) macOS display link restart on display changes
 
@@ -86,6 +86,11 @@ tend to conflict together during rebases.
 - Summary:
   - Restores `ghostty_surface_select_cursor_cell` and `ghostty_surface_clear_selection`.
   - Keeps Programa keyboard copy mode working against the refreshed Ghostty base after upstream removed those exports.
+- Conflict notes:
+  - Upstream's private `Surface.clearSelection` (renderer mutex held by the caller) shares the
+    name the fork's public selection API used. The fork's version is
+    `clearSelectionForEmbedder`, which takes the mutex itself, and `ghostty_surface_clear_selection`
+    calls it.
 
 ### 6) macos-background-from-layer config flag
 
@@ -230,6 +235,28 @@ tend to conflict together during rebases.
     `nix/build-support/check-zig-cache.sh --update`, which needs Nix. They still list the
     libxev tarball; regenerate them on a machine with Nix. Programa's GhosttyKit build does not
     read them.
+
+### 15) Bounded app-mailbox drain
+
+- File: `src/App.zig`, `src/apprt/embedded.zig`
+- Summary:
+  - Renderer and termio producer threads refill the 64-slot app mailbox while the main thread
+    drains it, so a drain that ran until `pop()` saw an empty queue could stay inside one
+    `ghostty_app_tick` for as long as output stayed saturated. AppKit never got the main thread
+    back and input starved. Idea ported from manaflow-ai/cmux#9117.
+  - `App.tickBounded` handles at most `max_mailbox_messages_per_tick` (the queue depth, 64)
+    messages and returns true when the cap was reached. `ghostty_app_tick` then calls the
+    runtime's wakeup callback, so the host schedules another tick. Programa's `scheduleTick`
+    clears its pending flag before calling `ghostty_app_tick`, so the wakeup from inside a tick
+    queues one more.
+  - `App.tick` still loops `tickBounded` until the mailbox is empty, for the GTK run loop.
+  - The cap can report true when the mailbox held exactly the cap; the next tick then finds it
+    empty. That costs one cheap tick and avoids reading the queue length.
+  - Test: `zig build test -Dtest-filter="bounded drain"`.
+- Conflict notes:
+  - Keep the embedded `ghostty_app_tick` on `tickBounded` and keep the cap finite. Do not restore a
+    drain-until-empty loop on the main thread. Any new mailbox consumer on a host's main thread
+    needs the same cap and a continuation.
 
 ## Upstreamed fork changes
 
@@ -421,3 +448,25 @@ lowered the minimum Zig version to 0.17.0 and released libghostty-vt 1.0.2; the 
 declares the next development version, `1.0.3-dev`. The C API
 (`include/ghostty.h`), `src/config/Config.zig`, `src/apprt/embedded.zig` and the libxev pin are
 unchanged.
+
+### December 8, 2026 upstream sync (INC-2394)
+
+Merged upstream `main` (`c459db3f5`, 189 commits) into `5ea82415c`. Upstream did not change the C
+API (`include/ghostty.h`), the minimum Zig version (0.17.0) or the libxev pin. Upstream moved the
+app mailbox to surface-id addressing, dropped its `open_config`, `new_window`, `close` and `quit`
+messages and the `rt_app` argument of `App.tick`, and made producer waits on a full queue retry
+until there is room. The fork's non-blocking renderer enqueue (section 8) passes `.instant`, so
+it never waits. One file conflicted:
+
+- `src/apprt/embedded.zig`: upstream added `validateWorkingDirectory` and `searchPermission` (and
+  their tests) at the spot where the fork defines `IoMode`, `IoWriteCallback` and `SpawnCallback`.
+  The merge keeps both. The cwd check runs on `opts.working_directory` before the surface is
+  built; the spawn hook still runs later on the IO thread, after PTY creation.
+
+Semantic reconciliation:
+
+- `src/Surface.zig`: upstream's private `clearSelection` collided with the fork's public one;
+  see section 5.
+- `src/App.zig`: the bounded drain (section 15) sits on upstream's reduced mailbox.
+- `src/config/url.zig` merged without conflict: upstream's IPv6 bracket pattern change and its new
+  no-match case apply, and the fork's spaced-path branches are unchanged.
