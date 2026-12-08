@@ -183,6 +183,20 @@ final class SessionAutosaveCoordinator {
         let now = Date()
         let autosaveSnapshot = snapshotProvider(false)
         let generation = autosaveGeneration
+        if isRunningUnderXCTest() {
+            let autosaveFingerprint = autosaveSnapshot.flatMap {
+                SessionPersistenceStore.contentIdentity(for: $0)
+            }
+            completeSessionAutosaveTick(
+                autosaveSnapshot: autosaveSnapshot,
+                autosaveFingerprint: autosaveFingerprint,
+                now: now,
+                writeToken: writeToken,
+                generation: generation,
+                source: source
+            )
+            return
+        }
         // Compute the canonical JSON + SHA-256 fingerprint off the main thread so idle 8s ticks
         // do not serialize the full session snapshot on the UI thread.
         sessionPersistenceQueue.async { [weak self] in
@@ -190,62 +204,80 @@ final class SessionAutosaveCoordinator {
                 SessionPersistenceStore.contentIdentity(for: $0)
             }
             Task { @MainActor [weak self] in
-                guard let self, self.autosaveGeneration == generation else { return }
-                guard case .writing(let currentToken, let schedule, let prompt) = self.phase,
-                      currentToken == writeToken else { return }
-                guard Self.shouldRunSessionAutosaveTick(isTerminatingApp: self.isTerminating()) else {
-                    self.phase = .idle(schedule)
-                    return
-                }
-                if Self.shouldSkipSessionAutosaveForUnchangedFingerprint(
-                    isTerminatingApp: self.isTerminating(),
-                    includeScrollback: false,
-                    previousFingerprint: self.lastSessionAutosaveFingerprint,
-                    currentFingerprint: autosaveFingerprint,
-                    lastPersistedAt: self.lastSessionAutosavePersistedAt,
-                    now: now
-                ) {
-                    self.phase = .idle(schedule)
-                    if case .waiting = prompt {
-                        self.requestPromptSave(source: "writeCompleted", after: 0)
-                    }
-#if DEBUG
-                    dlog(
-                        "session.save.skipped reason=unchanged_autosave_fingerprint includeScrollback=0 source=\(source)"
-                    )
-#endif
-                    return
-                }
+                self?.completeSessionAutosaveTick(
+                    autosaveSnapshot: autosaveSnapshot,
+                    autosaveFingerprint: autosaveFingerprint,
+                    now: now,
+                    writeToken: writeToken,
+                    generation: generation,
+                    source: source
+                )
+            }
+        }
+    }
 
-                self.saveSnapshot(false, autosaveSnapshot) { [weak self] saved in
-                    guard let self, self.autosaveGeneration == generation,
-                          case .writing(let token, let schedule, let prompt) = self.phase,
-                          token == writeToken else { return }
-                    self.phase = .idle(schedule)
-                    guard !self.isTerminating() else { return }
-                    defer {
-                        if case .waiting = prompt {
-                            self.requestPromptSave(source: "writeCompleted", after: 0)
-                        }
-                    }
-                    guard saved else {
-                        // Declined snapshots and failed disk writes must remain eligible even
-                        // when their content is unchanged. Bound retries for windowless apps
-                        // and persistent disk errors; the periodic timer keeps trying later.
-                        if self.schedule.declinedRetries < Self.maxConsecutiveDeclinedSaveRetries {
-                            self.schedule.declinedRetries += 1
-                            self.scheduleDeferredSessionAutosaveRetry(after: 1.0)
-                        }
-                        return
-                    }
-                    self.schedule.declinedRetries = 0
-                    self.updateSessionAutosaveSaveState(
-                        includeScrollback: false,
-                        persistedAt: Date(),
-                        fingerprint: autosaveFingerprint
-                    )
+    private func completeSessionAutosaveTick(
+        autosaveSnapshot: AppSessionSnapshot?,
+        autosaveFingerprint: String?,
+        now: Date,
+        writeToken: UUID,
+        generation: UInt64,
+        source: String
+    ) {
+        guard autosaveGeneration == generation else { return }
+        guard case .writing(let currentToken, let schedule, let prompt) = phase,
+              currentToken == writeToken else { return }
+        guard Self.shouldRunSessionAutosaveTick(isTerminatingApp: isTerminating()) else {
+            phase = .idle(schedule)
+            return
+        }
+        if Self.shouldSkipSessionAutosaveForUnchangedFingerprint(
+            isTerminatingApp: isTerminating(),
+            includeScrollback: false,
+            previousFingerprint: lastSessionAutosaveFingerprint,
+            currentFingerprint: autosaveFingerprint,
+            lastPersistedAt: lastSessionAutosavePersistedAt,
+            now: now
+        ) {
+            phase = .idle(schedule)
+            if case .waiting = prompt {
+                requestPromptSave(source: "writeCompleted", after: 0)
+            }
+#if DEBUG
+            dlog(
+                "session.save.skipped reason=unchanged_autosave_fingerprint includeScrollback=0 source=\(source)"
+            )
+#endif
+            return
+        }
+
+        saveSnapshot(false, autosaveSnapshot) { [weak self] saved in
+            guard let self, self.autosaveGeneration == generation,
+                  case .writing(let token, let schedule, let prompt) = self.phase,
+                  token == writeToken else { return }
+            self.phase = .idle(schedule)
+            guard !self.isTerminating() else { return }
+            defer {
+                if case .waiting = prompt {
+                    self.requestPromptSave(source: "writeCompleted", after: 0)
                 }
             }
+            guard saved else {
+                // Declined snapshots and failed disk writes must remain eligible even
+                // when their content is unchanged. Bound retries for windowless apps
+                // and persistent disk errors; the periodic timer keeps trying later.
+                if self.schedule.declinedRetries < Self.maxConsecutiveDeclinedSaveRetries {
+                    self.schedule.declinedRetries += 1
+                    self.scheduleDeferredSessionAutosaveRetry(after: 1.0)
+                }
+                return
+            }
+            self.schedule.declinedRetries = 0
+            self.updateSessionAutosaveSaveState(
+                includeScrollback: false,
+                persistedAt: Date(),
+                fingerprint: autosaveFingerprint
+            )
         }
     }
 
