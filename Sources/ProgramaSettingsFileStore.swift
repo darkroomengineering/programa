@@ -565,8 +565,8 @@ final class ProgramaSettingsFileStore {
                 snapshot.addProblem("app.reviewDiffRenderer", expectedOneOf(ReviewDiffRendererSettings.Renderer.allCases.map(\.rawValue)))
             }
         }
-        if let raw = jsonString(section["reviewPanel"]) {
-            if let opens = ReviewPanelSettings.Opens(rawValue: raw) {
+        if let rawReviewPanel = section["reviewPanel"] {
+            if let raw = jsonString(rawReviewPanel), let opens = ReviewPanelSettings.Opens(rawValue: raw) {
                 snapshot.managedUserDefaults[ReviewPanelSettings.key] = .string(opens.rawValue)
             } else {
                 snapshot.addProblem("app.reviewPanel", expectedOneOf(ReviewPanelSettings.Opens.allCases.map(\.rawValue)))

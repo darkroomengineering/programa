@@ -272,6 +272,14 @@ final class ConfigFixSweepCONFTests: XCTestCase {
 
         try write(#"{ "app": { "reviewPanel": "sometimes" } }"#, to: settingsURL)
         XCTAssertEqual(ProgramaSettingsFileStore.problems(inFileAt: settingsURL.path)?.map(\.keyPath), ["app.reviewPanel"])
+
+        for nonString in ["false", "null", "3"] {
+            try write(#"{ "app": { "reviewPanel": \#(nonString) } }"#, to: settingsURL)
+            XCTAssertEqual(
+                ProgramaSettingsFileStore.problems(inFileAt: settingsURL.path)?.map(\.keyPath), ["app.reviewPanel"],
+                "\(nonString) is not a string of an allowed value"
+            )
+        }
     }
 
     func testReviewPanelOpenersFollowTheSetting() {
