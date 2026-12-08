@@ -41,6 +41,7 @@ private struct ReviewOpenResult: Sendable {
 }
 
 private enum ReviewOpenCreation: Sendable {
+    case disabled(ReviewPanelSettings.Opens)
     case workspaceNotFound
     case sourceSurfaceNotFound
     case splitFailed
@@ -166,7 +167,22 @@ extension TerminalController {
         return (tabManager, workspace)
     }
 
+    nonisolated private func v2ReviewDisabledError(_ policy: ReviewPanelSettings.Opens) -> V2CallResult {
+        .err(
+            code: "disabled",
+            message: "The Review panel opens only on demand (setting app.reviewPanel); ask the user to open it",
+            data: ["setting": "app.reviewPanel", "value": policy.rawValue]
+        )
+    }
+
+    /// Socket and route callers are not a person acting in the UI: they open a panel only under
+    /// `agentsToo`. The pane button, sidebar link, command palette and shortcut call
+    /// `Workspace.newReviewSplit` directly and never come through here.
     nonisolated func v2ReviewOpen(params: [String: Any]) -> V2CallResult {
+        let policy = ReviewPanelSettings.current()
+        guard policy.allowsAgentOpen else {
+            return v2ReviewDisabledError(policy)
+        }
         let modeRaw = v2String(params, "mode") ?? "uncommitted"
         let baseBranch = v2String(params, "base_branch") ?? "origin/main"
         let focusRequested = v2Bool(params, "focus") ?? false
@@ -250,7 +266,43 @@ extension TerminalController {
             )
         }
 
+        switch snapshot.error {
+        case .unknownBaseBranch(let branch):
+            return .err(
+                code: "invalid_params",
+                message: "Couldn't resolve base branch '\(branch)', 'main', or 'master'",
+                data: ["base_branch": branch]
+            )
+        case .commandFailed(let detail):
+            return .err(
+                code: "unavailable",
+                message: "A git command failed: \(detail)",
+                data: ["directory": context.directory]
+            )
+        case .notGitRepository, nil:
+            break
+        }
+
+        if snapshot.files.isEmpty {
+            return .ok([
+                "opened": false,
+                "reason": "empty",
+                "source_surface_id": context.sourceSurfaceId.uuidString,
+                "source_surface_ref": v2Ref(kind: .surface, uuid: context.sourceSurfaceId),
+                "mode": context.mode.rawValue,
+                "base_branch": context.baseBranch,
+                "diffable_file_count": 0,
+                "file_count": 0
+            ])
+        }
+
         let creation: ReviewOpenCreation = v2MainSync {
+            // The setting can change while the diff probe runs off-main; check again before any
+            // focus change or split creation.
+            let currentPolicy = ReviewPanelSettings.current()
+            guard currentPolicy.allowsAgentOpen else {
+                return .disabled(currentPolicy)
+            }
             let target = ReviewWorkspaceContext(
                 windowId: context.windowId,
                 workspaceId: context.workspaceId
@@ -293,6 +345,8 @@ extension TerminalController {
         }
 
         switch creation {
+        case .disabled(let policy):
+            return v2ReviewDisabledError(policy)
         case .workspaceNotFound:
             return .err(code: "not_found", message: "Workspace not found", data: nil)
         case .sourceSurfaceNotFound:
@@ -305,6 +359,7 @@ extension TerminalController {
             return .err(code: "internal_error", message: "Failed to create review panel", data: nil)
         case .created(let created):
             return .ok([
+                "opened": true,
                 "window_id": v2OrNull(created.windowId?.uuidString),
                 "window_ref": v2Ref(kind: .window, uuid: created.windowId),
                 "workspace_id": created.workspaceId.uuidString,

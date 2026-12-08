@@ -831,7 +831,7 @@ the terminal's input as `path:start-end — text`. CLI: `programa review open|re
 
 ### `review.open`
 
-Opens a review panel split beside a terminal surface. Mirrors `markdown.open`'s param/response
+Opens a review panel split beside a terminal surface, only when the `app.reviewPanel` setting is `agentsToo`. Under `onDemand` (the default) and `never` it opens nothing and fails with `disabled`. Mirrors `markdown.open`'s param/response
 shape, plus a `focus` param (default `false` — this command never activates the app or moves
 focus unless the caller explicitly opts in).
 
@@ -844,11 +844,15 @@ focus unless the caller explicitly opts in).
 | `direction` | string | no | Split direction, default `"right"`. |
 | `focus` | bool | no | Default `false`. Only when `true` does this command activate the app/window and move pane focus to the new panel. |
 
-Response (`ok: true`): `window_id/_ref, workspace_id/_ref, pane_id/_ref, surface_id/_ref` (the new
+Response (`ok: true`): `opened: true`, `window_id/_ref, workspace_id/_ref, pane_id/_ref, surface_id/_ref` (the new
 review panel), plus `source_surface_id/_ref` (the terminal being reviewed), `mode`,
 `base_branch`, `file_count`, and `diffable_file_count`.
 
-Errors: `not_found` (no focused surface / source surface not found), `invalid_params` (bad
+When the diff is empty nothing opens: the response is `{"opened": false, "reason": "empty",
+"source_surface_id/_ref", "mode", "base_branch", "file_count": 0, "diffable_file_count": 0}`.
+
+Errors: `disabled` (`app.reviewPanel` is `onDemand` or `never`; the data carries `setting` and
+`value`), `not_found` (no focused surface / source surface not found), `invalid_params` (bad
 `mode`/`direction`), `unavailable` (resolved directory isn't inside a git worktree).
 
 ### `review.refresh`

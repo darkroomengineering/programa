@@ -1816,7 +1816,6 @@ extension ProgramaCLI {
     |---|---|
     | A helper or a second line of work would edit the same files you are editing | `programa worktree create <branch>`, or `agent_spawn` with `needs_isolation` |
     | A task worth trying several ways, or you are unsure which approach wins | `programa race "<prompt>" --n <count>`, then compare the branches yourself |
-    | A diff is ready for review, yours or a helper's | `programa review open`, `review comment add`, `review send` |
     | A build, test run, dev server, or anything over a minute | run it in a split, then `wait-surface` on it |
     | A long or parallel job the user should be able to watch | `programa new-split` (MCP `surface_split`) or `agent_spawn`, then tell the user which pane it is in |
     | The work needs a coordinated team of agents | Claude Code in Programa starts with agent teams on, and teammates open as Programa panes. If `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is not `1` in your environment, suggest the user restart with `programa claude-teams`; only the user launches it |
@@ -2001,7 +2000,7 @@ extension ProgramaCLI {
 
     ## Reviewing a diff
 
-    When a diff is ready, open it in the review panel instead of pasting it into chat. The panel opens beside the source terminal without taking focus, and comments go back into that terminal's agent as `path:line — comment`:
+    When the user asks you to review a diff, yours or a helper's, open it in the review panel instead of pasting it into chat. Do not open the panel unasked: the user opens it themselves when they want it, and a panel that appears on its own is usually empty or unwanted. The panel opens beside the source terminal without taking focus, and comments go back into that terminal's agent as `path:line — comment`:
 
     ```bash
     programa review open                                         # uncommitted changes of the focused terminal in this workspace
@@ -2011,7 +2010,7 @@ extension ProgramaCLI {
     programa review send --preamble "Fix these before I merge:"
     ```
 
-    `review open` reviews the terminal given by `--surface`, or the focused terminal of the target workspace. `--mode` is `uncommitted` (default) or `branch`; `--base-branch` defaults to `origin/main`. Pass the same `--workspace`/`--surface` to `comment` and `send` so they reach the same panel. `review refresh` reloads the diff after more edits. While the agent there waits on a permission or sign-in prompt, `review send` fails with `agent_awaiting_approval` and keeps the comments; tell the user, and send again after they answer it in that pane.
+    `review open` fails with `disabled` unless the user set `app.reviewPanel` to `agentsToo` (the default, `onDemand`, lets only the user open the panel); do not retry, tell the user to open it. With `agentsToo` it returns `"opened": false, "reason": "empty"` instead of opening a panel when there is nothing to show. `review open` reviews the terminal given by `--surface`, or the focused terminal of the target workspace. `--mode` is `uncommitted` (default) or `branch`; `--base-branch` defaults to `origin/main`. Pass the same `--workspace`/`--surface` to `comment` and `send` so they reach the same panel. `review refresh` reloads the diff after more edits. While the agent there waits on a permission or sign-in prompt, `review send` fails with `agent_awaiting_approval` and keeps the comments; tell the user, and send again after they answer it in that pane.
 
     Programa checkpoints the repo's files at the start of every agent turn (`refs/programa/checkpoints/...`); the user can revert a turn's file changes from the review panel, which does not rewind your conversation, so re-read files after a revert.
 

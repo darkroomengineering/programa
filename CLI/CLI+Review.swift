@@ -64,6 +64,8 @@ extension ProgramaCLI {
             let payload = try client.sendV2(method: V2MethodNames.reviewOpen, params: params)
             if jsonOutput {
                 print(jsonString(formatIDs(payload, mode: idFormat)))
+            } else if (payload["opened"] as? Bool) == false {
+                print("OK not opened: \(payload["reason"] as? String ?? "unknown")")
             } else {
                 let surfaceText = formatHandle(payload, kind: "surface", idFormat: idFormat) ?? "unknown"
                 let paneText = formatHandle(payload, kind: "pane", idFormat: idFormat) ?? "unknown"

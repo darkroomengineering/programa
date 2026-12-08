@@ -103,6 +103,7 @@ extension Workspace {
                 persistedValue: UserDefaults.standard.bool(forKey: ProgramaGlassSettings.overlaysEnabledKey)
             ),
             splitButtonTooltips: Self.currentSplitButtonTooltips(),
+            showsOpenReviewButton: ReviewPanelSettings.current().allowsUserOpen,
             chromeColors: .init(
                 backgroundHex: chromeHex,
                 borderHex: Self.bonsplitDividerHex(fromChromeHex: chromeHex)
@@ -145,11 +146,15 @@ extension Workspace {
         }
     }
 
+    /// Also applies whether the pane header offers Open Review, which follows `app.reviewPanel`.
     func refreshSplitButtonTooltips() {
         let tooltips = Self.currentSplitButtonTooltips()
+        let showsOpenReview = ReviewPanelSettings.current().allowsUserOpen
         var configuration = bonsplitController.configuration
-        guard configuration.appearance.splitButtonTooltips != tooltips else { return }
+        guard configuration.appearance.splitButtonTooltips != tooltips
+            || configuration.appearance.showsOpenReviewButton != showsOpenReview else { return }
         configuration.appearance.splitButtonTooltips = tooltips
+        configuration.appearance.showsOpenReviewButton = showsOpenReview
         bonsplitController.configuration = configuration
     }
 }

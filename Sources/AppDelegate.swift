@@ -175,6 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     private var shortcutMonitor: Any?
     private var shortcutDefaultsObserver: NSObjectProtocol?
     private var menuBarVisibilityObserver: NSObjectProtocol?
+    private var reviewPanelPolicyObserver: NSObjectProtocol?
+    private var appliedReviewPanelPolicy = ReviewPanelSettings.current()
     private var splitButtonTooltipRefreshScheduled = false
     struct PendingConfiguredShortcutChord {
         let firstStroke: ShortcutStroke
@@ -468,6 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         if !isRunningUnderXCTest {
             configureUserNotifications()
             installMenuBarVisibilityObserver()
+            installReviewPanelPolicyObserver()
             syncMenuBarExtraVisibility()
             updateController.startUpdaterIfNeeded()
         }
@@ -3822,6 +3825,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 NSApp.terminate(nil)
             }
         )
+    }
+
+    /// Shows or hides the pane header Open Review button when `app.reviewPanel` changes.
+    private func installReviewPanelPolicyObserver() {
+        guard reviewPanelPolicyObserver == nil else { return }
+        reviewPanelPolicyObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let policy = ReviewPanelSettings.current()
+                guard policy != self.appliedReviewPanelPolicy else { return }
+                self.appliedReviewPanelPolicy = policy
+                self.scheduleSplitButtonTooltipRefreshAcrossWorkspaces()
+            }
+        }
     }
 
     private func installMenuBarVisibilityObserver() {

@@ -105,7 +105,7 @@ enum FocusTools {
         ProgramaTool(
             name: "focus_review_open",
             socketMethod: V2MethodNames.reviewOpen,
-            description: "Opens a diff review panel as a new split next to a surface. This tool may raise/activate the Programa window only if focus is set to true (defaults to false).",
+            description: "Opens a diff review panel as a new split next to a surface. Use it only when the user asks for a review; on macOS it fails with `disabled` unless the user enabled agent-opened panels (app.reviewPanel = agentsToo), and then opens nothing (opened: false, reason: empty) when the diff is empty. The `disabled` and empty-diff behavior is macOS only. This tool may raise/activate the Programa window only if focus is set to true (defaults to false).",
             inputSchema: ProgramaToolSchema.object(properties: [
                 "mode": ProgramaToolSchema.stringEnum("What to diff. Defaults to uncommitted.", ["uncommitted", "branch"]),
                 "base_branch": ProgramaToolSchema.string("Base branch to diff against when mode is branch. Defaults to origin/main."),

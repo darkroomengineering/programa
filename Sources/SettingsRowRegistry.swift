@@ -14,6 +14,7 @@ enum SettingsRow: String, CaseIterable {
     case confirmCloseLastPane = "app.confirmCloseLastPane"
     case commandPaletteSearchesAllSurfaces = "app.commandPaletteSearchesAllSurfaces"
     case reviewDiffRenderer = "app.reviewDiffRenderer"
+    case reviewPanel = "app.reviewPanel"
     case externalAppOpenAllowlist = "browser.externalAppOpenAllowlist"
 
     // Appearance
@@ -80,6 +81,7 @@ enum SettingsRow: String, CaseIterable {
         case .keepMacAwake: KeepAwakeSettings.keepAwakeKey
         case .commandPaletteSearchesAllSurfaces: CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey
         case .reviewDiffRenderer: ReviewDiffRendererSettings.rendererKey
+        case .reviewPanel: ReviewPanelSettings.key
         case .notificationSound: NotificationSoundSettings.key
         case .usageWarning: ProviderUsageWarningSettings.enabledKey
         case .externalAppOpenAllowlist: ExternalOpenPolicy.allowlistKey

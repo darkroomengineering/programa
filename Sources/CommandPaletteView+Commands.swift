@@ -704,7 +704,8 @@ extension CommandPaletteView {
                 commandId: "palette.openReviewPanel",
                 title: constant(String(localized: "command.openReviewPanel.title", defaultValue: "Open Review Panel")),
                 subtitle: constant(String(localized: "command.openReviewPanel.subtitle", defaultValue: "Diff of the focused terminal's repo")),
-                keywords: ["review", "diff", "agent", "changes", "git"]
+                keywords: ["review", "diff", "agent", "changes", "git"],
+                when: { _ in ReviewPanelSettings.current().allowsUserOpen }
             )
         )
 

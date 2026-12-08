@@ -398,7 +398,7 @@ badge.
 moving focus or bringing the app forward. `mode` is `uncommitted` (the default) or `branch`, and
 `baseBranch` defaults to `origin/main`. Nothing happens when the workspace already shows a review
 panel, or a route is opening one there. Outside a git repository the panel does not open and the
-route's last error says why.
+route's last error says why. The panel opens only when the `app.reviewPanel` setting is `agentsToo`; with the default `onDemand` (or `never`) the route fires, opens nothing and records a `disabled` error in its last error. With `agentsToo` an empty diff opens nothing.
 
 **`run: { command, timeoutMs? }`** runs `command` in the background as `<shell> -lc '<command>'`,
 where `<shell>` is your account's login shell (`$SHELL` when the account names none), in the

@@ -122,7 +122,8 @@ enum GlobalChatDiffActions {
     /// The Review panel the comments live on. Opened beside the terminal without taking focus, the way
     /// `review.open` does without `focus`.
     private static func makeReviewPanel(in workspace: Workspace, surfaceID: UUID) -> ReviewPanel? {
-        guard let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) else { return nil }
+        guard ReviewPanelSettings.current().allowsAgentOpen,
+              let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) else { return nil }
         panel.refresh()
         return panel
     }

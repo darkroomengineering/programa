@@ -15,6 +15,8 @@ struct SettingsGeneralPane: View {
     private var commandPaletteSearchAllSurfaces = CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces
     @AppStorage(ReviewDiffRendererSettings.rendererKey)
     private var reviewDiffRenderer = ReviewDiffRendererSettings.defaultRenderer.rawValue
+    @AppStorage(ReviewPanelSettings.key)
+    private var reviewPanel = ReviewPanelSettings.defaultOpens.rawValue
     @State private var isConfirmingReset = false
     @State private var resetFailure: String?
 
@@ -69,6 +71,15 @@ struct SettingsGeneralPane: View {
                     SettingsItem.reviewDiffRenderer.label
                 }
                 .settingsRow(.reviewDiffRenderer)
+
+                Picker(selection: $reviewPanel) {
+                    ForEach(ReviewPanelSettings.Opens.allCases, id: \.rawValue) { opens in
+                        Text(opens.displayName).tag(opens.rawValue)
+                    }
+                } label: {
+                    SettingsItem.reviewPanel.label
+                }
+                .settingsRow(.reviewPanel)
             }
 
             ExternalAppAllowlistSettingsSection()
@@ -139,6 +150,7 @@ enum SettingsReset {
             KeepAwakeSettings.keepAwakeKey: KeepAwakeSettings.defaultKeepAwake,
             CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey: CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
             ReviewDiffRendererSettings.rendererKey: ReviewDiffRendererSettings.defaultRenderer.rawValue,
+            ReviewPanelSettings.key: ReviewPanelSettings.defaultOpens.rawValue,
             ShortcutHintDebugSettings.alwaysShowHintsKey: ShortcutHintDebugSettings.defaultAlwaysShowHints,
             WorkspacePlacementSettings.placementKey: WorkspacePlacementSettings.defaultPlacement.rawValue,
             WorkspacePresentationModeSettings.modeKey: WorkspacePresentationModeSettings.defaultMode.rawValue,

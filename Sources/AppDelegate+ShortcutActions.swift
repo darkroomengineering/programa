@@ -157,10 +157,15 @@ extension AppDelegate {
 
     private static let appShortcutsAfterLegacyTabNavigation: [(KeyboardShortcutSettings.Action, AppShortcutHandler)] = [
         (.newSurface, consume { app, _, _ in app.tabManager?.newSurface() }),
-        (.openReview, consume { app, _, _ in
-            guard let workspace = app.tabManager?.selectedWorkspace,
-                  let focusedPanelId = workspace.focusedPanelId else { return }
-            _ = workspace.newReviewSplit(from: focusedPanelId, orientation: .horizontal, focus: true)
+        // Under `app.reviewPanel = never` the shortcut is not matched, so the key reaches the terminal.
+        (.openReview, { app, action, event, _ in
+            guard ReviewPanelSettings.current().allowsUserOpen,
+                  app.matchConfiguredShortcut(event: event, action: action) else { return nil }
+            if let workspace = app.tabManager?.selectedWorkspace,
+               let focusedPanelId = workspace.focusedPanelId {
+                _ = workspace.newReviewSplit(from: focusedPanelId, orientation: .horizontal, focus: true)
+            }
+            return true
         }),
         (.find, consume { app, _, _ in app.tabManager?.startSearch() }),
         (.findNext, consume { app, _, _ in app.tabManager?.findNext() }),
@@ -604,6 +609,7 @@ extension AppDelegate {
         for action in actions ?? configuredShortcutChordActions {
             let shortcut = KeyboardShortcutSettings.shortcut(for: action)
             guard shortcut.hasChord else { continue }
+            if action == .openReview, !ReviewPanelSettings.current().allowsUserOpen { continue }
             if matchShortcutStroke(event: event, stroke: shortcut.firstStroke) {
                 pendingConfiguredShortcutChord = PendingConfiguredShortcutChord(
                     firstStroke: shortcut.firstStroke,

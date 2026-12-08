@@ -31,7 +31,7 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces` and `reviewDiffRenderer` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewDiffRenderer` and `reviewPanel` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -48,6 +48,7 @@ General app preferences, spread over several Settings categories: `newWorkspaceP
 | `reapLeftoverAgentProcesses` | boolean | `true` | When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with `nohup` are kept. See [Processes an agent leaves behind](workspace-interface.md#processes-an-agent-leaves-behind). |
 | `commandPaletteSearchesAllSurfaces` | boolean | `false` | Search every surface in the command palette switcher instead of only the active workspace. |
 | `reviewDiffRenderer` | string | `"pierre"` | How the Review panel draws diffs. One of: `pierre` (split view with syntax colors and word-level changes, drawn in a web view), `native` (the plain built-in list, which uses less memory on very large diffs). |
+| `reviewPanel` | string | `"onDemand"` | Who may open the Review panel. One of: `onDemand` (only you: the pane header button, the sidebar link, the command palette entry or the Open Review Panel shortcut; the `review.open` socket method, routes and the phone are refused), `never` (nothing opens it, and the button, link and palette entry are hidden), `agentsToo` (agents, routes and the phone can open it too, but not when the diff is empty). |
 
 ## `notifications`
 

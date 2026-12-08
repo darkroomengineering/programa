@@ -75,6 +75,10 @@ extension BonsplitConfiguration {
         /// Tooltip text for the tab bar's right-side action buttons
         public var splitButtonTooltips: SplitButtonTooltips
 
+        /// Whether terminal panes offer the Open Review button. The host turns it off when it
+        /// does not want a Review panel opened from the tab bar.
+        public var showsOpenReviewButton: Bool
+
         // MARK: - Theme Overrides
 
         /// Optional color overrides for tab/pane chrome.
@@ -91,12 +95,14 @@ extension BonsplitConfiguration {
             tabBarLiquidGlassEnabled: Bool = false,
             overlayLiquidGlassEnabled: Bool = false,
             splitButtonTooltips: SplitButtonTooltips = .default,
+            showsOpenReviewButton: Bool = true,
             chromeColors: ChromeColors = .init()
         ) {
             self.tabBarLeadingInset = tabBarLeadingInset
             self.tabBarLiquidGlassEnabled = tabBarLiquidGlassEnabled
             self.overlayLiquidGlassEnabled = overlayLiquidGlassEnabled
             self.splitButtonTooltips = splitButtonTooltips
+            self.showsOpenReviewButton = showsOpenReviewButton
             self.chromeColors = chromeColors
         }
     }

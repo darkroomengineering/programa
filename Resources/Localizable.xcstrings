@@ -1018,6 +1018,41 @@
         "ja": { "stringUnit": { "state": "translated", "value": "分割表示" } }
       }
     },
+    "settings.app.reviewPanel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Review Panel Opens" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "レビューパネルを開くタイミング" } }
+      }
+    },
+    "settings.app.reviewPanel.onDemand": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "On Demand" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "手動のときのみ" } }
+      }
+    },
+    "settings.app.reviewPanel.never": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Never" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開かない" } }
+      }
+    },
+    "settings.app.reviewPanel.agentsToo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "When Agents Ask Too" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "エージェントの要求でも開く" } }
+      }
+    },
+    "settings.app.reviewPanel.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "On Demand opens the Review panel only when you do, with its button, the sidebar link, the command palette or its shortcut. Never turns it off. When Agents Ask Too lets agents open it as well, but not with an empty diff." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "「手動のときのみ」は、ボタン、サイドバーのリンク、コマンドパレット、ショートカットなど、あなたが操作したときだけレビューパネルを開きます。「開かない」は無効にします。「エージェントの要求でも開く」はエージェントも開けますが、差分が空のときは開きません。" } }
+      }
+    },
     "settings.app.reviewDiffRenderer.native": {
       "extractionState": "manual",
       "localizations": {
