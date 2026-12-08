@@ -41,6 +41,7 @@ private struct ReviewOpenResult: Sendable {
 }
 
 private enum ReviewOpenCreation: Sendable {
+    case disabled(ReviewPanelSettings.Opens)
     case workspaceNotFound
     case sourceSurfaceNotFound
     case splitFailed
@@ -166,16 +167,21 @@ extension TerminalController {
         return (tabManager, workspace)
     }
 
+    nonisolated private func v2ReviewDisabledError(_ policy: ReviewPanelSettings.Opens) -> V2CallResult {
+        .err(
+            code: "disabled",
+            message: "The Review panel opens only on demand (setting app.reviewPanel); ask the user to open it",
+            data: ["setting": "app.reviewPanel", "value": policy.rawValue]
+        )
+    }
+
     /// Socket and route callers are not a person acting in the UI: they open a panel only under
     /// `agentsToo`. The pane button, sidebar link, command palette and shortcut call
     /// `Workspace.newReviewSplit` directly and never come through here.
     nonisolated func v2ReviewOpen(params: [String: Any]) -> V2CallResult {
-        guard ReviewPanelSettings.current().allowsAgentOpen else {
-            return .err(
-                code: "disabled",
-                message: "The Review panel opens only on demand (setting app.reviewPanel); ask the user to open it",
-                data: ["setting": "app.reviewPanel", "value": ReviewPanelSettings.current().rawValue]
-            )
+        let policy = ReviewPanelSettings.current()
+        guard policy.allowsAgentOpen else {
+            return v2ReviewDisabledError(policy)
         }
         let modeRaw = v2String(params, "mode") ?? "uncommitted"
         let baseBranch = v2String(params, "base_branch") ?? "origin/main"
@@ -291,6 +297,12 @@ extension TerminalController {
         }
 
         let creation: ReviewOpenCreation = v2MainSync {
+            // The setting can change while the diff probe runs off-main; check again before any
+            // focus change or split creation.
+            let currentPolicy = ReviewPanelSettings.current()
+            guard currentPolicy.allowsAgentOpen else {
+                return .disabled(currentPolicy)
+            }
             let target = ReviewWorkspaceContext(
                 windowId: context.windowId,
                 workspaceId: context.workspaceId
@@ -333,6 +345,8 @@ extension TerminalController {
         }
 
         switch creation {
+        case .disabled(let policy):
+            return v2ReviewDisabledError(policy)
         case .workspaceNotFound:
             return .err(code: "not_found", message: "Workspace not found", data: nil)
         case .sourceSurfaceNotFound:
