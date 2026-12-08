@@ -2607,6 +2607,16 @@ class GhosttyApp {
                     .updateKeySequence(action.action.key_sequence)
                 return true
             }
+        case GHOSTTY_ACTION_MOUSE_SHAPE:
+            let shape = action.action.mouse_shape
+            let shapeTabId = callbackTabId
+            let shapeSurfaceId = callbackSurfaceId
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    Self.resolveSurfaceView(tabId: shapeTabId, surfaceId: shapeSurfaceId)
+                }?.updateGhosttyMouseShape(shape)
+            }
+            return true
         case GHOSTTY_ACTION_KEY_TABLE:
             return performOnMain {
                 Self.resolveSurfaceView(tabId: callbackTabId, surfaceId: callbackSurfaceId)?
