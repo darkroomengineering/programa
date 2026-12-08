@@ -90,7 +90,7 @@ final class UserNotificationCenterService: @unchecked Sendable {
         options: UNAuthorizationOptions,
         completion: @escaping (Result<Bool, UserNotificationCenterFailure>) -> Void
     ) {
-        perform("requestAuthorization") { completion in
+        perform("requestAuthorization", boundsCompletion: false) { completion in
             self.center.requestAuthorization(options: options) { granted, error in
                 if let error {
                     completion(.failure(.system(error.localizedDescription)))
@@ -132,15 +132,75 @@ final class UserNotificationCenterService: @unchecked Sendable {
         } completion: { _ in }
     }
 
+    /// Every call is bounded: the deadline starts before queue admission and runs on its own
+    /// queue, so a wedged operation queue cannot stop it from firing. A call that times out while
+    /// still queued never enters the framework. With `boundsCompletion` false the deadline covers
+    /// only the framework entry; the callback then waits as long as a user prompt needs.
     private func perform<Value>(
         _ name: String,
+        boundsCompletion: Bool = true,
         _ operation: @escaping (@escaping @Sendable (Result<Value, UserNotificationCenterFailure>) -> Void) -> Void,
         completion: @escaping (Result<Value, UserNotificationCenterFailure>) -> Void
     ) {
-        operationQueue.async {
-            operation { result in
-                self.deliver { completion(result) }
+        let deliver = self.deliver
+        let gate = CallGate<Value> { result in deliver { completion(result) } }
+        let timeout = self.timeout
+        gate.installDeadline(scheduleDeadline(timeout) {
+            if gate.resolve(.failure(.timedOut)) {
+                NSLog("UNUserNotificationCenter.\(name) timed out after \(timeout)s; the notification daemon may be unresponsive")
             }
+        })
+        operationQueue.async {
+            guard gate.shouldStart else { return }
+            operation { gate.resolve($0) }
+            if !boundsCompletion { gate.cancelDeadline() }
         }
+    }
+}
+
+/// Settles one call exactly once, whichever of the callback and the deadline arrives first.
+private final class CallGate<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var settle: ((Result<Value, UserNotificationCenterFailure>) -> Void)?
+    private var cancelPendingDeadline: (() -> Void)?
+
+    init(settle: @escaping (Result<Value, UserNotificationCenterFailure>) -> Void) {
+        self.settle = settle
+    }
+
+    var shouldStart: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return settle != nil
+    }
+
+    func installDeadline(_ cancel: @escaping () -> Void) {
+        lock.lock()
+        let alreadySettled = settle == nil
+        if !alreadySettled { cancelPendingDeadline = cancel }
+        lock.unlock()
+        if alreadySettled { cancel() }
+    }
+
+    func cancelDeadline() {
+        lock.lock()
+        let cancel = cancelPendingDeadline
+        cancelPendingDeadline = nil
+        lock.unlock()
+        cancel?()
+    }
+
+    @discardableResult
+    func resolve(_ result: Result<Value, UserNotificationCenterFailure>) -> Bool {
+        lock.lock()
+        let settle = self.settle
+        self.settle = nil
+        let cancel = cancelPendingDeadline
+        cancelPendingDeadline = nil
+        lock.unlock()
+        guard let settle else { return false }
+        cancel?()
+        settle(result)
+        return true
     }
 }
