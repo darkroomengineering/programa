@@ -166,7 +166,7 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         XCTAssertEqual(snapshot.windows.map(\.label), ["Current session", "Weekly"])
         XCTAssertEqual(snapshot.windows.map(\.usedPercent), [17, 3])
         XCTAssertEqual(
-            snapshot.windows.map { $0.resetsAt.timeIntervalSince1970 },
+            snapshot.windows.compactMap { $0.resetsAt?.timeIntervalSince1970 },
             [1_785_171_600, 1_785_664_800]
         )
     }
@@ -421,7 +421,7 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
         XCTAssertEqual(snapshot.windows.map(\.label), ["Current window", "Weekly"])
         XCTAssertEqual(snapshot.windows.map(\.usedPercent), [0, 100])
         XCTAssertEqual(
-            snapshot.windows.map { $0.resetsAt.timeIntervalSince1970 },
+            snapshot.windows.compactMap { $0.resetsAt?.timeIntervalSince1970 },
             [1_785_171_600, 1_785_664_800]
         )
     }

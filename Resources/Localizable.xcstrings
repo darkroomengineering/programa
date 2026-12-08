@@ -15321,6 +15321,23 @@
         }
       }
     },
+    "sidebar.usage.window.accessibilityNoReset": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@、%2$@"
+          }
+        }
+      }
+    },
     "sidebar.usage.window.currentSession": {
       "extractionState": "manual",
       "localizations": {

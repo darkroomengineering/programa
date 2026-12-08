@@ -93,6 +93,14 @@ final class ProviderUsageWarningTests: XCTestCase {
         XCTAssertTrue(ledger.claimWarnings(for: [result(fiveHour: 90)], now: now).isEmpty)
     }
 
+    func testWindowWithoutAResetTimeNeverWarns() {
+        var ledger = ProviderUsageWarningLedger()
+        let untouched = ProviderUsageResult.available(ProviderUsageSnapshot(provider: .codex, windows: [
+            ProviderUsageWindow(id: "z", label: "z", usedPercent: 99, resetsAt: nil, durationMinutes: 300),
+        ]))
+        XCTAssertTrue(ledger.claimWarnings(for: [untouched], now: now).isEmpty)
+    }
+
     func testLedgerRoundTripsThroughStorage() {
         var ledger = ProviderUsageWarningLedger()
         _ = ledger.claimWarnings(for: [result(sevenDay: 90)], now: now)

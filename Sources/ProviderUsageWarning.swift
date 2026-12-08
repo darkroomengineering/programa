@@ -71,23 +71,24 @@ struct ProviderUsageWarningLedger: Equatable, Sendable {
         var warnings: [ProviderUsageWarning] = []
         for case let .available(snapshot) in results {
             for usage in snapshot.windows {
-                guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes) else { continue }
+                guard let window = ProviderUsageWarningWindow(durationMinutes: usage.durationMinutes),
+                      let resetsAt = usage.resetsAt else { continue }
                 let key = Key(provider: snapshot.provider, window: window)
                 guard usage.usedPercent >= threshold else {
                     // A reading under the threshold only rearms the window when the reset time
                     // moved, i.e. the provider started a new window early.
-                    if let warnedEnd = warnedWindowEnds[key], abs(warnedEnd.timeIntervalSince(usage.resetsAt)) > 60 {
+                    if let warnedEnd = warnedWindowEnds[key], abs(warnedEnd.timeIntervalSince(resetsAt)) > 60 {
                         warnedWindowEnds[key] = nil
                     }
                     continue
                 }
-                guard usage.resetsAt > now, warnedWindowEnds[key] == nil else { continue }
-                warnedWindowEnds[key] = usage.resetsAt
+                guard resetsAt > now, warnedWindowEnds[key] == nil else { continue }
+                warnedWindowEnds[key] = resetsAt
                 warnings.append(ProviderUsageWarning(
                     provider: snapshot.provider,
                     window: window,
                     usedPercent: usage.usedPercent,
-                    resetsAt: usage.resetsAt
+                    resetsAt: resetsAt
                 ))
             }
         }

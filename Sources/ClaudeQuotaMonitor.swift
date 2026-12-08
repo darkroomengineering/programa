@@ -86,7 +86,8 @@ struct ProviderUsageWindow: Identifiable, Equatable, Sendable {
     let id: String
     let label: String
     let usedPercent: Int
-    let resetsAt: Date
+    /// `nil` when the provider reports no pending reset, such as a window nothing has used yet.
+    let resetsAt: Date?
     /// Length of the window, when the provider reports it. Usage warnings need it.
     var durationMinutes: Int?
 }
