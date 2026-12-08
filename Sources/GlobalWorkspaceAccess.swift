@@ -548,6 +548,13 @@ final class GlobalWorkspaceAccess {
         )
     }
 
+    /// Whether `promptID` is still the open prompt of that terminal, so an alert queued for it can go out.
+    func isShowing(promptID: UUID, workspaceID: UUID, surfaceID: UUID) -> Bool {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard let (workspace, panel) = resolve(target) else { return false }
+        return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
+    }
+
     func events() -> [GlobalChatEvent] {
         journal.filter { event in
             guard event.kind == .needsInput else { return true }

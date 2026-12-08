@@ -92,6 +92,19 @@ final class GlobalChatAttentionTests: XCTestCase {
         XCTAssertEqual(core.attention, .idle)
     }
 
+    func testStalePromptsAreDroppedFromAnAlertAndABatchOfOneBecomesASinglePrompt() {
+        let open = prompt(), gone = prompt(), alsoGone = prompt()
+        XCTAssertEqual(
+            Attention.Alert.waiting([open, gone]).keepingPrompts { $0.promptID == open.promptID }, .prompt(open)
+        )
+        XCTAssertEqual(
+            Attention.Alert.waiting([open, gone, alsoGone]).keepingPrompts { $0.promptID != gone.promptID },
+            .waiting([open, alsoGone])
+        )
+        XCTAssertNil(Attention.Alert.waiting([gone, alsoGone]).keepingPrompts { _ in false })
+        XCTAssertNil(Attention.Alert.prompt(gone).keepingPrompts { _ in false })
+    }
+
     func testACompletedTurnIsNotBatched() {
         let done = Attention.Terminal(workspaceID: UUID(), surfaceID: UUID(), workspaceTitle: "Site", agent: nil)
         let step = reduce(.idle, .turnCompleted(done))

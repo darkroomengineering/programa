@@ -90,3 +90,23 @@ nonisolated enum GlobalChatAttention {
         prompts.count == 1 ? .prompt(prompts[0]) : .waiting(prompts)
     }
 }
+
+extension GlobalChatAttention.Alert {
+    /// This alert over only the prompts `isOpen` still accepts, or nil when none is left. A batch left with one prompt
+    /// becomes that prompt's own alert.
+    func keepingPrompts(where isOpen: (GlobalChatAttention.Prompt) -> Bool) -> Self? {
+        switch self {
+        case let .prompt(prompt):
+            return isOpen(prompt) ? self : nil
+        case let .waiting(prompts):
+            let kept = prompts.filter(isOpen)
+            switch kept.count {
+            case 0: return nil
+            case 1: return .prompt(kept[0])
+            default: return .waiting(kept)
+            }
+        case .completed:
+            return self
+        }
+    }
+}

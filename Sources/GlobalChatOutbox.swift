@@ -108,7 +108,12 @@ final class GlobalChatOutbox {
         for effect in effects {
             switch effect {
             case let .deliver(alert):
-                PhonePushNotifier.shared.deliver { [weak self] in self?.core.admit(alert, now: .now) }
+                PhonePushNotifier.shared.deliver { [weak self] in
+                    guard let self, let open = alert.keepingPrompts(where: {
+                        GlobalWorkspaceAccess.shared.isShowing(promptID: $0.promptID, workspaceID: $0.workspaceID, surfaceID: $0.surfaceID)
+                    }) else { return nil }
+                    return self.core.admit(open, now: .now)
+                }
             case let .wake(date):
                 Task { @MainActor [self] in
                     try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
