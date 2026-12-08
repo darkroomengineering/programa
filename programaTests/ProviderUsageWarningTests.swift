@@ -122,6 +122,22 @@ final class ProviderUsageWarningTests: XCTestCase {
         XCTAssertTrue(ledger.claimWarnings(for: [groups(gemini: 92, claude: 85)], now: now).isEmpty)
     }
 
+    func testExpiredGroupDoesNotHideAWarningForALiveGroupOfTheSameDuration() {
+        var ledger = ProviderUsageWarningLedger()
+        let snapshot = ProviderUsageResult.available(ProviderUsageSnapshot(provider: .antigravity, windows: [
+            ProviderUsageWindow(
+                id: "expired", label: "expired", usedPercent: 95,
+                resetsAt: now.addingTimeInterval(-60), durationMinutes: 300
+            ),
+            ProviderUsageWindow(
+                id: "live", label: "live", usedPercent: 85,
+                resetsAt: now.addingTimeInterval(3_600), durationMinutes: 300
+            ),
+        ]))
+
+        XCTAssertEqual(ledger.claimWarnings(for: [snapshot], now: now).map(\.usedPercent), [85])
+    }
+
     func testLedgerRoundTripsThroughStorage() {
         var ledger = ProviderUsageWarningLedger()
         _ = ledger.claimWarnings(for: [result(sevenDay: 90)], now: now)

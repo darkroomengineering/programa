@@ -26,6 +26,11 @@ final class ProviderUsageCreditsTests: XCTestCase {
         XCTAssertEqual(display("0.004"), "0")
     }
 
+    func testHalfCentRoundsUpWithoutBinaryFloatingPointError() {
+        XCTAssertEqual(display("1.005"), "1.01")
+        XCTAssertEqual(display("2.675"), "2.68")
+    }
+
     func testBalanceFollowsTheLocale() {
         XCTAssertEqual(display("7599.7999045000", locale: "de_DE"), "7.599,80")
     }
