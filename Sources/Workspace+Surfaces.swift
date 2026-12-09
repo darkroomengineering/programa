@@ -575,4 +575,103 @@ extension Workspace {
         installMarkdownPanelSubscription(markdownPanel)
         return markdownPanel
     }
+
+    func newModelSplit(
+        from panelId: UUID,
+        orientation: SplitOrientation,
+        insertFirst: Bool = false,
+        filePath: String,
+        focus: Bool = true
+    ) -> ModelPanel? {
+        guard let paneId = paneId(forPanelId: panelId) else { return nil }
+        guard canAddSplitPane else { return nil }
+
+        let modelPanel = ModelPanel(workspaceId: id, filePath: filePath)
+        panels[modelPanel.id] = modelPanel
+        panelTitles[modelPanel.id] = modelPanel.displayTitle
+
+        let newTab = Bonsplit.Tab(
+            title: modelPanel.displayTitle,
+            icon: modelPanel.displayIcon,
+            kind: SurfaceKind.model,
+            isDirty: modelPanel.isDirty,
+            isLoading: false,
+            isPinned: false
+        )
+        surfaceIdToPanelId[newTab.id] = modelPanel.id
+        let previousFocusedPanelId = focusedPanelId
+
+        isProgrammaticSplit = true
+        defer { isProgrammaticSplit = false }
+        guard bonsplitController.splitPane(paneId, orientation: orientation, withTab: newTab, insertFirst: insertFirst) != nil else {
+            surfaceIdToPanelId.removeValue(forKey: newTab.id)
+            panels.removeValue(forKey: modelPanel.id)
+            panelTitles.removeValue(forKey: modelPanel.id)
+            modelPanel.close()
+            return nil
+        }
+
+        let previousHostedView = focusedTerminalPanel?.hostedView
+        if focus {
+            previousHostedView?.suppressReparentFocus()
+            focusPanel(modelPanel.id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                previousHostedView?.clearSuppressReparentFocus()
+            }
+        } else {
+            preserveFocusAfterNonFocusSplit(
+                preferredPanelId: previousFocusedPanelId,
+                splitPanelId: modelPanel.id,
+                previousHostedView: previousHostedView
+            )
+        }
+
+        installModelPanelSubscription(modelPanel)
+        return modelPanel
+    }
+
+    func newModelSurface(
+        inPane paneId: PaneID,
+        filePath: String,
+        focus: Bool? = nil
+    ) -> ModelPanel? {
+        let shouldFocusNewTab = focus ?? (bonsplitController.focusedPaneId == paneId)
+        let previousFocusedPanelId = focusedPanelId
+        let previousHostedView = focusedTerminalPanel?.hostedView
+
+        let modelPanel = ModelPanel(workspaceId: id, filePath: filePath)
+        panels[modelPanel.id] = modelPanel
+        panelTitles[modelPanel.id] = modelPanel.displayTitle
+
+        guard let newTabId = bonsplitController.createTab(
+            title: modelPanel.displayTitle,
+            icon: modelPanel.displayIcon,
+            kind: SurfaceKind.model,
+            isDirty: modelPanel.isDirty,
+            isLoading: false,
+            isPinned: false,
+            inPane: paneId
+        ) else {
+            panels.removeValue(forKey: modelPanel.id)
+            panelTitles.removeValue(forKey: modelPanel.id)
+            modelPanel.close()
+            return nil
+        }
+
+        surfaceIdToPanelId[newTabId] = modelPanel.id
+        if shouldFocusNewTab {
+            bonsplitController.focusPane(paneId)
+            bonsplitController.selectTab(newTabId)
+            applyTabSelection(tabId: newTabId, inPane: paneId)
+        } else {
+            preserveFocusAfterNonFocusSplit(
+                preferredPanelId: previousFocusedPanelId,
+                splitPanelId: modelPanel.id,
+                previousHostedView: previousHostedView
+            )
+        }
+
+        installModelPanelSubscription(modelPanel)
+        return modelPanel
+    }
 }

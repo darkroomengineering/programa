@@ -2086,6 +2086,55 @@
       },
       "threading": "main"
     },
+    "model.open": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "3D model and 3D-print preview panel (.glb, .gltf, .stl, .obj, .3mf). (open).",
+      "errors": [
+        "internal_error",
+        "invalid_params",
+        "not_found",
+        "permission_denied",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2ModelOpen",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "tab:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "notification.claim_banners": {
       "auth_required": true,
       "debug_only": false,

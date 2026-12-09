@@ -2027,6 +2027,8 @@ class TerminalController {
         // Markdown
         case "markdown.open":
             return v2Result(id: id, self.v2MarkdownOpen(params: params))
+        case "model.open":
+            return v2Result(id: id, self.v2ModelOpen(params: params))
 
         // Review (agent diff review panel)
         case "review.open":
