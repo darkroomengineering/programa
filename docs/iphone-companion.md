@@ -51,7 +51,8 @@ Claude Code's own automatic continue is up, where Enter would pick an option. Ot
 skips the resume and says why. A pending resume lives only until Programa quits; choose
 **Don’t Resume** to cancel it. When Claude Code reports its own status (agent teams off, outside
 tmux), it marks the terminal blocked at the limit, so Programa skips the resume and you continue
-it yourself.
+it yourself. A Windows PC offers the same resume; a time zone in the notice must be a name such as
+`Europe/Lisbon` (an abbreviation such as `PST` reads as the PC's own zone).
 **Import History** on the Mac can read a selected text or JSONL transcript once.
 
 ## What Global can do

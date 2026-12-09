@@ -5,6 +5,8 @@
 //!
 //! - `session-start`: `agent.event` `session.started` (resume picks the exact session), then `idle`.
 //! - `prompt-submit`: `working`. `stop`: `idle`.
+//! - `stop-failure` (StopFailure: an API error ended the turn instead of Stop): `agent.event`
+//!   `turn.aborted`, with `stop_reason` `usage_limit` for `error: rate_limit`, then `idle`.
 //! - `notification`: a permission request or a wait for the person is `agent.needs_input`
 //!   (`permission` or `question`; an open AskUserQuestion is a question with its text); anything
 //!   else is a notification and `idle`.
@@ -86,6 +88,15 @@ pub fn request_lines(
         "session-start" => vec![only(session_event("session.started")), only(state("idle"))],
         "prompt-submit" => vec![only(state("working"))],
         "stop" => vec![only(state("idle"))],
+        "stop-failure" => {
+            let mut params = target();
+            params.insert("event_type".to_owned(), json!("turn.aborted"));
+            params.insert("provider".to_owned(), json!("claude"));
+            if text("error") == Some("rate_limit") {
+                params.insert("stop_reason".to_owned(), json!("usage_limit"));
+            }
+            vec![only(line("agent.event", params)), only(state("idle"))]
+        }
         "post-tool-use" => {
             let mut resume = target();
             resume.insert("state".to_owned(), json!("working"));
@@ -527,6 +538,29 @@ mod tests {
         assert_eq!(sent[1]["method"], "surface.report_agent_state");
         assert_eq!(sent[1]["params"]["state"], "idle");
         assert_eq!(sent[1]["params"]["session_id"], "abc-123");
+    }
+
+    #[test]
+    fn a_usage_limit_stop_failure_names_its_reason() {
+        let env = |key: &str| match key {
+            "PROGRAMA_SURFACE_ID" => Some("surface-1".to_owned()),
+            "PROGRAMA_WORKSPACE_ID" => Some("workspace-1".to_owned()),
+            _ => None,
+        };
+        let sent = |input: &str| -> Vec<Value> {
+            request_lines("stop-failure", input, &env, None)
+                .into_iter()
+                .map(|(line, _)| serde_json::from_str(&line).unwrap())
+                .collect()
+        };
+        let limited = sent(r#"{"session_id":"s","error":"rate_limit"}"#);
+        assert_eq!(limited[0]["method"], "agent.event");
+        assert_eq!(limited[0]["params"]["event_type"], "turn.aborted");
+        assert_eq!(limited[0]["params"]["stop_reason"], "usage_limit");
+        assert_eq!(limited[0]["params"]["session_id"], "s");
+        assert_eq!(limited[1]["params"]["state"], "idle");
+        let other = sent(r#"{"session_id":"s","error":"server_error"}"#);
+        assert!(other[0]["params"].get("stop_reason").is_none());
     }
 
     #[test]

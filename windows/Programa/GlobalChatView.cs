@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -310,6 +311,7 @@ internal sealed class GlobalChatView : Grid
         string.Join(',', snapshot.Workspaces.SelectMany(item => item.Surfaces).Select(item => item.Prompt?.Id)),
         string.Join(',', snapshot.Events.Select(item => item.Id)), snapshot.SeenThrough, _catchUpThrough,
         string.Join(',', snapshot.Cards.Select(card => $"{card.Id}:{card.State.Status}")), string.Join(',', snapshot.Shipping),
+        string.Join(',', snapshot.UsageLimits.Select(item => $"{item.Id}:{item.UsageLimit?.ResumeAt}")),
         snapshot.Busy, snapshot.PendingAction?.Id, snapshot.PendingTask?.Id, _issue ?? snapshot.Issue, snapshot.Identity, snapshot.Persona, snapshot.Provider);
 
     private void RenderProviderMenu(GlobalChatSnapshot snapshot)
@@ -466,6 +468,8 @@ internal sealed class GlobalChatView : Grid
             _transcript.Children.Add(MessageRow(message, snapshot));
         }
         while (asks.TryDequeue(out var card)) _transcript.Children.Add(Shown(card));
+        foreach (var limited in snapshot.UsageLimits)
+            if (limited.UsageLimit is { } limit) _transcript.Children.Add(UsageLimitCard(limited, limit));
         if (snapshot.PendingAction is { } action) _transcript.Children.Add(PendingAction(action));
         if (snapshot.PendingTask is { } task) _transcript.Children.Add(PendingTask(task));
         if (CatchUp(snapshot) is { } catchUp) _transcript.Children.Add(catchUp);
@@ -655,6 +659,40 @@ internal sealed class GlobalChatView : Grid
         }
         else content.Add(new TextBlock { Text = GlobalChatShips.Outcome(card.State), Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
         return Card(Localizer.Get("GlobalShipTitle"), "\uE8FB", card.State.IsPending ? Colors.SeaGreen : Colors.Gray, [.. content]);
+    }
+
+    /// <summary>An agent stopped at its usage limit: offer to resume it a minute after the reset, or, once scheduled, to
+    /// cancel. Without a known reset time only Dismiss is offered. The notice is the agent's own words, shown as text.</summary>
+    private FrameworkElement UsageLimitCard(GlobalChatAction action, GlobalChatUsageLimit limit)
+    {
+        var sentence = limit.ResumeAt is { } resumeAt
+            ? string.Format(Localizer.Get("GlobalLimitScheduled"), action.SurfaceTitle, action.WorkspaceTitle, LimitTime(resumeAt))
+            : limit.ResetsAt is { } resetsAt
+                ? string.Format(Localizer.Get("GlobalLimitHit"), limit.Provider.Title(), action.SurfaceTitle, action.WorkspaceTitle, LimitTime(resetsAt))
+                : string.Format(Localizer.Get("GlobalLimitHitUnknown"), limit.Provider.Title(), action.SurfaceTitle, action.WorkspaceTitle);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (limit.ResumeAt is null && limit.ResetsAt is { } reset)
+        {
+            var at = reset.AddSeconds(60) > DateTimeOffset.UtcNow ? reset.AddSeconds(60) : DateTimeOffset.UtcNow;
+            var resume = new Button { Content = string.Format(Localizer.Get("GlobalLimitResume"), LimitTime(at)), Style = AccentStyle };
+            resume.Click += (_, _) => Mutate(new GlobalChatRequest.Deliver(action.Id));
+            buttons.Children.Add(resume);
+        }
+        var dismiss = new Button { Content = Localizer.Get(limit.ResumeAt is null ? "GlobalCardDismiss" : "GlobalLimitCancel") };
+        dismiss.Click += (_, _) => Mutate(new GlobalChatRequest.Dismiss(action.Id));
+        buttons.Children.Add(dismiss);
+        return Card(Localizer.Get("GlobalLimitTitle"), "\uE916", limit.ResumeAt is null ? Colors.Orange : Accent,
+            new TextBlock { Text = sentence, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = limit.Notice, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis },
+            WorkspaceLink(action.WorkspaceTitle, action.WorkspaceId, action.SurfaceId),
+            buttons);
+    }
+
+    /// <summary>A reset or resume time: the time alone today, else with its date.</summary>
+    private static string LimitTime(DateTimeOffset date)
+    {
+        var local = date.ToLocalTime();
+        return local.Date == DateTimeOffset.Now.Date ? local.ToString("t", CultureInfo.CurrentCulture) : local.ToString("g", CultureInfo.CurrentCulture);
     }
 
     /// <summary>Ultra's proposed task, shown exactly as it will run: where, its title and the whole prompt. Nothing

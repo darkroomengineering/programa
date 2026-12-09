@@ -191,6 +191,7 @@ internal static class CompanionWire
         if (value.PendingTask is { } task) snapshot["pendingTask"] = TaskNode(task);
         // A phone that reads cards ignores pendingAction and pendingTask, so the cards repeat them.
         snapshot["cards"] = new JsonArray(value.Cards.Select(card => (JsonNode?)Card(card)).ToArray());
+        if (value.UsageLimits.Count > 0) snapshot["usageLimits"] = new JsonArray(value.UsageLimits.Select(action => (JsonNode?)ActionNode(action)).ToArray());
         if (value.Issue is { } issue) snapshot["issue"] = Camel(issue.ToString());
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
         // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
@@ -199,11 +200,22 @@ internal static class CompanionWire
         return snapshot;
     }
 
-    private static JsonObject ActionNode(GlobalChatAction action) => new()
+    private static JsonObject ActionNode(GlobalChatAction action)
     {
-        ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
-        ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
-    };
+        var node = new JsonObject
+        {
+            ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
+            ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
+        };
+        if (action.UsageLimit is { } limit)
+        {
+            var usage = new JsonObject { ["provider"] = Camel(limit.Provider.ToString()), ["notice"] = limit.Notice };
+            if (limit.ResetsAt is { } resets) usage["resetsAt"] = Date(resets);
+            if (limit.ResumeAt is { } resume) usage["resumeAt"] = Date(resume);
+            node["usageLimit"] = usage;
+        }
+        return node;
+    }
 
     private static JsonObject TaskNode(GlobalChatTaskProposal task) => new()
     {
