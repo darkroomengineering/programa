@@ -6,9 +6,8 @@ extension Notification.Name {
     static let programaMainWindowToolbarDidChange = Notification.Name("programa.mainWindowToolbarDidChange")
 }
 
-/// The main window's system toolbar: one unified leading Liquid Glass capsule
-/// `[sidebar.left | bell | +]` anchored immediately after the traffic lights in both
-/// expanded and collapsed states so toggling the sidebar never moves or restyles the capsule.
+/// The main window's stock `NSToolbar`: native `[sidebar.left | bell | +]` group plus
+/// `NSTrackingSeparatorToolbarItem` pinned to the system sidebar split divider.
 @MainActor
 final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let groupID = NSToolbarItem.Identifier("titlebarControl.group")
@@ -18,9 +17,6 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let trackingID = NSToolbarItem.Identifier("titlebarControl.sidebarTracking")
     /// Gap between the collapsed-sidebar controls and the content after them.
     static let controlsTrailingGap: CGFloat = 10
-    /// AppKit scales `NSToolbarItem` SF Symbols larger than SwiftUI's `.font(.system(size: 14))`;
-    /// 12 pt `.medium` at `.medium` scale matches Browsee and Mesinyer's optical top-bar icon size.
-    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium, scale: .medium)
     private nonisolated static let identifierPrefix = "programa.main.titlebar."
     private static var associationKey: UInt8 = 0
 
@@ -79,9 +75,18 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         }
     }
 
-    /// The unified leading capsule stays anchored right after the traffic lights in both states.
+    /// With the sidebar collapsed, remove the tracking separator so it does not reserve phantom
+    /// width while keeping the leading `[sidebar.left | bell | +]` group anchored after traffic lights.
     static func setSidebarCollapsed(_ collapsed: Bool, in window: NSWindow) {
         guard let toolbar = window.toolbar, toolbar.delegate is MainWindowToolbar else { return }
+        if collapsed {
+            for index in toolbar.items.indices.reversed()
+            where toolbar.items[index].itemIdentifier == trackingID {
+                toolbar.removeItem(at: index)
+            }
+        } else if !toolbar.items.contains(where: { $0.itemIdentifier == trackingID }) {
+            toolbar.insertItem(withItemIdentifier: trackingID, at: toolbar.items.count)
+        }
         NotificationCenter.default.post(name: .programaMainWindowToolbarDidChange, object: window)
         DispatchQueue.main.async { [weak window] in
             guard let window else { return }
@@ -120,6 +125,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     /// expanded or no button is laid out. Mid-animation the buttons report in-between frames.
     static func collapsedControlsTrailingEdge(in window: NSWindow) -> CGFloat? {
         guard let toolbar = window.toolbar, toolbar.isVisible, toolbar.delegate is MainWindowToolbar,
+              !toolbar.items.contains(where: { $0.itemIdentifier == trackingID }),
               let titlebarView = window.standardWindowButton(.closeButton)?.superview else { return nil }
         let container = titlebarView.superview ?? titlebarView
         container.layoutSubtreeIfNeeded()
@@ -193,7 +199,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.groupID]
+        [Self.groupID, Self.trackingID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -233,13 +239,6 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
             notificationsItem = notifications
             observeUnreadNotifications()
             return group
-        case Self.toggleID:
-            return makeItem(
-                Self.toggleID,
-                symbol: "sidebar.left",
-                label: String(localized: "titlebar.sidebar.accessibilityLabel", defaultValue: "Toggle Sidebar"),
-                action: #selector(toggleSidebar(_:))
-            )
         default:
             return nil
         }
@@ -252,8 +251,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         action: Selector
     ) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
-            .withSymbolConfiguration(Self.symbolConfiguration)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
         item.image = image
         item.label = label
@@ -329,17 +327,15 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         guard showsUnreadImage != hasUnread else { return }
         showsUnreadImage = hasUnread
         if hasUnread {
-            let accentConfig = Self.symbolConfiguration.applying(
-                NSImage.SymbolConfiguration(paletteColors: [programaAccentNSColor(), NSColor.labelColor])
-            )
             let image = NSImage(systemSymbolName: "bell.badge", accessibilityDescription: item.label)?
-                .withSymbolConfiguration(accentConfig)
+                .withSymbolConfiguration(
+                    NSImage.SymbolConfiguration(paletteColors: [programaAccentNSColor(), NSColor.labelColor])
+                )
             // Toolbar buttons tint template images with the label color.
             image?.isTemplate = false
             item.image = image
         } else {
-            let image = NSImage(systemSymbolName: "bell", accessibilityDescription: item.label)?
-                .withSymbolConfiguration(Self.symbolConfiguration)
+            let image = NSImage(systemSymbolName: "bell", accessibilityDescription: item.label)
             image?.isTemplate = true
             item.image = image
         }
