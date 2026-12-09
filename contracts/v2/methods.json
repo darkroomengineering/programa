@@ -4864,6 +4864,317 @@
       },
       "threading": "main"
     },
+    "ultron.hook.activity": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Metadata-only Ultron activity hook that emits a shared event envelope.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronHookActivity",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "seat.state",
+              "task.update",
+              "needs_input",
+              "artifact.ready",
+              "health.change"
+            ],
+            "type": "string"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "seat_name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "surface_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.seat.report": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Report or transition an explicit Ultron seat state.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronSeatReport",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "rig_name": {
+            "type": "string"
+          },
+          "seat_name": {
+            "type": "string"
+          },
+          "seat_role": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting_for_human",
+              "blocked",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "surface_id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.seats.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "List Ultron seats and their explicit states.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronSeatsList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "include_terminal": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.tasks.create": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Enqueue a durable Ultron task in the local SQLite task queue.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronTasksCreate",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "rig_name": {
+            "type": "string"
+          },
+          "seat_name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting_for_human",
+              "blocked",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.tasks.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "List tasks from the durable local SQLite Ultron task queue.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronTasksList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "seat_name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting_for_human",
+              "blocked",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.tasks.update": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Transition an Ultron task to a new explicit state.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronTasksUpdate",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting_for_human",
+              "blocked",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "unsubscribe": {
       "auth_required": true,
       "debug_only": false,

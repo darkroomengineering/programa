@@ -379,6 +379,17 @@ extension TerminalController {
                     surfaceId: sid,
                     state: AgentTaskState(state)
                 )
+                let ultronState: UltronWorkState = switch state {
+                case .working: .working
+                case .blocked: .blocked
+                case .idle: .done
+                }
+                _ = UltronTaskQueueStore.shared.noteSurfaceActivity(
+                    surfaceId: sid.uuidString,
+                    state: ultronState,
+                    detail: nil,
+                    source: "programa.hook"
+                )
             }
             if let reportedPid, let provider, let pidKey = Self.agentPIDKey(forProvider: provider) {
                 if tab.setSidebarAgentPID(key: pidKey, pid: reportedPid) {
@@ -623,6 +634,23 @@ extension TerminalController {
                 surfaceId: sid,
                 state: .blocked
             )
+            _ = UltronTaskQueueStore.shared.noteSurfaceActivity(
+                surfaceId: sid.uuidString,
+                state: .waitingForHuman,
+                detail: UltronEventEnvelope.sanitizeMetadataBody(resolvedTitle, maxBytes: 180),
+                source: "programa.hook"
+            )
+            UltronTaskQueueStore.shared.recordEnvelope(UltronEventEnvelope(
+                source: "programa.hook",
+                kind: .needsInput,
+                status: UltronWorkState.waitingForHuman.rawValue,
+                title: UltronEventEnvelope.sanitizeMetadataBody(resolvedTitle, maxBytes: 180) ?? "Input requested",
+                body: UltronEventEnvelope.sanitizeMetadataBody(body.isEmpty ? subtitle : body, maxBytes: 256),
+                links: [
+                    "workspaceId": workspaceId.uuidString,
+                    "surfaceId": sid.uuidString
+                ]
+            ))
 
             if let reportedPid, let pidKey = Self.agentPIDKey(forProvider: provider) {
                 if tab.setSidebarAgentPID(key: pidKey, pid: reportedPid) {
@@ -748,6 +776,18 @@ extension TerminalController {
                 branch: branch,
                 checks: checks
             )
+            UltronTaskQueueStore.shared.recordEnvelope(UltronEventEnvelope(
+                source: "programa.hook",
+                kind: .artifactReady,
+                status: status.rawValue,
+                title: "Pull request \(label)",
+                body: branch,
+                links: [
+                    "url": url.absoluteString,
+                    "workspaceId": workspaceId.uuidString,
+                    "surfaceId": sid.uuidString
+                ]
+            ))
         }
 
         return .ok([
