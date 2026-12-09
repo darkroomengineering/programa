@@ -23,7 +23,7 @@ public sealed partial class MainWindow
             var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
-                action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared);
+                action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared);
             return _globalChat;
         }
     }
@@ -226,6 +226,18 @@ public sealed partial class MainWindow
             catch (ControlException) { return false; }
         }
 
+        /// <summary>The terminal an agent's ask binds to: the Claude Code or Codex session its hooks named, busy or not,
+        /// and its shell. Null when the terminal is gone or private.</summary>
+        internal GlobalAskTarget? AskTarget(Guid workspaceId, Guid surfaceId)
+        {
+            if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal)) return null;
+            var app = terminal.HookStatus?.App;
+            var provider = GlobalChatNames.ProviderFor(app);
+            var session = terminal.RoutesFromHooks && provider is not null && terminal.RouteWriter is { Length: > 0 } writer ? $"{app}:{writer}" : null;
+            return new GlobalAskTarget(Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), Utf8Text.Bounded(window.TabTitle(terminal), 256),
+                provider, session, terminal.ShellPid);
+        }
+
         /// <summary>Gives a started task's agent its prompt: pasted as one block and submitted, once the agent in that
         /// terminal is <paramref name="provider"/>, idle at its prompt with nothing typed. False while it is not.</summary>
         internal bool SendTaskPrompt(Guid workspaceId, Guid surfaceId, GlobalChatProvider provider, string prompt)
@@ -281,6 +293,10 @@ public sealed partial class MainWindow
             if (_private.Contains(workspace.Id)) return;
             var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
             if (ActivePrompt(target, terminal) is null) _prompts.Remove(target);
+            // A new turn means the agent got its next message some other way, so its open ask is moot, as is one
+            // whose session ended.
+            if (eventType is "turn.started" or "session.exited" || (previous == "idle" && terminal.RouteState == "working"))
+                GlobalChatAsks.Shared.Supersede(target.WorkspaceId, target.SurfaceId);
             switch (eventType)
             {
                 case "turn.completed": Append(GlobalChatEventKind.Completed, window, workspace, terminal); break;

@@ -389,4 +389,13 @@
   <data name="TaskAccessNotGit" xml:space="preserve"><value>That folder isn’t inside a Git checkout.</value></data>
   <data name="TaskAccessFull" xml:space="preserve"><value>Task access is limited to {0} repositories. Remove one, then try again.</value></data>
   <data name="TaskAccessInvalid" xml:space="preserve"><value>Programa couldn’t update task access. Try again.</value></data>
+  <data name="GlobalCardDismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="GlobalCardAnswered" xml:space="preserve"><value>You answered “{0}”.</value></data>
+  <data name="GlobalCardReplaced" xml:space="preserve"><value>The agent asked again below.</value></data>
+  <data name="GlobalCardAskSuperseded" xml:space="preserve"><value>This question no longer applies: the agent moved on or its terminal closed.</value></data>
+  <data name="GlobalCardAskClosed" xml:space="preserve"><value>The agent closed this question.</value></data>
+  <data name="GlobalCardDismissed" xml:space="preserve"><value>Dismissed.</value></data>
+  <data name="GlobalCardFailedTerminalClosed" xml:space="preserve"><value>Not sent: the terminal closed.</value></data>
+  <data name="GlobalCardFailedAgentChanged" xml:space="preserve"><value>Not sent: a different agent runs in that terminal now.</value></data>
+  <data name="GlobalCardFailedNotWaiting" xml:space="preserve"><value>Not sent: the agent wasn’t waiting at its prompt.</value></data>
 </root>

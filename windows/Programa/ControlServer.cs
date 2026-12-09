@@ -122,7 +122,11 @@ internal sealed class ControlServer : IDisposable
                 finally { gate.Release(); }
             }
             // ponytail: the mode is read once per connection; a subscription keeps its access until it reconnects.
-            var connection = new Connection(Write) { Access = AccessFor(pipe) };
+            var connection = new Connection(Write)
+            {
+                Access = AccessFor(pipe),
+                ClientPid = GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var clientPid) ? clientPid : 0,
+            };
             try
             {
                 while (await reader.ReadLineAsync(_stop.Token) is { } line)
@@ -154,6 +158,8 @@ internal sealed class ControlServer : IDisposable
         internal Func<string, Task> Write { get; } = write;
         internal Subscription? Subscription { get; set; }
         internal Access Access { get; set; } = Access.Allowed;
+        /// <summary>The client's process id, or 0 when Windows did not say; an agent's ask binds to it.</summary>
+        internal uint ClientPid { get; init; }
         /// <summary>Failed auth.login attempts on this connection.</summary>
         internal int Failures { get; set; }
     }
@@ -229,6 +235,7 @@ internal sealed class ControlServer : IDisposable
                 ? given.Clone()
                 : JsonDocument.Parse("{}").RootElement.Clone();
             if (Refusal(id, method, parameters, connection) is { } refused) return refused;
+            if (method is "agent.ask" or "agent.ask.close") parameters = WithCaller(parameters, connection?.ClientPid ?? 0);
             var result = method switch
             {
                 "subscribe" => Subscribe(parameters, connection),
@@ -254,6 +261,15 @@ internal sealed class ControlServer : IDisposable
             LaunchLog.Write($"control: request failed: {error}");
             return Failure(id, "internal_error", error.Message);
         }
+    }
+
+    /// <summary>The parameters with the pipe client's process id in place of any the client sent: an ask is bound to
+    /// the terminal the asking process runs in, which only the pipe can vouch for.</summary>
+    internal static JsonElement WithCaller(JsonElement parameters, uint pid)
+    {
+        var node = System.Text.Json.Nodes.JsonObject.Create(parameters) ?? new System.Text.Json.Nodes.JsonObject();
+        node[MainWindow.CallerPidParameter] = pid;
+        return JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
     }
 
     private static string Failure(object? id, string code, string message, object? data = null) =>
