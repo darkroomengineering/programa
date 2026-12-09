@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ProgramaTheme {
                 ProgramaCompanionRoot(
+                    viewModel = viewModel,
                     store = viewModel.store,
                     pendingDeepLink = pendingDeepLink,
                     onConsumeDeepLink = { pendingDeepLink = null }
@@ -163,6 +164,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ProgramaCompanionRoot(
+    viewModel: CompanionViewModel,
     store: CompanionStore,
     pendingDeepLink: DeepLink?,
     onConsumeDeepLink: () -> Unit
