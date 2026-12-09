@@ -24,7 +24,7 @@ internal sealed record GlobalChatAsk(Guid WorkspaceId, Guid SurfaceId, string Wo
 /// <summary>One card in Ultra's transcript. The follow-up and task cards Windows keeps on its own are listed here too, so
 /// a phone that reads the card list sees them.</summary>
 internal sealed record GlobalChatCard(Guid Id, DateTimeOffset Date, GlobalChatCardState State,
-    GlobalChatAsk? Ask = null, GlobalChatAction? FollowUp = null, GlobalChatTaskProposal? Task = null);
+    GlobalChatAsk? Ask = null, GlobalChatAction? FollowUp = null, GlobalChatTaskProposal? Task = null, GlobalChatShip? Ship = null);
 
 /// <summary>The terminal an ask binds to, as Ultra sees it: its agent and the session the hooks named, and its shell.</summary>
 internal sealed record GlobalAskTarget(string WorkspaceTitle, string SurfaceTitle, GlobalChatProvider? Provider, string? Session, uint ShellPid);

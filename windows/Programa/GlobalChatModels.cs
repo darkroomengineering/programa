@@ -115,6 +115,8 @@ internal sealed record GlobalChatSnapshot(
     internal GlobalChatTaskProposal? PendingTask { get; init; }
     /// <summary>Agents' ask cards, live and settled, then the open follow-up and task cards, in date order.</summary>
     internal IReadOnlyList<GlobalChatCard> Cards { get; init; } = [];
+    /// <summary>Ship cards whose GitHub check is running; their Ship button waits.</summary>
+    internal IReadOnlyList<Guid> Shipping { get; init; } = [];
 }
 
 /// <summary>What the chat screen asks the controller (macOS GlobalChatRequest).</summary>

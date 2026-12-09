@@ -80,6 +80,7 @@ internal sealed class GlobalChatController
     private readonly Action<Action> _post;
     private readonly IGlobalChatTasks? _tasks;
     private readonly GlobalChatAsks? _asks;
+    private readonly GlobalChatShips? _ships;
     private History _history;
     /// <summary>The running turn or import, or null when idle with <see cref="_issue"/>.</summary>
     private Guid? _running;
@@ -96,12 +97,15 @@ internal sealed class GlobalChatController
     internal event Action? Changed;
 
     internal GlobalChatController(string directory, IGlobalWorkspaces workspaces, IGlobalChatRunner runner,
-        Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null, GlobalChatAsks? asks = null)
+        Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null, GlobalChatAsks? asks = null,
+        GlobalChatShips? ships = null)
     {
         _tasks = tasks;
         _asks = asks;
         // An agent opening or withdrawing an ask changes what the chat shows.
         if (asks is not null) asks.Changed += () => _post(() => Changed?.Invoke());
+        _ships = ships;
+        if (ships is not null) ships.Changed += () => _post(() => Changed?.Invoke());
         _directory = directory;
         _historyFile = Path.Combine(directory, "history.json");
         _workspaces = workspaces;
@@ -200,6 +204,7 @@ internal sealed class GlobalChatController
                 if (_pendingAction?.Id == dismiss.ActionId) _pendingAction = null;
                 if (_pendingTask?.Id == dismiss.ActionId) _pendingTask = null;
                 _asks?.Dismiss(dismiss.ActionId);
+                _ships?.Hold(dismiss.ActionId);
                 break;
             case GlobalChatRequest.Choose choose:
                 return Choose(choose.CardId, choose.Option);
@@ -208,7 +213,8 @@ internal sealed class GlobalChatController
                 break;
             case GlobalChatRequest.Deliver deliver:
                 // A started task's id is a delivery already sent, which DeliverAction answers.
-                return _pendingTask?.Id == deliver.ActionId ? StartTask(deliver.ActionId, null) : DeliverAction(deliver.ActionId);
+                if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null);
+                return _ships?.Card(deliver.ActionId) is not null ? Ship(deliver.ActionId) : DeliverAction(deliver.ActionId);
             case GlobalChatRequest.StartTask start:
                 return StartTask(start.ActionId, start.Source);
         }
@@ -230,6 +236,19 @@ internal sealed class GlobalChatController
             if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         }
         return new GlobalChatResponse.Snapshot(Snapshot());
+    }
+
+    /// <summary>The owner pressed Ship. GitHub is asked again in the background; the card shows what happened.</summary>
+    private GlobalChatResponse Ship(Guid cardId)
+    {
+        var choice = _ships!.Ship(cardId, _workspaces.Prepare, _workspaces.Deliver, sent =>
+        {
+            var updated = _history.Copy();
+            updated.Messages.Add(new GlobalChatMessage(sent.Id, GlobalChatRole.Activity, sent.Text, DateTimeOffset.UtcNow,
+                WorkspaceId: sent.WorkspaceId, SurfaceId: sent.SurfaceId));
+            if (!Store(updated)) _issue = GlobalChatIssue.Storage;
+        });
+        return choice == GlobalChatShips.Choice.Stale ? new GlobalChatResponse.Failure(GlobalChatIssue.Stale) : new GlobalChatResponse.Snapshot(Snapshot());
     }
 
     private GlobalChatResponse DeliverAction(Guid actionId)
@@ -552,6 +571,7 @@ internal sealed class GlobalChatController
             ClearedThrough = _history.ClearedThrough,
             PendingTask = _pendingTask,
             Cards = Cards(messages),
+            Shipping = _ships is null ? [] : [.. _ships.Cards.Where(card => _ships.InFlight(card.Id)).Select(card => card.Id)],
         };
     }
 
@@ -560,7 +580,9 @@ internal sealed class GlobalChatController
     private List<GlobalChatCard> Cards(IReadOnlyList<GlobalChatMessage> messages)
     {
         _asks?.SupersedeOrphans();
+        _ships?.Reconcile();
         var cards = _asks?.Cards.ToList() ?? [];
+        if (_ships is not null) cards.AddRange(_ships.Cards);
         var offered = messages.LastOrDefault()?.Date ?? DateTimeOffset.UtcNow;
         if (_pendingAction is { } action) cards.Add(new GlobalChatCard(action.Id, offered, GlobalChatCardState.Pending, FollowUp: action));
         if (_pendingTask is { } task) cards.Add(new GlobalChatCard(task.Id, offered, GlobalChatCardState.Pending, Task: task));

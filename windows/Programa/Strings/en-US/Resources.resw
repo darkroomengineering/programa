@@ -398,4 +398,20 @@
   <data name="GlobalCardFailedTerminalClosed" xml:space="preserve"><value>Not sent: the terminal closed.</value></data>
   <data name="GlobalCardFailedAgentChanged" xml:space="preserve"><value>Not sent: a different agent runs in that terminal now.</value></data>
   <data name="GlobalCardFailedNotWaiting" xml:space="preserve"><value>Not sent: the agent wasn’t waiting at its prompt.</value></data>
+  <data name="GlobalShipTitle" xml:space="preserve"><value>Ready to Ship</value></data>
+  <data name="GlobalShipAsk" xml:space="preserve"><value>{0} #{1} in {2} passed its checks. Should I tell its agent to merge it?</value></data>
+  <data name="GlobalShipShip" xml:space="preserve"><value>Ship</value></data>
+  <data name="GlobalShipChecking" xml:space="preserve"><value>Checking with GitHub…</value></data>
+  <data name="GlobalShipShipNamed" xml:space="preserve"><value>Ship {0} #{1}</value></data>
+  <data name="GlobalShipHold" xml:space="preserve"><value>Hold</value></data>
+  <data name="GlobalShipHoldNamed" xml:space="preserve"><value>Hold {0} #{1}</value></data>
+  <data name="GlobalShipReply" xml:space="preserve"><value>Pull request #{0} passed its checks. Merge it now with: gh pr merge {0} --repo {1} --match-head-commit {2}</value></data>
+  <data name="GlobalCardMergeRequested" xml:space="preserve"><value>Asked its agent to merge. Waiting for the merge.</value></data>
+  <data name="GlobalCardShipped" xml:space="preserve"><value>Merged.</value></data>
+  <data name="GlobalCardPrClosed" xml:space="preserve"><value>Closed without merging.</value></data>
+  <data name="GlobalCardPrChanged" xml:space="preserve"><value>This pull request is no longer ready to ship.</value></data>
+  <data name="GlobalCardHeld" xml:space="preserve"><value>Held.</value></data>
+  <data name="GlobalCardFailedChecksNotPassing" xml:space="preserve"><value>Not sent: GitHub shows a check pending or failing.</value></data>
+  <data name="GlobalCardFailedPullRequestChanged" xml:space="preserve"><value>Not sent: GitHub shows the pull request changed since its checks passed.</value></data>
+  <data name="GlobalCardFailedUnverified" xml:space="preserve"><value>Not sent: Programa couldn’t confirm the pull request with GitHub.</value></data>
 </root>

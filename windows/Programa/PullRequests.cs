@@ -4,8 +4,16 @@ using System.Text.Json;
 namespace Programa;
 
 /// <summary>Checks is pass, fail or pending from the pull request's status checks, as the macOS probe reads
-/// them; null when it has none.</summary>
-internal sealed record PullRequestInfo(int Number, string State, string Url, string? Checks = null);
+/// them; null when it has none. <see cref="HeadSha"/> is the head commit Ultra's Ship may pin: set only for a
+/// ready (not draft) pull request from the same repository whose head is the commit checked out where it was
+/// looked up. <see cref="RepoSlug"/> is the `owner/name` it was opened in, read from its URL.</summary>
+internal sealed record PullRequestInfo(int Number, string State, string Url, string? Checks = null, string? HeadSha = null)
+{
+    internal string? RepoSlug => PullRequests.RepoSlug(Url);
+}
+
+/// <summary>What GitHub says right before Ship types anything (macOS GitMetadataProber.ShipVerdict).</summary>
+internal enum GlobalShipVerdict { Ready, Merged, Closed, TemporarilyUnavailable, HeadMoved, ChecksNotPassing, Unverified }
 
 /// <summary>A branch's pull request, from the GitHub CLI as on macOS: `gh pr list --head`, preferring
 /// an open one, then merged, then closed, then the most recently updated.</summary>
@@ -15,7 +23,7 @@ internal static class PullRequests
 
     internal static bool Available => Gh is not null;
 
-    internal static PullRequestInfo? Preferred(string json)
+    internal static PullRequestInfo? Preferred(string json, string? checkedOut = null)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array) return null;
@@ -25,12 +33,93 @@ internal static class PullRequests
                 State: item.TryGetProperty("state", out var state) ? state.GetString()?.ToLowerInvariant() : null,
                 Url: item.TryGetProperty("url", out var url) ? url.GetString() : null,
                 Updated: item.TryGetProperty("updatedAt", out var updated) ? updated.GetString() ?? string.Empty : string.Empty,
-                Checks: item.TryGetProperty("statusCheckRollup", out var rollup) ? Checks(rollup) : null))
+                Checks: item.TryGetProperty("statusCheckRollup", out var rollup) ? Checks(rollup) : null,
+                Head: ShippableHead(item, checkedOut)))
             .Where(item => item.Number > 0 && item.Url is not null && item.State is "open" or "merged" or "closed")
             .OrderByDescending(item => item.State switch { "open" => 3, "merged" => 2, _ => 1 })
             .ThenByDescending(item => item.Updated, StringComparer.Ordinal)
-            .Select(item => new PullRequestInfo(item.Number, item.State!, item.Url!, item.Checks))
+            .Select(item => new PullRequestInfo(item.Number, item.State!, item.Url!, item.Checks, item.Head))
             .FirstOrDefault();
+    }
+
+    /// <summary>The head commit Ship may pin, or null (macOS shippableHead): `--head` matches the branch name in every
+    /// fork, so a pull request from another repository (or one `gh` did not say) never is, nor a draft, nor one whose
+    /// head is not the checked-out commit.</summary>
+    private static string? ShippableHead(JsonElement item, string? checkedOut)
+    {
+        if (checkedOut is null || !item.TryGetProperty("isCrossRepository", out var cross) || cross.ValueKind != JsonValueKind.False) return null;
+        if (item.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True) return null;
+        return item.TryGetProperty("headRefOid", out var head) && head.ValueKind == JsonValueKind.String && IsCommit(head.GetString()!)
+            && head.GetString() == checkedOut ? checkedOut : null;
+    }
+
+    private static bool IsCommit(string text) => text.Length == 40 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>`owner/name` from a GitHub pull request URL, only as `[A-Za-z0-9-]+/[A-Za-z0-9._-]+`, since Ship types
+    /// it after `--repo`.</summary>
+    internal static string? RepoSlug(string url)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(url, "^https://github\\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/[0-9]+/?$");
+        return match.Success ? $"{match.Groups[1].Value}/{match.Groups[2].Value}" : null;
+    }
+
+    /// <summary>Asks GitHub, right before Ship types anything, whether pull request <paramref name="number"/> in
+    /// <paramref name="repoSlug"/> is still open at <paramref name="headSha"/> with every check passed, and whether
+    /// <paramref name="directory"/> still has that commit checked out. Blocks; call it off the UI thread.</summary>
+    internal static GlobalShipVerdict ShipVerdict(int number, string repoSlug, string directory, string headSha)
+    {
+        if (Run("git", directory, ["rev-parse", "HEAD"]) is not { } checkedOut) return GlobalShipVerdict.Unverified;
+        if (checkedOut.Trim() != headSha) return GlobalShipVerdict.TemporarilyUnavailable;
+        if (Gh is null || Run(Gh, directory, ["pr", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--repo", repoSlug, "--json", "state,isDraft,headRefOid,statusCheckRollup"]) is not { } json)
+            return GlobalShipVerdict.Unverified;
+        return ClassifyShip(json, headSha);
+    }
+
+    /// <summary>The verdict from `gh pr view --json state,isDraft,headRefOid,statusCheckRollup` (macOS classifyShip),
+    /// once the checkout is known to be at <paramref name="headSha"/>.</summary>
+    internal static GlobalShipVerdict ClassifyShip(string json, string headSha)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String)
+                return GlobalShipVerdict.Unverified;
+            switch (state.GetString()!.ToUpperInvariant())
+            {
+                case "MERGED": return GlobalShipVerdict.Merged;
+                case "CLOSED": return GlobalShipVerdict.Closed;
+                case "OPEN": break;
+                default: return GlobalShipVerdict.Unverified;
+            }
+            var head = root.TryGetProperty("headRefOid", out var oid) && oid.ValueKind == JsonValueKind.String ? oid.GetString() : null;
+            if (head != headSha) return GlobalShipVerdict.HeadMoved;
+            if (root.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True) return GlobalShipVerdict.TemporarilyUnavailable;
+            return root.TryGetProperty("statusCheckRollup", out var rollup) && Checks(rollup) == "pass" ? GlobalShipVerdict.Ready : GlobalShipVerdict.ChecksNotPassing;
+        }
+        catch (JsonException) { return GlobalShipVerdict.Unverified; }
+    }
+
+    /// <summary>A command's output, or null when it fails, is missing or takes over 15 seconds. Blocks.</summary>
+    private static string? Run(string executable, string directory, string[] arguments)
+    {
+        if (!Directory.Exists(directory)) return null;
+        var start = new ProcessStartInfo(executable) { WorkingDirectory = directory, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is null) return null;
+            _ = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(15_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                return null;
+            }
+            return process.ExitCode == 0 ? output.Result : null;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
     }
 
     /// <summary>The checks verdict, as macOS's GitMetadataProber: any failing check fails, else any pending one is
@@ -67,7 +156,9 @@ internal static class PullRequests
     {
         if (Gh is null || !Directory.Exists(directory)) return null;
         var start = new ProcessStartInfo(Gh) { WorkingDirectory = directory, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,updatedAt,statusCheckRollup" })
+        // The checked-out commit, so Ship only ever pins a head this checkout has.
+        var checkedOut = await Task.Run(() => Run("git", directory, ["rev-parse", "HEAD"])?.Trim());
+        foreach (var argument in new[] { "pr", "list", "--state", "all", "--head", branch, "--json", "number,state,url,updatedAt,statusCheckRollup,headRefOid,isDraft,isCrossRepository" })
             start.ArgumentList.Add(argument);
         Process? process = null;
         try
@@ -77,7 +168,7 @@ internal static class PullRequests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
-            return process.ExitCode == 0 ? Preferred(output) : null;
+            return process.ExitCode == 0 ? Preferred(output, checkedOut) : null;
         }
         catch (OperationCanceledException)
         {
