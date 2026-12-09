@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   windows:
-    runs-on: [self-hosted, Windows, ARM64, darky-body]
+    runs-on: windows-latest
     timeout-minutes: 60
     env:
       SHIP_DRY_RUN: ${{ inputs.dry-run }}

@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
