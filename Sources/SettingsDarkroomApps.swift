@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct SettingsDarkroomApps: View {
-    @AppStorage(ScopedAgentStatusPublisher.preferenceKey) private var shareAgentStatus = false
+    @AppStorage(ScopedAgentStatusPublisher.preferenceKey) private var shareAgentStatus = ScopedAgentStatusPublisher.defaultEnabled
     @State private var statuses: [DarkroomPeer: DarkroomPeer.Status] = [:]
     @State private var openErrors: [DarkroomPeer: String] = [:]
     @State private var refreshing = false
