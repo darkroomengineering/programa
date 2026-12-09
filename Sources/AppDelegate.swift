@@ -1623,6 +1623,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let userMode = SocketControlSettings.migrateMode(raw)
         let mode = SocketControlSettings.effectiveMode(userMode: userMode)
         guard mode != .off else { return nil }
+        if mode == .password {
+            SocketControlPasswordStore.ensurePasswordIfNeeded()
+        }
         return (mode: mode, path: SocketControlSettings.socketPath())
     }
 

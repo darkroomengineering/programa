@@ -366,6 +366,35 @@ enum SocketControlPasswordStore {
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 
+    /// Generates and persists a random 256-bit password (mode 0600) when no password file exists
+    /// yet, so default password-mode socket automation works out of the box without manual setup.
+    @discardableResult
+    static func ensurePasswordIfNeeded(fileURL: URL? = nil) -> String? {
+        if let existing = try? loadPassword(fileURL: fileURL) {
+            return existing
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        #if canImport(Security)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else { return nil }
+        #else
+        for index in bytes.indices {
+            bytes[index] = UInt8.random(in: 0...UInt8.max)
+        }
+        #endif
+        let generated = Data(bytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        do {
+            try savePassword(generated, fileURL: fileURL)
+            return generated
+        } catch {
+            return nil
+        }
+    }
+
     static func clearPassword(fileURL: URL? = nil) throws {
         guard let fileURL = fileURL ?? defaultPasswordFileURL() else {
             return
@@ -519,7 +548,7 @@ struct SocketControlSettings {
     }
 
     static var defaultMode: SocketControlMode {
-        return .programaOnly
+        return .password
     }
 
     private static var isDebugBuild: Bool {

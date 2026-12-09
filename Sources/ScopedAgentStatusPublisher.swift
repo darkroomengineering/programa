@@ -50,13 +50,18 @@ enum ScopedAgentStatusSnapshot {
 final class ScopedAgentStatusPublisher {
     static let shared = ScopedAgentStatusPublisher()
     nonisolated static let preferenceKey = "shareAgentStatusWithMesinyer"
+    nonisolated static let defaultEnabled = true
     nonisolated static var available: Bool { Bundle.main.bundleIdentifier == "com.darkroom.programa" }
+
+    nonisolated static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: preferenceKey) == nil ? defaultEnabled : defaults.bool(forKey: preferenceKey)
+    }
 
     private var transport: ScopedAgentStatusTransport?
     private var publication: Task<Void, Never>?
 
     func applyPreference() {
-        guard Self.available, UserDefaults.standard.bool(forKey: Self.preferenceKey) else {
+        guard Self.available, Self.isEnabled() else {
             stop()
             return
         }
