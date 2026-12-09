@@ -2001,20 +2001,7 @@ class TabManager: ObservableObject {
     /// Close-window gate for user-initiated closes (red button, Close Window shortcut).
     /// Uses the same "needs confirm" rule and dialog as closing the last workspace.
     func confirmCloseWindowIfNeeded() -> Bool {
-        let needsConfirm = tabs.contains(where: { workspaceNeedsConfirmClose($0) })
-        if !needsConfirm {
-            let summary = tabs.map { ws -> String in
-                ws.panels.compactMap { panelId, panel -> String? in
-                    guard let tp = panel as? TerminalPanel else { return nil }
-                    let state = ws.panelShellActivityStates[panelId]?.rawValue ?? "nil"
-                    let tty = ws.surfaceTTYNames[panelId] ?? "nil"
-                    let fallback = tp.needsConfirmClose()
-                    return "\(panelId.uuidString.prefix(8)):state=\(state),tty=\(tty),fb=\(fallback)"
-                }.joined(separator: ";")
-            }.joined(separator: "|")
-            dilog("close.confirm", "skip tabs=\(tabs.count) panels=[\(summary)]")
-            return true
-        }
+        guard tabs.contains(where: { workspaceNeedsConfirmClose($0) }) else { return true }
         let plan = closeWorkspacesPlan(for: tabs)
         let message = tabs.count == 1
             ? plan.agentSummary.prefixing(String(localized: "shell.closeWindow.singleWorkspace.message", defaultValue: "This will close the current window and all of its panels."))

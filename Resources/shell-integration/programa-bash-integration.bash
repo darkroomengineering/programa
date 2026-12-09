@@ -913,7 +913,11 @@ _programa_prompt_command() {
         [[ "$t" != "not a tty" ]] && _PROGRAMA_TTY_NAME="$t"
     fi
 
-    if [[ -n "$PROGRAMA_PANEL_ID" ]]; then
+    # Only report `prompt` when bash supports PS0 preexec (>= 4.4); on macOS's
+    # /bin/bash 3.2 no preexec hook exists to transition back to `running`, so
+    # reporting `prompt` alone pins the panel in `.promptIdle` and suppresses
+    # close confirmation while a foreground command is running.
+    if [[ -n "$PROGRAMA_PANEL_ID" ]] && (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
         _programa_report_shell_activity_state prompt
     fi
     _programa_report_tty_once
