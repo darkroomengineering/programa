@@ -1017,24 +1017,20 @@ extension GhosttyNSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
 
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-
-        trackingArea = NSTrackingArea(
-            rect: bounds,
-            options: [
-                .mouseEnteredAndExited,
-                .mouseMoved,
-                .inVisibleRect,
-                .activeAlways,
-            ],
-            owner: self,
-            userInfo: nil
-        )
-
-        if let trackingArea {
-            addTrackingArea(trackingArea)
+        if trackingArea == nil {
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [
+                    .mouseEnteredAndExited,
+                    .mouseMoved,
+                    .inVisibleRect,
+                    .activeAlways,
+                ],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
         }
     }
 }

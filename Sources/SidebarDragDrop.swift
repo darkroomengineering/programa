@@ -591,7 +591,7 @@ private final class DisplayLinkTarget: NSObject {
 
 @MainActor
 final class SidebarDragAutoScrollController: ObservableObject {
-    private weak var scrollView: NSScrollView?
+    private(set) weak var scrollView: NSScrollView?
     private var displayLink: CADisplayLink?
     private var displayLinkTarget: DisplayLinkTarget?
     private var activePlan: SidebarAutoScrollPlan?
