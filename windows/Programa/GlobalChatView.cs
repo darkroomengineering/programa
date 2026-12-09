@@ -291,7 +291,9 @@ internal sealed class GlobalChatView : Grid
         if (key == _renderKey) return;
         _renderKey = key;
         BuildTranscript(snapshot);
-        var bottom = snapshot.PendingTask?.Id ?? snapshot.PendingAction?.Id ?? snapshot.Messages.LastOrDefault()?.Id;
+        var lastMessage = snapshot.Messages.LastOrDefault();
+        var lastAsk = snapshot.Cards.LastOrDefault(card => card.Ask is not null && (lastMessage is null || card.Date >= lastMessage.Date));
+        var bottom = snapshot.PendingTask?.Id ?? snapshot.PendingAction?.Id ?? lastAsk?.Id ?? lastMessage?.Id;
         if (bottom != _lastBottom || _catchUpThrough is not null)
         {
             _lastBottom = bottom;
@@ -307,6 +309,7 @@ internal sealed class GlobalChatView : Grid
         string.Join(',', snapshot.Workspaces.Select(item => item.Id + item.Title)),
         string.Join(',', snapshot.Workspaces.SelectMany(item => item.Surfaces).Select(item => item.Prompt?.Id)),
         string.Join(',', snapshot.Events.Select(item => item.Id)), snapshot.SeenThrough, _catchUpThrough,
+        string.Join(',', snapshot.Cards.Select(card => $"{card.Id}:{card.State.Status}")),
         snapshot.Busy, snapshot.PendingAction?.Id, snapshot.PendingTask?.Id, _issue ?? snapshot.Issue, snapshot.Identity, snapshot.Persona, snapshot.Provider);
 
     private void RenderProviderMenu(GlobalChatSnapshot snapshot)
@@ -454,7 +457,14 @@ internal sealed class GlobalChatView : Grid
             load.Click += (_, _) => LoadEarlier(first);
             _transcript.Children.Add(load);
         }
-        foreach (var message in messages) _transcript.Children.Add(MessageRow(message, snapshot));
+        // Agents' ask cards sit among the messages in the order they came, so a settled one scrolls up with its conversation.
+        var asks = new Queue<GlobalChatCard>(snapshot.Cards.Where(card => card.Ask is not null).OrderBy(card => card.Date));
+        foreach (var message in messages)
+        {
+            while (asks.TryPeek(out var card) && card.Date < message.Date) _transcript.Children.Add(AskCard(asks.Dequeue()));
+            _transcript.Children.Add(MessageRow(message, snapshot));
+        }
+        while (asks.TryDequeue(out var card)) _transcript.Children.Add(AskCard(card));
         if (snapshot.PendingAction is { } action) _transcript.Children.Add(PendingAction(action));
         if (snapshot.PendingTask is { } task) _transcript.Children.Add(PendingTask(task));
         if (CatchUp(snapshot) is { } catchUp) _transcript.Children.Add(catchUp);
@@ -585,6 +595,42 @@ internal sealed class GlobalChatView : Grid
             new TextBlock { Text = action.SurfaceTitle, FontSize = 12, Opacity = 0.7 },
             Code(action.Text),
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { send, cancel } });
+    }
+
+    /// <summary>A decision an agent asked through `programa ask`: who asked, where, the question and its options. The
+    /// picked option is typed into that agent's terminal as its reply. A settled card says what became of it.</summary>
+    private FrameworkElement AskCard(GlobalChatCard card)
+    {
+        var ask = card.Ask!;
+        var agent = ask.Provider?.Title() ?? Localizer.Get("GlobalAskAgent");
+        var content = new List<UIElement>
+        {
+            WorkspaceLink(ask.WorkspaceTitle, ask.WorkspaceId, ask.SurfaceId),
+            new TextBlock { Text = ask.SurfaceTitle, FontSize = 12, Opacity = 0.7 },
+            Code(ask.Question),
+        };
+        if (card.State.IsPending)
+        {
+            var buttons = new StackPanel { Spacing = 6 };
+            for (var index = 0; index < ask.Options.Count; index++)
+            {
+                var option = index;
+                var button = new Button
+                {
+                    Content = new TextBlock { Text = ask.Options[index], TextWrapping = TextWrapping.Wrap },
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                };
+                button.Click += (_, _) => Mutate(new GlobalChatRequest.Choose(card.Id, option));
+                buttons.Children.Add(button);
+            }
+            var dismiss = new Button { Content = Localizer.Get("GlobalCardDismiss") };
+            dismiss.Click += (_, _) => Mutate(new GlobalChatRequest.Dismiss(card.Id));
+            buttons.Children.Add(dismiss);
+            content.Add(buttons);
+        }
+        else content.Add(new TextBlock { Text = GlobalChatAsks.Outcome(card.State), Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+        var title = string.Format(Localizer.Get("GlobalAskQuestion"), agent, ask.WorkspaceTitle);
+        return Card(title, "\uE897", card.State.IsPending ? Colors.Orange : Colors.Gray, [.. content]);
     }
 
     /// <summary>Ultra's proposed task, shown exactly as it will run: where, its title and the whole prompt. Nothing

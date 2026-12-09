@@ -73,6 +73,8 @@ internal static class CompanionWire
                 ? new GlobalChatRequest.Answer(prompt, allowed) : null,
             "stop" => Id(value, "turnID") is { } turn ? new GlobalChatRequest.Stop(turn) : null,
             "clear" => Id(value, "id") is { } id ? new GlobalChatRequest.Clear(id) : null,
+            "choose" => Id(value, "cardID") is { } card && value["option"] is JsonValue option && option.TryGetValue<int>(out var index)
+                ? new GlobalChatRequest.Choose(card, index) : null,
             "startTask" => Id(value, "actionID") is { } action && value["source"] is JsonObject source && TaskSource(source) is { } shown
                 ? new GlobalChatRequest.StartTask(action, shown) : null,
             _ => null,
@@ -185,26 +187,57 @@ internal static class CompanionWire
             ["identity"] = new JsonObject { ["name"] = value.Identity.Name, ["emoji"] = value.Identity.Emoji },
             ["busy"] = value.Busy,
         };
-        if (value.PendingAction is { } action)
-            snapshot["pendingAction"] = new JsonObject
-            {
-                ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
-                ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
-            };
-        if (value.PendingTask is { } task)
-            snapshot["pendingTask"] = new JsonObject
-            {
-                // Older phones require repositoryID; an ungranted source has none yet, so the task's own id stands in.
-                ["id"] = Uuid(task.Id), ["source"] = TaskSource(task.Source),
-                ["repositoryID"] = Uuid(task.Source is GlobalChatTaskSource.Granted granted ? granted.RepositoryId : task.Id),
-                ["repositoryName"] = task.RepositoryName, ["title"] = task.Title, ["prompt"] = task.Prompt,
-            };
+        if (value.PendingAction is { } action) snapshot["pendingAction"] = ActionNode(action);
+        if (value.PendingTask is { } task) snapshot["pendingTask"] = TaskNode(task);
+        // A phone that reads cards ignores pendingAction and pendingTask, so the cards repeat them.
+        snapshot["cards"] = new JsonArray(value.Cards.Select(card => (JsonNode?)Card(card)).ToArray());
         if (value.Issue is { } issue) snapshot["issue"] = Camel(issue.ToString());
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
         // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
         snapshot["supportsClear"] = true;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
+    }
+
+    private static JsonObject ActionNode(GlobalChatAction action) => new()
+    {
+        ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
+        ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
+    };
+
+    private static JsonObject TaskNode(GlobalChatTaskProposal task) => new()
+    {
+        // Older phones require repositoryID; an ungranted source has none yet, so the task's own id stands in.
+        ["id"] = Uuid(task.Id), ["source"] = TaskSource(task.Source),
+        ["repositoryID"] = Uuid(task.Source is GlobalChatTaskSource.Granted granted ? granted.RepositoryId : task.Id),
+        ["repositoryName"] = task.RepositoryName, ["title"] = task.Title, ["prompt"] = task.Prompt,
+    };
+
+    /// <summary>A card (GlobalChatCard): its state and content as Swift's enum coding writes them.</summary>
+    internal static JsonObject Card(GlobalChatCard card)
+    {
+        var state = card.State switch
+        {
+            { Status: GlobalChatCardStatus.Answered, Choice: var choice } => Wrap("answered", new JsonObject { ["choice"] = choice ?? "" }),
+            { Status: GlobalChatCardStatus.Failed, Failure: var failure } => Wrap("failed", Unlabeled(Camel((failure ?? GlobalChatCardFailure.NotWaiting).ToString()))),
+            var other => Wrap(Camel(other.Status.ToString()), new JsonObject()),
+        };
+        JsonObject content;
+        if (card.Ask is { } ask)
+        {
+            var node = new JsonObject
+            {
+                ["workspaceID"] = Uuid(ask.WorkspaceId), ["surfaceID"] = Uuid(ask.SurfaceId),
+                ["workspaceTitle"] = ask.WorkspaceTitle, ["surfaceTitle"] = ask.SurfaceTitle,
+                ["question"] = ask.Question, ["options"] = new JsonArray(ask.Options.Select(option => (JsonNode?)option).ToArray()),
+            };
+            if (ask.Provider is { } provider) node["provider"] = Camel(provider.ToString());
+            content = Wrap("ask", Unlabeled(node));
+        }
+        else if (card.FollowUp is { } followUp) content = Wrap("followUp", Unlabeled(ActionNode(followUp)));
+        else if (card.Task is { } task) content = Wrap("task", Unlabeled(TaskNode(task)));
+        else content = new JsonObject();
+        return new JsonObject { ["id"] = Uuid(card.Id), ["date"] = Date(card.Date), ["state"] = state, ["content"] = content };
     }
 
     private static JsonObject Message(GlobalChatMessage message)

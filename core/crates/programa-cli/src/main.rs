@@ -7,6 +7,7 @@
 //! result JSON in, text out) so it is unit tested without a server.
 
 mod app;
+mod ask;
 mod codex;
 mod detection;
 mod hook;
@@ -102,6 +103,10 @@ Commands:
   drag-surface-to-split --surface ID <left|right|up|down>
                                         Move a tab into a new split beside its pane
   set-agent-state <working|blocked|idle|clear> [--surface ID] [--source NAME]
+  ask <QUESTION> <OPTION> <OPTION> [<OPTION>...]
+                                        Ask the owner to decide through a card in Ultra; the chosen
+                                        option is typed into this terminal (run it from the agent's terminal)
+  close-ask <ASK-ID>                    Close an ask this terminal opened
   list-ports                            List ports that terminals listen on
   stop-port <PORT> | --pid PID          Stop the process listening on a port
   worktree create <BRANCH> [--base REF] [--path DIR] [--repo DIR] [--focus]
@@ -292,6 +297,8 @@ enum Command {
     DragSurfaceToSplit,
     SnapshotList,
     SnapshotRestore,
+    Ask,
+    CloseAsk,
     AgentDetectionList,
     AgentDetectionTest,
     AgentDetectionScaffold,
@@ -327,7 +334,7 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 116] = [
+    const ALL: [Command; 118] = [
         Command::Ping,
         Command::Identify,
         Command::Tree,
@@ -412,6 +419,8 @@ impl Command {
         Command::DragSurfaceToSplit,
         Command::SnapshotList,
         Command::SnapshotRestore,
+        Command::Ask,
+        Command::CloseAsk,
         Command::AgentDetectionList,
         Command::AgentDetectionTest,
         Command::AgentDetectionScaffold,
@@ -536,6 +545,8 @@ impl Command {
             Command::DragSurfaceToSplit => "drag-surface-to-split",
             Command::SnapshotList => "snapshot list",
             Command::SnapshotRestore => "snapshot restore",
+            Command::Ask => "ask",
+            Command::CloseAsk => "close-ask",
             Command::AgentDetectionList => "agent-detection list",
             Command::AgentDetectionTest => "agent-detection test",
             Command::AgentDetectionScaffold => "agent-detection scaffold",
@@ -657,6 +668,8 @@ impl Command {
             Command::DragSurfaceToSplit => "surface.drag_to_split",
             Command::SnapshotList => "snapshot.list",
             Command::SnapshotRestore => "snapshot.restore",
+            Command::Ask => "agent.ask",
+            Command::CloseAsk => "agent.ask.close",
             Command::AgentDetectionList => "agent.detection.list",
             Command::AgentDetectionTest => "agent.detection.classify",
             Command::AgentDetectionScaffold => "surface.read_text",
@@ -1691,6 +1704,7 @@ fn build_params(
         | Command::RenameTab
         | Command::DragSurfaceToSplit => return tabs::params(command, args, env),
         Command::SnapshotList | Command::SnapshotRestore => return snapshot::params(command, args),
+        Command::Ask | Command::CloseAsk => return ask::params(command, args, env),
         Command::CapturePane
         | Command::DisplayMessage
         | Command::FindWindow
@@ -2677,6 +2691,7 @@ fn render(command: Command, result: &Value) -> String {
         | Command::RenameTab
         | Command::DragSurfaceToSplit => tabs::render(command, result),
         Command::SnapshotList | Command::SnapshotRestore => snapshot::render(command, result),
+        Command::Ask | Command::CloseAsk => ask::render(command, result),
         Command::CapturePane
         | Command::DisplayMessage
         | Command::FindWindow

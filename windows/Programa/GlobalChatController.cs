@@ -79,6 +79,7 @@ internal sealed class GlobalChatController
     private readonly Func<(GlobalChatPersona Persona, GlobalChatIdentity Identity)> _settings;
     private readonly Action<Action> _post;
     private readonly IGlobalChatTasks? _tasks;
+    private readonly GlobalChatAsks? _asks;
     private History _history;
     /// <summary>The running turn or import, or null when idle with <see cref="_issue"/>.</summary>
     private Guid? _running;
@@ -95,9 +96,12 @@ internal sealed class GlobalChatController
     internal event Action? Changed;
 
     internal GlobalChatController(string directory, IGlobalWorkspaces workspaces, IGlobalChatRunner runner,
-        Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null)
+        Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null, GlobalChatAsks? asks = null)
     {
         _tasks = tasks;
+        _asks = asks;
+        // An agent opening or withdrawing an ask changes what the chat shows.
+        if (asks is not null) asks.Changed += () => _post(() => Changed?.Invoke());
         _directory = directory;
         _historyFile = Path.Combine(directory, "history.json");
         _workspaces = workspaces;
@@ -195,7 +199,10 @@ internal sealed class GlobalChatController
             case GlobalChatRequest.Dismiss dismiss:
                 if (_pendingAction?.Id == dismiss.ActionId) _pendingAction = null;
                 if (_pendingTask?.Id == dismiss.ActionId) _pendingTask = null;
+                _asks?.Dismiss(dismiss.ActionId);
                 break;
+            case GlobalChatRequest.Choose choose:
+                return Choose(choose.CardId, choose.Option);
             case GlobalChatRequest.Answer answer:
                 if (!_workspaces.Answer(answer.PromptId, answer.Allow)) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
                 break;
@@ -204,6 +211,23 @@ internal sealed class GlobalChatController
                 return _pendingTask?.Id == deliver.ActionId ? StartTask(deliver.ActionId, null) : DeliverAction(deliver.ActionId);
             case GlobalChatRequest.StartTask start:
                 return StartTask(start.ActionId, start.Source);
+        }
+        return new GlobalChatResponse.Snapshot(Snapshot());
+    }
+
+    /// <summary>The owner picked an option on an agent's ask card. It is typed into that agent's terminal as its reply;
+    /// when it cannot be, the card says why. A card that is no longer open answers Stale.</summary>
+    private GlobalChatResponse Choose(Guid cardId, int option)
+    {
+        if (_asks is null) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
+        var choice = _asks.Choose(cardId, option, _workspaces.Prepare, _workspaces.Deliver, out var sent);
+        if (choice == GlobalChatAsks.Choice.Stale) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
+        if (sent is not null)
+        {
+            var updated = _history.Copy();
+            updated.Messages.Add(new GlobalChatMessage(sent.Id, GlobalChatRole.Activity, sent.Text, DateTimeOffset.UtcNow,
+                WorkspaceId: sent.WorkspaceId, SurfaceId: sent.SurfaceId));
+            if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         }
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
@@ -527,7 +551,20 @@ internal sealed class GlobalChatController
             RunningTurn = _turnStop is null ? null : _running,
             ClearedThrough = _history.ClearedThrough,
             PendingTask = _pendingTask,
+            Cards = Cards(messages),
         };
+    }
+
+    /// <summary>The ask cards, then the open follow-up and task cards, dated with the reply that offered them so they
+    /// sit right below it.</summary>
+    private List<GlobalChatCard> Cards(IReadOnlyList<GlobalChatMessage> messages)
+    {
+        _asks?.SupersedeOrphans();
+        var cards = _asks?.Cards.ToList() ?? [];
+        var offered = messages.LastOrDefault()?.Date ?? DateTimeOffset.UtcNow;
+        if (_pendingAction is { } action) cards.Add(new GlobalChatCard(action.Id, offered, GlobalChatCardState.Pending, FollowUp: action));
+        if (_pendingTask is { } task) cards.Add(new GlobalChatCard(task.Id, offered, GlobalChatCardState.Pending, Task: task));
+        return [.. cards.OrderBy(card => card.Date)];
     }
 
     /// <summary>The messages after Clear's mark; all of them before the first Clear, or when the mark is gone.</summary>

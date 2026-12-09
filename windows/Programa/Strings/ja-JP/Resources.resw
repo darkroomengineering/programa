@@ -389,4 +389,13 @@
   <data name="TaskAccessNotGit" xml:space="preserve"><value>そのフォルダは Git チェックアウト内にありません。</value></data>
   <data name="TaskAccessFull" xml:space="preserve"><value>タスクでアクセスできるリポジトリは{0}件までです。いずれかを削除してから、もう一度お試しください。</value></data>
   <data name="TaskAccessInvalid" xml:space="preserve"><value>Programaでタスクのアクセス権を更新できませんでした。もう一度お試しください。</value></data>
+  <data name="GlobalCardDismiss" xml:space="preserve"><value>閉じる</value></data>
+  <data name="GlobalCardAnswered" xml:space="preserve"><value>「{0}」と回答しました。</value></data>
+  <data name="GlobalCardReplaced" xml:space="preserve"><value>エージェントが下で質問し直しました。</value></data>
+  <data name="GlobalCardAskSuperseded" xml:space="preserve"><value>この質問はもう有効ではありません。エージェントが次に進んだか、ターミナルが閉じられました。</value></data>
+  <data name="GlobalCardAskClosed" xml:space="preserve"><value>エージェントがこの質問を閉じました。</value></data>
+  <data name="GlobalCardDismissed" xml:space="preserve"><value>閉じました。</value></data>
+  <data name="GlobalCardFailedTerminalClosed" xml:space="preserve"><value>送信できませんでした：ターミナルが閉じられました。</value></data>
+  <data name="GlobalCardFailedAgentChanged" xml:space="preserve"><value>送信できませんでした：そのターミナルでは別のエージェントが動いています。</value></data>
+  <data name="GlobalCardFailedNotWaiting" xml:space="preserve"><value>送信できませんでした：エージェントがプロンプトで待機していませんでした。</value></data>
 </root>

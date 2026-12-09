@@ -1266,6 +1266,12 @@ there is nothing to reply to.
 `agent.ask.close` settles an open ask as closed and returns `{"ask_id", "closed"}`; `closed` is
 false when the ask had already settled some other way (answered, replaced, dismissed).
 
+On Windows both methods go over the control pipe. The terminal is named by the ids its environment
+holds (`PROGRAMA_WORKSPACE_ID` and `PROGRAMA_SURFACE_ID`, `workspace-<hex>` style) or by UUIDs, and the
+pipe's client process (`GetNamedPipeClientProcessId`) must descend from that terminal's shell, its
+start time confirmed; a `_caller_pid` the client sends is replaced. The card shows in Ultra and on
+the paired iPhone, as on macOS, and asks live in memory, so restarting the app drops them.
+
 ## `agent.task.*`
 
 The registry backs the sidebar helpers popover and the app-wide shared task board.
