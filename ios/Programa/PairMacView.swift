@@ -6,6 +6,7 @@ struct PairMacView: View {
     let store: CompanionStore
     @State private var pairingCode = ""
     @State private var scanner = false
+    @State private var pairingSuccessCount = 0
 
     private var isPairing: Bool {
         if case .pairing = store.connection { return true }
@@ -23,6 +24,13 @@ struct PairMacView: View {
                         systemImage: "qrcode.viewfinder"
                     )
                 }
+                PasteButton(payloadType: String.self) { strings in
+                    guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !pasted.isEmpty else { return }
+                    pairingCode = pasted
+                    connect(pasted)
+                }
+                .labelStyle(.titleAndIcon)
                 SecureField(String(localized: "pair.code", defaultValue: "Pairing code"), text: $pairingCode)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -57,6 +65,7 @@ struct PairMacView: View {
                 connect(code)
             }
         }
+        .sensoryFeedback(.success, trigger: pairingSuccessCount)
     }
 
     private func connect(_ code: String) {
@@ -64,6 +73,7 @@ struct PairMacView: View {
         Task {
             if await store.pair(code, deviceName: UIDevice.current.name) {
                 pairingCode = ""
+                pairingSuccessCount += 1
             }
         }
     }
@@ -174,7 +184,7 @@ private final class ScannerController: UIViewController, DataScannerViewControll
         for item in addedItems {
             guard case let .barcode(barcode) = item,
                   let code = barcode.payloadStringValue,
-                  MobileChatPairingCode.parse(code) != nil else { continue }
+                  MobileChatPairingCode.parse(CompanionClient.normalizePairingCode(code)) != nil else { continue }
             dataScanner.stopScanning()
             onCode(code)
             return

@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.store.CompanionUiState
 import com.darkroom.programa.ui.theme.ProgramaColors
@@ -84,6 +88,7 @@ fun WorkspaceFocusScreen(
     onOpenDiff: (surfaceID: String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val workspace = remember(uiState.globalSnapshot, workspaceID) {
         uiState.globalSnapshot?.workspaces?.firstOrNull { it.id == workspaceID }
     }
@@ -130,13 +135,15 @@ fun WorkspaceFocusScreen(
         }
     }
 
-    LaunchedEffect(activeSurface?.id) {
+    LaunchedEffect(activeSurface?.id, lifecycleOwner) {
         if (selectedSurfaceID == null && activeSurface != null) {
             selectedSurfaceID = activeSurface.id
         }
-        while (isActive) {
-            refreshOutput()
-            delay(2_000L)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                refreshOutput()
+                delay(2_000L)
+            }
         }
     }
 
@@ -672,7 +679,8 @@ private fun QuickKeyChip(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.minimumInteractiveComponentSize()
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium)
     }

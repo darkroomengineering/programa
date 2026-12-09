@@ -30,9 +30,16 @@ private struct ProgramaHome: View {
     @State private var path: [Route] = []
     @State private var showComposer = false
     @State private var showTaskLauncher = false
+    @State private var showSettings = false
     @State private var showForget = false
+    @State private var isRetryingConnection = false
+    @State private var wasPairing = false
+    @State private var pairingSuccessTrigger = 0
+    @State private var taskDispatchSuccessTrigger = 0
+    @State private var destructiveWarningTrigger = 0
     @State private var workspaceClosure: WorkspaceClosure = .idle
     @State private var restoredSelection = false
+    @State private var pendingExternalPairPayload: String?
     private let notifications = NotificationBridge.shared
 
     private enum AppTab: Hashable {
@@ -76,7 +83,17 @@ private struct ProgramaHome: View {
             }
         }
 
-        var body: some View {
+        private var isConnectionPairing: Bool {
+        if case .pairing = store.connection { return true }
+        return false
+    }
+
+    private var isConnectionOnline: Bool {
+        if case .online = store.connection { return true }
+        return false
+    }
+
+    var body: some View {
             List {
                 if let workspace {
                     Section {
@@ -166,6 +183,16 @@ private struct ProgramaHome: View {
         }
     }
 
+    private var isConnectionPairing: Bool {
+        if case .pairing = store.connection { return true }
+        return false
+    }
+
+    private var isConnectionOnline: Bool {
+        if case .online = store.connection { return true }
+        return false
+    }
+
     var body: some View {
         Group {
             switch store.connection {
@@ -187,8 +214,12 @@ private struct ProgramaHome: View {
                                     path.append(.workspaceFocus(workspaceID: workspaceID, initialSurfaceID: surfaceID))
                                 },
                                 onNewTask: { showTaskLauncher = true },
+                                onOpenSettings: { showSettings = true },
                                 onOpenLegacyInbox: { path.append(.inbox) },
-                                onForgetMac: { showForget = true }
+                                onForgetMac: {
+                                    destructiveWarningTrigger += 1
+                                    showForget = true
+                                }
                             )
                             .navigationDestination(for: Route.self) { route in
                                 destination(for: route, mac: mac)
@@ -214,14 +245,13 @@ private struct ProgramaHome: View {
                             .navigationTitle(String(localized: "tab.ultron", defaultValue: "Ultron"))
                             .toolbar {
                                 ToolbarItem(placement: .primaryAction) {
-                                    Menu {
-                                        Section(mac.name) {
-                                            Button(role: .destructive) { showForget = true } label: {
-                                                Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
-                                            }
-                                        }
+                                    Button {
+                                        showSettings = true
                                     } label: {
-                                        Label(mac.name, systemImage: "ellipsis")
+                                        Label(
+                                            String(localized: "settings.title", defaultValue: "Settings"),
+                                            systemImage: "gearshape"
+                                        )
                                     }
                                 }
                             }
@@ -235,7 +265,9 @@ private struct ProgramaHome: View {
                         .tag(AppTab.ultron)
                     }
                     .sheet(isPresented: $showTaskLauncher) {
-                        DirectTaskLauncherSheet(store: store)
+                        DirectTaskLauncherSheet(store: store) {
+                            taskDispatchSuccessTrigger += 1
+                        }
                     }
                 } else {
                     NavigationStack(path: $path) {
@@ -290,8 +322,56 @@ private struct ProgramaHome: View {
         .onChange(of: path) { _, path in
             selectedTask = path.last?.jobID?.uuidString
         }
+        .onChange(of: isConnectionPairing) { _, pairing in
+            if pairing {
+                wasPairing = true
+            }
+        }
+        .onChange(of: isConnectionOnline) { _, online in
+            if online && wasPairing {
+                wasPairing = false
+                pairingSuccessTrigger += 1
+            }
+        }
+        .onOpenURL { url in
+            handleOpenURL(url)
+        }
+        .alert(
+            String(localized: "pair.external.confirmTitle", defaultValue: "Pair with Mac?"),
+            isPresented: Binding(
+                get: { pendingExternalPairPayload != nil },
+                set: { if !$0 { pendingExternalPairPayload = nil } }
+            )
+        ) {
+            Button(String(localized: "pair.external.connect", defaultValue: "Connect")) {
+                guard let payload = pendingExternalPairPayload else { return }
+                pendingExternalPairPayload = nil
+                Task {
+                    await store.launch()
+                    guard case .unpaired = store.connection else { return }
+                    _ = await store.pair(payload, deviceName: UIDevice.current.name)
+                }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {
+                pendingExternalPairPayload = nil
+            }
+        } message: {
+            Text(String(localized: "pair.external.confirmMessage", defaultValue: "Only connect if you initiated this pairing link from your own Mac."))
+        }
+        .sensoryFeedback(.success, trigger: pairingSuccessTrigger)
+        .sensoryFeedback(.success, trigger: taskDispatchSuccessTrigger)
+        .sensoryFeedback(.warning, trigger: destructiveWarningTrigger)
+        .sheet(isPresented: $showSettings) {
+            if let mac = store.connection.mac {
+                SettingsView(store: store, mac: mac) {
+                    selectedTask = nil
+                    path.removeAll()
+                }
+            }
+        }
         .sheet(isPresented: $showComposer) {
             NewTaskView(store: store) { job in
+                taskDispatchSuccessTrigger += 1
                 showComposer = false
                 path.append(.job(job.id))
             }
@@ -344,10 +424,13 @@ private struct ProgramaHome: View {
         List {
             if case let .offline(_, issue) = store.connection {
                 Section {
-                    Text(issue.label).foregroundStyle(.secondary)
-                    Button(String(localized: "common.retry", defaultValue: "Try Again")) {
-                        Task { await store.refresh() }
-                    }
+                    ConnectionBanner(
+                        issue: issue,
+                        isReconnecting: isRetryingConnection,
+                        onRetry: retryConnection
+                    )
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
             if let workspaces = store.openWorkspaces { workspaceSection(workspaces) }
@@ -366,12 +449,10 @@ private struct ProgramaHome: View {
         .refreshable { await store.refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Button(role: .destructive) { showForget = true } label: {
-                        Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
-                    }
+                Button {
+                    showSettings = true
                 } label: {
-                    Label(mac.name, systemImage: "desktopcomputer")
+                    Label(String(localized: "settings.title", defaultValue: "Settings"), systemImage: "gearshape")
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -380,6 +461,68 @@ private struct ProgramaHome: View {
                 }
                 .disabled(!store.canStartTask)
             }
+        }
+    }
+
+    private func retryConnection() {
+        guard !isRetryingConnection else { return }
+        isRetryingConnection = true
+        Task {
+            await store.refresh()
+            if store.supportsGlobalChat {
+                await store.refreshGlobalSnapshot()
+            }
+            isRetryingConnection = false
+        }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "programa" else { return }
+        switch url.host?.lowercased() {
+        case "pair":
+            let payload = url.absoluteString
+            Task {
+                await store.launch()
+                guard case .unpaired = store.connection else { return }
+                pendingExternalPairPayload = payload
+            }
+        case "workspace":
+            let components = url.pathComponents.dropFirst()
+            guard let rawID = components.first, let uuid = UUID(uuidString: rawID) else { return }
+            Task {
+                await store.launch()
+                guard store.connection.mac != nil else { return }
+                if store.supportsGlobalChat {
+                    if store.globalSnapshot == nil {
+                        await store.refreshGlobalSnapshot()
+                    }
+                    if let workspace = store.globalSnapshot?.workspaces.first(where: { $0.id == uuid }) {
+                        selectedTab = .missionControl
+                        path = [.workspaceFocus(workspaceID: workspace.id, initialSurfaceID: nil)]
+                        return
+                    }
+                    if store.workspaceSnapshot.details == nil {
+                        await store.refresh()
+                    }
+                    if let matched = store.workspaceSnapshot.details?.items.first(where: { $0.referenceID == uuid || $0.id == uuid }) {
+                        selectedTab = .missionControl
+                        path = [.workspaceFocus(workspaceID: matched.id, initialSurfaceID: nil)]
+                    }
+                } else {
+                    if store.workspaceSnapshot.details == nil {
+                        await store.refresh()
+                    }
+                    if let job = store.jobs.first(where: { $0.workspaceReference == uuid }) {
+                        path = [.job(job.id)]
+                    } else if let workspace = store.workspaceSnapshot.details?.items.first(where: {
+                        $0.referenceID == uuid || $0.id == uuid
+                    }) {
+                        path = [.workspace(WorkspaceSelection(workspace))]
+                    }
+                }
+            }
+        default:
+            break
         }
     }
 
@@ -463,9 +606,10 @@ private struct ProgramaHome: View {
 
     private func closeButton(_ request: WorkspaceCloseRequest) -> some View {
         Button(role: .destructive) {
+            destructiveWarningTrigger += 1
             workspaceClosure = .confirming(request)
         } label: {
-            Label(String(localized: "workspaces.close", defaultValue: "Close Workspace"), systemImage: "xmark")
+            Label(String(localized: "workspaces.closeMenu", defaultValue: "Close Workspace…"), systemImage: "xmark")
         }
     }
 
@@ -552,15 +696,72 @@ private struct ProgramaHome: View {
     }
 }
 
+struct ConnectionBanner: View {
+    let issue: CompanionIssue
+    let isReconnecting: Bool
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: isReconnecting ? "arrow.triangle.2.circlepath" : "wifi.slash")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(
+                    isReconnecting
+                        ? String(localized: "settings.connection.reconnecting", defaultValue: "Reconnecting…")
+                        : String(localized: "settings.connection.offline", defaultValue: "Offline")
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+
+                Text(issue.label)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Button(action: onRetry) {
+                if isReconnecting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Text(String(localized: "common.retryShort", defaultValue: "Retry"))
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(isReconnecting)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.orange.opacity(0.25), lineWidth: 0.5)
+        )
+    }
+}
+
 private struct MissionControlView: View {
     let store: CompanionStore
     let mac: PairedMac
     let onOpenWorkspace: (UUID, UUID?) -> Void
     let onNewTask: () -> Void
+    let onOpenSettings: () -> Void
     let onOpenLegacyInbox: () -> Void
     let onForgetMac: () -> Void
 
     @State private var busyPromptIDs: Set<UUID> = []
+    @State private var isRetryingConnection = false
 
     private var sortedWorkspaces: [GlobalChatWorkspace] {
         (store.globalSnapshot?.workspaces ?? []).sorted { lhs, rhs in
@@ -571,12 +772,27 @@ private struct MissionControlView: View {
         }
     }
 
+    private var isConnectionPairing: Bool {
+        if case .pairing = store.connection { return true }
+        return false
+    }
+
+    private var isConnectionOnline: Bool {
+        if case .online = store.connection { return true }
+        return false
+    }
+
     var body: some View {
         List {
             if case let .offline(_, issue) = store.connection {
                 Section {
-                    Label(issue.label, systemImage: "wifi.slash")
-                        .foregroundStyle(.secondary)
+                    ConnectionBanner(
+                        issue: issue,
+                        isReconnecting: isRetryingConnection,
+                        onRetry: retryConnection
+                    )
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
 
@@ -615,6 +831,11 @@ private struct MissionControlView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: onOpenSettings) {
+                    Label(String(localized: "settings.title", defaultValue: "Settings"), systemImage: "gearshape")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(action: onNewTask) {
                     Label(String(localized: "mission.newTask", defaultValue: "New Task"), systemImage: "plus")
@@ -638,7 +859,7 @@ private struct MissionControlView: View {
                             }
                         }
                         Button(role: .destructive, action: onForgetMac) {
-                            Label(String(localized: "devices.forget", defaultValue: "Forget Mac"), systemImage: "link.badge.minus")
+                            Label(String(localized: "devices.forgetMenu", defaultValue: "Forget Mac…"), systemImage: "link.badge.minus")
                         }
                     }
                 } label: {
@@ -829,6 +1050,16 @@ private struct MissionControlView: View {
         }
     }
 
+    private func retryConnection() {
+        guard !isRetryingConnection else { return }
+        isRetryingConnection = true
+        Task {
+            await store.refresh()
+            await store.refreshGlobalSnapshot()
+            isRetryingConnection = false
+        }
+    }
+
     private func pick(_ promptID: UUID, number: Int) {
         busyPromptIDs.insert(promptID)
         Task {
@@ -871,6 +1102,16 @@ private struct WorkspaceFocusView: View {
             ?? workspace.surfaces.first(where: { $0.activity == .blocked })
             ?? workspace.surfaces.first(where: { $0.provider != nil })
             ?? workspace.surfaces.first
+    }
+
+    private var isConnectionPairing: Bool {
+        if case .pairing = store.connection { return true }
+        return false
+    }
+
+    private var isConnectionOnline: Bool {
+        if case .online = store.connection { return true }
+        return false
     }
 
     var body: some View {
@@ -1274,6 +1515,7 @@ private struct WorkspaceFocusView: View {
 
 private struct DirectTaskLauncherSheet: View {
     let store: CompanionStore
+    let onLaunched: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selectedRepositoryID: UUID?
     @State private var provider: GlobalChatProvider = .claude
@@ -1281,6 +1523,16 @@ private struct DirectTaskLauncherSheet: View {
     @State private var prompt = ""
     @State private var isLaunching = false
     @State private var errorMessage: String?
+
+    private var isConnectionPairing: Bool {
+        if case .pairing = store.connection { return true }
+        return false
+    }
+
+    private var isConnectionOnline: Bool {
+        if case .online = store.connection { return true }
+        return false
+    }
 
     var body: some View {
         NavigationStack {
@@ -1357,6 +1609,7 @@ private struct DirectTaskLauncherSheet: View {
             isLaunching = false
             switch response {
             case .snapshot:
+                onLaunched()
                 dismiss()
             case let .failure(issue):
                 errorMessage = switch issue {
@@ -1370,6 +1623,7 @@ private struct DirectTaskLauncherSheet: View {
                     String(localized: "mission.task.error.failed", defaultValue: "Could not launch the task on your Mac.")
                 }
             default:
+                onLaunched()
                 dismiss()
             }
         }
