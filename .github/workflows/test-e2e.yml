@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   e2e:
-    runs-on: ${{ inputs.runner && fromJSON(format('["{0}"]', inputs.runner)) || fromJSON('["self-hosted","macOS","ARM64","darky-body","ci"]') }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 20
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
@@ -378,7 +378,7 @@ jobs:
   post-results:
     needs: e2e
     if: always()
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Post results to programa-dev-artifacts

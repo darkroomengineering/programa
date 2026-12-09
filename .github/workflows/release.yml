@@ -44,7 +44,7 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.sha == github.event.workflow_run.head_sha)
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     outputs:
       effective_build: ${{ steps.version.outputs.effective_build }}
       effective_version: ${{ steps.version.outputs.effective_version }}
@@ -169,7 +169,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.ref_protected &&
       needs.release-identity.outputs.superseded != 'true'
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     environment: shipit-preview
     timeout-minutes: 100
     continue-on-error: true
@@ -246,7 +246,7 @@ jobs:
       always() &&
       needs.release-identity.result == 'success' &&
       needs.release-identity.outputs.superseded != 'true'
-    runs-on: [self-hosted, macOS, ARM64, darky-body, release]
+    runs-on: macos-15
     # Signing, notarization and Sparkle secrets belong to the `release` environment
     # (main-only deployment branch policy, configured in repo settings).
     environment: release
@@ -597,7 +597,7 @@ jobs:
       always() &&
       needs.release-identity.result == 'success' &&
       needs.release-identity.outputs.superseded != 'true'
-    runs-on: [self-hosted, Windows, ARM64, darky-body]
+    runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       id-token: write
@@ -759,7 +759,7 @@ jobs:
     permissions:
       contents: read
     # Programa is public. The current Darky Body Windows runner group excludes public repositories.
-    runs-on: [self-hosted, Windows, ARM64, darky-body]
+    runs-on: windows-latest
     environment: shipit-preview
     timeout-minutes: 25
     env:
@@ -842,7 +842,7 @@ jobs:
       always() &&
       needs.release-identity.result == 'success' &&
       needs.build-sign-notarize.result == 'success'
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     outputs:
       current: ${{ steps.check.outputs.current }}
     steps:
@@ -876,7 +876,7 @@ jobs:
       needs.build-sign-notarize.result == 'success' &&
       needs.post-build-main-check.result == 'success' &&
       needs.post-build-main-check.outputs.current == 'true'
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     env:
       EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}
       EFFECTIVE_MARKETING_VERSION: ${{ needs.release-identity.outputs.effective_version }}
@@ -1040,7 +1040,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main'
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     concurrency:
       group: programa-release-publication
       queue: max

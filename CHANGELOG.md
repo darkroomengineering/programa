@@ -6,6 +6,23 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
+### Added
+- **Native Metal 3D Model & Print Review Panel (`programa model open` / `model_open` MCP):** Open `.glb`, `.gltf`, `.stl` (binary & ASCII), `.obj`, `.3mf`, and `.usdz` files in a live-reloading split pane rendered natively on Metal (`SCNView`) with mm bounding-box dimensions, triangle count, volume (`cm³`), 256×256 mm build-plate grid, wireframe toggle, camera presets, camera-preserving hot-reload, and "Send to Agent" note + snapshot delivery.
+- **Programa Rigs & MCP-Equipped Lead Operator (Ultron v2):** Explicit seat/task states (`working | waiting_for_human | blocked | done | failed`), durable local SQLite task queue (`ultron-tasks.sqlite`), metadata-only activity hooks, loopback SSE event stream (`GET /events` + `GET /health`), and shared 9-key `EventEnvelope` over `watch-events --envelope [--format sse]`.
+- **Cross-App Darkroom Interop:** `programa doctor --json`, `programa context [--json]`, `programa --app-link-status` (`DarkroomAppLinkVersion: 1`), `programa ultron enqueue/dispatch` + `programa://dispatch` + `programa://settings/<section>` deep links, Browsee `runtime.json` + per-seat tab lease bridge, and Backbone Shared Brain context-pack bridge.
+- **Global Hotkey Dropdown Terminal, Focus Follows Mouse, Named Workspace Sessions, and GitHub/Linear Issue → Worktree Workspace.**
+- **Android Companion App & Mobile App Links:** Native Kotlin/Compose Android companion app (`android/`) with Google Play Internal Testing + `rolling` APK workflow, plus direct iPhone TestFlight and Android download links in Settings > Integrations.
+
+### Changed
+- **Darkroom macOS Suite Normalization:** Standardized `28×28 pt` toolbar/pane control hit targets (`20 pt` for dense tab-close buttons), unified `titlebarSeparatorStyle = .none` without competing 1pt titlebar hairlines in Liquid Glass mode, collapsing macOS System Settings hero header in Settings, and Apple HIG menu/ellipsis (`…`) normalization across menus, sidebar, and overlays.
+- **Zero-Config Companion Auto-Connect:** Socket automation defaults to Password mode with an automatically generated `0600` 256-bit `socket-control-password` on first launch, and "Share Programa agent status with Mesinyer" is enabled by default.
+- **Occlusion & Memory-Pressure Hygiene:** `RendererRealizationController` and `TabManager+GitMetadataPolling` pause/shed hidden warm Metal swap chains and background polling on hide, occlusion, sleep, and system memory pressure with 25% timer leeway.
+
+### Fixed
+- **Light/Dark Mode 2031 Theme Sync:** Reloads the Ghostty theme and OSC 11 background before emitting Mode 2031 color-scheme notifications, and broadcasts updates to all visible and hidden terminal surfaces so running TUIs (`agy`, Claude Code, Codex) update live without restarting.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
