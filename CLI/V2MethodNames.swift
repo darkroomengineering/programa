@@ -74,6 +74,7 @@ enum V2MethodNames {
     static let layoutList = "layout.list"
     static let layoutSave = "layout.save"
     static let markdownOpen = "markdown.open"
+    static let modelOpen = "model.open"
     static let notificationClaimBanners = "notification.claim_banners"
     static let notificationClear = "notification.clear"
     static let notificationCreate = "notification.create"
@@ -208,6 +209,7 @@ enum V2MethodNames {
         "layout.apply",
         "layout.save",
         "markdown.open",
+        "model.open",
         "notification.create",
         "notification.create_for_surface",
         "notification.create_for_target",

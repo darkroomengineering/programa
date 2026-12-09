@@ -288,6 +288,7 @@ extension Workspace {
         let terminalSnapshot: SessionTerminalPanelSnapshot?
         let markdownSnapshot: SessionMarkdownPanelSnapshot?
         let reviewSnapshot: SessionReviewPanelSnapshot?
+        let modelSnapshot: SessionModelPanelSnapshot?
         switch panel.panelType {
         case .terminal:
             guard let terminalPanel = panel as? TerminalPanel else { return nil }
@@ -313,11 +314,13 @@ extension Workspace {
             )
             markdownSnapshot = nil
             reviewSnapshot = nil
+            modelSnapshot = nil
         case .markdown:
             guard let markdownPanel = panel as? MarkdownPanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = SessionMarkdownPanelSnapshot(filePath: markdownPanel.filePath)
             reviewSnapshot = nil
+            modelSnapshot = nil
         case .review:
             guard let reviewPanel = panel as? ReviewPanel else { return nil }
             terminalSnapshot = nil
@@ -328,6 +331,13 @@ extension Workspace {
                 baseBranch: reviewPanel.baseBranch,
                 comments: reviewPanel.comments
             )
+            modelSnapshot = nil
+        case .model:
+            guard let modelPanel = panel as? ModelPanel else { return nil }
+            terminalSnapshot = nil
+            markdownSnapshot = nil
+            reviewSnapshot = nil
+            modelSnapshot = SessionModelPanelSnapshot(filePath: modelPanel.filePath)
         }
 
         return SessionPanelSnapshot(
@@ -345,6 +355,7 @@ extension Workspace {
             terminal: terminalSnapshot,
             markdown: markdownSnapshot,
             review: reviewSnapshot,
+            model: modelSnapshot,
             agentResume: panel.panelType == .terminal ? AgentResumeStore.shared.target(panelId: panelId) : nil,
             agentWasRunning: panel.panelType == .terminal ? panelAgentPresence[panelId] != nil : nil,
             reattachedShellIds: RestoredSessionIdAliases.shared.shellIds(forPanelId: panelId)
@@ -592,6 +603,17 @@ extension Workspace {
             }
             applySessionPanelMetadata(snapshot, toPanelId: markdownPanel.id)
             return markdownPanel.id
+        case .model:
+            guard let filePath = snapshot.model?.filePath,
+                  let modelPanel = newModelSurface(
+                    inPane: paneId,
+                    filePath: filePath,
+                    focus: false
+                  ) else {
+                return nil
+            }
+            applySessionPanelMetadata(snapshot, toPanelId: modelPanel.id)
+            return modelPanel.id
         case .review:
             // Re-runs `git diff` fresh rather than persisting stale content (see
             // `SessionReviewPanelSnapshot`'s doc comment). `sourceSurfaceId` here is still the

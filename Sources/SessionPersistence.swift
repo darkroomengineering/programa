@@ -266,6 +266,10 @@ struct SessionMarkdownPanelSnapshot: Codable, Sendable {
     var filePath: String
 }
 
+struct SessionModelPanelSnapshot: Codable, Sendable {
+    var filePath: String
+}
+
 /// Session restore preserves pending comments, but re-runs `git diff` to validate their anchors
 /// against fresh content. Missing comments in older snapshots decode as an empty draft list.
 /// `sourceSurfaceId` is the OLD (pre-restore) panel id of the reviewed terminal; it is remapped
@@ -293,6 +297,7 @@ struct SessionPanelSnapshot: Codable, Sendable {
     var terminal: SessionTerminalPanelSnapshot?
     var markdown: SessionMarkdownPanelSnapshot?
     var review: SessionReviewPanelSnapshot?
+    var model: SessionModelPanelSnapshot? = nil
     /// Terminal panels only: the agent session the panel last ran. Absent in older snapshots.
     var agentResume: AgentResumeTarget?
     /// Terminal panels only: whether an agent was live in the panel when the snapshot was taken.
@@ -1104,6 +1109,13 @@ enum SessionPersistenceStore {
         if let markdown = panel.markdown,
            !isValidString(
                markdown.filePath,
+               maxBytes: SessionPersistencePolicy.maxPathStringBytes
+           ) {
+            return false
+        }
+        if let model = panel.model,
+           !isValidString(
+               model.filePath,
                maxBytes: SessionPersistencePolicy.maxPathStringBytes
            ) {
             return false
