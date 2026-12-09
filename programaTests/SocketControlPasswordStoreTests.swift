@@ -54,11 +54,13 @@ final class SocketControlPasswordStoreTests: XCTestCase {
     }
 
     func testConfiguredPasswordLazyKeychainFallbackReadsOnlyOnceAndCaches() {
+        let missingFileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-missing-password-\(UUID().uuidString)", isDirectory: false)
         var readCount = 0
 
         let withoutFallback = SocketControlPasswordStore.configuredPassword(
             environment: [:],
-            fileURL: nil,
+            fileURL: missingFileURL,
             allowLazyKeychainFallback: false,
             loadKeychainPassword: {
                 readCount += 1
@@ -70,7 +72,7 @@ final class SocketControlPasswordStoreTests: XCTestCase {
 
         let firstWithFallback = SocketControlPasswordStore.configuredPassword(
             environment: [:],
-            fileURL: nil,
+            fileURL: missingFileURL,
             allowLazyKeychainFallback: true,
             loadKeychainPassword: {
                 readCount += 1
@@ -82,7 +84,7 @@ final class SocketControlPasswordStoreTests: XCTestCase {
 
         let secondWithFallback = SocketControlPasswordStore.configuredPassword(
             environment: [:],
-            fileURL: nil,
+            fileURL: missingFileURL,
             allowLazyKeychainFallback: true,
             loadKeychainPassword: {
                 readCount += 1
@@ -94,11 +96,13 @@ final class SocketControlPasswordStoreTests: XCTestCase {
     }
 
     func testConfiguredPasswordLazyKeychainFallbackCachesMissingValue() {
+        let missingFileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-missing-password-\(UUID().uuidString)", isDirectory: false)
         var readCount = 0
 
         let first = SocketControlPasswordStore.configuredPassword(
             environment: [:],
-            fileURL: nil,
+            fileURL: missingFileURL,
             allowLazyKeychainFallback: true,
             loadKeychainPassword: {
                 readCount += 1
@@ -110,7 +114,7 @@ final class SocketControlPasswordStoreTests: XCTestCase {
 
         let second = SocketControlPasswordStore.configuredPassword(
             environment: [:],
-            fileURL: nil,
+            fileURL: missingFileURL,
             allowLazyKeychainFallback: true,
             loadKeychainPassword: {
                 readCount += 1
@@ -146,6 +150,8 @@ final class SocketControlPasswordStoreTests: XCTestCase {
     }
 
     func testHasConfiguredAndVerifyReuseSingleLazyKeychainRead() {
+        let missingFileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-missing-password-\(UUID().uuidString)", isDirectory: false)
         var readCount = 0
         let loader = {
             readCount += 1
@@ -155,7 +161,7 @@ final class SocketControlPasswordStoreTests: XCTestCase {
         XCTAssertTrue(
             SocketControlPasswordStore.hasConfiguredPassword(
                 environment: [:],
-                fileURL: nil,
+                fileURL: missingFileURL,
                 allowLazyKeychainFallback: true,
                 loadKeychainPassword: loader
             )
@@ -166,7 +172,7 @@ final class SocketControlPasswordStoreTests: XCTestCase {
             SocketControlPasswordStore.verify(
                 password: "legacy-secret",
                 environment: [:],
-                fileURL: nil,
+                fileURL: missingFileURL,
                 allowLazyKeychainFallback: true,
                 loadKeychainPassword: loader
             )
