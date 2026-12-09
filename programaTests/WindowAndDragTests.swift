@@ -178,8 +178,7 @@ final class WindowGlassEffectTests: XCTestCase {
             XCTAssertFalse(bridge.performNativeTabDropForTesting(in: paneID, requestedIndex: 3))
 
             let glassViews = bridge.nativeGlassViewsForTesting()
-            // Only the two tab pills draw glass; the pane's header controls are
-            // plain buttons.
+            // The two tab pills and the unified trailing pane controls capsule draw glass.
             let pillGlassViews = glassViews.filter { $0.contentView is NSControl }
             XCTAssertEqual(pillGlassViews.count, 2)
             for tab in tabs {
@@ -192,7 +191,7 @@ final class WindowGlassEffectTests: XCTestCase {
                 XCTAssertTrue(control.accessibilityPerformPress())
                 XCTAssertEqual(accessibilitySelection, tab.id)
             }
-            XCTAssertEqual(glassViews.count, 2)
+            XCTAssertEqual(glassViews.count, 3)
             XCTAssertTrue(bridge.hostViewForTesting.superview === terminalHost.superview)
             let siblings = terminalHost.superview?.subviews ?? []
             XCTAssertGreaterThan(

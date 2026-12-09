@@ -8,12 +8,10 @@ enum SessionSnapshotSchema {
 }
 
 enum SessionPersistencePolicy {
-    static let defaultSidebarWidth: Double = 238
-    // The toolbar row over the sidebar needs 238pt on macOS 27: below it the
-    // sidebar toggle is squeezed against the notifications/new-tab group or
-    // moves into the toolbar overflow menu at launch.
-    static let minimumSidebarWidth: Double = 238
-    static let maximumSidebarWidth: Double = 600
+    static let defaultSidebarWidth: Double = 250
+    // Sidebar card minimum width matching Mesinyer 0.3.22 reference (210-220pt).
+    static let minimumSidebarWidth: Double = 216
+    static let maximumSidebarWidth: Double = 420
     static let minimumWindowWidth: Double = 300
     static let minimumWindowHeight: Double = 200
     static let autosaveInterval: TimeInterval = 8.0

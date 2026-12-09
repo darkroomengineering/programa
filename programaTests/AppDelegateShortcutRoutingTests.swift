@@ -2336,7 +2336,12 @@ final class AppDelegateShortcutRoutingTests: XCTestCase {
         }
 
         let toolbarItemIds: () -> [String] = {
-            window.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
+            (window.toolbar?.items ?? []).flatMap { item -> [String] in
+                if let group = item as? NSToolbarItemGroup {
+                    return [group.itemIdentifier.rawValue] + group.subitems.map(\.itemIdentifier.rawValue)
+                }
+                return [item.itemIdentifier.rawValue]
+            }
         }
         waitUntil(description: "the main window toolbar to install") {
             toolbarItemIds().contains(MainWindowToolbar.groupID.rawValue)
