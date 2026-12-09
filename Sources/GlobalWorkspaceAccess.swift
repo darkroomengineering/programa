@@ -130,12 +130,15 @@ final class GlobalWorkspaceAccess {
                     let presence = workspace.panelAgentPresence[terminal.id]
                     if activePrompt(for: target, panel: terminal, presence: presence) != nil { livePrompts.insert(target) }
                     let prompt = shownPrompt(for: target, panel: terminal, presence: presence)
+                    let seat = ProgramaRigController.shared.seat(forSurfaceId: terminal.id)
                     return GlobalChatSurface(
                         id: terminal.id,
                         title: title(terminal, in: workspace),
                         provider: provider(for: hookSession(for: target, presence: presence)?.provider ?? presence?.inferredAgent),
                         activity: activity(presence, prompt: prompt),
-                        prompt: prompt
+                        prompt: prompt,
+                        seatName: seat?.seatName,
+                        seatRole: seat?.seatRole
                     )
                 }
                 let ready = workspace.sidebarPullRequestsInDisplayOrder().first { $0.status == .open && $0.checks == .pass }
