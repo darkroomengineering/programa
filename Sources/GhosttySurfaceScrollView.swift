@@ -1515,6 +1515,10 @@ final class GhosttySurfaceScrollView: NSView {
         surfaceView.applyWindowBackgroundIfActive()
     }
 
+    func applySurfaceColorScheme(force: Bool = false, appearanceOverride: NSAppearance? = nil) {
+        surfaceView.applySurfaceColorScheme(force: force, appearanceOverride: appearanceOverride)
+    }
+
     private func dropZoneOverlayFrame(for zone: DropZone, in size: CGSize) -> CGRect {
         let padding: CGFloat = 4
         let localFrame: CGRect

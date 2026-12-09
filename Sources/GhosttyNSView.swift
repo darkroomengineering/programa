@@ -430,11 +430,11 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         layoutSubtreeIfNeeded()
         updateSurfaceSize()
         applySurfaceBackground()
-        applySurfaceColorScheme(force: true)
         GhosttyApp.shared.synchronizeThemeWithAppearance(
             effectiveAppearance,
             source: "surface.viewDidMoveToWindow"
         )
+        applySurfaceColorScheme(force: true)
         applyWindowBackgroundIfActive()
         invalidateTextInputCoordinates()
     }
@@ -447,11 +447,11 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                 "surface appearance changed tab=\(tabId?.uuidString ?? "nil") surface=\(terminalSurface?.id.uuidString ?? "nil") bestMatch=\(bestMatch?.rawValue ?? "nil")"
             )
         }
-        applySurfaceColorScheme()
         GhosttyApp.shared.synchronizeThemeWithAppearance(
             effectiveAppearance,
             source: "surface.viewDidChangeEffectiveAppearance"
         )
+        applySurfaceColorScheme()
     }
 
     override func viewDidChangeBackingProperties() {
@@ -700,9 +700,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         terminalSurface?.surface
     }
 
-    func applySurfaceColorScheme(force: Bool = false) {
+    func applySurfaceColorScheme(force: Bool = false, appearanceOverride: NSAppearance? = nil) {
         guard let surface else { return }
-        let bestMatch = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        let resolvedAppearance = appearanceOverride ?? effectiveAppearance
+        let bestMatch = resolvedAppearance.bestMatch(from: [.darkAqua, .aqua])
         let scheme: ghostty_color_scheme_e = bestMatch == .darkAqua
             ? GHOSTTY_COLOR_SCHEME_DARK
             : GHOSTTY_COLOR_SCHEME_LIGHT
