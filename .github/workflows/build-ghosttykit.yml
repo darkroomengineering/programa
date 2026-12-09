@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   build-ghosttykit:
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, darky-body, ci]
     # A Zig version missing from the toolchain cache downloads from ziglang.org, which has taken
     # 13 minutes on hosted runners; the cache only saves on success, so 20 minutes never recovers.
     timeout-minutes: 40

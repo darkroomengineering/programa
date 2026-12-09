@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, ARM64, darky-body, xcode-27]
     timeout-minutes: 45
     environment: release
     steps:

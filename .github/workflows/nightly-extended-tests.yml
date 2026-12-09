@@ -51,7 +51,7 @@ permissions:
 
 jobs:
   build-app:
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64, darky-body, ci]
     timeout-minutes: 45
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-app
@@ -188,7 +188,7 @@ jobs:
   tests-v2:
     needs: build-app
     if: github.event_name != 'workflow_dispatch' || inputs.run_v2
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64, darky-body, ci]
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -293,7 +293,7 @@ jobs:
   idle-cpu:
     needs: build-app
     if: github.event_name != 'workflow_dispatch' || inputs.run_idle_cpu
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64, darky-body, ci]
     timeout-minutes: 20
     continue-on-error: true
     outputs:
@@ -362,7 +362,7 @@ jobs:
   ui-tests:
     needs: build-app
     if: github.event_name != 'workflow_dispatch' || inputs.run_ui
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64, darky-body, ci]
     timeout-minutes: 120
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-ui
@@ -552,7 +552,7 @@ jobs:
   report:
     needs: [build-app, tests-v2, idle-cpu, ui-tests]
     if: always() && !cancelled() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, darky-body]
     timeout-minutes: 5
     permissions:
       actions: read
