@@ -246,6 +246,10 @@ jobs:
       always() &&
       needs.release-identity.result == 'success' &&
       needs.release-identity.outputs.superseded != 'true'
+    # Stays GitHub-hosted: the payload's provenance is attested as hosted-built
+    # (publish_rolling_release.sh verifies with --deny-self-hosted-runners), and the
+    # keychain step below replaces the user keychain search list, which would break a
+    # persistent Mac runner.
     runs-on: macos-15
     # Signing, notarization and Sparkle secrets belong to the `release` environment
     # (main-only deployment branch policy, configured in repo settings).
@@ -876,6 +880,8 @@ jobs:
       needs.build-sign-notarize.result == 'success' &&
       needs.post-build-main-check.result == 'success' &&
       needs.post-build-main-check.outputs.current == 'true'
+    # Must stay GitHub-hosted: promote-rolling rejects attestations signed on a
+    # self-hosted runner (--deny-self-hosted-runners).
     runs-on: ubuntu-latest
     env:
       EFFECTIVE_BUILD: ${{ needs.release-identity.outputs.effective_build }}

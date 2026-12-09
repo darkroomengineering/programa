@@ -29,7 +29,11 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: xcode-27
+    # xcode-27 resolves to a GitHub-hosted runner for this public repository; the
+    # studio Macs with that label sit in a group that excludes public repos.
+    # MAC_RUNNER (a JSON label array) moves this job to the release Mac once that
+    # group admits this repository.
+    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"xcode-27"') }}
     timeout-minutes: 45
     environment: release
     steps:

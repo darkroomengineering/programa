@@ -87,9 +87,15 @@ concurrency:
 permissions:
   contents: read
 
+# Runners: each job runs on GitHub-hosted unless the repo sets CI_RUNNER (macOS)
+# or LINUX_RUNNER (a JSON label array, e.g. ["self-hosted","macOS","ci"]).
+# Pull requests from forks always stay on GitHub-hosted: this repository is
+# public, and fork code must never execute on the self-hosted machines.
+# windows-build stays on windows-latest: it targets x86_64-pc-windows-msvc and
+# win-x64, and the darky-body Windows runner is ARM64.
 jobs:
   change-detection:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-latest"') || vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     outputs:
       run_app_jobs: ${{ steps.detect.outputs.run_app_jobs }}
       run_windows_jobs: ${{ steps.detect.outputs.run_windows_jobs }}
@@ -177,7 +183,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
   workflow-guard-tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-latest"') || vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -219,7 +225,7 @@ jobs:
         run: python3 scripts/check-settings-docs.py
 
   shared-core:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-latest"') || vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -361,7 +367,7 @@ jobs:
   build-app:
     needs: change-detection
     if: needs.change-detection.outputs.run_app_jobs == 'true'
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-26"') || vars.CI_RUNNER || '"macos-26"') }}
     timeout-minutes: 30
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-app
@@ -487,7 +493,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-26"') || vars.CI_RUNNER || '"macos-26"') }}
     timeout-minutes: 45
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-unit-${{ matrix.shard }}
@@ -752,7 +758,7 @@ jobs:
       - change-detection
       - unit-tests-shard
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-latest"') || vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     steps:
       - name: Check shard results
         env:
@@ -784,7 +790,7 @@ jobs:
     # Matches build-app's runner OS: the artifact is a Debug binary built
     # against the macOS 26 SDK (Liquid Glass), so it must run on the same
     # OS version it was built for.
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-26"') || vars.CI_RUNNER || '"macos-26"') }}
     timeout-minutes: 40
     permissions:
       actions: read
@@ -914,12 +920,12 @@ jobs:
       - unit-tests
       - change-detection
     if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.change-detection.outputs.run_app_jobs == 'true'
-    # Run the lag regression on GitHub-hosted runners, against the app built
-    # once in build-app. Keep lag validation separate from UI regressions so
+    # Run the lag regression on build-app's runner (same runs-on expression),
+    # against the app built once there. Keep lag validation separate from UI regressions so
     # functional UI failures and performance regressions stay isolated.
     # Broader interactive UI suites still run via test-e2e.yml on
     # GitHub-hosted runners.
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-26"') || vars.CI_RUNNER || '"macos-26"') }}
     timeout-minutes: 90
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-lag
@@ -1081,7 +1087,7 @@ jobs:
       - build-app
       - change-detection
     if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.notification_ui)) && needs.change-detection.outputs.run_app_jobs == 'true'
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-26"') || vars.CI_RUNNER || '"macos-26"') }}
     timeout-minutes: 60
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-ui-regressions

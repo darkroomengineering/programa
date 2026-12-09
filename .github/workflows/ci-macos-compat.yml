@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
@@ -65,6 +65,7 @@ jobs:
             # for the evidence. Every quarantined test still runs in the main CI
             # workflow, so no coverage is lost.
             quarantine: true
+    # Stays GitHub-hosted: the point of this job is the macos-15 OS version.
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
