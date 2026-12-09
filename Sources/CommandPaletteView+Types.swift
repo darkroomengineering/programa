@@ -27,6 +27,7 @@ extension CommandPaletteView {
             case workspace(workspaceId: UUID)
             case tab(workspaceId: UUID, panelId: UUID)
             case layout(CommandPaletteLayoutNameAction)
+            case namedSessionSave
         }
 
         let kind: Kind
@@ -40,6 +41,8 @@ extension CommandPaletteView {
                 return String(localized: "commandPalette.rename.tabPlaceholder", defaultValue: "Tab name")
             case .layout:
                 return String(localized: "commandPalette.rename.layoutPlaceholder", defaultValue: "Layout name")
+            case .namedSessionSave:
+                return String(localized: "commandPalette.rename.namedSessionPlaceholder", defaultValue: "Session name")
             }
         }
     }
@@ -280,6 +283,8 @@ extension CommandPaletteView {
 enum CommandPaletteSwitcherPicker {
     case paneHandoff(CommandPalettePaneHandoffTarget)
     case sessionRestore
+    case namedSessionRestore
+    case namedSessionDelete
 }
 
 @MainActor

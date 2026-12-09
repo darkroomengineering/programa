@@ -753,6 +753,7 @@ extension CommandPaletteView {
         }
 
         contributions.append(contentsOf: layoutCommandContributions())
+        contributions.append(contentsOf: namedSessionCommandContributions())
         contributions.append(
             CommandPaletteCommandContribution(
                 commandId: "palette.restoreSession",
@@ -1116,6 +1117,7 @@ extension CommandPaletteView {
         }
 
         registerLayoutHandlers(&registry)
+        registerNamedSessionHandlers(&registry)
         registry.register(commandId: "palette.restoreSession") {
             beginSessionRestorePickFlow()
         }
