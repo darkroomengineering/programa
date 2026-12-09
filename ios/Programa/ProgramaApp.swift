@@ -664,6 +664,15 @@ private struct MissionControlView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer()
+                        if let seatName = trimmedSeatName(for: primary) {
+                            Text(verbatim: "@\(seatName)")
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.accentColor)
+                        }
                         Text(status.label)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
@@ -765,6 +774,23 @@ private struct MissionControlView: View {
         return (String(localized: "mission.status.idle", defaultValue: "Idle"), .secondary)
     }
 
+    private func trimmedSeatName(for surface: GlobalChatSurface?) -> String? {
+        guard let raw = surface?.seatName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
+    private func seatDisplayLabel(for surface: GlobalChatSurface) -> String? {
+        if let seatName = trimmedSeatName(for: surface) {
+            if let provider = surface.provider {
+                return "\(seatName) · \(provider.title)"
+            }
+            return seatName
+        }
+        return surface.provider?.title
+    }
+
     private func summaryText(for workspace: GlobalChatWorkspace, primary: GlobalChatSurface?) -> String {
         if let prompt = primary?.prompt {
             let trimmed = prompt.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -775,10 +801,14 @@ private struct MissionControlView: View {
             return String(localized: "mission.summary.prReady", defaultValue: "\(pr.label) checks passed — ready to review or ship")
         }
         if let primary {
-            let agentName = primary.provider?.title
+            let agentName = seatDisplayLabel(for: primary)
             if primary.activity == .working {
                 return agentName.map { String(localized: "mission.summary.agentWorking", defaultValue: "\($0) is working") }
                     ?? String(localized: "mission.summary.working", defaultValue: "Agent is working")
+            }
+            let seatNames = workspace.surfaces.compactMap { trimmedSeatName(for: $0) }
+            if seatNames.count > 1 {
+                return seatNames.map { "@\($0)" }.joined(separator: " · ")
             }
             if let agentName {
                 return String(localized: "mission.summary.agentIdle", defaultValue: "\(agentName) · Ready for instructions")
@@ -910,6 +940,9 @@ private struct WorkspaceFocusView: View {
             HStack(spacing: 8) {
                 ForEach(workspace.surfaces) { surface in
                     let isSelected = surface.id == activeSurface?.id
+                    let seatName = surface.seatName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let seatRole = surface.seatRole?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = (seatName?.isEmpty == false ? seatName : nil) ?? surface.provider?.title ?? surface.title
                     Button {
                         selectedSurfaceID = surface.id
                         terminalText = nil
@@ -919,9 +952,17 @@ private struct WorkspaceFocusView: View {
                             Circle()
                                 .fill(dotColor(for: surface))
                                 .frame(width: 7, height: 7)
-                            Text(surface.provider?.title ?? surface.title)
-                                .font(.caption.weight(isSelected ? .semibold : .regular))
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(label)
+                                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                                    .lineLimit(1)
+                                if let seatRole, !seatRole.isEmpty {
+                                    Text(seatRole)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -959,11 +1000,17 @@ private struct WorkspaceFocusView: View {
             .padding(.vertical, 10)
             .background(Color.orange.opacity(0.12))
         } else if surface.activity == .working {
+            let trimmedSeat = surface.seatName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let activeLabel: String? = if let trimmedSeat, !trimmedSeat.isEmpty {
+                surface.provider.map { "\(trimmedSeat) · \($0.title)" } ?? trimmedSeat
+            } else {
+                surface.provider?.title
+            }
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
                 Text(
-                    surface.provider.map { String(localized: "mission.summary.agentWorking", defaultValue: "\($0.title) is working") }
+                    activeLabel.map { String(localized: "mission.summary.agentWorking", defaultValue: "\($0) is working") }
                         ?? String(localized: "mission.summary.working", defaultValue: "Agent is working")
                 )
                 .font(.caption.weight(.medium))

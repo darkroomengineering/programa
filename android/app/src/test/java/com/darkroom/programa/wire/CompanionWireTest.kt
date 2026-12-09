@@ -299,6 +299,41 @@ class CompanionWireTest {
         assertNull(StreamFramer.readFrame(input))
     }
 
+    @Test
+    fun globalChatSurface_decodesAndSerializesOptionalSeatMetadata() {
+        val withSeatJson = """
+            {
+              "id": "S-SEAT",
+              "title": "claude",
+              "provider": "claude",
+              "activity": "working",
+              "seatName": "builder",
+              "seatRole": "Implements feature changes"
+            }
+        """.trimIndent()
+        val decodedWithSeat = MobileChatWire.json.decodeFromString(
+            GlobalChatSurface.serializer(),
+            withSeatJson
+        )
+        assertEquals("builder", decodedWithSeat.seatName)
+        assertEquals("Implements feature changes", decodedWithSeat.seatRole)
+
+        val reencoded = MobileChatWire.json.encodeToString(
+            GlobalChatSurface.serializer(),
+            decodedWithSeat
+        )
+        assertTrue(reencoded.contains("\"seatName\":\"builder\""))
+        assertTrue(reencoded.contains("\"seatRole\":\"Implements feature changes\""))
+
+        val legacyJson = """{"id":"S-OLD","title":"zsh"}"""
+        val decodedLegacy = MobileChatWire.json.decodeFromString(
+            GlobalChatSurface.serializer(),
+            legacyJson
+        )
+        assertNull(decodedLegacy.seatName)
+        assertNull(decodedLegacy.seatRole)
+    }
+
     @Test(expected = CompanionIssue.Refused::class)
     fun streamFramer_rejectsOversizedRequest() {
         val oversized = MobileChatRequest.Start(

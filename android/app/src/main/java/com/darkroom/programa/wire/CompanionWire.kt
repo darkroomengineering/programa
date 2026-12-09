@@ -960,7 +960,9 @@ data class GlobalChatSurface(
     val title: String,
     val provider: GlobalChatProvider? = null,
     val activity: MobileChatWorkspace.Activity? = null,
-    val prompt: GlobalChatPrompt? = null
+    val prompt: GlobalChatPrompt? = null,
+    val seatName: String? = null,
+    val seatRole: String? = null
 )
 
 @Serializable

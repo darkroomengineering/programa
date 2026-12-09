@@ -445,11 +445,31 @@ private fun SurfaceSwitcherRow(
                     )
                 },
                 label = {
-                    Text(
-                        text = surface.provider?.title ?: surface.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val seatName = surface.seatName?.trim()?.takeIf { it.isNotEmpty() }
+                    val seatRole = surface.seatRole?.trim()?.takeIf { it.isNotEmpty() }
+                    val chipTitle = seatName ?: surface.provider?.title ?: surface.title
+                    if (seatRole != null) {
+                        Column {
+                            Text(
+                                text = chipTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = seatRole,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = chipTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             )
         }
@@ -509,8 +529,14 @@ private fun StatusBanner(surface: GlobalChatSurface) {
                     strokeWidth = 2.dp,
                     color = ProgramaColors.StatusWorking
                 )
+                val seatName = surface.seatName?.trim()?.takeIf { it.isNotEmpty() }
+                val activeLabel = when {
+                    seatName != null && surface.provider != null -> "$seatName · ${surface.provider.title}"
+                    seatName != null -> seatName
+                    else -> surface.provider?.title
+                }
                 Text(
-                    text = surface.provider?.let { "${it.title} is working" } ?: "Agent is working",
+                    text = activeLabel?.let { "$it is working" } ?: "Agent is working",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
