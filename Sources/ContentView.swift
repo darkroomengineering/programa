@@ -218,15 +218,19 @@ struct ContentView: View {
                 if let directory = focusedDirectory {
                     DraggableFolderIcon(directory: directory)
                         .padding(.leading, -6)
+                        .layoutPriority(1)
                 }
 
                 Text(titlebarText)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(fakeTitlebarTextColor)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 0, alignment: .leading)
+                    .layoutPriority(0)
                     .allowsHitTesting(false)
 
-                Spacer()
+                Spacer(minLength: 0)
 
             }
             .frame(height: 28)

@@ -116,7 +116,7 @@ struct SettingsIconTile: View {
     }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
             .fill(tint.gradient)
             .overlay {
                 Image(systemName: symbolName)
@@ -142,6 +142,7 @@ private struct SettingsPaneHeader: View {
     var body: some View {
         VStack(spacing: 8) {
             SettingsIconTile(category, size: 48)
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
             HStack(spacing: 8) {
                 Text(category.title())
                     .font(.title2.weight(.bold))

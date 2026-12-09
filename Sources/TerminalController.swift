@@ -984,6 +984,9 @@ class TerminalController {
 
     private func start(tabManager: TabManager, socketPath: String, accessMode: SocketControlMode, rearmGeneration: UInt64?) {
         self.tabManager = tabManager
+        if accessMode == .password {
+            SocketControlPasswordStore.ensurePasswordIfNeeded()
+        }
 
         // Screen-manifest agent detection (docs/plans/screen-manifest-detection.md): lazily
         // starts its own background sampling thread, independent of the socket listener below --
@@ -1359,11 +1362,44 @@ class TerminalController {
         }
     }
 
+    private static let ownPaneShellTelemetryMethods: Set<String> = [
+        "surface.report_shell_state",
+        "surface.ports_kick",
+    ]
+
+    /// Allows an unauthenticated descendant shell in password mode to emit its own pane's
+    /// high-frequency telemetry only when the peer's controlling TTY matches the live target
+    /// surface's PTY and remains bound to that same live surface instance.
+    private func isOwnPaneShellTelemetryCommand(
+        _ command: String,
+        peerTTYDevice: UInt32,
+        boundSurfaceToken: inout UInt?
+    ) -> Bool {
+        guard command.hasPrefix("{"),
+              let data = command.data(using: .utf8),
+              let dict = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any],
+              let method = dict["method"] as? String,
+              Self.ownPaneShellTelemetryMethods.contains(method),
+              let params = dict["params"] as? [String: Any],
+              let surfaceId = v2CachedUUID(params, "surface_id"),
+              let identity = TerminalSurfaceRegistry.shared.runtimeSurfaceTTYIdentity(for: surfaceId),
+              identity.ttyDevice == peerTTYDevice else {
+            return false
+        }
+        if let existingToken = boundSurfaceToken {
+            return existingToken == identity.surfaceToken
+        }
+        boundSurfaceToken = identity.surfaceToken
+        return true
+    }
+
     private func authResponseIfNeeded(
         for command: String,
         authenticated: inout Bool,
         failureLimiter: inout SocketAuthFailureLimiter,
-        requestPolicy: SocketRequestPolicy
+        requestPolicy: SocketRequestPolicy,
+        peerTTYDevice: UInt32? = nil,
+        boundSurfaceToken: inout UInt?
     ) -> String? {
         guard requestPolicy.requiresPasswordAuthentication else {
             return nil
@@ -1376,6 +1412,14 @@ class TerminalController {
             return v2Response
         }
         if !authenticated {
+            if let peerTTYDevice,
+               isOwnPaneShellTelemetryCommand(
+                   command,
+                   peerTTYDevice: peerTTYDevice,
+                   boundSurfaceToken: &boundSurfaceToken
+               ) {
+                return nil
+            }
             return passwordAuthRequiredResponse(for: command)
         }
         return nil
@@ -1640,6 +1684,21 @@ class TerminalController {
             }
         }
 
+        // Shells running inside Programa (including pane-launchd escrowed shells whose ppid is 1)
+        // send preexec/precmd telemetry over the local Unix socket; resolve the peer's controlling
+        // TTY once per password-mode Unix connection so reports targeting the peer's own pane stay
+        // sub-ms without spawning the CLI.
+        let peerTTYDevice: UInt32? = {
+            guard unixPolicy != nil, requestPolicy.requiresPasswordAuthentication else { return nil }
+            guard let pid = peerPid ?? getPeerPid(socket) else { return nil }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+                  info.pbi_uid == getuid(),
+                  info.e_tdev != 0, info.e_tdev != UInt32.max else { return nil }
+            return info.e_tdev
+        }()
+
         // Caps the unterminated (no-newline-yet) line buffer so a client that never sends a
         // newline can't grow `pending` without bound.
         let maxPendingLineBytes = 8 * 1024 * 1024
@@ -1647,6 +1706,7 @@ class TerminalController {
         var buffer = [UInt8](repeating: 0, count: 4096)
         var pending = Data()
         var authenticated = false
+        var boundTelemetrySurfaceToken: UInt?
         var failureLimiter = SocketAuthFailureLimiter()
 
         connectionLoop: while true {
@@ -1690,7 +1750,9 @@ class TerminalController {
                     for: trimmed,
                     authenticated: &authenticated,
                     failureLimiter: &failureLimiter,
-                    requestPolicy: requestPolicy
+                    requestPolicy: requestPolicy,
+                    peerTTYDevice: peerTTYDevice,
+                    boundSurfaceToken: &boundTelemetrySurfaceToken
                 ) {
                     connection.writeLine(authResponse)
                     if failureLimiter.isExhausted {

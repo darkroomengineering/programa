@@ -324,12 +324,12 @@ final class BonsplitTabDragUITests: XCTestCase {
             "Expected collapsed-sidebar minimal mode to show the titlebar controls. \(describe(controls))"
         )
 
-        // Stock NavigationSplitView order: bell, "+", then the sidebar toggle.
+        // Apple HIG leading order: sidebar toggle first (fixed after traffic lights), then bell and "+".
+        XCTAssertLessThan(toggleSidebarButton.frame.minX, notificationsButton.frame.minX, describe(controls))
         XCTAssertLessThan(notificationsButton.frame.minX, newWorkspaceButton.frame.minX, describe(controls))
-        XCTAssertLessThan(newWorkspaceButton.frame.minX, toggleSidebarButton.frame.minX, describe(controls))
         XCTAssertGreaterThan(
             alphaTab.frame.minX,
-            toggleSidebarButton.frame.maxX,
+            newWorkspaceButton.frame.maxX,
             "Expected the first pane's tabs to start after the titlebar controls. alphaTab=\(alphaTab.frame) \(describe(controls))"
         )
     }
