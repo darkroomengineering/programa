@@ -107,6 +107,7 @@ enum V2CommandCatalog {
         "system.ping",
         "system.tree",
         "tab.action",
+        "ultron.dispatch",
         "ultron.hook.activity",
         "ultron.seat.report",
         "ultron.seats.list",

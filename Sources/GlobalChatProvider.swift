@@ -165,21 +165,37 @@ nonisolated enum GlobalChatProviderRunner {
                 "--permission-prompts", "none",
             ]
         case .operatorMode:
-            guard let mcpExecutable, let mcpConfig = claudeMCPConfig(executable: mcpExecutable) else {
+            let browseeMCP = Self.liveBrowseeMCPExecutable()
+            guard let mcpExecutable, let mcpConfig = claudeMCPConfig(executable: mcpExecutable, browseeExecutable: browseeMCP) else {
                 return claudePolicy(.readOnly, readable: readable, mcpExecutable: nil)
             }
             let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
+            let allowed = browseeMCP != nil
+                ? "Read,Glob,Grep,mcp__programa__*,mcp__browsee__*"
+                : "Read,Glob,Grep,mcp__programa__*"
             return [
                 "--permission-prompts", "none",
                 "--tools", "Read,Glob,Grep",
-                "--allowedTools", "Read,Glob,Grep,mcp__programa__*",
+                "--allowedTools", allowed,
                 "--strict-mcp-config", "--mcp-config", mcpConfig,
             ] + (folders.isEmpty ? [] : ["--add-dir"] + folders)
         }
     }
 
-    private static func claudeMCPConfig(executable: URL) -> String? {
-        let payload: [String: Any] = ["mcpServers": ["programa": ["command": executable.path]]]
+    private static func liveBrowseeMCPExecutable() -> URL? {
+        guard let manifest = BrowseeRuntimeBridge.shared.loadLiveManifest(),
+              let path = BrowseeRuntimeBridge.shared.mcpExecutablePath(from: manifest) else {
+            return nil
+        }
+        return URL(fileURLWithPath: path)
+    }
+
+    private static func claudeMCPConfig(executable: URL, browseeExecutable: URL? = nil) -> String? {
+        var servers: [String: Any] = ["programa": ["command": executable.path]]
+        if let browseeExecutable {
+            servers["browsee"] = ["command": browseeExecutable.path]
+        }
+        let payload: [String: Any] = ["mcpServers": servers]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
@@ -201,20 +217,27 @@ nonisolated enum GlobalChatProviderRunner {
             "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
             "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
         ] + disabledCodexFeatures(access).flatMap { ["--disable", $0] }
-        if access == .operatorMode, let mcpExecutable, let table = programaMCPTable(executable: mcpExecutable) {
+        if access == .operatorMode, let mcpExecutable, let table = programaMCPTable(executable: mcpExecutable, browseeExecutable: Self.liveBrowseeMCPExecutable()) {
             base += ["-c", table]
         }
         guard let profile, let table = permissionsTable(profile) else { return base }
         return base + ["-c", "default_permissions=\"\(readProfile)\"", "-c", table]
     }
 
-    /// `mcp_servers={"programa"={command="…",enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}` as TOML.
+    /// `mcp_servers={"programa"={...},"browsee"={...}}` as TOML.
     /// Nil when the path holds a control character that a TOML basic string cannot carry.
-    static func programaMCPTable(executable: URL) -> String? {
+    static func programaMCPTable(executable: URL, browseeExecutable: URL? = nil) -> String? {
         let path = executable.path
         guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
         let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        return "mcp_servers={\"programa\"={command=\"\(escaped)\",enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}}"
+        var entries = ["\"programa\"={command=\"\(escaped)\",enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}"]
+        if let browseePath = browseeExecutable?.path,
+           browseePath.hasPrefix("/"),
+           !browseePath.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
+            let escapedBrowsee = browseePath.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            entries.append("\"browsee\"={command=\"\(escapedBrowsee)\",enabled=true}")
+        }
+        return "mcp_servers={\(entries.joined(separator: ","))}"
     }
 
     /// The permissions profile a read-only Codex turn runs under. Codex's `read-only` sandbox alone reads the whole

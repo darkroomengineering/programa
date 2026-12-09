@@ -4864,6 +4864,57 @@
       },
       "threading": "main"
     },
+    "ultron.dispatch": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Dispatch an external work item (e.g. Mesinyer Slack thread or Linear issue) into the durable Ultron task queue and emit its shared event envelope.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronDispatch",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "seat_name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "ultron.hook.activity": {
       "auth_required": true,
       "debug_only": false,

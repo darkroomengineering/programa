@@ -219,6 +219,7 @@ extension ProgramaCLI {
                 states: ["working", "waiting_for_human", "blocked", "done", "failed"],
                 taskQueueFile: "ultron-tasks.sqlite",
                 v2Methods: [
+                    "ultron.dispatch",
                     "ultron.tasks.create",
                     "ultron.tasks.list",
                     "ultron.tasks.update",
@@ -228,7 +229,7 @@ extension ProgramaCLI {
                 ],
                 activeSeats: liveSeats,
                 eventEnvelopeFields: ["id", "source", "kind", "ts", "taskId", "status", "title", "body", "links"],
-                eventStreamCommand: "programa watch-events --envelope [--format sse]",
+                eventStreamCommand: "programa watch-events --envelope [--format sse] | dispatch: programa ultron enqueue / programa://dispatch",
                 sseEndpoint: discoveredSSEUrl
             ),
             hooks: ContextHooksSection(
