@@ -17,7 +17,8 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let toggleID = NSToolbarItem.Identifier("titlebarControl.toggleSidebar")
     static let trackingID = NSToolbarItem.Identifier("titlebarControl.sidebarTracking")
     /// Gap between the collapsed-sidebar controls and the content after them.
-    static let controlsTrailingGap: CGFloat = 12
+    static let controlsTrailingGap: CGFloat = 10
+    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
     private nonisolated static let identifierPrefix = "programa.main.titlebar."
     private static var associationKey: UInt8 = 0
 
@@ -256,7 +257,10 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         action: Selector
     ) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(Self.symbolConfiguration)
+        image?.isTemplate = true
+        item.image = image
         item.label = label
         item.paletteLabel = label
         item.toolTip = Self.toolTip(for: identifier)
@@ -330,13 +334,19 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         guard showsUnreadImage != hasUnread else { return }
         showsUnreadImage = hasUnread
         if hasUnread {
+            let accentConfig = Self.symbolConfiguration.applying(
+                NSImage.SymbolConfiguration(paletteColors: [programaAccentNSColor()])
+            )
             let image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: item.label)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [programaAccentNSColor()]))
+                .withSymbolConfiguration(accentConfig)
             // Toolbar buttons tint template images with the label color.
             image?.isTemplate = false
             item.image = image
         } else {
-            item.image = NSImage(systemSymbolName: "bell", accessibilityDescription: item.label)
+            let image = NSImage(systemSymbolName: "bell", accessibilityDescription: item.label)?
+                .withSymbolConfiguration(Self.symbolConfiguration)
+            image?.isTemplate = true
+            item.image = image
         }
     }
 

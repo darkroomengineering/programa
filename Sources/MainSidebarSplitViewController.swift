@@ -31,6 +31,13 @@ final class MainSidebarSplitView: NSSplitView, MainSidebarSplitViewMarker {
     var onMoveToWindow: ((NSWindow?) -> Void)?
     var onFrameSizeWillChange: ((NSSize) -> Void)?
 
+    override var dividerColor: NSColor {
+        if #available(macOS 26.0, *) {
+            return .clear
+        }
+        return super.dividerColor
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         onMoveToWindow?(window)
@@ -90,6 +97,7 @@ final class MainSidebarSplitViewController: NSSplitViewController {
         sidebarItem.maximumThickness = CGFloat(SessionPersistencePolicy.maximumSidebarWidth)
         sidebarItem.allowsFullHeightLayout = true
         let contentItem = NSSplitViewItem(viewController: contentController)
+        contentItem.allowsFullHeightLayout = true
         super.init(nibName: nil, bundle: nil)
 
         let split = MainSidebarSplitView()
