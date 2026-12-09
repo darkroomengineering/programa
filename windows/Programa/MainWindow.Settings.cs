@@ -5,12 +5,11 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Programa;
 
-/// <summary>Settings, as the macOS Settings window: General, Terminal, Sidebar, Notifications, Worktrees, Storage,
-/// Custom Commands, Automation and Keyboard Shortcuts, saved to the shared settings.json (only the values changed here are written)
-/// and applied to every window at once.</summary>
+/// <summary>Settings, as the macOS Settings window: its nine categories in three groups, a search across every row,
+/// saved to the shared settings.json (only the values changed here are written) and applied to every window at once.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Settings, at Keyboard Shortcuts when <paramref name="target"/> is keyboardShortcuts (settings.open).</summary>
+    /// <summary>Settings, at the category or row <paramref name="target"/> names (settings.open; SettingsCatalog.Resolve).</summary>
     private async Task ShowSettingsAsync(string? target = null)
     {
         if (_dialogOpen || Root.XamlRoot is null) return;
@@ -156,34 +155,57 @@ public sealed partial class MainWindow
         var trustNote = new TextBlock { Text = Localizer.Get("TrustedDirectoriesNote"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
         var showUsage = new ToggleSwitch { Header = Localizer.Get("ShowProviderUsage"), IsOn = app.ShowProviderUsage };
         var showUsageNote = new TextBlock { Text = Localizer.Get("ShowProviderUsageSubtitle"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, -12, 0, 0) };
-        var shortcutPanel = new StackPanel { Spacing = 8 };
-        shortcutPanel.Children.Add(new TextBlock { Text = Localizer.Get("ShortcutRecordHint"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+        var reviewPanel = new ComboBox
+        {
+            Header = Localizer.Get("SettingsReviewPanel"), Description = Localizer.Get("SettingsReviewPanelHelp"), MinWidth = 240,
+            ItemsSource = new[] { "ReviewPanelOnDemand", "ReviewPanelNever", "ReviewPanelAgentsToo" }.Select(Localizer.Get).ToList(), SelectedIndex = (int)app.ReviewPanel,
+        };
         var editors = new Dictionary<string, Button>(StringComparer.Ordinal);
-        foreach (var pair in _shortcuts.Values) shortcutPanel.Children.Add(ShortcutRecorder(pair.Key, pair.Value, editors));
+        var rowIds = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
+        T Row<T>(string id, T row) where T : FrameworkElement { rowIds[id] = row; return row; }
+        var (shortcutPanel, shortcutRows, shortcutFilter) = ShortcutsPage(editors, rowIds);
 
-        // Sections down the left, as the macOS Settings sidebar: a row of tabs does not fit them all.
-        var bar = new ListView { SelectionMode = ListViewSelectionMode.Single, Width = 190 };
-        var page = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        bar.Items.Add(Section("SettingsGeneral", appearance, warn, placement, confirmLastTab, paletteAll, autoResume, reapLeftovers, saveScrollback, settingsFile, resetAll));
-        bar.Items.Add(Section("Terminal", themeLight, themeDark, fontFamily, fontSize));
-        bar.Items.Add(Section("SettingsSidebar", showUsage, showUsageNote));
-        bar.Items.Add(Section("Notifications", soundRow, usageWarning, usageWarningNote, notifications));
-        bar.Items.Add(Section("SettingsWorktrees", worktreeFolder, autoRemove, autoRemoveHours));
-        bar.Items.Add(Section("StorageTitle", lowDisk, autoCleanCaches));
-        bar.Items.Add(Section("SettingsCustomCommands", trustedDirectories, trustNote));
-        bar.Items.Add(Section("SettingsAutomation", socketMode, socketModeNote, passwordRow, claudeIntegration, claudeTeams, holdText, protectPrompts, newTerminalsNote, screenDetection, screenDetectionNote, globalPersona, globalIdentity));
-        bar.Items.Add(Section("CompanionTitle", new CompanionSettingsView()));
-        bar.Items.Add(Section("TaskAccessTitle", new TaskAccessSettingsView(() => WinRT.Interop.WindowNative.GetWindowHandle(this))));
-        bar.Items.Add(Section("SettingsIntegrations", CompanionSettings()));
-        bar.Items.Add(Section("SettingsShortcuts", shortcutPanel));
-        bar.SelectionChanged += (_, _) => page.Content = (bar.SelectedItem as ListViewItem)?.Tag;
-        var first = (ListViewItem)(target == "keyboardShortcuts" ? bar.Items[^1] : bar.Items[0]);
-        bar.SelectedItem = first;
-        page.Content = first.Tag;
-        var sections = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() { Width = new GridLength(1, GridUnitType.Star) } } };
-        Grid.SetColumn(page, 1);
-        sections.Children.Add(bar);
-        sections.Children.Add(page);
+        // The macOS categories, grouped as its sidebar; a sub-heading where a category holds several sections.
+        var pages = new Dictionary<SettingsCategory, UIElement[]>
+        {
+            [SettingsCategory.General] =
+            [
+                Row("app.newWorkspacePlacement", placement), Row("app.warnBeforeQuit", warn), Row("app.confirmCloseLastPane", confirmLastTab),
+                Row("app.commandPaletteSearchesAllSurfaces", paletteAll), Row("app.reviewPanel", reviewPanel),
+                SubHeading("SettingsSectionConfiguration"), Row("general.settingsFile", settingsFile), Row("general.resetAll", resetAll),
+            ],
+            [SettingsCategory.Appearance] = [Row("app.appearance", appearance), SubHeading("SettingsSidebar"), Row("sidebarAppearance.showClaudeQuota", showUsage), showUsageNote],
+            [SettingsCategory.Terminal] = [Row("app.terminalTheme", themeLight), themeDark, Row("app.terminalFont", fontFamily), fontSize, Row("app.saveScrollbackOnQuit", saveScrollback)],
+            [SettingsCategory.Shortcuts] = [shortcutPanel],
+            [SettingsCategory.Agents] =
+            [
+                SubHeading("SettingsSectionSessions"), Row("app.autoResumeAgents", autoResume), Row("app.reapLeftoverAgentProcesses", reapLeftovers),
+                Row("automation.claudeCodeIntegration", claudeIntegration), Row("automation.claudeTeamsByDefault", claudeTeams), newTerminalsNote,
+                Row("automation.agentScreenDetection", screenDetection), screenDetectionNote,
+                SubHeading("SettingsSectionSafety"), Row("automation.holdAgentTextWhileTyping", holdText), Row("automation.protectApprovalPrompts", protectPrompts),
+                SubHeading("SettingsSectionGlobalChat"), Row("globalChat.persona", globalPersona), Row("globalChat.name", globalIdentity),
+            ],
+            [SettingsCategory.Integrations] =
+            [
+                SubHeading("CompanionTitle"), new CompanionSettingsView(),
+                SubHeading("TaskAccessTitle"), new TaskAccessSettingsView(() => WinRT.Interop.WindowNative.GetWindowHandle(this)),
+                SubHeading("SettingsDarkroomApps"), CompanionSettings(),
+            ],
+            [SettingsCategory.Notifications] = [Row("notifications.sound", soundRow), Row("notifications.usageWarning", usageWarning), usageWarningNote, Row("notifications.desktopNotifications", notifications)],
+            [SettingsCategory.Storage] =
+            [
+                SubHeading("SettingsWorktrees"), Row("worktrees.directory", worktreeFolder), Row("worktrees.autoRemoveMerged", autoRemove), Row("worktrees.autoRemoveAfterHours", autoRemoveHours),
+                SubHeading("StorageTitle"), Row("storage.lowDiskWarningGB", lowDisk), Row("storage.autoCleanCaches", autoCleanCaches),
+            ],
+            [SettingsCategory.Automation] =
+            [
+                SubHeading("SettingsSectionSocketControl"), Row("automation.socketControlMode", socketMode), socketModeNote, Row("automation.socketPassword", passwordRow),
+                SubHeading("SettingsCustomCommands"), Row("customCommands.trustedDirectories", trustedDirectories), trustNote,
+            ],
+        };
+        rowIds["globalChat.emoji"] = globalIdentity;
+        var opening = SettingsCatalog.Resolve(target) ?? (SettingsCategory.General, (string?)null);
+        var (sections, reveal) = SettingsLayout(pages, shortcutRows, shortcutFilter, opening.Category);
         var content = new StackPanel { Spacing = 8, MinWidth = 680, Children = { sections } };
         // As the macOS banner: what in settings.json is not applied.
         if (SettingsFileProblems() is { Length: > 0 } problems)
@@ -191,6 +213,8 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = Localizer.Get("Settings"), Content = content, PrimaryButtonText = Localizer.Get("Save"), CloseButtonText = Localizer.Get("Cancel"), DefaultButton = ContentDialogButton.Primary };
         dialog.Resources["ContentDialogMaxWidth"] = 720.0;
         settingsDialog = dialog;
+        if (opening.Row is { } openRow && rowIds.GetValueOrDefault(openRow) is { } shownRow)
+            dialog.Opened += (_, _) => reveal(opening.Category, shownRow);
         ContentDialogResult result;
         _dialogOpen = true;
         try { result = await dialog.ShowAsync(); }
@@ -206,6 +230,8 @@ public sealed partial class MainWindow
             if (warn.IsOn != app.WarnBeforeQuit) changes.Add(("app", "warnBeforeQuit", warn.IsOn));
             var chosenPlacement = placementValues[Math.Max(0, placement.SelectedIndex)];
             if (chosenPlacement != app.NewWorkspacePlacement) changes.Add(("app", "newWorkspacePlacement", chosenPlacement));
+            if (reviewPanel.SelectedIndex >= 0 && (ReviewPanelOpens)reviewPanel.SelectedIndex != app.ReviewPanel)
+                changes.Add(("app", "reviewPanel", ((ReviewPanelOpens)reviewPanel.SelectedIndex).Raw()));
             if (confirmLastTab.IsOn != app.ConfirmCloseLastPane) changes.Add(("app", "confirmCloseLastPane", confirmLastTab.IsOn));
             if (paletteAll.IsOn != app.CommandPaletteSearchesAllSurfaces) changes.Add(("app", "commandPaletteSearchesAllSurfaces", paletteAll.IsOn));
             if (autoResume.IsOn != app.AutoResumeAgents) changes.Add(("app", "autoResumeAgents", autoResume.IsOn));
@@ -302,7 +328,7 @@ public sealed partial class MainWindow
     /// links stay, as they do on macOS.</summary>
     internal static readonly (string Section, string Key)[] ResetKeys =
     [
-        ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"),
+        ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"), ("app", "reviewPanel"),
         ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "saveScrollbackOnQuit"),
         ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("notifications", "usageWarning"), ("sidebarAppearance", "showClaudeQuota"),
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),
@@ -416,13 +442,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A section in the list; its page is kept in Tag.</summary>
-    private static ListViewItem Section(string titleKey, params UIElement[] controls)
-    {
-        var panel = new StackPanel { Spacing = 16, Padding = new Thickness(4, 8, 16, 8) };
-        foreach (var control in controls) panel.Children.Add(control);
-        return new ListViewItem { Content = Localizer.Get(titleKey), Tag = new ScrollViewer { Content = panel, Height = 420 } };
-    }
-
     /// <summary>A combo box that also takes a typed value; empty means "from the Ghostty config".
     /// The value lives in Tag: Text is empty until the box is first shown, and a tab never opened
     /// must save what it was given.</summary>

@@ -36,9 +36,10 @@ public sealed partial class MainWindow
     private object OpenSettingsFromControl(JsonElement p)
     {
         var target = Text(p, "target");
-        if (target is not (null or "keyboardShortcuts")) throw new ControlException("invalid_params", "Unknown settings target", new { target });
+        if (SettingsCatalog.Resolve(target) is not { } opening) throw new ControlException("invalid_params", "Unknown settings target", new { target });
         _ = ShowSettingsAsync(target);
-        return new { opened = true, target = target ?? "general" };
+        var category = SettingsCatalog.Id(opening.Category);
+        return new { opened = true, category, target = target ?? category };
     }
 
     private static object OpenFeedback()

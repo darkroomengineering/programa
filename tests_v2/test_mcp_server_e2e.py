@@ -61,7 +61,7 @@ EXPECTED_TOOL_NAMES = {
     "docs_search",
     "focus_pane", "focus_pane_last", "focus_review_open", "focus_surface", "focus_window",
     "focus_workspace_last", "focus_workspace_next", "focus_workspace_previous", "focus_workspace_select", "focus_worktree_open",
-    "layout_apply", "layout_list", "layout_save", "notification_clear", "notification_create",
+    "layout_apply", "layout_list", "layout_save", "model_open", "notification_clear", "notification_create",
     "notification_create_for_surface", "notification_create_for_target", "notification_list", "pane_break", "pane_create",
     "pane_join", "pane_list", "pane_resize", "pane_surfaces", "pane_swap",
     "review_comment_add", "review_comment_list", "review_comment_remove", "review_refresh", "review_send_comments",

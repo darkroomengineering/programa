@@ -427,4 +427,40 @@
   <data name="GlobalLimitSkippedAgent" xml:space="preserve"><value>I didn’t resume {0} in {1}: a different agent is running there now.</value></data>
   <data name="GlobalLimitSkippedNotice" xml:space="preserve"><value>I didn’t resume {0} in {1}: its limit notice is gone.</value></data>
   <data name="GlobalLimitEvicted" xml:space="preserve"><value>I cancelled the resume for {0} in {1}: too many agents are waiting on usage limits.</value></data>
+  <data name="SettingsReviewPanel" xml:space="preserve"><value>Review Panel Opens</value></data>
+  <data name="SettingsReviewPanelHelp" xml:space="preserve"><value>On Demand opens the Review panel only when you do, with the command palette or its shortcut. Never turns it off. When Agents Ask Too lets agents, routes and the phone open it as well, but not with an empty diff.</value></data>
+  <data name="ReviewPanelOnDemand" xml:space="preserve"><value>On Demand</value></data>
+  <data name="ReviewPanelNever" xml:space="preserve"><value>Never</value></data>
+  <data name="ReviewPanelAgentsToo" xml:space="preserve"><value>When Agents Ask Too</value></data>
+  <data name="SettingsSectionConfiguration" xml:space="preserve"><value>Configuration</value></data>
+  <data name="SettingsSectionSessions" xml:space="preserve"><value>Sessions &amp; Tracking</value></data>
+  <data name="SettingsSectionSafety" xml:space="preserve"><value>Safety</value></data>
+  <data name="SettingsSectionGlobalChat" xml:space="preserve"><value>Global Chat</value></data>
+  <data name="SettingsSectionSocketControl" xml:space="preserve"><value>Socket Control</value></data>
+  <data name="SettingsDarkroomApps" xml:space="preserve"><value>Darkroom Apps</value></data>
+  <data name="SettingsShortcutsTab" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="SettingsAgents" xml:space="preserve"><value>Agents</value></data>
+  <data name="SettingsCategoryStorage" xml:space="preserve"><value>Worktrees &amp; Storage</value></data>
+  <data name="SettingsGroupWorkspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="SettingsGroupAgents" xml:space="preserve"><value>AI &amp; Agents</value></data>
+  <data name="SettingsGroupSystem" xml:space="preserve"><value>System</value></data>
+  <data name="SettingsSummaryGeneral" xml:space="preserve"><value>Workspaces, diff review, and your settings.json file.</value></data>
+  <data name="SettingsSummaryAppearance" xml:space="preserve"><value>Theme and sidebar.</value></data>
+  <data name="SettingsSummaryTerminal" xml:space="preserve"><value>Light and dark terminal themes, font, and scrollback persistence.</value></data>
+  <data name="SettingsSummaryShortcuts" xml:space="preserve"><value>Customize keyboard shortcuts.</value></data>
+  <data name="SettingsSummaryAgents" xml:space="preserve"><value>Session tracking, safety guards, and Global Chat behavior.</value></data>
+  <data name="SettingsSummaryIntegrations" xml:space="preserve"><value>iPhone companion, task access, and Darkroom apps.</value></data>
+  <data name="SettingsSummaryNotifications" xml:space="preserve"><value>Desktop alerts, notification sounds, and provider usage warnings.</value></data>
+  <data name="SettingsSummaryStorage" xml:space="preserve"><value>Git worktree cleanup, developer cache pruning, and disk warnings.</value></data>
+  <data name="SettingsSummaryAutomation" xml:space="preserve"><value>Local control socket access and trusted project command folders.</value></data>
+  <data name="SettingsSearch" xml:space="preserve"><value>Search</value></data>
+  <data name="SettingsNoResults" xml:space="preserve"><value>No Results</value></data>
+  <data name="ShortcutFilter" xml:space="preserve"><value>Filter by action or shortcut</value></data>
+  <data name="ShortcutNoMatches" xml:space="preserve"><value>No shortcuts match.</value></data>
+  <data name="ShortcutGroupAppAndWindow" xml:space="preserve"><value>App and Window</value></data>
+  <data name="ShortcutGroupInterface" xml:space="preserve"><value>Workspaces and Interface</value></data>
+  <data name="ShortcutGroupNavigation" xml:space="preserve"><value>Tabs and Navigation</value></data>
+  <data name="ShortcutGroupPanes" xml:space="preserve"><value>Panes and Splits</value></data>
+  <data name="ShortcutGroupPanels" xml:space="preserve"><value>Find and Panels</value></data>
+  <data name="ShortcutGroupTerminal" xml:space="preserve"><value>Terminal</value></data>
 </root>
