@@ -175,7 +175,7 @@ final class NamedWorkspaceSessionStore: ObservableObject {
         )
     }
 
-    static func isValidName(_ name: String) -> Bool {
+    nonisolated static func isValidName(_ name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ".", trimmed != ".." else { return false }
         return !trimmed.contains("/") && !name.contains("\0")
@@ -188,6 +188,8 @@ final class NamedWorkspaceSessionStore: ObservableObject {
         for workspaceIndex in sanitized.tabManager.workspaces.indices {
             for panelIndex in sanitized.tabManager.workspaces[workspaceIndex].panels.indices {
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].reattachedShellIds = nil
+                sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].agentResume = nil
+                sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].agentWasRunning = false
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].terminal?.scrollback = nil
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].terminal?.programStatusTokenDigest = nil
             }
@@ -206,29 +208,42 @@ final class NamedWorkspaceSessionStore: ObservableObject {
     }
 
     private func reload() {
-        let fileManager = FileManager.default
-        guard let fileNames = try? fileManager.contentsOfDirectory(atPath: directoryURL.path) else {
-            summaries = []
-            return
-        }
-
-        var loaded: [NamedWorkspaceSessionSummary] = []
-        for fileName in fileNames where fileName.hasSuffix(".json") {
-            let name = String(fileName.dropLast(".json".count))
-            guard Self.isValidName(name), let session = load(name: name) else { continue }
-            loaded.append(
-                NamedWorkspaceSessionSummary(
-                    name: session.name,
-                    savedAt: session.savedAt,
-                    workspaceCount: session.window.tabManager.workspaces.count
-                )
-            )
-        }
-        summaries = loaded.sorted { lhs, rhs in
-            if lhs.savedAt != rhs.savedAt {
-                return lhs.savedAt > rhs.savedAt
+        let dirURL = directoryURL
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fileManager = FileManager.default
+            guard let fileNames = try? fileManager.contentsOfDirectory(atPath: dirURL.path) else {
+                DispatchQueue.main.async {
+                    self?.summaries = []
+                }
+                return
             }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            var loaded: [NamedWorkspaceSessionSummary] = []
+            for fileName in fileNames where fileName.hasSuffix(".json") {
+                let name = String(fileName.dropLast(".json".count))
+                guard Self.isValidName(name) else { continue }
+                let path = (dirURL.path as NSString).appendingPathComponent("\(name).json")
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                      let session = try? decoder.decode(NamedWorkspaceSession.self, from: data) else { continue }
+                loaded.append(
+                    NamedWorkspaceSessionSummary(
+                        name: session.name,
+                        savedAt: session.savedAt,
+                        workspaceCount: session.window.tabManager.workspaces.count
+                    )
+                )
+            }
+            let sorted = loaded.sorted { lhs, rhs in
+                if lhs.savedAt != rhs.savedAt {
+                    return lhs.savedAt > rhs.savedAt
+                }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+            DispatchQueue.main.async {
+                self?.summaries = sorted
+            }
         }
     }
 

@@ -188,14 +188,11 @@ final class BonsplitTabDragUITests: XCTestCase {
         XCTAssertTrue(toolbar.waitForExistence(timeout: 5.0), "Expected the main window toolbar to exist")
         // Setup resizes the window just before it reports ready, and the sidebar measures its
         // top inset on a later main-queue turn, so the row moves once after ready.
-        // The Global chat row is the first item in the sidebar, above the workspace rows.
-        let firstSidebarRow = app.descendants(matching: .any).matching(identifier: "GlobalChatSidebarButton").firstMatch
-        XCTAssertTrue(firstSidebarRow.waitForExistence(timeout: 5.0), "Expected the Global chat sidebar row to exist")
         var toolbarHeight: CGFloat = 0
         var topInset: CGFloat = 0
         _ = waitForCondition(timeout: 5.0) {
             toolbarHeight = toolbar.frame.maxY - window.frame.minY
-            topInset = distanceToTopEdge(of: firstSidebarRow, in: window)
+            topInset = distanceToTopEdge(of: workspaceRow, in: window)
             return toolbarHeight > 0 && abs(topInset - (toolbarHeight + 8)) <= 4
         }
         XCTAssertGreaterThan(toolbarHeight, 0, "Expected the toolbar to have a measurable height")
@@ -203,12 +200,7 @@ final class BonsplitTabDragUITests: XCTestCase {
             topInset,
             toolbarHeight + 8,
             accuracy: 4,
-            "Expected minimal mode to keep the first sidebar row below the toolbar that holds the traffic lights. window=\(window.frame) firstSidebarRow=\(firstSidebarRow.frame) workspaceRow=\(workspaceRow.frame) topInset=\(topInset) toolbarHeight=\(toolbarHeight)"
-        )
-        XCTAssertGreaterThan(
-            distanceToTopEdge(of: workspaceRow, in: window),
-            topInset,
-            "Expected the workspace row to sit below the Global chat row. firstSidebarRow=\(firstSidebarRow.frame) workspaceRow=\(workspaceRow.frame)"
+            "Expected minimal mode to keep the first sidebar row below the toolbar that holds the traffic lights. window=\(window.frame) workspaceRow=\(workspaceRow.frame) topInset=\(topInset) toolbarHeight=\(toolbarHeight)"
         )
     }
 

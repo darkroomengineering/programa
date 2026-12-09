@@ -3,24 +3,8 @@ import Bonsplit
 import Carbon.HIToolbox
 
 private final class QuickTerminalPanel: NSPanel {
-    var onEscapeKey: (() -> Void)?
-
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown,
-           event.keyCode == 53,
-           event.modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .subtracting([.capsLock, .function, .numericPad])
-            .isEmpty,
-           QuickTerminalWindowController.shared.shouldHideOnEscape() {
-            onEscapeKey?()
-            return
-        }
-        super.sendEvent(event)
-    }
 }
 
 private final class QuickTerminalContainerView: NSView {
@@ -172,7 +156,8 @@ private final class QuickTerminalGlobalHotkeyManager {
             }
             return noErr
         }
-        InstallApplicationEventHandler(
+        InstallEventHandler(
+            GetApplicationEventTarget(),
             callback,
             1,
             &eventType,
@@ -355,6 +340,8 @@ final class QuickTerminalWindowController: NSObject, NSWindowDelegate {
         dlog("quickTerminal.hide")
 #endif
 
+        let shouldRestorePreviousApp = restorePreviousApp && panel.isKeyWindow && NSApp.isActive
+
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = Self.animationDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -366,19 +353,13 @@ final class QuickTerminalWindowController: NSObject, NSWindowDelegate {
                 self.isAnimatingHide = false
                 self.panel?.orderOut(nil)
                 self.terminalSurface?.hostedView.setVisibleInUI(false)
-                if restorePreviousApp {
-                    let appToRestore = self.previouslyActiveApp
-                    self.previouslyActiveApp = nil
-                    if let appToRestore, !appToRestore.isTerminated {
-                        appToRestore.activate()
-                    }
+                let appToRestore = self.previouslyActiveApp
+                self.previouslyActiveApp = nil
+                if shouldRestorePreviousApp, NSApp.isActive, let appToRestore, !appToRestore.isTerminated {
+                    appToRestore.activate()
                 }
             }
         })
-    }
-
-    func shouldHideOnEscape() -> Bool {
-        terminalSurface?.searchState == nil
     }
 
     func surface(matching surfaceId: UUID) -> TerminalSurface? {
@@ -444,9 +425,6 @@ final class QuickTerminalWindowController: NSObject, NSWindowDelegate {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.onEscapeKey = { [weak self] in
-            self?.hide()
-        }
 
         let container = QuickTerminalContainerView(frame: NSRect(origin: .zero, size: initialFrame.size))
         container.autoresizingMask = [.width, .height]

@@ -1775,8 +1775,8 @@ class GhosttyApp {
     }
 
     func focusFollowsMouseEnabled() -> Bool {
-        if FocusFollowsMouseSettings.isEnabled() {
-            return true
+        if let explicit = UserDefaults.standard.object(forKey: FocusFollowsMouseSettings.focusFollowsMouseKey) as? Bool {
+            return explicit
         }
         guard let config else { return false }
         var enabled = false

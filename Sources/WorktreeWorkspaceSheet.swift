@@ -58,7 +58,8 @@ enum WorktreeIssueReference {
            host == "github.com" || host == "www.github.com" {
             let parts = url.pathComponents.filter { $0 != "/" }
             if parts.count >= 4, parts[2] == "issues", let number = Int(parts[3]), number > 0 {
-                if let match = loadedIssues.first(where: { $0.number == number }) {
+                let normalizedURL = trimmed.lowercased()
+                if let match = loadedIssues.first(where: { $0.number == number && $0.url.lowercased() == normalizedURL }) {
                     return ParsedIssue(
                         branchName: match.suggestedBranchName,
                         agentPrompt: match.suggestedAgentPrompt
@@ -431,9 +432,10 @@ enum WorktreeWorkspaceSheetController {
 
     static func present(
         repoRoot: String,
-        parentWindow: NSWindow? = NSApp.keyWindow,
+        parentWindow: NSWindow? = nil,
         completion: @escaping (WorktreeWorkspaceSheetResult?) -> Void
     ) {
+        let resolvedParentWindow = parentWindow ?? NSApp.keyWindow
         let state = RetainedSheetState()
         let repoName = GitWorktreeManager.repoName(forRepoRoot: repoRoot)
 
@@ -442,8 +444,8 @@ enum WorktreeWorkspaceSheetController {
             guard !didComplete else { return }
             didComplete = true
             if let panel = state.panel {
-                if let parentWindow, panel.isSheet {
-                    parentWindow.endSheet(panel)
+                if let resolvedParentWindow, panel.isSheet {
+                    resolvedParentWindow.endSheet(panel)
                 } else {
                     panel.orderOut(nil)
                     NSApp.stopModal()
@@ -474,8 +476,8 @@ enum WorktreeWorkspaceSheetController {
         panel.isReleasedWhenClosed = false
         state.panel = panel
 
-        if let parentWindow {
-            parentWindow.beginSheet(panel) { _ in
+        if let resolvedParentWindow {
+            resolvedParentWindow.beginSheet(panel) { _ in
                 if !didComplete {
                     didComplete = true
                     state.panel = nil
