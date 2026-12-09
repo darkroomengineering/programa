@@ -31,7 +31,9 @@ public sealed partial class ReviewPanel : Grid, IPanel
     internal event Action<ReviewPanel>? RevertRequested;
     /// <summary>The kind of the reviewed terminal's newest turn checkpoint, which names the header's
     /// revert button; null hides it.</summary>
-    internal string? CheckpointKind { get; private set; }
+    internal string? CheckpointKind => LatestCheckpoint?.Kind;
+    /// <summary>The reviewed terminal's newest turn checkpoint, which the revert button acts on.</summary>
+    internal Checkpoint? LatestCheckpoint { get; private set; }
     private readonly Func<string?> _workspaceId;
 
     public string Title => Mode == "branch" ? string.Format(Localizer.Get("ReviewTitleBranch"), BaseBranch ?? "origin/main") : Localizer.Get("ReviewTitleUncommitted");
@@ -104,9 +106,9 @@ public sealed partial class ReviewPanel : Grid, IPanel
     private async Task RefreshCheckpointAsync(string? directory)
     {
         var workspace = _workspaceId();
-        CheckpointKind = directory is null || workspace is null ? null : await Task.Run(() =>
+        LatestCheckpoint = directory is null || workspace is null ? null : await Task.Run(() =>
         {
-            try { return Checkpoints.Newest(directory, workspace, SourceSurfaceId)?.Kind; }
+            try { return Checkpoints.Newest(directory, workspace, SourceSurfaceId); }
             catch (Checkpoints.CheckpointException) { return null; }
         });
     }

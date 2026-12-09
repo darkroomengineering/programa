@@ -95,57 +95,129 @@ public sealed class ReviewTests
 [TestClass]
 public sealed class CheckpointTests
 {
-    [TestMethod]
-    public void ARevertPutsFilesBackAndCanBeUndone()
+    private const string Workspace = "workspace-1";
+    private const string Surface = "surface-1";
+
+    /// <summary>A committed repository with a.txt, b.txt and an ignored file, plus an untracked draft.</summary>
+    private static string NewRepository()
     {
         var repo = Directory.CreateTempSubdirectory("programa-checkpoint-test-").FullName;
+        Git(repo, "init -q -b main");
+        // The tests compare exact bytes; a machine's core.autocrlf (CI runners: true) would add CRs.
+        Git(repo, "config core.autocrlf false");
+        File.WriteAllText(Path.Combine(repo, "a.txt"), "one\n");
+        File.WriteAllText(Path.Combine(repo, "b.txt"), "bee\n");
+        File.WriteAllText(Path.Combine(repo, ".gitignore"), "ignored.txt\n");
+        Git(repo, "add -A");
+        Git(repo, "-c user.email=t@t -c user.name=t commit -q -m init");
+        File.WriteAllText(Path.Combine(repo, "ignored.txt"), "keep me");
+        File.WriteAllText(Path.Combine(repo, "draft.txt"), "untracked before the turn");
+        return repo;
+    }
+
+    private static void Remove(string repo)
+    {
+        foreach (var file in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(repo, recursive: true);
+    }
+
+    private static Checkpoint Newest(string repo) => Checkpoints.Newest(repo, Workspace, Surface)!;
+
+    [TestMethod]
+    public void ARevertUndoesTheTurnAndCanBeUndone()
+    {
+        var repo = NewRepository();
         try
         {
-            Git(repo, "init -q -b main");
-            // The tests compare exact bytes; a machine's core.autocrlf (CI runners: true) would add CRs.
-            Git(repo, "config core.autocrlf false");
-            File.WriteAllText(Path.Combine(repo, "a.txt"), "one\n");
-            File.WriteAllText(Path.Combine(repo, ".gitignore"), "ignored.txt\n");
-            Git(repo, "add -A");
-            Git(repo, "-c user.email=t@t -c user.name=t commit -q -m init");
-            File.WriteAllText(Path.Combine(repo, "ignored.txt"), "keep me");
-            File.WriteAllText(Path.Combine(repo, "draft.txt"), "untracked before the turn");
-
-            var turn = Checkpoints.Save(repo, "workspace-1", "surface-1", Checkpoints.TurnStart)!;
-            Assert.AreEqual(Checkpoints.TurnStart, turn.Kind);
+            var turn = new Checkpoints.Turn(repo, Workspace, Surface, DateTimeOffset.UtcNow);
+            var start = turn.Begin()!;
+            Assert.AreEqual(Checkpoints.TurnStart, start.Kind);
             // Saving the same files again keeps the newest checkpoint.
-            Assert.AreEqual(turn.Ref, Checkpoints.Save(repo, "workspace-1", "surface-1", Checkpoints.TurnStart)!.Ref);
+            Assert.AreEqual(start.Ref, Checkpoints.Save(repo, Workspace, Surface, Checkpoints.TurnStart)!.Ref);
+            // Without its end, a turn cannot be reverted.
+            Assert.AreEqual(CheckpointFailure.TurnEndUnavailable, Assert.ThrowsExactly<Checkpoints.CheckpointException>(() => Checkpoints.Restore(repo, Workspace, Surface, Newest(repo))).Failure);
 
             // The agent's turn: edits a file, deletes one, creates one in a new folder.
             File.WriteAllText(Path.Combine(repo, "a.txt"), "changed by the agent\n");
             File.Delete(Path.Combine(repo, "draft.txt"));
             Directory.CreateDirectory(Path.Combine(repo, "src", "new"));
             File.WriteAllText(Path.Combine(repo, "src", "new", "made.txt"), "new");
+            Assert.IsTrue(turn.Finish(DateTimeOffset.UtcNow.AddSeconds(1)));
+            Assert.IsNotNull(Newest(repo).ExpectedCommit);
 
-            Checkpoints.RestoreNewest(repo, "workspace-1", "surface-1");
+            Checkpoints.Restore(repo, Workspace, Surface, Newest(repo));
             Assert.AreEqual("one\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
             Assert.AreEqual("untracked before the turn", File.ReadAllText(Path.Combine(repo, "draft.txt")));
             Assert.IsFalse(Directory.Exists(Path.Combine(repo, "src")));
             Assert.AreEqual("keep me", File.ReadAllText(Path.Combine(repo, "ignored.txt")));
-            Assert.AreEqual(Checkpoints.BeforeRevert, Checkpoints.Newest(repo, "workspace-1", "surface-1")!.Kind);
+            Assert.AreEqual(Checkpoints.BeforeRevert, Newest(repo).Kind);
             // The real index still only knows the committed files.
-            Assert.AreEqual(".gitignore\na.txt", GitOutput(repo, "ls-files").Trim().Replace("\r", ""));
+            Assert.AreEqual(".gitignore\na.txt\nb.txt", GitOutput(repo, "ls-files").Trim().Replace("\r", ""));
 
-            Checkpoints.RestoreNewest(repo, "workspace-1", "surface-1");
+            Checkpoints.Restore(repo, Workspace, Surface, Newest(repo));
             Assert.AreEqual("changed by the agent\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
             Assert.IsTrue(File.Exists(Path.Combine(repo, "src", "new", "made.txt")));
             Assert.IsFalse(File.Exists(Path.Combine(repo, "draft.txt")));
-            Assert.AreEqual(Checkpoints.TurnStart, Checkpoints.Newest(repo, "workspace-1", "surface-1")!.Kind);
+            Assert.AreEqual(Checkpoints.TurnStart, Newest(repo).Kind);
 
-            Checkpoints.DeleteWorkspace(repo, "workspace-1");
-            Assert.IsNull(Checkpoints.Newest(repo, "workspace-1", "surface-1"));
-            Assert.IsNull(Checkpoints.Save(Path.GetTempPath(), "workspace-1", "surface-1", Checkpoints.TurnStart));
+            Checkpoints.DeleteWorkspace(repo, Workspace);
+            Assert.IsNull(Checkpoints.Newest(repo, Workspace, Surface));
+            Assert.IsNull(Checkpoints.Save(Path.GetTempPath(), Workspace, Surface, Checkpoints.TurnStart));
         }
-        finally
+        finally { Remove(repo); }
+    }
+
+    [TestMethod]
+    public void ARevertLeavesYourChangesOutsideTheTurn()
+    {
+        var repo = NewRepository();
+        try
         {
-            foreach (var file in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(repo, recursive: true);
+            var startedAt = DateTimeOffset.UtcNow.AddMinutes(-2);
+            var endedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            var turn = new Checkpoints.Turn(repo, Workspace, Surface, startedAt);
+            turn.Begin();
+            // The agent wrote a.txt during the turn; you edited b.txt after it, before its end was recorded.
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "changed by the agent\n");
+            var during = startedAt.AddSeconds(30).UtcDateTime;
+            File.SetCreationTimeUtc(Path.Combine(repo, "a.txt"), during);
+            File.SetLastWriteTimeUtc(Path.Combine(repo, "a.txt"), during);
+            File.WriteAllText(Path.Combine(repo, "b.txt"), "yours\n");
+            Assert.IsTrue(turn.Finish(endedAt));
+
+            Checkpoints.Restore(repo, Workspace, Surface, Newest(repo));
+            Assert.AreEqual("one\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
+            Assert.AreEqual("yours\n", File.ReadAllText(Path.Combine(repo, "b.txt")));
         }
+        finally { Remove(repo); }
+    }
+
+    [TestMethod]
+    public void AFileYouChangedAfterTheTurnIsOverwrittenOnlyWhenConfirmed()
+    {
+        var repo = NewRepository();
+        try
+        {
+            var turn = new Checkpoints.Turn(repo, Workspace, Surface, DateTimeOffset.UtcNow);
+            turn.Begin();
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "changed by the agent\n");
+            Assert.IsTrue(turn.Finish(DateTimeOffset.UtcNow.AddSeconds(1)));
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "then edited by you\n");
+
+            var checkpoint = Newest(repo);
+            var refusal = Assert.ThrowsExactly<Checkpoints.CheckpointException>(() => Checkpoints.Restore(repo, Workspace, Surface, checkpoint));
+            Assert.AreEqual(CheckpointFailure.Conflicts, refusal.Failure);
+            CollectionAssert.AreEqual(new[] { "a.txt" }, refusal.Paths.ToArray());
+            Assert.AreEqual("then edited by you\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
+            Assert.AreEqual(checkpoint.Ref, Newest(repo).Ref);
+
+            Checkpoints.Restore(repo, Workspace, Surface, checkpoint, refusal.Paths.ToHashSet());
+            Assert.AreEqual("one\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
+            // What you had is the undo.
+            Checkpoints.Restore(repo, Workspace, Surface, Newest(repo));
+            Assert.AreEqual("then edited by you\n", File.ReadAllText(Path.Combine(repo, "a.txt")));
+        }
+        finally { Remove(repo); }
     }
 
     private static void Git(string directory, string arguments) =>
