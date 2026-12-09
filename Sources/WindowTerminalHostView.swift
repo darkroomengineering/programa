@@ -87,20 +87,19 @@ final class WindowTerminalHostView: NSView {
     }
 
     override func updateTrackingAreas() {
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
+        if trackingArea == nil {
+            let options: NSTrackingArea.Options = [
+                .inVisibleRect,
+                .activeAlways,
+                .cursorUpdate,
+                .mouseMoved,
+                .mouseEnteredAndExited,
+                .enabledDuringMouseDrag,
+            ]
+            let next = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
+            addTrackingArea(next)
+            trackingArea = next
         }
-        let options: NSTrackingArea.Options = [
-            .inVisibleRect,
-            .activeAlways,
-            .cursorUpdate,
-            .mouseMoved,
-            .mouseEnteredAndExited,
-            .enabledDuringMouseDrag,
-        ]
-        let next = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
-        addTrackingArea(next)
-        trackingArea = next
         super.updateTrackingAreas()
     }
 

@@ -37,6 +37,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
     case darkTheme = "terminal.darkTheme"
     case font = "app.terminalFont"
     case saveScrollbackOnQuit = "app.saveScrollbackOnQuit"
+    case focusFollowsMouse = "app.focusFollowsMouse"
 
     // Notifications
     case desktopNotifications = "notifications.desktopNotifications"
@@ -86,7 +87,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
              .notificationBadgeColor, .alwaysShowShortcutHints, .matchTerminalBackground, .sidebarTint,
              .sidebarTintOpacity, .windowGlass, .tabBarGlass, .overlayGlass:
             .appearance
-        case .lightTheme, .darkTheme, .font, .saveScrollbackOnQuit:
+        case .lightTheme, .darkTheme, .font, .saveScrollbackOnQuit, .focusFollowsMouse:
             .terminal
         case .desktopNotifications, .notificationSound, .usageWarning:
             .notifications
@@ -175,6 +176,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .darkTheme: String(localized: "settings.terminalTheme.dark", defaultValue: "Dark Theme", bundle: bundle, locale: locale)
         case .font: String(localized: "settings.terminalFont.title", defaultValue: "Font", bundle: bundle, locale: locale)
         case .saveScrollbackOnQuit: String(localized: "settings.app.persistScrollback", defaultValue: "Save Scrollback on Quit", bundle: bundle, locale: locale)
+        case .focusFollowsMouse: String(localized: "settings.app.focusFollowsMouse", defaultValue: "Focus Follows Mouse", bundle: bundle, locale: locale)
         case .desktopNotifications: String(localized: "settings.notifications.desktop.title", defaultValue: "Desktop Notifications", bundle: bundle, locale: locale)
         case .notificationSound: String(localized: "settings.notifications.sound.title", defaultValue: "Notification Sound", bundle: bundle, locale: locale)
         case .usageWarning: String(localized: "settings.notifications.usageWarning.title", defaultValue: "Usage Warnings", bundle: bundle, locale: locale)
@@ -235,6 +237,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .darkTheme: String(localized: "settings.terminalTheme.dark.subtitle", defaultValue: "Used when Programa has a dark appearance.", bundle: bundle, locale: locale)
         case .font: String(localized: "settings.terminalFont.subtitle", defaultValue: "Font family and size used in the terminal.", bundle: bundle, locale: locale)
         case .saveScrollbackOnQuit: String(localized: "settings.app.persistScrollback.help", defaultValue: "Save terminal scrollback when Programa quits and restore it on the next launch.", bundle: bundle, locale: locale)
+        case .focusFollowsMouse: String(localized: "settings.app.focusFollowsMouse.help", defaultValue: "Automatically focus unfocused split terminal panes when moving the mouse pointer over them.", bundle: bundle, locale: locale)
         case .desktopNotifications: String(localized: "settings.notifications.desktop.help", defaultValue: "Let Programa show notifications in Notification Center.", bundle: bundle, locale: locale)
         case .notificationSound: String(localized: "settings.notifications.sound.subtitle", defaultValue: "Sound played when a notification arrives.", bundle: bundle, locale: locale)
         case .usageWarning: String(localized: "settings.notifications.usageWarning.subtitle", defaultValue: "Notify when a Claude or Codex 5-hour or 7-day usage window reaches 80%.", bundle: bundle, locale: locale)
@@ -247,7 +250,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .holdAgentTextWhileTyping: String(localized: "settings.agents.holdAgentText.help", defaultValue: "Agents can't send text to a pane while you have unsent typing there.", bundle: bundle, locale: locale)
         case .protectApprovalPrompts: String(localized: "settings.agents.protectApprovalPrompts.help", defaultValue: "Agents and scripts can't answer an approval prompt for you.", bundle: bundle, locale: locale)
         case .globalChatPersona: String(localized: "settings.globalChat.persona.help", defaultValue: "The voice Global Chat replies in.", bundle: bundle, locale: locale)
-        case .globalChatIdentity: String(localized: "settings.globalChat.identity.subtitle", defaultValue: "The name and avatar shown in the sidebar, the chat, and on your iPhone. Leave the emoji empty to keep Ultra's own icon.", bundle: bundle, locale: locale)
+        case .globalChatIdentity: String(localized: "settings.globalChat.identity.subtitle", defaultValue: "The name and avatar shown in Global Chat on your iPhone. Leave the emoji empty to keep Ultra's own icon.", bundle: bundle, locale: locale)
         case .globalChatAutoApprove: String(localized: "settings.globalChat.autoApprove.help", defaultValue: "Global Chat may allow plain reads, git status and commits, builds and tests once, and tells you in the chat. Builds and tests run your project's own scripts. Everything else waits for you.", bundle: bundle, locale: locale)
         case .worktreeDirectory: String(localized: "settings.storage.worktreeDirectory.subtitle", defaultValue: "programa worktree create puts new worktrees here, one folder per repository.", bundle: bundle, locale: locale)
         case .autoRemoveMergedWorktrees: String(localized: "settings.storage.autoRemoveMerged.help", defaultValue: "Every 6 hours, remove merged worktrees with no changes from the worktree folder. Branches are kept.", bundle: bundle, locale: locale)
@@ -279,6 +282,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .installIntegrations: ["claude code", "codex", "opencode", "browsee", "mcp"]
         case .windowGlass, .tabBarGlass, .overlayGlass: ["liquid glass", "transparency", "blur"]
         case .selectionColor, .notificationBadgeColor, .sidebarTint: ["color", "colour"]
+        case .focusFollowsMouse: ["hover", "mouse", "pane", "split", "tmux"]
         default: []
         }
     }

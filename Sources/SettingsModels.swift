@@ -138,6 +138,20 @@ enum KeepAwakeSettings {
     }
 }
 
+enum FocusFollowsMouseSettings {
+    static let focusFollowsMouseKey = "focusFollowsMouse"
+    static let defaultFocusFollowsMouse = false
+    private static let flag = UserDefaultsFlag(key: focusFollowsMouseKey, defaultValue: defaultFocusFollowsMouse)
+
+    static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+        flag.isEnabled(defaults: defaults)
+    }
+
+    static func setEnabled(_ isEnabled: Bool, defaults: UserDefaults = .standard) {
+        flag.setEnabled(isEnabled, defaults: defaults)
+    }
+}
+
 enum ScrollbackPersistenceSettings {
     static let persistScrollbackKey = "sessionPersistScrollback"
     static let defaultPersistScrollback = true

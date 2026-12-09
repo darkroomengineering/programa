@@ -86,7 +86,7 @@ enum ShortcutGroup: CaseIterable, Identifiable {
 
     static func of(_ action: KeyboardShortcutSettings.Action) -> ShortcutGroup {
         switch action {
-        case .openSettings, .reloadConfiguration, .newWindow, .closeWindow, .toggleFullScreen, .quit:
+        case .openSettings, .reloadConfiguration, .newWindow, .closeWindow, .toggleFullScreen, .toggleQuickTerminal, .quit:
             .appAndWindow
         case .toggleSidebar, .newTab, .newClaudeWorkspace, .openFolder, .goToWorkspace, .commandPalette,
              .sendFeedback, .showNotifications, .jumpToUnread, .triggerFlash:

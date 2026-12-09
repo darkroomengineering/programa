@@ -186,6 +186,31 @@ struct VerticalTabsSidebar: View {
         let visibleTabs = SidebarWorkspaceHierarchy.visibleWorkspaceIds(hierarchyEntries).compactMap {
             tabsById[$0]
         }
+        let (childCountByParent, depthById): ([UUID: Int], [UUID: Int]) = {
+            var childCountByParent: [UUID: Int] = [:]
+            var parentById: [UUID: UUID] = [:]
+            childCountByParent.reserveCapacity(hierarchyEntries.count)
+            parentById.reserveCapacity(hierarchyEntries.count)
+            for entry in hierarchyEntries {
+                if let parentId = entry.parentId {
+                    childCountByParent[parentId, default: 0] += 1
+                    parentById[entry.id] = parentId
+                }
+            }
+            var depthById: [UUID: Int] = [:]
+            depthById.reserveCapacity(hierarchyEntries.count)
+            for entry in hierarchyEntries {
+                var depth = 0
+                var cursor = entry.parentId
+                var visited: Set<UUID> = [entry.id]
+                while let parentId = cursor, visited.insert(parentId).inserted {
+                    depth += 1
+                    cursor = parentById[parentId]
+                }
+                depthById[entry.id] = depth
+            }
+            return (childCountByParent, depthById)
+        }()
         let workspaceCount = tabs.count
         let canCloseWorkspace = workspaceCount > 1
         let workspaceNumberShortcut = self.workspaceNumberShortcut
@@ -209,26 +234,6 @@ struct VerticalTabsSidebar: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
                         VStack(spacing: 0) {
-                            Button {
-                                selection = .globalChat
-                            } label: {
-                                GlobalChatSidebarLabel()
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, ChromeDensity.sidebarRowHorizontalPadding)
-                                    .padding(.vertical, 7)
-                                    .background {
-                                        if selection == .globalChat {
-                                            RoundedRectangle(cornerRadius: 7).fill(.quaternary)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("GlobalChatSidebarButton")
-                            .accessibilityAddTraits(selection == .globalChat ? .isSelected : [])
-                            .padding(.horizontal, 8)
-                            .padding(.top, 8)
-
                             // Workspaces are bounded, so prefer a non-lazy stack here.
                             // LazyVStack + drag-state invalidations can recurse through layout.
                             VStack(spacing: tabRowSpacing) {
@@ -239,17 +244,14 @@ struct VerticalTabsSidebar: View {
                                         ? selectedContextTargetIds
                                         : [tab.id]
                                     let showsWorktreeBadge = tab.worktreeParentWorkspaceId != nil
-                                    let worktreeChildCount = SidebarWorkspaceHierarchy.childCount(
-                                        of: tab.id,
-                                        in: hierarchyEntries
-                                    )
+                                    let worktreeChildCount = childCountByParent[tab.id] ?? 0
                                     let latestNotification = notificationStore.latestNotification(forTabId: tab.id)
                                     TabItemView(
                                         tabManager: tabManager,
                                         notificationStore: notificationStore,
                                         tab: tab,
                                         index: index,
-                                        // While Ultra or notifications fill the window, no workspace row looks selected.
+                                        // While notifications fill the window, no workspace row looks selected.
                                         isActive: selection == .tabs && tabManager.selectedTabId == tab.id,
                                         workspaceShortcutDigit: WorkspaceShortcutMapper.digitForWorkspace(
                                             at: index,
@@ -291,7 +293,7 @@ struct VerticalTabsSidebar: View {
                                     .equatable()
                                     .padding(
                                         .leading,
-                                        CGFloat(SidebarWorkspaceHierarchy.depth(of: tab.id, entries: hierarchyEntries)) * 14
+                                        CGFloat(depthById[tab.id] ?? 0) * 14
                                     )
                                     .id(tab.id)
                                 }
@@ -416,7 +418,25 @@ struct VerticalTabsSidebar: View {
     private func scrollSelectedWorkspaceIntoView(_ scrollProxy: ScrollViewProxy, animated: Bool) {
         DispatchQueue.main.async {
             guard let selectedId = tabManager.selectedTabId else { return }
-            if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let isFarJump: Bool = {
+                guard let scrollView = dragAutoScrollController.scrollView,
+                      let index = tabManager.tabs.firstIndex(where: { $0.id == selectedId }) else {
+                    return false
+                }
+                let visibleRect = scrollView.contentView.documentVisibleRect
+                let viewportHeight = max(visibleRect.height - titlebarHeight, 1)
+                let estimatedRowPitch: CGFloat = 52
+                let estimatedY = CGFloat(index) * estimatedRowPitch
+                let distance = if estimatedY < visibleRect.minY {
+                    visibleRect.minY - estimatedY
+                } else if estimatedY > visibleRect.maxY {
+                    estimatedY - visibleRect.maxY
+                } else {
+                    CGFloat(0)
+                }
+                return distance >= viewportHeight
+            }()
+            if animated, !isFarJump, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 withAnimation(.snappy(duration: 0.2)) {
                     scrollProxy.scrollTo(selectedId)
                 }
@@ -429,28 +449,5 @@ struct VerticalTabsSidebar: View {
     private func debugShortSidebarTabId(_ id: UUID?) -> String {
         guard let id else { return "nil" }
         return String(id.uuidString.prefix(5))
-    }
-}
-
-/// Owns its own settings reads so renaming the Global chat redraws only this row.
-private struct GlobalChatSidebarLabel: View {
-    @AppStorage(GlobalChatIdentity.nameKey) private var name = GlobalChatIdentity.defaultName
-    @AppStorage(GlobalChatIdentity.emojiKey) private var emoji = GlobalChatIdentity.defaultEmoji
-
-    var body: some View {
-        let identity = GlobalChatIdentity(name: name, emoji: emoji)
-        // Same icon slot, gap and title size as a workspace row, so the icons line up.
-        HStack(spacing: SidebarRowMetrics.leadingIconGap) {
-            Group {
-                if identity.emoji.isEmpty {
-                    UltraMark()
-                } else {
-                    Text(verbatim: identity.emoji).font(.system(size: 13))
-                }
-            }
-            .frame(width: SidebarRowMetrics.leadingIconSlotWidth, height: SidebarRowMetrics.leadingIconSlotWidth)
-            Text(verbatim: identity.name)
-                .font(.system(size: ChromeDensity.sidebarTitleFontSize, weight: .semibold))
-        }
     }
 }

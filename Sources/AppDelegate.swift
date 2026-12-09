@@ -573,6 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             }
         }
 #endif
+        QuickTerminalWindowController.shared.startGlobalHotkeyMonitoring()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -676,6 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        QuickTerminalWindowController.shared.shutdown()
         ScopedAgentStatusPublisher.shared.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
@@ -2992,6 +2994,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         mainWindowContexts.values.first(where: { $0.windowId == windowId })?.sidebarState.isVisible
     }
 
+    func toggleQuickTerminal() {
+        QuickTerminalWindowController.shared.toggle()
+    }
+
     /// Toggle the sidebar for the window identified by the given NSWindow.
     /// Used by titlebar accessory buttons so they affect their own window
     /// rather than the currently focused/key window (#1779).
@@ -3258,17 +3264,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     @discardableResult
     func createClaudeWorkspace(event: NSEvent? = nil, debugSource: String = "unspecified") -> UUID? {
         openWorkspaceRunning("claude\n", inFocusedDirectory: true, event: event, debugSource: debugSource)
-    }
-
-    func openGlobalProviderSignIn(_ provider: GlobalChatProvider) {
-        let command = switch provider {
-        case .codex: "codex login\n"
-        case .claude: "claude auth login\n"
-        }
-        if let id = openWorkspaceRunning(command, event: nil, debugSource: "globalChat.signIn"),
-           let workspace = workspaceFor(tabId: id) {
-            GlobalWorkspaceAccess.shared.markPrivate(workspace)
-        }
     }
 
     /// The integration installers target the user's global agent settings, so they open

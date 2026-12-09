@@ -140,6 +140,10 @@ extension CommandPaletteView {
                 return String(localized: "commandPalette.search.paneHandoffPlaceholder", defaultValue: "Pick a pane to paste its output")
             case .sessionRestore:
                 return String(localized: "commandPalette.search.sessionRestorePlaceholder", defaultValue: "Pick a saved session to restore")
+            case .namedSessionRestore:
+                return String(localized: "commandPalette.search.namedSessionRestorePlaceholder", defaultValue: "Pick a named session to restore")
+            case .namedSessionDelete:
+                return String(localized: "commandPalette.search.namedSessionDeletePlaceholder", defaultValue: "Pick a named session to delete")
             case nil:
                 break
             }
@@ -159,6 +163,8 @@ extension CommandPaletteView {
                 return String(localized: "commandPalette.search.paneHandoffEmpty", defaultValue: "No other terminal panes match your search.")
             case .sessionRestore:
                 return sessionRestoreEmptyStateText
+            case .namedSessionRestore, .namedSessionDelete:
+                return namedSessionPickerEmptyStateText
             case nil:
                 break
             }
@@ -323,7 +329,14 @@ extension CommandPaletteView {
         let searchCorpus = commandPaletteController.commandPaletteSearchCorpus
         let commandsByID = commandPaletteController.commandPaletteSearchCommandsByID
         let usageHistory: [String: CommandPaletteUsageEntry]
-        if scope == .switcher, case .sessionRestore = switcherPicker {
+        let preserveSessionOrder: Bool
+        switch switcherPicker {
+        case .sessionRestore, .namedSessionRestore, .namedSessionDelete:
+            preserveSessionOrder = true
+        case .paneHandoff, nil:
+            preserveSessionOrder = false
+        }
+        if scope == .switcher, preserveSessionOrder {
             // Saved sessions stay newest first; a past restore must not lift an older one.
             usageHistory = [:]
         } else {
@@ -1076,6 +1089,10 @@ extension CommandPaletteView {
         case .layout(let action):
             // Decides itself whether the prompt stays open.
             applyLayoutNameFlow(action, proposedName: trimmedName)
+            return
+        case .namedSessionSave:
+            // Decides itself whether the prompt stays open.
+            applyNamedSessionSaveFlow(proposedName: trimmedName)
             return
         }
 

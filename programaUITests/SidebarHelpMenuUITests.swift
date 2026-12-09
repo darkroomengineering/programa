@@ -23,22 +23,6 @@ final class SidebarHelpMenuUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testGlobalOpensNativeComposerFromSidebar() {
-        let app = XCUIApplication()
-        app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
-        launchAndActivate(app)
-
-        let global = app.buttons["GlobalChatSidebarButton"]
-        XCTAssertTrue(global.waitForExistence(timeout: 10))
-        global.click()
-
-        let composer = app.descendants(matching: .any).matching(identifier: "GlobalChatComposer").firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 10))
-        composer.click()
-        composer.typeText("Review workspace status")
-        XCTAssertEqual(composer.value as? String, "Review workspace status")
-    }
-
     func testToolbarSidebarToggleHidesItsOwningSidebar() {
         let app = XCUIApplication()
         app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"

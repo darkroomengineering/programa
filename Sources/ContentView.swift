@@ -11,7 +11,6 @@ struct ContentView: View {
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var sidebarState: SidebarState
     @EnvironmentObject var sidebarSelectionState: SidebarSelectionState
-    @Environment(\.appearsActive) private var appearsActive
     @State var selectedTabIds: Set<UUID> = []
     @State private var mountedWorkspaceIds: [UUID] = []
     @State var lastSidebarSelectionIndex: Int? = nil
@@ -128,12 +127,11 @@ struct ContentView: View {
                     // Keep the retiring workspace visible during handoff, but never input-active.
                     // Allowing both selected+retiring workspaces to be input-active lets the
                     // old workspace steal first responder, which can delay handoff completion.
-                    let showsTerminals = sidebarSelectionState.selection != .globalChat
-                    let isInputActive = isSelectedWorkspace && showsTerminals
+                    let isInputActive = isSelectedWorkspace
                     let portalPriority = isSelectedWorkspace ? 2 : (isRetiringWorkspace ? 1 : 0)
                     WorkspaceContentView(
                         workspace: tab,
-                        isWorkspaceVisible: presentation.isPanelVisible && sidebarSelectionState.selection != .globalChat,
+                        isWorkspaceVisible: presentation.isPanelVisible,
                         isWorkspaceInputActive: isInputActive,
                         isFullScreen: isFullScreen,
                         workspacePortalPriority: portalPriority,
@@ -164,25 +162,6 @@ struct ContentView: View {
                 .opacity(sidebarSelectionState.selection == .notifications ? 1 : 0)
                 .allowsHitTesting(sidebarSelectionState.selection == .notifications)
                 .accessibilityHidden(sidebarSelectionState.selection != .notifications)
-
-            GlobalChatScreen(
-                isVisible: sidebarSelectionState.selection == .globalChat,
-                isFocused: appearsActive,
-                request: { await GlobalChatController.shared.handle($0) },
-                openWorkspace: { id in
-                    guard let delegate = AppDelegate.shared,
-                          let context = delegate.contextContainingTabId(id),
-                          let workspace = context.tabManager.tabs.first(where: { $0.id == id }) else { return }
-                    context.sidebarSelectionState.selection = .tabs
-                    context.tabManager.selectWorkspace(workspace)
-                    _ = delegate.focusMainWindow(windowId: context.windowId)
-                },
-                importHistory: { GlobalChatController.shared.importHistory() },
-                signIn: { AppDelegate.shared?.openGlobalProviderSignIn($0) }
-            )
-            .opacity(sidebarSelectionState.selection == .globalChat ? 1 : 0)
-            .allowsHitTesting(sidebarSelectionState.selection == .globalChat)
-            .accessibilityHidden(sidebarSelectionState.selection != .globalChat)
         }
         .padding(.top, effectiveTitlebarPadding)
         .background(alignment: .topLeading) {

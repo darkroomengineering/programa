@@ -1010,7 +1010,6 @@ extension AppDelegate {
             switch sidebarSelection {
             case .tabs: return "tabs"
             case .notifications: return "notifications"
-            case .globalChat: return "globalChat"
             }
         }()
         writeMultiWindowNotificationTestData([

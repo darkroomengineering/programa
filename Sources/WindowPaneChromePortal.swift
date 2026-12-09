@@ -1345,10 +1345,11 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     override func updateTrackingAreas() {
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.activeInKeyWindow, .mouseEnteredAndExited], owner: self)
-        addTrackingArea(area)
-        tracking = area
+        if tracking == nil {
+            let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited], owner: self)
+            addTrackingArea(area)
+            tracking = area
+        }
         super.updateTrackingAreas()
     }
 

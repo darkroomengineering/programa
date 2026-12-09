@@ -865,6 +865,9 @@ class GhosttyApp {
 #endif
 
             DispatchQueue.main.async {
+                if QuickTerminalWindowController.shared.handleSurfaceClose(surfaceId: callbackSurfaceId) {
+                    return
+                }
                 guard let app = AppDelegate.shared else { return }
                 // Close requests must be resolved by the callback's workspace/surface IDs only.
                 // If the mapping is already gone (duplicate/stale callback), ignore it.
@@ -1772,6 +1775,9 @@ class GhosttyApp {
     }
 
     func focusFollowsMouseEnabled() -> Bool {
+        if let explicit = UserDefaults.standard.object(forKey: FocusFollowsMouseSettings.focusFollowsMouseKey) as? Bool {
+            return explicit
+        }
         guard let config else { return false }
         var enabled = false
         let key = "focus-follows-mouse"
@@ -2002,7 +2008,13 @@ class GhosttyApp {
 
     @MainActor
     private static func resolveTerminalSurface(tabId: UUID?, surfaceId: UUID?) -> TerminalSurface? {
-        resolveTerminalPanel(tabId: tabId, surfaceId: surfaceId)?.surface
+        if let panelSurface = resolveTerminalPanel(tabId: tabId, surfaceId: surfaceId)?.surface {
+            return panelSurface
+        }
+        if let surfaceId {
+            return QuickTerminalWindowController.shared.surface(matching: surfaceId)
+        }
+        return nil
     }
 
     nonisolated private static let reportedDirectoryValidationQueue = DispatchQueue(

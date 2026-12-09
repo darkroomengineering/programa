@@ -248,6 +248,7 @@ extension CommandPaletteView {
         hasher.combine(commandsContext.snapshot.fingerprint())
         hasher.combine(programaConfigStore.configRevision)
         hasher.combine(programaLayoutStore.entries)
+        hasher.combine(namedSessionStore.summaries)
         hasher.combine(ReviewPanelSettings.current())
         return hasher.finalize()
     }
@@ -255,6 +256,8 @@ extension CommandPaletteView {
         switch switcherPicker {
         case .paneHandoff(let target): return paneHandoffSourceEntriesFingerprint(target: target)
         case .sessionRestore: return sessionRestoreEntriesFingerprint()
+        case .namedSessionRestore: return namedSessionEntriesFingerprint(kind: "namedSessionRestore")
+        case .namedSessionDelete: return namedSessionEntriesFingerprint(kind: "namedSessionDelete")
         case nil: break
         }
         let windowContexts = commandPaletteSwitcherWindowContexts()
@@ -296,6 +299,8 @@ extension CommandPaletteView {
         switch switcherPicker {
         case .paneHandoff(let target): return paneHandoffSourceEntries(target: target)
         case .sessionRestore: return sessionRestoreEntries()
+        case .namedSessionRestore: return namedSessionRestoreEntries()
+        case .namedSessionDelete: return namedSessionDeleteEntries()
         case nil: break
         }
         let windowContexts = commandPaletteSwitcherWindowContexts()

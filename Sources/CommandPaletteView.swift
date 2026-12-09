@@ -23,6 +23,7 @@ struct CommandPaletteView: View {
     @EnvironmentObject var programaConfigStore: ProgramaConfigStore
     @ObservedObject var programaLayoutStore = ProgramaLayoutStore.shared
     @ObservedObject var sessionHistoryStore = SessionHistoryStore.shared
+    @ObservedObject var namedSessionStore = NamedWorkspaceSessionStore.shared
     @AppStorage(WorkspacePresentationModeSettings.modeKey)
     var workspacePresentationMode = WorkspacePresentationModeSettings.defaultMode.rawValue
     @FocusState var isCommandPaletteSearchFocused: Bool
@@ -1235,6 +1236,11 @@ extension CommandPaletteView {
             return String(localized: "commandPalette.rename.tabInputHint", defaultValue: "Enter a tab name. Press Enter to rename, Escape to cancel.")
         case .layout(let action):
             return action.inputHint
+        case .namedSessionSave:
+            return String(
+                localized: "commandPalette.namedSession.saveInputHint",
+                defaultValue: "Enter a session name. Press Enter to save, Escape to cancel."
+            )
         }
     }
 

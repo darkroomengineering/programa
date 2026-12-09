@@ -581,11 +581,11 @@ final class GlobalChatDispatchTests: XCTestCase {
     @MainActor
     func testEarlierPagesSurviveOnlyWhileTheClearMarkIsUnchanged() {
         let mark = UUID()
-        XCTAssertTrue(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: true))
-        XCTAssertTrue(GlobalChatScreen.keepsLoadedPages(previousMark: nil, mark: nil, hasEarlier: true))
-        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: nil, mark: mark, hasEarlier: true), "cleared on another device")
-        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: UUID(), hasEarlier: true))
-        XCTAssertFalse(GlobalChatScreen.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: false))
+        XCTAssertTrue(GlobalChatScreenState.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: true))
+        XCTAssertTrue(GlobalChatScreenState.keepsLoadedPages(previousMark: nil, mark: nil, hasEarlier: true))
+        XCTAssertFalse(GlobalChatScreenState.keepsLoadedPages(previousMark: nil, mark: mark, hasEarlier: true), "cleared on another device")
+        XCTAssertFalse(GlobalChatScreenState.keepsLoadedPages(previousMark: mark, mark: UUID(), hasEarlier: true))
+        XCTAssertFalse(GlobalChatScreenState.keepsLoadedPages(previousMark: mark, mark: mark, hasEarlier: false))
     }
 
     @MainActor
@@ -607,28 +607,28 @@ final class GlobalChatDispatchTests: XCTestCase {
 
     @MainActor
     func testAGoodPollClearsAPollFailureAndAGoodActionClearsEither() {
-        let poll = GlobalChatScreen.BannerIssue(issue: .unavailable, origin: .poll)
-        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
-        XCTAssertNil(GlobalChatScreen.banner(poll, afterSuccessFrom: .poll))
-        XCTAssertNil(GlobalChatScreen.banner(poll, afterSuccessFrom: .action))
-        XCTAssertNil(GlobalChatScreen.banner(action, afterSuccessFrom: .action))
+        let poll = GlobalChatScreenState.BannerIssue(issue: .unavailable, origin: .poll)
+        let action = GlobalChatScreenState.BannerIssue(issue: .busy, origin: .action)
+        XCTAssertNil(GlobalChatScreenState.banner(poll, afterSuccessFrom: .poll))
+        XCTAssertNil(GlobalChatScreenState.banner(poll, afterSuccessFrom: .action))
+        XCTAssertNil(GlobalChatScreenState.banner(action, afterSuccessFrom: .action))
     }
 
     @MainActor
     func testAGoodPollKeepsTheBannerForTheOwnersFailedAction() {
-        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
-        XCTAssertEqual(GlobalChatScreen.banner(action, afterSuccessFrom: .poll), action)
+        let action = GlobalChatScreenState.BannerIssue(issue: .busy, origin: .action)
+        XCTAssertEqual(GlobalChatScreenState.banner(action, afterSuccessFrom: .poll), action)
     }
 
     @MainActor
     func testAFailedPollKeepsTheBannerForTheOwnersFailedAction() {
-        let action = GlobalChatScreen.BannerIssue(issue: .busy, origin: .action)
-        let afterPoll = GlobalChatScreen.banner(action, afterFailure: .unavailable, from: .poll)
+        let action = GlobalChatScreenState.BannerIssue(issue: .busy, origin: .action)
+        let afterPoll = GlobalChatScreenState.banner(action, afterFailure: .unavailable, from: .poll)
         XCTAssertEqual(afterPoll, action, "a poll failing next must not replace why the owner's action failed")
-        XCTAssertEqual(GlobalChatScreen.banner(afterPoll, afterSuccessFrom: .poll), action)
+        XCTAssertEqual(GlobalChatScreenState.banner(afterPoll, afterSuccessFrom: .poll), action)
         XCTAssertEqual(
-            GlobalChatScreen.banner(action, afterFailure: .unavailable, from: .action),
-            GlobalChatScreen.BannerIssue(issue: .unavailable, origin: .action)
+            GlobalChatScreenState.banner(action, afterFailure: .unavailable, from: .action),
+            GlobalChatScreenState.BannerIssue(issue: .unavailable, origin: .action)
         )
     }
 
@@ -636,7 +636,7 @@ final class GlobalChatDispatchTests: XCTestCase {
     func testReplacingDraftedOutputDetachesItsWorkspace() {
         let workspace = UUID()
         XCTAssertNil(
-            GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "deploy staging", excerpt: "error: build failed", sending: false),
+            GlobalChatScreenState.keptWorkspace(workspace, afterDraftChangedTo: "deploy staging", excerpt: "error: build failed", sending: false),
             "output selected and typed over no longer pins its agent"
         )
     }
@@ -644,17 +644,17 @@ final class GlobalChatDispatchTests: XCTestCase {
     @MainActor
     func testClearingDraftedOutputDetachesItsWorkspace() {
         let workspace = UUID()
-        XCTAssertNil(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: "error: build failed", sending: false))
+        XCTAssertNil(GlobalChatScreenState.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: "error: build failed", sending: false))
     }
 
     @MainActor
     func testAPickedWorkspaceOrASendKeepsTheWorkspace() {
         let workspace = UUID()
         let output = "error: build failed"
-        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: nil, sending: false), workspace)
-        XCTAssertEqual(GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: output, sending: true), workspace)
+        XCTAssertEqual(GlobalChatScreenState.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: nil, sending: false), workspace)
+        XCTAssertEqual(GlobalChatScreenState.keptWorkspace(workspace, afterDraftChangedTo: "", excerpt: output, sending: true), workspace)
         XCTAssertEqual(
-            GlobalChatScreen.keptWorkspace(workspace, afterDraftChangedTo: "why?\n\(output)", excerpt: output, sending: false), workspace,
+            GlobalChatScreenState.keptWorkspace(workspace, afterDraftChangedTo: "why?\n\(output)", excerpt: output, sending: false), workspace,
             "a note written around the output keeps it attached"
         )
     }

@@ -1944,85 +1944,77 @@ struct TabItemView: View, Equatable {
         guard let repoRoot = tab.worktreeFolderRepoRoot,
               let folderId = tab.worktreeFolderId else { return }
         let parentWorkspaceId = tab.id
-        let alert = NSAlert()
-        alert.messageText = String(localized: "alert.newWorktreeWorkspace.title", defaultValue: "New Worktree Workspace")
-        alert.informativeText = String(localized: "alert.newWorktreeWorkspace.message", defaultValue: "Enter the branch to create or open in a new worktree.")
-        let input = NSTextField(string: "")
-        input.placeholderString = String(localized: "alert.newWorktreeWorkspace.placeholder", defaultValue: "feature/my-branch")
-        input.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
-        alert.accessoryView = input
-        alert.addButton(withTitle: String(localized: "alert.newWorktreeWorkspace.create", defaultValue: "Create"))
-        alert.addButton(withTitle: String(localized: "alert.newWorktreeWorkspace.cancel", defaultValue: "Cancel"))
-        alert.window.initialFirstResponder = input
-        DispatchQueue.main.async {
-            alert.window.makeFirstResponder(input)
-        }
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let branch = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !branch.isEmpty else {
-            showWorktreeFolderError(
-                title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
-                message: String(localized: "alert.newWorktreeWorkspace.branchRequired", defaultValue: "Enter a branch name.")
-            )
-            return
-        }
+        let tabManager = self.tabManager
+        WorktreeWorkspaceSheetController.present(repoRoot: repoRoot) { sheetResult in
+            guard let sheetResult else { return }
+            let branch = sheetResult.branch.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !branch.isEmpty else {
+                showWorktreeFolderError(
+                    title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
+                    message: String(localized: "alert.newWorktreeWorkspace.branchRequired", defaultValue: "Enter a branch name.")
+                )
+                return
+            }
+            let initialTerminalInput = sheetResult.initialTerminalInput
 
-        Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) { () -> SidebarWorktreeCreationResult in
-                let baseDirectory = StorageSettings.read().directory
-                let path = (baseDirectory as NSString)
-                    .appendingPathComponent(GitWorktreeManager.repoName(forRepoRoot: repoRoot))
-                    .appending("/" + GitWorktreeManager.branchSlug(branch))
-                switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: nil, path: path) {
-                case .success(let entry, let branchExisted):
-                    return .success(
-                        path: entry.path,
-                        branch: entry.branch ?? branch,
-                        checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA)
+            Task { @MainActor in
+                let result = await Task.detached(priority: .userInitiated) { () -> SidebarWorktreeCreationResult in
+                    let baseDirectory = StorageSettings.read().directory
+                    let path = (baseDirectory as NSString)
+                        .appendingPathComponent(GitWorktreeManager.repoName(forRepoRoot: repoRoot))
+                        .appending("/" + GitWorktreeManager.branchSlug(branch))
+                    switch GitWorktreeManager.create(repoRoot: repoRoot, branch: branch, base: nil, path: path) {
+                    case .success(let entry, let branchExisted):
+                        return .success(
+                            path: entry.path,
+                            branch: entry.branch ?? branch,
+                            checkout: branchExisted ? .existingBranch : .newBranch(head: entry.headSHA)
+                        )
+                    case .branchCheckedOut(let existingPath):
+                        return .branchCheckedOut(path: existingPath)
+                    case .worktreePathExists:
+                        return .pathExists(path: path)
+                    case .gitCommandFailed(let message):
+                        return .failure(message: message)
+                    }
+                }.value
+
+                let folder = tabManager.tabs.first(where: {
+                    $0.isWorktreeFolder && $0.worktreeFolderId == folderId
+                })
+                switch result {
+                case .success(let path, let createdBranch, let checkout):
+                    if let folder {
+                        tabManager.setWorktreeFolderCollapsed(folder, collapsed: false)
+                    }
+                    let workspace = tabManager.addWorktreeWorkspace(
+                        path: path,
+                        branch: createdBranch,
+                        repoRoot: repoRoot,
+                        parentWorkspaceId: parentWorkspaceId,
+                        select: true,
+                        initialTerminalInput: initialTerminalInput
                     )
-                case .branchCheckedOut(let existingPath):
-                    return .branchCheckedOut(path: existingPath)
-                case .worktreePathExists:
-                    return .pathExists(path: path)
-                case .gitCommandFailed(let message):
-                    return .failure(message: message)
+                    workspace.beginWorktreeProvisioning(repoRoot: repoRoot, worktreePath: path, checkout: checkout, canPrompt: true)
+                case .branchCheckedOut(let path):
+                    showWorktreeFolderError(
+                        title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
+                        message: String(localized: "alert.worktreeFolder.branchCheckedOut", defaultValue: "That branch is already checked out at \(path).")
+                    )
+                case .pathExists(let path):
+                    showWorktreeFolderError(
+                        title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
+                        message: String(localized: "alert.worktreeFolder.pathExists", defaultValue: "A file or folder already exists at \(path).")
+                    )
+                case .failure(let message):
+                    let displayMessage = message == "not_a_git_repo"
+                        ? String(localized: "alert.worktreeFolder.notGitRepo.message", defaultValue: "This workspace is not inside a Git repository.")
+                        : message
+                    showWorktreeFolderError(
+                        title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
+                        message: displayMessage
+                    )
                 }
-            }.value
-
-            let folder = tabManager.tabs.first(where: {
-                $0.isWorktreeFolder && $0.worktreeFolderId == folderId
-            })
-            switch result {
-            case .success(let path, let createdBranch, let checkout):
-                if let folder {
-                    tabManager.setWorktreeFolderCollapsed(folder, collapsed: false)
-                }
-                let workspace = tabManager.addWorktreeWorkspace(
-                    path: path,
-                    branch: createdBranch,
-                    repoRoot: repoRoot,
-                    parentWorkspaceId: parentWorkspaceId,
-                    select: true
-                )
-                workspace.beginWorktreeProvisioning(repoRoot: repoRoot, worktreePath: path, checkout: checkout, canPrompt: true)
-            case .branchCheckedOut(let path):
-                showWorktreeFolderError(
-                    title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
-                    message: String(localized: "alert.worktreeFolder.branchCheckedOut", defaultValue: "That branch is already checked out at \(path).")
-                )
-            case .pathExists(let path):
-                showWorktreeFolderError(
-                    title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
-                    message: String(localized: "alert.worktreeFolder.pathExists", defaultValue: "A file or folder already exists at \(path).")
-                )
-            case .failure(let message):
-                let displayMessage = message == "not_a_git_repo"
-                    ? String(localized: "alert.worktreeFolder.notGitRepo.message", defaultValue: "This workspace is not inside a Git repository.")
-                    : message
-                showWorktreeFolderError(
-                    title: String(localized: "alert.worktreeFolder.createFailed.title", defaultValue: "Couldn’t Create Worktree"),
-                    message: displayMessage
-                )
             }
         }
     }
