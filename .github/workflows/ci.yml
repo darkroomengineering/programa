@@ -89,7 +89,7 @@ permissions:
 
 jobs:
   change-detection:
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     outputs:
       run_app_jobs: ${{ steps.detect.outputs.run_app_jobs }}
       run_windows_jobs: ${{ steps.detect.outputs.run_windows_jobs }}
@@ -177,7 +177,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
   workflow-guard-tests:
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -219,7 +219,7 @@ jobs:
         run: python3 scripts/check-settings-docs.py
 
   shared-core:
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -752,7 +752,7 @@ jobs:
       - change-detection
       - unit-tests-shard
     if: always()
-    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    runs-on: ubuntu-latest
     steps:
       - name: Check shard results
         env:
