@@ -746,10 +746,11 @@ struct MobileChatCompanionSettings: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(model.isApplyingTaskAccess)
                 .settingsRow(.iphoneConnection)
+            mobileAppDownloadLinks
             if model.hasPairedPhone {
                 Toggle(isOn: Binding(get: { model.remoteControlEnabled }, set: { model.remoteControlEnabled = $0 })) {
-                    Text(String(localized: "mobileChat.remoteControl", defaultValue: "Enable iPhone Remote Control"))
-                    Text(String(localized: "mobileChat.remoteControl.detail", defaultValue: "Your paired iPhone can view open workspaces, approve prompts, type in live terminals, launch tasks, and use Ultron."))
+                    Text(String(localized: "mobileChat.remoteControl", defaultValue: "Enable Mobile Remote Control"))
+                    Text(String(localized: "mobileChat.remoteControl.detail", defaultValue: "Your paired phone can view open workspaces, approve prompts, type in live terminals, launch tasks, and use Ultron."))
                 }
             }
             if let issue = model.issue {
@@ -759,6 +760,22 @@ struct MobileChatCompanionSettings: View {
             Text(SettingsItem.iphoneConnection.title())
         } footer: {
             Text(SettingsItem.iphoneConnection.help())
+        }
+    }
+
+    private var mobileAppDownloadLinks: some View {
+        LabeledContent(String(localized: "mobileChat.getApp", defaultValue: "Get the Mobile App")) {
+            HStack(spacing: 12) {
+                if let iosURL = URL(string: "https://github.com/darkroomengineering/programa/releases/latest") {
+                    Link(String(localized: "mobileChat.getApp.ios", defaultValue: "iPhone (TestFlight)"), destination: iosURL)
+                }
+                if let playURL = URL(string: "https://play.google.com/store/apps/details?id=com.darkroom.programa.android") {
+                    Link(String(localized: "mobileChat.getApp.androidPlay", defaultValue: "Android (Google Play)"), destination: playURL)
+                }
+                if let apkURL = URL(string: "https://github.com/darkroomengineering/programa/releases/latest/download/programa-android.apk") {
+                    Link(String(localized: "mobileChat.getApp.androidApk", defaultValue: "Android APK"), destination: apkURL)
+                }
+            }
         }
     }
 
@@ -816,7 +833,7 @@ struct MobileChatCompanionSettings: View {
     private func enrollmentControls(_ enrollment: MobileChatCompanionModel.Enrollment) -> some View {
         switch enrollment {
         case .unpaired:
-            Button(String(localized: "mobileChat.pair", defaultValue: "Pair an iPhone…")) {
+            Button(String(localized: "mobileChat.pair", defaultValue: "Pair a Phone…")) {
                 Task { await model.generateInvitation() }
             }
         case .openingInvitation:
@@ -842,7 +859,7 @@ struct MobileChatCompanionSettings: View {
 
     private func invitationView(_ invitation: MobileChatCompanionModel.Invitation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your iPhone."))
+            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your iPhone or Android device."))
             Image(nsImage: invitation.image)
                 .resizable()
                 .interpolation(.none)
