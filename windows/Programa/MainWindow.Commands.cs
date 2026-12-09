@@ -252,6 +252,8 @@ public sealed partial class MainWindow
         var entries = new List<(string Label, string Hint, Action Run)>();
         foreach (var (action, run) in workspacesOnly ? new Dictionary<string, Action>() : Commands)
         {
+            // app.reviewPanel never hides Open Review Panel, as on macOS.
+            if (action == "open_review" && !AppSettings.Load().ReviewPanel.AllowsUserOpen()) continue;
             if (action is "command_palette" or "paste_alternate" or "go_to_workspace" || action.StartsWith("select_tab_", StringComparison.Ordinal) || action.StartsWith("select_workspace_", StringComparison.Ordinal)) continue;
             entries.Add((Localizer.Get($"Shortcut_{action}"), ShortcutSettings.Display(_shortcuts.Values[action]), run));
         }

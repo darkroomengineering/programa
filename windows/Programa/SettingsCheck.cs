@@ -76,6 +76,9 @@ internal static class SettingsCheck
                 if (Member(app, "appearance") is { ValueKind: JsonValueKind.String } appearance
                     && appearance.GetString() is not ("system" or "light" or "dark" or "auto"))
                     found.Add(("app.appearance", "expected one of \"system\", \"light\", \"dark\", \"auto\""));
+                if (Member(app, "reviewPanel") is { } reviewPanel
+                    && (reviewPanel.ValueKind != JsonValueKind.String || ReviewPanelPolicy.Parse(reviewPanel.GetString()) is null))
+                    found.Add(("app.reviewPanel", "expected one of \"onDemand\", \"never\", \"agentsToo\""));
                 if (Member(app, "terminalTheme") is { } theme && theme.ValueKind != JsonValueKind.Null)
                 {
                     if (theme.ValueKind != JsonValueKind.Object)

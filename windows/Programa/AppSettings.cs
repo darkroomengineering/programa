@@ -20,6 +20,8 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
     internal string NewWorkspacePlacement { get; init; } = "afterCurrent";
     /// <summary>app.commandPaletteSearchesAllSurfaces: the switcher lists every workspace's tabs, not only the current one's.</summary>
     internal bool CommandPaletteSearchesAllSurfaces { get; init; }
+    /// <summary>app.reviewPanel: who may open the Review panel (onDemand, never or agentsToo).</summary>
+    internal ReviewPanelOpens ReviewPanel { get; init; }
     /// <summary>automation.claudeCodeIntegration: Claude Code gets Programa's hooks and MCP server.</summary>
     internal bool ClaudeCodeIntegration { get; init; } = true;
     /// <summary>automation.claudeTeamsByDefault: plain claude starts with agent teams on.</summary>
@@ -124,6 +126,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 ConfirmCloseLastPane = Flag(app?["confirmCloseLastPane"], true),
                 NewWorkspacePlacement = Text(app?["newWorkspacePlacement"]) is ("top" or "afterCurrent" or "end") and var placement ? placement : "afterCurrent",
                 CommandPaletteSearchesAllSurfaces = Flag(app?["commandPaletteSearchesAllSurfaces"], false),
+                ReviewPanel = ReviewPanelPolicy.Parse(Text(app?["reviewPanel"])) ?? ReviewPanelOpens.OnDemand,
                 ClaudeCodeIntegration = Flag(root?["automation"]?["claudeCodeIntegration"], true),
                 ClaudeTeamsByDefault = Flag(root?["automation"]?["claudeTeamsByDefault"], true),
                 HoldAgentTextWhileTyping = Flag(root?["automation"]?["holdAgentTextWhileTyping"], true),

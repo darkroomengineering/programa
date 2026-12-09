@@ -427,4 +427,40 @@
   <data name="GlobalLimitSkippedAgent" xml:space="preserve"><value>{1} の {0} では別のエージェントが実行中のため、再開しませんでした。</value></data>
   <data name="GlobalLimitSkippedNotice" xml:space="preserve"><value>{1} の {0} の上限の通知が消えていたため、再開しませんでした。</value></data>
   <data name="GlobalLimitEvicted" xml:space="preserve"><value>使用量の上限を待っているエージェントが多すぎるため、{1} の {0} の再開を取り消しました。</value></data>
+  <data name="SettingsReviewPanel" xml:space="preserve"><value>レビューパネルを開くタイミング</value></data>
+  <data name="SettingsReviewPanelHelp" xml:space="preserve"><value>「手動のときのみ」は、コマンドパレットやショートカットなど、あなたが操作したときだけレビューパネルを開きます。「開かない」は無効にします。「エージェントの要求でも開く」はエージェント、ルート、iPhone も開けますが、差分が空のときは開きません。</value></data>
+  <data name="ReviewPanelOnDemand" xml:space="preserve"><value>手動のときのみ</value></data>
+  <data name="ReviewPanelNever" xml:space="preserve"><value>開かない</value></data>
+  <data name="ReviewPanelAgentsToo" xml:space="preserve"><value>エージェントの要求でも開く</value></data>
+  <data name="SettingsSectionConfiguration" xml:space="preserve"><value>設定ファイル</value></data>
+  <data name="SettingsSectionSessions" xml:space="preserve"><value>セッションと追跡</value></data>
+  <data name="SettingsSectionSafety" xml:space="preserve"><value>安全</value></data>
+  <data name="SettingsSectionGlobalChat" xml:space="preserve"><value>グローバルチャット</value></data>
+  <data name="SettingsSectionSocketControl" xml:space="preserve"><value>ソケット制御</value></data>
+  <data name="SettingsDarkroomApps" xml:space="preserve"><value>Darkroom アプリ</value></data>
+  <data name="SettingsShortcutsTab" xml:space="preserve"><value>ショートカット</value></data>
+  <data name="SettingsAgents" xml:space="preserve"><value>エージェント</value></data>
+  <data name="SettingsCategoryStorage" xml:space="preserve"><value>ワークツリーとストレージ</value></data>
+  <data name="SettingsGroupWorkspace" xml:space="preserve"><value>ワークスペース</value></data>
+  <data name="SettingsGroupAgents" xml:space="preserve"><value>AI とエージェント</value></data>
+  <data name="SettingsGroupSystem" xml:space="preserve"><value>システム</value></data>
+  <data name="SettingsSummaryGeneral" xml:space="preserve"><value>ワークスペース、差分レビュー、settings.json の設定。</value></data>
+  <data name="SettingsSummaryAppearance" xml:space="preserve"><value>テーマとサイドバー。</value></data>
+  <data name="SettingsSummaryTerminal" xml:space="preserve"><value>ライト/ダークのターミナルテーマ、フォント、スクロールバックの保存。</value></data>
+  <data name="SettingsSummaryShortcuts" xml:space="preserve"><value>キーボードショートカットの設定。</value></data>
+  <data name="SettingsSummaryAgents" xml:space="preserve"><value>セッション追跡、安全ガード、グローバルチャットの動作設定。</value></data>
+  <data name="SettingsSummaryIntegrations" xml:space="preserve"><value>iPhone 連携、タスクのアクセス権、Darkroom アプリ。</value></data>
+  <data name="SettingsSummaryNotifications" xml:space="preserve"><value>デスクトップ通知、通知音、プロバイダー使用量の警告。</value></data>
+  <data name="SettingsSummaryStorage" xml:space="preserve"><value>Git ワークツリーの自動削除、開発者キャッシュ整理、ディスク容量警告。</value></data>
+  <data name="SettingsSummaryAutomation" xml:space="preserve"><value>ローカル制御ソケットのアクセス設定と信頼済みプロジェクトフォルダ。</value></data>
+  <data name="SettingsSearch" xml:space="preserve"><value>検索</value></data>
+  <data name="SettingsNoResults" xml:space="preserve"><value>結果なし</value></data>
+  <data name="ShortcutFilter" xml:space="preserve"><value>操作名またはショートカットで絞り込む</value></data>
+  <data name="ShortcutNoMatches" xml:space="preserve"><value>一致するショートカットはありません。</value></data>
+  <data name="ShortcutGroupAppAndWindow" xml:space="preserve"><value>アプリとウインドウ</value></data>
+  <data name="ShortcutGroupInterface" xml:space="preserve"><value>ワークスペースとインターフェイス</value></data>
+  <data name="ShortcutGroupNavigation" xml:space="preserve"><value>タブとナビゲーション</value></data>
+  <data name="ShortcutGroupPanes" xml:space="preserve"><value>ペインと分割</value></data>
+  <data name="ShortcutGroupPanels" xml:space="preserve"><value>検索とパネル</value></data>
+  <data name="ShortcutGroupTerminal" xml:space="preserve"><value>ターミナル</value></data>
 </root>

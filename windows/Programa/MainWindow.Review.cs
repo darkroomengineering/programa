@@ -38,6 +38,9 @@ public sealed partial class MainWindow
             var refreshed = await refreshing;
             return new { file_count = refreshed.Snapshot?.Files.Count ?? 0, diffable_file_count = refreshed.Snapshot?.Files.Count(file => file.Note is null) ?? 0, generated_at = refreshed.GeneratedAt.ToUnixTimeSeconds() };
         }
+        // Socket, route and phone callers are not a person in the UI: they open the panel only under agentsToo.
+        var opens = AppSettings.Load().ReviewPanel;
+        if (!opens.AllowsAgentOpen()) throw ReviewPanelPolicy.Disabled(opens);
         var mode = (Text(p, "mode") ?? "uncommitted") switch
         {
             "uncommitted" or "worktree" => "uncommitted",
@@ -54,12 +57,15 @@ public sealed partial class MainWindow
         ReviewSnapshot snapshot;
         try { snapshot = ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), mode, baseBranch); }
         catch (ReviewDiff.ReviewException error) { throw new ControlException(error.Code, error.Message); }
+        // As on macOS, an agent does not open the panel on an empty diff.
+        if (snapshot.Files.Count == 0)
+            return new { opened = false, reason = "empty", source_surface_id = source, mode, base_branch = baseBranch, file_count = 0, diffable_file_count = 0 };
         return await OnUiThread(() =>
         {
             var (surfaceId, paneId, workspaceId) = SplitPanel(p, CreateReviewPanel(source, mode, baseBranch, snapshot), Flag(p, "focus"));
             return new
             {
-                surface_id = surfaceId, pane_id = paneId, workspace_id = workspaceId, source_surface_id = source, mode, base_branch = baseBranch,
+                opened = true, surface_id = surfaceId, pane_id = paneId, workspace_id = workspaceId, source_surface_id = source, mode, base_branch = baseBranch,
                 file_count = snapshot.Files.Count, diffable_file_count = snapshot.Files.Count(file => file.Note is null),
             };
         });
@@ -137,7 +143,7 @@ public sealed partial class MainWindow
     /// <summary>The palette's Review changes: the focused terminal's uncommitted changes beside it.</summary>
     private async Task OpenReviewFromUiAsync()
     {
-        if (ActiveTerminal() is not { } terminal) return;
+        if (ActiveTerminal() is not { } terminal || !AppSettings.Load().ReviewPanel.AllowsUserOpen()) return;
         var directory = terminal.WorkingDirectory;
         try
         {
