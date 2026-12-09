@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// A terminal's uncommitted changes, read-only. The Mac builds it from the Review panel's diff and keeps it well
 /// under `MobileChatWire.maximumResponseBytes`: files and lines past the caps are replaced by a note, never sent.
@@ -65,6 +65,9 @@ extension GlobalChatDiff.Hunk {
         }
     }
 }
+
+#if os(iOS)
+import SwiftUI
 
 /// The diff sheet content. With `actions` it also takes line comments, sends them to the agent, asks the agent to
 /// fix a file and reverts a file; the Mac answers each with the refreshed diff.
@@ -384,3 +387,4 @@ private extension GlobalChatIssue {
         }
     }
 }
+#endif

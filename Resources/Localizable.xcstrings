@@ -4622,13 +4622,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The name and avatar shown in the sidebar, the chat, and on your iPhone. Leave the emoji empty to keep Ultra's own icon."
+            "value": "The name and avatar shown in Global Chat on your iPhone. Leave the emoji empty to keep Ultra's own icon."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "サイドバー、チャット、iPhone に表示される名前とアバターです。絵文字を空にすると Ultra 専用のアイコンになります。"
+            "value": "iPhone のグローバルチャットに表示される名前とアバターです。絵文字を空にすると Ultra 専用のアイコンになります。"
           }
         }
       }

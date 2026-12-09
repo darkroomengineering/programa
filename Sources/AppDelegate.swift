@@ -3266,17 +3266,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         openWorkspaceRunning("claude\n", inFocusedDirectory: true, event: event, debugSource: debugSource)
     }
 
-    func openGlobalProviderSignIn(_ provider: GlobalChatProvider) {
-        let command = switch provider {
-        case .codex: "codex login\n"
-        case .claude: "claude auth login\n"
-        }
-        if let id = openWorkspaceRunning(command, event: nil, debugSource: "globalChat.signIn"),
-           let workspace = workspaceFor(tabId: id) {
-            GlobalWorkspaceAccess.shared.markPrivate(workspace)
-        }
-    }
-
     /// The integration installers target the user's global agent settings, so they open
     /// without a working-directory override.
     @discardableResult

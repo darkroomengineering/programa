@@ -30,8 +30,6 @@
 			AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000195 /* UsageLimitNotice.swift */; };
 			PUW0000001 /* ProviderUsageWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000002 /* ProviderUsageWarning.swift */; };
 			AGU0000001 /* AntigravityUsageFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGU0000002 /* AntigravityUsageFetcher.swift */; };
-			AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000114 /* GlobalChatScreen.swift */; };
-			1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2006000000000000000002 /* GlobalChatNeedsYou.swift */; };
 			1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2246000000000000000002 /* GlobalChatDiff.swift */; };
 			1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */; };
 			1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2300000000000000000002 /* GlobalChatDiffActions.swift */; };
@@ -520,7 +518,6 @@
 		1AC2242C0000000000000001 /* DocsSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC2242C0000000000000002 /* DocsSearchTool.swift */; };
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
-			1C2299000000000000000003 /* LiveTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000004 /* LiveTerminalView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -636,8 +633,6 @@
 			AB1C00000000000000000195 /* UsageLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNotice.swift; sourceTree = "<group>"; };
 			PUW0000002 /* ProviderUsageWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarning.swift; sourceTree = "<group>"; };
 			AGU0000002 /* AntigravityUsageFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageFetcher.swift; sourceTree = "<group>"; };
-			AB1C00000000000000000114 /* GlobalChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatScreen.swift; sourceTree = SOURCE_ROOT; };
-			1C2006000000000000000002 /* GlobalChatNeedsYou.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatNeedsYou.swift; sourceTree = SOURCE_ROOT; };
 			1C2246000000000000000002 /* GlobalChatDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/GlobalChatDiff.swift; sourceTree = SOURCE_ROOT; };
 			1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDiffBuilder.swift; sourceTree = "<group>"; };
 			1C2300000000000000000002 /* GlobalChatDiffActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDiffActions.swift; sourceTree = "<group>"; };
@@ -1111,7 +1106,6 @@
 		1AC2242C0000000000000002 /* DocsSearchTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocsSearchTool.swift; sourceTree = "<group>"; };
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
-			1C2299000000000000000004 /* LiveTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalView.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1266,11 +1260,8 @@
 					AB1C00000000000000000195 /* UsageLimitNotice.swift */,
 					PUW0000002 /* ProviderUsageWarning.swift */,
 					AGU0000002 /* AntigravityUsageFetcher.swift */,
-					AB1C00000000000000000114 /* GlobalChatScreen.swift */,
-					1C2006000000000000000002 /* GlobalChatNeedsYou.swift */,
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
-					1C2299000000000000000004 /* LiveTerminalView.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -1983,11 +1974,8 @@
 					AB1C00000000000000000194 /* UsageLimitNotice.swift in Sources */,
 					PUW0000001 /* ProviderUsageWarning.swift in Sources */,
 					AGU0000001 /* AntigravityUsageFetcher.swift in Sources */,
-					AB1C00000000000000000104 /* GlobalChatScreen.swift in Sources */,
-					1C2006000000000000000001 /* GlobalChatNeedsYou.swift in Sources */,
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
-					1C2299000000000000000003 /* LiveTerminalView.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,

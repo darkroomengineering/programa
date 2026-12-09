@@ -132,39 +132,22 @@ struct GlobalChatScreen: View {
         }
     }
 
-    /// A request's failure, shown until a later request clears it, and whether a poll or the owner's action hit it.
-    struct BannerIssue: Equatable {
-        enum Origin { case poll, action }
+    typealias BannerIssue = GlobalChatScreenState.BannerIssue
 
-        let issue: GlobalChatIssue
-        let origin: Origin
-    }
-
-    /// Whether earlier pages loaded under `previousMark` still belong above a snapshot cleared through `mark`.
     static func keepsLoadedPages(previousMark: UUID?, mark: UUID?, hasEarlier: Bool) -> Bool {
-        hasEarlier && previousMark == mark
+        GlobalChatScreenState.keepsLoadedPages(previousMark: previousMark, mark: mark, hasEarlier: hasEarlier)
     }
 
-    /// The banner once a request from `origin` succeeds. A poll clears only what a poll reported, so the background
-    /// poll never hides why the owner's own action failed.
     static func banner(_ current: BannerIssue?, afterSuccessFrom origin: BannerIssue.Origin) -> BannerIssue? {
-        origin == .poll && current?.origin == .action ? current : nil
+        GlobalChatScreenState.banner(current, afterSuccessFrom: origin)
     }
 
-    /// The banner once a request from `origin` fails with `issue`. A failing poll leaves the owner's failed action
-    /// showing, since the next good poll would clear the poll's banner and hide both.
     static func banner(_ current: BannerIssue?, afterFailure issue: GlobalChatIssue, from origin: BannerIssue.Origin) -> BannerIssue {
-        if origin == .poll, let current, current.origin == .action { return current }
-        return BannerIssue(issue: issue, origin: origin)
+        GlobalChatScreenState.banner(current, afterFailure: issue, from: origin)
     }
 
-    /// The attached workspace once the draft changes to `draft`. `excerpt` is the terminal output the draft carried,
-    /// and `sending` whether a send emptied it. Adding output attaches its workspace, which pins that workspace's
-    /// agent, so deleting or typing over the output detaches it; a workspace the owner picked stays. The output
-    /// counts as present on the terms the send uses to find it.
     static func keptWorkspace(_ workspaceID: UUID?, afterDraftChangedTo draft: String, excerpt: String?, sending: Bool) -> UUID? {
-        guard let excerpt, !sending, GlobalChatExcerpt(locating: excerpt, in: draft) == nil else { return workspaceID }
-        return nil
+        GlobalChatScreenState.keptWorkspace(workspaceID, afterDraftChangedTo: draft, excerpt: excerpt, sending: sending)
     }
 
     private enum RequestState {
