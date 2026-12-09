@@ -292,7 +292,7 @@ internal sealed class GlobalChatView : Grid
         _renderKey = key;
         BuildTranscript(snapshot);
         var lastMessage = snapshot.Messages.LastOrDefault();
-        var lastAsk = snapshot.Cards.LastOrDefault(card => card.Ask is not null && (lastMessage is null || card.Date >= lastMessage.Date));
+        var lastAsk = snapshot.Cards.LastOrDefault(card => (card.Ask is not null || card.Ship is not null) && (lastMessage is null || card.Date >= lastMessage.Date));
         var bottom = snapshot.PendingTask?.Id ?? snapshot.PendingAction?.Id ?? lastAsk?.Id ?? lastMessage?.Id;
         if (bottom != _lastBottom || _catchUpThrough is not null)
         {
@@ -309,7 +309,7 @@ internal sealed class GlobalChatView : Grid
         string.Join(',', snapshot.Workspaces.Select(item => item.Id + item.Title)),
         string.Join(',', snapshot.Workspaces.SelectMany(item => item.Surfaces).Select(item => item.Prompt?.Id)),
         string.Join(',', snapshot.Events.Select(item => item.Id)), snapshot.SeenThrough, _catchUpThrough,
-        string.Join(',', snapshot.Cards.Select(card => $"{card.Id}:{card.State.Status}")),
+        string.Join(',', snapshot.Cards.Select(card => $"{card.Id}:{card.State.Status}")), string.Join(',', snapshot.Shipping),
         snapshot.Busy, snapshot.PendingAction?.Id, snapshot.PendingTask?.Id, _issue ?? snapshot.Issue, snapshot.Identity, snapshot.Persona, snapshot.Provider);
 
     private void RenderProviderMenu(GlobalChatSnapshot snapshot)
@@ -458,13 +458,14 @@ internal sealed class GlobalChatView : Grid
             _transcript.Children.Add(load);
         }
         // Agents' ask cards sit among the messages in the order they came, so a settled one scrolls up with its conversation.
-        var asks = new Queue<GlobalChatCard>(snapshot.Cards.Where(card => card.Ask is not null).OrderBy(card => card.Date));
+        var asks = new Queue<GlobalChatCard>(snapshot.Cards.Where(card => card.Ask is not null || card.Ship is not null).OrderBy(card => card.Date));
+        FrameworkElement Shown(GlobalChatCard card) => card.Ship is { } ship ? ShipCard(card, ship, snapshot.Shipping.Contains(card.Id)) : AskCard(card);
         foreach (var message in messages)
         {
-            while (asks.TryPeek(out var card) && card.Date < message.Date) _transcript.Children.Add(AskCard(asks.Dequeue()));
+            while (asks.TryPeek(out var card) && card.Date < message.Date) _transcript.Children.Add(Shown(asks.Dequeue()));
             _transcript.Children.Add(MessageRow(message, snapshot));
         }
-        while (asks.TryDequeue(out var card)) _transcript.Children.Add(AskCard(card));
+        while (asks.TryDequeue(out var card)) _transcript.Children.Add(Shown(card));
         if (snapshot.PendingAction is { } action) _transcript.Children.Add(PendingAction(action));
         if (snapshot.PendingTask is { } task) _transcript.Children.Add(PendingTask(task));
         if (CatchUp(snapshot) is { } catchUp) _transcript.Children.Add(catchUp);
@@ -631,6 +632,29 @@ internal sealed class GlobalChatView : Grid
         else content.Add(new TextBlock { Text = GlobalChatAsks.Outcome(card.State), Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
         var title = string.Format(Localizer.Get("GlobalAskQuestion"), agent, ask.WorkspaceTitle);
         return Card(title, "\uE897", card.State.IsPending ? Colors.Orange : Colors.Gray, [.. content]);
+    }
+
+    /// <summary>A pull request whose checks passed, as macOS's Ship card: Ship asks GitHub again and, if it is still
+    /// open at that commit with every check passed, tells its agent to merge it; Hold leaves it.</summary>
+    private FrameworkElement ShipCard(GlobalChatCard card, GlobalChatShip ship, bool shipping)
+    {
+        var content = new List<UIElement>
+        {
+            new TextBlock { Text = string.Format(Localizer.Get("GlobalShipAsk"), ship.Label, ship.Number, ship.WorkspaceTitle), TextWrapping = TextWrapping.Wrap },
+            WorkspaceLink(ship.WorkspaceTitle, ship.WorkspaceId, ship.SurfaceId),
+        };
+        if (card.State.IsPending)
+        {
+            var go = new Button { Content = Localizer.Get(shipping ? "GlobalShipChecking" : "GlobalShipShip"), Style = AccentStyle, IsEnabled = !shipping };
+            AutomationProperties.SetName(go, string.Format(Localizer.Get("GlobalShipShipNamed"), ship.Label, ship.Number));
+            go.Click += (_, _) => Mutate(new GlobalChatRequest.Deliver(card.Id));
+            var hold = new Button { Content = Localizer.Get("GlobalShipHold"), IsEnabled = !shipping };
+            AutomationProperties.SetName(hold, string.Format(Localizer.Get("GlobalShipHoldNamed"), ship.Label, ship.Number));
+            hold.Click += (_, _) => Mutate(new GlobalChatRequest.Dismiss(card.Id));
+            content.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { go, hold } });
+        }
+        else content.Add(new TextBlock { Text = GlobalChatShips.Outcome(card.State), Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+        return Card(Localizer.Get("GlobalShipTitle"), "\uE8FB", card.State.IsPending ? Colors.SeaGreen : Colors.Gray, [.. content]);
     }
 
     /// <summary>Ultra's proposed task, shown exactly as it will run: where, its title and the whole prompt. Nothing

@@ -398,4 +398,20 @@
   <data name="GlobalCardFailedTerminalClosed" xml:space="preserve"><value>送信できませんでした：ターミナルが閉じられました。</value></data>
   <data name="GlobalCardFailedAgentChanged" xml:space="preserve"><value>送信できませんでした：そのターミナルでは別のエージェントが動いています。</value></data>
   <data name="GlobalCardFailedNotWaiting" xml:space="preserve"><value>送信できませんでした：エージェントがプロンプトで待機していませんでした。</value></data>
+  <data name="GlobalShipTitle" xml:space="preserve"><value>シップ準備完了</value></data>
+  <data name="GlobalShipAsk" xml:space="preserve"><value>{2} の {0} #{1} がチェックを通過しました。エージェントにマージを指示しますか？</value></data>
+  <data name="GlobalShipShip" xml:space="preserve"><value>シップ</value></data>
+  <data name="GlobalShipChecking" xml:space="preserve"><value>GitHub で確認中…</value></data>
+  <data name="GlobalShipShipNamed" xml:space="preserve"><value>{0} #{1} をシップ</value></data>
+  <data name="GlobalShipHold" xml:space="preserve"><value>保留</value></data>
+  <data name="GlobalShipHoldNamed" xml:space="preserve"><value>{0} #{1} を保留</value></data>
+  <data name="GlobalShipReply" xml:space="preserve"><value>プルリクエスト #{0} はチェックを通過しました。次のコマンドで今すぐマージしてください: gh pr merge {0} --repo {1} --match-head-commit {2}</value></data>
+  <data name="GlobalCardMergeRequested" xml:space="preserve"><value>エージェントにマージを指示しました。マージを待っています。</value></data>
+  <data name="GlobalCardShipped" xml:space="preserve"><value>マージされました。</value></data>
+  <data name="GlobalCardPrClosed" xml:space="preserve"><value>マージされずにクローズされました。</value></data>
+  <data name="GlobalCardPrChanged" xml:space="preserve"><value>このプルリクエストはもうシップできる状態ではありません。</value></data>
+  <data name="GlobalCardHeld" xml:space="preserve"><value>保留しました。</value></data>
+  <data name="GlobalCardFailedChecksNotPassing" xml:space="preserve"><value>送信できませんでした：保留中または失敗しているチェックがあると GitHub が示しています。</value></data>
+  <data name="GlobalCardFailedPullRequestChanged" xml:space="preserve"><value>送信できませんでした：チェック通過後にプルリクエストが変更されたと GitHub が示しています。</value></data>
+  <data name="GlobalCardFailedUnverified" xml:space="preserve"><value>送信できませんでした：Programa は GitHub でプルリクエストを確認できませんでした。</value></data>
 </root>

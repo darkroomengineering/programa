@@ -234,6 +234,12 @@ internal static class CompanionWire
             if (ask.Provider is { } provider) node["provider"] = Camel(provider.ToString());
             content = Wrap("ask", Unlabeled(node));
         }
+        else if (card.Ship is { } ship)
+            content = Wrap("ship", Unlabeled(new JsonObject
+            {
+                ["workspaceID"] = Uuid(ship.WorkspaceId), ["surfaceID"] = Uuid(ship.SurfaceId), ["workspaceTitle"] = ship.WorkspaceTitle,
+                ["number"] = ship.Number, ["label"] = ship.Label, ["headSHA"] = ship.HeadSha,
+            }));
         else if (card.FollowUp is { } followUp) content = Wrap("followUp", Unlabeled(ActionNode(followUp)));
         else if (card.Task is { } task) content = Wrap("task", Unlabeled(TaskNode(task)));
         else content = new JsonObject();

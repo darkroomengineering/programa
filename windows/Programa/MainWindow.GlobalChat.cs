@@ -23,7 +23,8 @@ public sealed partial class MainWindow
             var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
-                action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared);
+                action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())));
             return _globalChat;
         }
     }
@@ -139,7 +140,7 @@ public sealed partial class MainWindow
         finally { _dialogOpen = false; }
     }
 
-    internal sealed class GlobalAccess : IGlobalWorkspaces
+    internal sealed class GlobalAccess : IGlobalWorkspaces, IGlobalShipAccess
     {
         internal static readonly GlobalAccess Shared = new();
 
@@ -233,10 +234,68 @@ public sealed partial class MainWindow
             if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal)) return null;
             var app = terminal.HookStatus?.App;
             var provider = GlobalChatNames.ProviderFor(app);
-            var session = terminal.RoutesFromHooks && provider is not null && terminal.RouteWriter is { Length: > 0 } writer ? $"{app}:{writer}" : null;
+            var session = HookSession(terminal);
             return new GlobalAskTarget(Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), Utf8Text.Bounded(window.TabTitle(terminal), 256),
                 provider, session, terminal.ShellPid);
         }
+
+        /// <summary>The Claude Code or Codex session the terminal's hooks named, busy or not, as "app:session".</summary>
+        private static string? HookSession(TerminalView terminal) =>
+            terminal.HookStatus?.App is { } app && GlobalChatNames.ProviderFor(app) is not null && terminal.RoutesFromHooks
+                && terminal.RouteWriter is { Length: > 0 } writer ? $"{app}:{writer}" : null;
+
+        public IReadOnlyList<GlobalShipCandidate> Candidates()
+        {
+            var result = new List<GlobalShipCandidate>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var window in OrderedWindows())
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (!Visible(window, workspace) || !seen.Add(workspace.Id)) continue;
+                    var workspaceId = GlobalIds.For(workspace.Id);
+                    // Each pull request once, with the first tab that can ship it; one no tab can ship is left out.
+                    var offered = new HashSet<(string, int)>();
+                    foreach (var terminal in Terminals(window, workspace))
+                    {
+                        if (ShipBinding(window, terminal) is not { IsReady: true } binding || !offered.Add((binding.RepoSlug, binding.Number))) continue;
+                        result.Add(new GlobalShipCandidate(workspaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), GlobalIds.For(terminal.SurfaceId),
+                            binding, window.ProbedPullRequest(terminal.SurfaceId)?.ProbedAt));
+                    }
+                }
+            return result;
+        }
+
+        public bool Visible(Guid workspaceId) =>
+            WindowRegistry.Windows.Any(window => window._snapshot.Workspaces.Any(workspace => GlobalIds.For(workspace.Id) == workspaceId && Visible(window, workspace)));
+
+        public GlobalShipBinding? Binding(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) ? ShipBinding(window, terminal) : null;
+
+        private static GlobalShipBinding? ShipBinding(MainWindow window, TerminalView terminal)
+        {
+            if (window.ProbedPullRequest(terminal.SurfaceId) is not ({ RepoSlug: { } slug, HeadSha: { } head } info, var directory, _)
+                || HookSession(terminal) is not { } session) return null;
+            return new GlobalShipBinding(info.Number, "PR", head, info.State == "open" && info.Checks == "pass", slug, directory, session);
+        }
+
+        public GlobalShipPullRequest? PullRequest(Guid workspaceId, string repoSlug, int number)
+        {
+            foreach (var window in WindowRegistry.Windows)
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (GlobalIds.For(workspace.Id) != workspaceId || !Visible(window, workspace)) continue;
+                    foreach (var terminal in Terminals(window, workspace))
+                        if (window.ProbedPullRequest(terminal.SurfaceId) is ({ } info, _, _) && info.RepoSlug == repoSlug && info.Number == number)
+                            return new GlobalShipPullRequest(info.State, info.HeadSha, info.Checks);
+                }
+            return null;
+        }
+
+        public bool Refresh(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) && window.RefreshPullRequest(terminal.SurfaceId);
+
+        public GlobalShipVerdict Verdict(int number, string repoSlug, string directory, string headSha) =>
+            PullRequests.ShipVerdict(number, repoSlug, directory, headSha);
 
         /// <summary>Gives a started task's agent its prompt: pasted as one block and submitted, once the agent in that
         /// terminal is <paramref name="provider"/>, idle at its prompt with nothing typed. False while it is not.</summary>
