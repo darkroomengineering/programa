@@ -52,6 +52,8 @@ final class TerminalSurfaceRegistry {
     private let lock = NSLock()
     private var surfaceBoxes: [WeakSurfaceBox] = []
     private var runtimeSurfaceOwners: [UInt: UUID] = [:]
+    private var runtimeSurfacePointersByOwner: [UUID: ghostty_surface_t] = [:]
+    private var runtimeSurfaceTTYDevices: [UUID: UInt32] = [:]
 
     private init() {}
 
@@ -66,6 +68,8 @@ final class TerminalSurfaceRegistry {
         lock.lock()
         defer { lock.unlock() }
         runtimeSurfaceOwners[UInt(bitPattern: surface)] = ownerId
+        runtimeSurfacePointersByOwner[ownerId] = surface
+        runtimeSurfaceTTYDevices.removeValue(forKey: ownerId)
     }
 
     func unregisterRuntimeSurface(_ surface: ghostty_surface_t, ownerId: UUID) {
@@ -74,6 +78,39 @@ final class TerminalSurfaceRegistry {
         let key = UInt(bitPattern: surface)
         guard runtimeSurfaceOwners[key] == ownerId else { return }
         runtimeSurfaceOwners.removeValue(forKey: key)
+        if runtimeSurfacePointersByOwner[ownerId] == surface {
+            runtimeSurfacePointersByOwner.removeValue(forKey: ownerId)
+        }
+        runtimeSurfaceTTYDevices.removeValue(forKey: ownerId)
+    }
+
+    /// Returns the live surface's controlling TTY device and unique runtime pointer token.
+    /// Lazily resolves the PTY path under `lock` so `unregisterRuntimeSurface` cannot race
+    /// ahead of `ghostty_surface_free` while reading the C surface handle.
+    func runtimeSurfaceTTYIdentity(for ownerId: UUID) -> (ttyDevice: UInt32, surfaceToken: UInt)? {
+        lock.lock()
+        guard let surface = runtimeSurfacePointersByOwner[ownerId] else {
+            lock.unlock()
+            return nil
+        }
+        let token = UInt(bitPattern: surface)
+        if let cached = runtimeSurfaceTTYDevices[ownerId] {
+            lock.unlock()
+            return (cached, token)
+        }
+        let ptyPath = SessionWALStore.resolveSurfaceIdentity(surface: surface).ptyPath
+        lock.unlock()
+
+        guard let ptyPath else { return nil }
+        var st = stat()
+        guard stat(ptyPath, &st) == 0, st.st_rdev != 0 else { return nil }
+        let ttyDevice = UInt32(bitPattern: st.st_rdev)
+
+        lock.lock()
+        defer { lock.unlock() }
+        guard runtimeSurfacePointersByOwner[ownerId] == surface else { return nil }
+        runtimeSurfaceTTYDevices[ownerId] = ttyDevice
+        return (ttyDevice, token)
     }
 
     func runtimeSurfaceOwnerId(_ surface: ghostty_surface_t) -> UUID? {

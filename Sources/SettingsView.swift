@@ -20,7 +20,7 @@ struct SettingsRootView: View {
     var body: some View {
         NavigationSplitView {
             SettingsSidebar(navigation: navigation)
-                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             SettingsDetail(category: navigation.state.category)
                 .id(navigation.state.category)
@@ -145,12 +145,15 @@ private struct SettingsSidebar: View {
             if !matches.isEmpty {
                 Section(category.title()) {
                     ForEach(matches) { entry in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(entry.title)
-                            Text(entry.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        HStack(spacing: 8) {
+                            SettingsIconTile(category, size: 18)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.title)
+                                Text(entry.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                         .tag(Item.result(entry.id))
                         .accessibilityIdentifier("SettingsSearchResult.\(entry.id)")

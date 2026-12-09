@@ -554,7 +554,7 @@ struct TabItemView: View, Equatable {
                             .font(.system(size: rowMetrics.titleFontSize, weight: titleFontWeight))
                             .foregroundColor(activePrimaryTextColor)
                             .modifier(SidebarTrailingFade())
-                            .layoutPriority(1)
+                            .layoutPriority(0)
                             .safeHelp(displayTitle)
 
                         if showsWorktreeBadge && !isWorktreeFolder {
@@ -563,6 +563,7 @@ struct TabItemView: View, Equatable {
                                 .foregroundColor(activeSecondaryColor(0.7))
                                 .safeHelp(worktreeBadgeTooltip)
                                 .accessibilityLabel(Text(worktreeBadgeAccessibilityLabel))
+                                .layoutPriority(1)
                         }
 
                         if tab.isPinned {
@@ -570,6 +571,7 @@ struct TabItemView: View, Equatable {
                                 .font(.system(size: ChromeScale.secondaryFontSize, weight: .medium))
                                 .foregroundColor(activeSecondaryColor(0.8))
                                 .safeHelp(protectedWorkspaceTooltip)
+                                .layoutPriority(1)
                         }
 
                         if unreadCount > 0 {
@@ -582,6 +584,7 @@ struct TabItemView: View, Equatable {
                                     .foregroundColor(.white)
                             }
                             .frame(width: 16, height: 16)
+                            .layoutPriority(1)
                         }
 
                         // The elapsed time sits flush right while the trailing controls are hidden.
@@ -654,6 +657,7 @@ struct TabItemView: View, Equatable {
                                 }
                             }
                         }
+                        .layoutPriority(1)
                     }
                     .frame(minHeight: Self.titleLineHeight)
 

@@ -163,7 +163,9 @@ struct TabItemView: View {
                 Text(BonsplitTabTitle.compact(tab.title))
                     .font(.system(size: TabBarMetrics.titleFontSize))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 0, alignment: .leading)
+                    .layoutPriority(0)
                     .safeHelp(tab.title)
                     .foregroundStyle(
                         isSelected
@@ -202,6 +204,7 @@ struct TabItemView: View {
                     }
                     .saturation(saturation)
                     .accessibilityLabel(BonsplitStrings.exitZoomButton)
+                    .layoutPriority(1)
                 }
             }
 
@@ -209,6 +212,7 @@ struct TabItemView: View {
 
             // Close button / dirty indicator / shortcut hint share the same trailing slot.
             trailingAccessory
+                .layoutPriority(1)
         }
         .padding(.horizontal, TabBarMetrics.tabHorizontalPadding)
         .offset(y: isSelected ? 0.5 : 0)

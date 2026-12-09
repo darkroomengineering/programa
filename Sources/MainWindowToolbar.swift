@@ -62,7 +62,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         toolbar.autosavesConfiguration = false
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
         if window.titleVisibility != .hidden {
             window.titleVisibility = .hidden
@@ -176,7 +176,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         toolbar.autosavesConfiguration = false
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
         for index in toolbar.items.indices.reversed()
         where [.flexibleSpace, trackingID].contains(toolbar.items[index].itemIdentifier) {
             toolbar.removeItem(at: index)
