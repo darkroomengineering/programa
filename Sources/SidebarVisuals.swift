@@ -1273,43 +1273,26 @@ struct SidebarSurface<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @State private var terminalScheme: ColorScheme = SidebarTerminalAppearance.colorScheme()
-    private let topBarHeight: CGFloat = 38
-    private let cardCornerRadius: CGFloat = 14
-    private let cardInset: CGFloat = 8
-
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
-
-        ZStack(alignment: .topLeading) {
-            // Keep the continuous 38 pt top strip draggable above the floating sidebar card.
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: topBarHeight)
-                .background(WindowDragHandleView())
-
-            Group {
-                if usesLocalNativeGlass {
-                    floatingCard(shape: cardShape)
-                } else {
-                    // Fallback path (pre-26 / Reduce Transparency): preserve Match Terminal Background contrast.
-                    ZStack {
-                        SidebarBackdrop()
-                        if matchTerminalBackground {
-                            content.environment(\.colorScheme, terminalScheme)
-                        } else {
-                            content
-                        }
+        Group {
+            if usesLocalNativeGlass {
+                // AppKit's NSSplitViewItem(sidebarWithViewController:) draws the native macOS 26
+                // full-height floating Liquid Glass sidebar; content sits directly inside with no
+                // custom card chrome, border, or shadow fighting system glass.
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // Fallback path (pre-26 / Reduce Transparency): preserve Match Terminal Background contrast.
+                ZStack {
+                    SidebarBackdrop()
+                    if matchTerminalBackground {
+                        content.environment(\.colorScheme, terminalScheme)
+                    } else {
+                        content
                     }
-                    .clipShape(cardShape)
-                    .overlay(cardShape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
                 }
             }
-            .padding(.top, topBarHeight)
-            .padding(.leading, cardInset)
-            .padding(.trailing, cardInset)
-            .padding(.bottom, cardInset)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Subscribed outside the glass branch so the scheme stays current while
         // Reduce Transparency toggles the branch off and back on.
         .onReceive(
@@ -1317,31 +1300,6 @@ struct SidebarSurface<Content: View>: View {
         ) { _ in
             terminalScheme = SidebarTerminalAppearance.colorScheme()
         }
-    }
-
-    @ViewBuilder
-    private func floatingCard(shape: RoundedRectangle) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(shape)
-                .glassEffect(.regular, in: shape)
-                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.22), lineWidth: 0.5))
-        } else {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.regularMaterial, in: shape)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
-        }
-        #else
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.regularMaterial, in: shape)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
-        #endif
     }
 
     private var usesLocalNativeGlass: Bool {

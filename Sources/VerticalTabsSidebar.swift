@@ -224,9 +224,10 @@ struct VerticalTabsSidebar: View {
         let runningHelperCounts = agentSupervision.runningHelperCounts
         let finishedHelperCounts = agentSupervision.finishedHelperCounts
         let sidebarContent = VStack(spacing: 0) {
-            // The floating sidebar card starts below the 38 pt top bar; add modest top breathing room.
+            // The traffic lights and toolbar controls sit above the list inside the full-height
+            // native macOS 26 Liquid Glass sidebar.
             Color.clear
-                .frame(height: 8)
+                .frame(height: titlebarHeight)
                 .allowsHitTesting(false)
 
             GeometryReader { proxy in
