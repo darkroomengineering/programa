@@ -266,7 +266,7 @@ extension ProgramaCLI {
 
             CommandDescriptor(
                 names: ["watch-events"],
-                helpLines: ["watch-events [--agent-state] [--workspace-lifecycle] [--needs-input] [--output <surface_id[,surface_id...]>] [--no-reconnect]"],
+                helpLines: ["watch-events [--agent-state] [--workspace-lifecycle] [--needs-input] [--envelope] [--output <surface_id[,surface_id...]>] [--format ndjson|sse] [--no-reconnect]"],
                 argumentContract: .watchEvents,
                 detailedUsage: """
                 Usage: programa watch-events [flags]
@@ -311,13 +311,17 @@ extension ProgramaCLI {
                     let agentState = self.hasFlag(ctx.commandArgs, name: "--agent-state")
                     let workspaceLifecycle = self.hasFlag(ctx.commandArgs, name: "--workspace-lifecycle")
                     let needsInput = self.hasFlag(ctx.commandArgs, name: "--needs-input")
+                    let envelope = self.hasFlag(ctx.commandArgs, name: "--envelope")
                     let noReconnect = self.hasFlag(ctx.commandArgs, name: "--no-reconnect")
                     let (outputArg, _) = self.parseOption(ctx.commandArgs, name: "--output")
+                    let (formatArg, _) = self.parseOption(ctx.commandArgs, name: "--format")
+                    let sseFormat = formatArg == "sse"
 
                     var classes: [String] = []
                     if agentState { classes.append("agent_state") }
                     if workspaceLifecycle { classes.append("workspace_lifecycle") }
                     if needsInput { classes.append("needs_input") }
+                    if envelope { classes.append("envelope") }
 
                     var params: [String: Any] = [:]
                     if let outputArg {
@@ -381,6 +385,21 @@ extension ProgramaCLI {
                     }
 
                     func printEvent(_ line: String) {
+                        if sseFormat {
+                            var eventId: String?
+                            var eventName = "message"
+                            if let data = line.data(using: .utf8),
+                               let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                                eventId = frame["id"] as? String
+                                eventName = (frame["kind"] as? String) ?? (frame["event"] as? String) ?? "message"
+                            }
+                            var sse = ""
+                            if let eventId { sse += "id: \(eventId)\n" }
+                            sse += "event: \(eventName)\n"
+                            sse += "data: \(line)\n\n"
+                            FileHandle.standardOutput.write(Data(sse.utf8))
+                            return
+                        }
                         if ctx.jsonOutput {
                             print(line)
                             return
@@ -390,8 +409,8 @@ extension ProgramaCLI {
                             print(line)
                             return
                         }
-                        let event = (frame["event"] as? String) ?? "event"
-                        let rest = frame.filter { $0.key != "event" }
+                        let event = (frame["kind"] as? String) ?? (frame["event"] as? String) ?? "event"
+                        let rest = frame.filter { $0.key != "event" && $0.key != "kind" }
                             .sorted { $0.key < $1.key }
                             .map { "\($0.key)=\($0.value)" }
                             .joined(separator: " ")

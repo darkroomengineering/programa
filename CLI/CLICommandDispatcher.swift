@@ -155,9 +155,7 @@ struct CLICommandDispatcher {
             jsonOutput: jsonOutput
         )
         return
-    case "themes":
-        try cli.runThemes(commandArgs: commandArgs, jsonOutput: jsonOutput)
-        return
+    case "themes": return try cli.runThemes(commandArgs: commandArgs, jsonOutput: jsonOutput)
     case "config":
         cli.runConfigCheck(commandArgs: commandArgs)
     case "claude-teams":
@@ -168,9 +166,9 @@ struct CLICommandDispatcher {
         )
         return
     case "apps": return try cli.runApps(arguments: commandArgs, jsonOutput: jsonOutput)
-    case "browsee":
-        try cli.runBrowsee(arguments: commandArgs)
-        return
+    case "browsee": return try cli.runBrowsee(arguments: commandArgs)
+    case "doctor": return try cli.runDoctor(commandArgs: commandArgs, socketPath: resolveSocketPath(), explicitPassword: socketPasswordArg, jsonOutput: jsonOutput)
+    case "context": return try cli.runContext(commandArgs: commandArgs, socketPath: resolveSocketPath(), explicitPassword: socketPasswordArg, jsonOutput: jsonOutput)
     default:
         break
     }

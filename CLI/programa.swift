@@ -361,6 +361,7 @@ struct ProgramaCLI {
         // Each group is its own array literal in CLI/Commands/: one expression
         // spanning every descriptor times out the Swift type-checker.
         var descriptors = localCommandDescriptors()
+        descriptors += doctorDescriptors() + contextDescriptors()
         descriptors += systemCommandDescriptors()
         descriptors += windowCommandDescriptors()
         descriptors += workspaceOrderingDescriptors()
@@ -2303,18 +2304,22 @@ struct ProgramaCLI {
             let parsed = try preflightFlagArguments(
                 args,
                 command: command,
-                valueFlags: ["output"],
-                booleanFlags: ["agent-state", "workspace-lifecycle", "needs-input", "no-reconnect"]
+                valueFlags: ["output", "format"],
+                booleanFlags: ["agent-state", "workspace-lifecycle", "needs-input", "envelope", "no-reconnect"]
             )
             guard parsed.positional.isEmpty else {
                 throw CLIError(message: "watch-events: unexpected arguments: \(parsed.positional.joined(separator: " "))")
             }
+            if let format = parsed.options["format"], format != "ndjson", format != "sse" {
+                throw CLIError(message: "watch-events: --format must be 'ndjson' or 'sse'")
+            }
             guard parsed.options["agent-state"] != nil
                 || parsed.options["workspace-lifecycle"] != nil
                 || parsed.options["needs-input"] != nil
+                || parsed.options["envelope"] != nil
                 || parsed.options["output"] != nil else {
                 throw CLIError(
-                    message: "watch-events requires at least one of --agent-state, --workspace-lifecycle, --needs-input, --output <surface_id[,surface_id...]>"
+                    message: "watch-events requires at least one of --agent-state, --workspace-lifecycle, --needs-input, --envelope, --output <surface_id[,surface_id...]>"
                 )
             }
 

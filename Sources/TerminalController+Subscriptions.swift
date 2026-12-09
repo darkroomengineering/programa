@@ -29,6 +29,7 @@ enum SocketEventClass: String, CaseIterable {
     case output
     case workspaceLifecycle = "workspace_lifecycle"
     case needsInput = "needs_input"
+    case envelope = "envelope"
 }
 
 /// Notification kinds whose macOS banner a socket client can take over with
@@ -492,6 +493,14 @@ final class SocketEventBroadcaster: @unchecked Sendable {
         if tapped { routeTap.ingest(frame) }
     }
 
+    func publishEnvelope(_ envelope: UltronEventEnvelope) {
+        UltronSSEServer.shared.broadcast(envelope)
+        let subs = subscribers(for: .envelope)
+        guard !subs.isEmpty else { return }
+        let frame = envelope.toJSONObject()
+        for sub in subs { sub.enqueue(frame) }
+    }
+
     /// Diffs `fullText` against the last-seen length for `surfaceId` and, only for subscriptions
     /// actually watching that surface, publishes the newly-appended tail (capped) as one
     /// coalesced `output` event -- never per-byte. Called from
@@ -564,7 +573,7 @@ extension TerminalController {
         guard let rawClasses = v2StringArray(params, "classes"), !rawClasses.isEmpty else {
             return .err(
                 code: "invalid_params",
-                message: "classes must be a non-empty array of: agent_state, output, workspace_lifecycle, needs_input",
+                message: "classes must be a non-empty array of: agent_state, output, workspace_lifecycle, needs_input, envelope",
                 data: nil
             )
         }
@@ -573,7 +582,7 @@ extension TerminalController {
             guard let eventClass = SocketEventClass(rawValue: raw) else {
                 return .err(
                     code: "invalid_params",
-                    message: "Unknown event class '\(raw)' -- use: agent_state, output, workspace_lifecycle, needs_input",
+                    message: "Unknown event class '\(raw)' -- use: agent_state, output, workspace_lifecycle, needs_input, envelope",
                     data: nil
                 )
             }

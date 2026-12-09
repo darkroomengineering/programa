@@ -36,6 +36,7 @@ final class ProgramaRigController: ObservableObject {
 
     func unregisterSurface(_ surfaceId: UUID) {
         activeSeats.removeValue(forKey: surfaceId)
+        _ = UltronTaskQueueStore.shared.removeSeat(surfaceId: surfaceId.uuidString, finalState: .done)
     }
 
     func bootRig(
@@ -301,6 +302,17 @@ final class ProgramaRigController: ObservableObject {
             provider: seat.provider,
             workspaceId: workspace.id,
             surfaceId: panel.id
+        )
+        _ = UltronTaskQueueStore.shared.upsertSeatState(
+            surfaceId: panel.id.uuidString,
+            rigName: rigName,
+            seatName: seat.name,
+            seatRole: seatRole,
+            provider: seat.provider.rawValue,
+            workspaceId: workspace.id.uuidString,
+            state: .working,
+            detail: "Seat booted in \(rigName)",
+            source: "programa.rig"
         )
 
         if let command = seat.launchCommand() {

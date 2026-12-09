@@ -1093,6 +1093,18 @@ class TerminalController {
             object: self,
             userInfo: ["path": activeSocketPath]
         )
+        UltronTaskQueueStore.shared.onEnvelope = { envelope in
+            SocketEventBroadcaster.shared.publishEnvelope(envelope)
+        }
+        UltronSSEServer.shared.start(socketPath: activeSocketPath)
+        UltronTaskQueueStore.shared.recordEnvelope(UltronEventEnvelope(
+            source: "programa.health",
+            kind: .healthChange,
+            status: "ok",
+            title: "Programa socket listener started",
+            body: nil,
+            links: ["socketPath": activeSocketPath]
+        ))
 
         // Wire batched port scanner results back to workspace state.
         _ = PortsHubStore.shared  // subscribes itself to the scanner's process callbacks
@@ -1281,6 +1293,7 @@ class TerminalController {
             return (socketToClose, socketPath)
         }
         dilog("socket.listener", "stop path=\(socketPathToUnlink)")
+        UltronSSEServer.shared.stop()
         // Only the listener that bound the path may unlink it. `socketPath` holds the stable
         // default until `start` binds, so an instance that never listened (a launch whose window
         // never appeared) would otherwise delete another running app's socket on quit.
@@ -2042,6 +2055,20 @@ class TerminalController {
         case "routes.list":
             return v2Result(id: id, self.v2RoutesList(params: params))
 
+        // Ultron task queue, explicit seat states, and metadata-only activity hooks
+        case "ultron.tasks.create":
+            return v2Result(id: id, self.v2UltronTasksCreate(params: params))
+        case "ultron.tasks.list":
+            return v2Result(id: id, self.v2UltronTasksList(params: params))
+        case "ultron.tasks.update":
+            return v2Result(id: id, self.v2UltronTasksUpdate(params: params))
+        case "ultron.seats.list":
+            return v2Result(id: id, self.v2UltronSeatsList(params: params))
+        case "ultron.seat.report":
+            return v2Result(id: id, self.v2UltronSeatReport(params: params))
+        case "ultron.hook.activity":
+            return v2Result(id: id, self.v2UltronHookActivity(params: params))
+
 #if DEBUG
         // Debug / test-only (Release answers method_not_found)
         case "debug.terminals":
@@ -2133,13 +2160,18 @@ class TerminalController {
     }
 
     private func v2Capabilities(requestPolicy: SocketRequestPolicy) -> [String: Any] {
-        return [
+        var result: [String: Any] = [
             "protocol": "cmux-socket",
             "version": 2,
             "socket_path": requestPolicy.socketPath,
             "access_mode": requestPolicy.accessMode.rawValue,
-            "methods": V2CommandCatalog.methods.sorted()
+            "methods": V2CommandCatalog.methods.sorted(),
+            "ultron_task_queue_path": UltronTaskQueueStore.shared.databaseURL.path
         ]
+        if let sseUrl = UltronSSEServer.shared.sseURLString {
+            result["sse_url"] = sseUrl
+        }
+        return result
     }
 
     // MARK: - V2 Helpers (encoding + result plumbing)

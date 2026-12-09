@@ -189,6 +189,10 @@
 		NMSS000003 /* CommandPaletteView+NamedSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = NMSS000004 /* CommandPaletteView+NamedSessions.swift */; };
 		RIGS000001 /* ProgramaRigConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000002 /* ProgramaRigConfig.swift */; };
 		RIGS000003 /* ProgramaRigController.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000004 /* ProgramaRigController.swift */; };
+		ULTR000001 /* UltronEventEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000002 /* UltronEventEnvelope.swift */; };
+		ULTR000003 /* UltronTaskQueueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000004 /* UltronTaskQueueStore.swift */; };
+		ULTR000005 /* UltronSSEServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000006 /* UltronSSEServer.swift */; };
+		ULTR000007 /* TerminalController+Ultron.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000008 /* TerminalController+Ultron.swift */; };
 		RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000006 /* CommandPaletteView+Rigs.swift */; };
 		WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTIS000002 /* WorktreeWorkspaceSheet.swift */; };
 		NRTM00000002 /* TabManager+UITestHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000001 /* TabManager+UITestHarness.swift */; };
@@ -384,6 +388,8 @@
 		E9C500000000000000000001 /* CLI+WorktreeIssue.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9C500000000000000000002 /* CLI+WorktreeIssue.swift */; };
 		B900003FA1B2C3D4E5F60719 /* CLI+Hooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B900003EA1B2C3D4E5F60719 /* CLI+Hooks.swift */; };
 		CC0F00000000000000000003 /* LocalCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000004 /* LocalCommands.swift */; };
+		DOCT000001 /* DoctorCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DOCT000002 /* DoctorCommands.swift */; };
+		DOCT000003 /* ContextCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DOCT000004 /* ContextCommands.swift */; };
 		CC0F00000000000000000005 /* SystemCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000006 /* SystemCommands.swift */; };
 		CC0F00000000000000000007 /* WindowCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000008 /* WindowCommands.swift */; };
 		CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000A /* WorkspaceCommands.swift */; };
@@ -749,6 +755,10 @@
 			NMSS000004 /* CommandPaletteView+NamedSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+NamedSessions.swift"; sourceTree = "<group>"; };
 			RIGS000002 /* ProgramaRigConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRigConfig.swift; sourceTree = "<group>"; };
 			RIGS000004 /* ProgramaRigController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRigController.swift; sourceTree = "<group>"; };
+			ULTR000002 /* UltronEventEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronEventEnvelope.swift; sourceTree = "<group>"; };
+			ULTR000004 /* UltronTaskQueueStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronTaskQueueStore.swift; sourceTree = "<group>"; };
+			ULTR000006 /* UltronSSEServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSSEServer.swift; sourceTree = "<group>"; };
+			ULTR000008 /* TerminalController+Ultron.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Ultron.swift"; sourceTree = "<group>"; };
 			RIGS000006 /* CommandPaletteView+Rigs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Rigs.swift"; sourceTree = "<group>"; };
 			WTIS000002 /* WorktreeWorkspaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeWorkspaceSheet.swift; sourceTree = "<group>"; };
 			A1D000000000000000000006 /* CLI+Handoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Handoff.swift"; sourceTree = "<group>"; };
@@ -986,6 +996,8 @@
 		E9C500000000000000000002 /* CLI+WorktreeIssue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+WorktreeIssue.swift"; sourceTree = "<group>"; };
 		B900003EA1B2C3D4E5F60719 /* CLI+Hooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Hooks.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000004 /* LocalCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/LocalCommands.swift"; sourceTree = "<group>"; };
+		DOCT000002 /* DoctorCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/DoctorCommands.swift"; sourceTree = "<group>"; };
+		DOCT000004 /* ContextCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/ContextCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000006 /* SystemCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/SystemCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000008 /* WindowCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WindowCommands.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000A /* WorkspaceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WorkspaceCommands.swift"; sourceTree = "<group>"; };
@@ -1365,6 +1377,10 @@
 					NMSS000004 /* CommandPaletteView+NamedSessions.swift */,
 					RIGS000002 /* ProgramaRigConfig.swift */,
 					RIGS000004 /* ProgramaRigController.swift */,
+					ULTR000002 /* UltronEventEnvelope.swift */,
+					ULTR000004 /* UltronTaskQueueStore.swift */,
+					ULTR000006 /* UltronSSEServer.swift */,
+					ULTR000008 /* TerminalController+Ultron.swift */,
 					RIGS000006 /* CommandPaletteView+Rigs.swift */,
 					WTIS000002 /* WorktreeWorkspaceSheet.swift */,
 					A2CV0000000000000000000B /* CommandPaletteView.swift */,
@@ -1565,6 +1581,8 @@
 				E9C500000000000000000002 /* CLI+WorktreeIssue.swift */,
 				B900003EA1B2C3D4E5F60719 /* CLI+Hooks.swift */,
 				CC0F00000000000000000004 /* LocalCommands.swift */,
+				DOCT000002 /* DoctorCommands.swift */,
+				DOCT000004 /* ContextCommands.swift */,
 				CC0F00000000000000000006 /* SystemCommands.swift */,
 				CC0F00000000000000000008 /* WindowCommands.swift */,
 				CC0F0000000000000000000A /* WorkspaceCommands.swift */,
@@ -2083,6 +2101,10 @@
 					NMSS000003 /* CommandPaletteView+NamedSessions.swift in Sources */,
 					RIGS000001 /* ProgramaRigConfig.swift in Sources */,
 					RIGS000003 /* ProgramaRigController.swift in Sources */,
+					ULTR000001 /* UltronEventEnvelope.swift in Sources */,
+					ULTR000003 /* UltronTaskQueueStore.swift in Sources */,
+					ULTR000005 /* UltronSSEServer.swift in Sources */,
+					ULTR000007 /* TerminalController+Ultron.swift in Sources */,
 					RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */,
 					WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */,
 					A2CV0000000000000000000A /* CommandPaletteView.swift in Sources */,
@@ -2411,6 +2433,8 @@
 				E9C500000000000000000001 /* CLI+WorktreeIssue.swift in Sources */,
 				B900003FA1B2C3D4E5F60719 /* CLI+Hooks.swift in Sources */,
 				CC0F00000000000000000003 /* LocalCommands.swift in Sources */,
+				DOCT000001 /* DoctorCommands.swift in Sources */,
+				DOCT000003 /* ContextCommands.swift in Sources */,
 				CC0F00000000000000000005 /* SystemCommands.swift in Sources */,
 				CC0F00000000000000000007 /* WindowCommands.swift in Sources */,
 				CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */,

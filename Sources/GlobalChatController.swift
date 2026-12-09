@@ -901,10 +901,28 @@ final class GlobalChatController {
             defer { try? FileManager.default.removeItem(at: promptFile) }
             guard let line = GlobalChatTaskLaunch.line(provider: provider, promptFile: promptFile),
                   let opened = openTaskWorkspace(prepared, title: title, input: line) else { throw TaskError.unavailable }
+            _ = UltronTaskQueueStore.shared.enqueueTask(
+                id: task.id.uuidString,
+                title: title,
+                repository: granted.name,
+                prompt: task.prompt,
+                provider: provider.rawValue,
+                workspaceId: opened.workspaceID.uuidString,
+                surfaceId: opened.surfaceID?.uuidString,
+                initialState: .working,
+                statusDetail: "Started on \(granted.name)",
+                links: ["workspaceId": opened.workspaceID.uuidString]
+            )
             if await agentStarted(provider, workspaceID: opened.workspaceID, surfaceID: opened.surfaceID) {
                 postTaskMessage(String(localized: "global.task.started", defaultValue: "Started “\(title)” in a new workspace on \(granted.name), with \(provider.title) working on it there. Its questions and approvals come to you like any other agent’s."), reference: opened.reference)
                 return
             }
+            _ = UltronTaskQueueStore.shared.transitionTask(
+                id: task.id.uuidString,
+                to: .failed,
+                detail: "\(provider.title) did not report running within 60 seconds",
+                source: "programa.ultron"
+            )
             if await discardTaskWorkspace(opened.reference, tree: prepared) {
                 postTaskMessage(String(localized: "global.task.timedOut", defaultValue: "“\(title)” didn’t start: \(provider.title) hadn’t reported running in its new workspace after 60 seconds, so I removed the workspace and its worktree. Press Start below to try again."), reference: nil)
             } else {
