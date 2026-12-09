@@ -10,8 +10,9 @@ enum ModelFileFormat: String, Codable, Sendable, CaseIterable {
     case stl
     case obj
     case threemf = "3mf"
+    case usdz
 
-    static let supportedExtensions: Set<String> = ["glb", "gltf", "stl", "obj", "3mf"]
+    static let supportedExtensions: Set<String> = ["glb", "gltf", "stl", "obj", "3mf", "usdz"]
 
     init?(filePath: String) {
         let ext = (filePath as NSString).pathExtension.lowercased()
@@ -26,6 +27,7 @@ enum ModelFileFormat: String, Codable, Sendable, CaseIterable {
         case .stl: return "model/stl"
         case .obj: return "text/plain"
         case .threemf: return "model/3mf"
+        case .usdz: return "model/vnd.usdz+zip"
         }
     }
 
@@ -72,7 +74,7 @@ struct ModelMetrics: Equatable, Sendable {
 
 // MARK: - ModelPanel
 
-/// A panel that previews a 3D model file (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`)
+/// A panel that previews a 3D model file (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`, `.usdz`)
 /// with live file-watching. When the file changes on disk, the model reloads in place
 /// without resetting the viewport camera.
 @MainActor
@@ -96,16 +98,16 @@ final class ModelPanel: Panel, ObservableObject {
 
     var isDirty: Bool { false }
 
-    /// Raw file bytes read from disk and served to the embedded 3D viewer.
-    @Published private(set) var modelData: Data?
+    /// Parsed native SceneKit model loaded off the main thread.
+    @Published private(set) var loadedScene: LoadedModelScene?
 
-    /// Incremented whenever fresh model bytes land so the viewer reloads in place.
+    /// Incremented whenever a fresh parsed model lands so the viewport swaps geometry in place.
     @Published private(set) var reloadRevision: Int = 0
 
-    /// Error message shown when the file cannot be read, exceeds the size cap, or fails to render.
+    /// Error message shown when the file cannot be read, exceeds the size cap, or fails to parse.
     @Published private(set) var loadError: String?
 
-    /// Live geometry metrics reported by the embedded 3D viewer after loading the model.
+    /// Live geometry metrics computed during mesh loading.
     @Published private(set) var metrics: ModelMetrics?
 
     /// Modification timestamp of the last successfully read file on disk.
@@ -116,6 +118,9 @@ final class ModelPanel: Panel, ObservableObject {
 
     /// Whether the build-plate grid is visible in the 3D viewport.
     @Published var showGrid: Bool = true
+
+    /// Whether the 3D viewport renders in Metal wireframe mode.
+    @Published var showWireframe: Bool = false
 
     /// One-shot camera preset request (`iso`, `top`, `front`, `side`, `reset`) consumed by the viewer.
     @Published var pendingCameraPreset: String? = nil
@@ -192,7 +197,7 @@ final class ModelPanel: Panel, ObservableObject {
         self.format = ModelFileFormat(filePath: filePath)
         self.displayTitle = (filePath as NSString).lastPathComponent
 
-        loadFileData()
+        loadFileContent()
         startFileWatcher()
         if watchState.resource == nil {
             // Session restore or an in-flight CAD export can create the panel before the file
@@ -231,7 +236,7 @@ final class ModelPanel: Panel, ObservableObject {
     /// Manually re-reads the model file from disk and reattaches the watcher if needed.
     func reloadNow() {
         guard !isClosed else { return }
-        loadFileData()
+        loadFileContent()
         if watchState.resource == nil {
             startFileWatcher()
         }
@@ -335,17 +340,19 @@ final class ModelPanel: Panel, ObservableObject {
     // MARK: - File I/O
 
     private enum LoadedFileResult: Sendable {
-        case loaded(data: Data, fileSizeBytes: Int64, modifiedAt: Date)
+        case loaded(scene: LoadedModelScene, fileSizeBytes: Int64, modifiedAt: Date)
+        case parseFailed(String)
         case tooLarge(Int64)
         case unavailable
     }
 
-    /// Reads the model file off the main thread and publishes the result when it lands.
-    /// Only the newest request applies, so an older slow read never overwrites newer bytes.
-    private func loadFileData() {
+    /// Reads and parses the model file off the main thread and publishes the result when it lands.
+    /// Only the newest request applies, so an older slow parse never overwrites newer geometry.
+    private func loadFileContent() {
         guard !isClosed else { return }
-        guard format != nil else {
-            modelData = nil
+        guard let format else {
+            loadedScene = nil
+            metrics = nil
             loadError = String(
                 localized: "model.error.unsupportedFormat",
                 defaultValue: "Unsupported 3D model format."
@@ -357,7 +364,7 @@ final class ModelPanel: Panel, ObservableObject {
         let generation = loadGeneration
         let path = filePath
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Self.readModelFile(atPath: path, maxBytes: Self.maxFileBytes)
+            let result = Self.readAndParseModelFile(atPath: path, format: format, maxBytes: Self.maxFileBytes)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.applyLoadedFile(result, generation: generation)
@@ -369,20 +376,25 @@ final class ModelPanel: Panel, ObservableObject {
     private func applyLoadedFile(_ result: LoadedFileResult, generation: Int) {
         guard !isClosed, generation == loadGeneration else { return }
         switch result {
-        case .loaded(let data, let sizeBytes, let modifiedAt):
-            modelData = data
+        case .loaded(let scene, let sizeBytes, let modifiedAt):
+            loadedScene = scene
+            metrics = scene.metrics
             fileSizeBytes = sizeBytes
             lastModifiedAt = modifiedAt
             loadError = nil
             reloadRevision += 1
+        case .parseFailed(let message):
+            loadError = message
         case .tooLarge:
-            modelData = nil
+            loadedScene = nil
+            metrics = nil
             loadError = String(
                 localized: "model.error.fileTooLarge",
                 defaultValue: "This 3D model exceeds the 50 MB size limit."
             )
         case .unavailable:
-            modelData = nil
+            loadedScene = nil
+            metrics = nil
             loadError = String(
                 localized: "model.error.fileUnavailable",
                 defaultValue: "The model file could not be read. It may have been moved or deleted."
@@ -390,9 +402,13 @@ final class ModelPanel: Panel, ObservableObject {
         }
     }
 
-    /// Reads up to `maxBytes` from a regular file (symlinks followed). Returns `.unavailable`
-    /// for missing, unreadable, or non-regular files (FIFOs/devices would block).
-    private nonisolated static func readModelFile(atPath path: String, maxBytes: Int) -> LoadedFileResult {
+    /// Reads up to `maxBytes` from a regular file (symlinks followed) and parses it into a
+    /// `LoadedModelScene` off-main. Returns `.unavailable` for missing, unreadable, or non-regular files.
+    private nonisolated static func readAndParseModelFile(
+        atPath path: String,
+        format: ModelFileFormat,
+        maxBytes: Int
+    ) -> LoadedFileResult {
         var info = stat()
         guard stat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             return .unavailable
@@ -414,7 +430,17 @@ final class ModelPanel: Panel, ObservableObject {
             timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
                 + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000.0
         )
-        return .loaded(data: data, fileSizeBytes: Int64(data.count), modifiedAt: modifiedAt)
+
+        do {
+            let fileURL = URL(fileURLWithPath: path)
+            let scene = try ModelMeshLoader.load(data: data, fileURL: fileURL, format: format)
+            return .loaded(scene: scene, fileSizeBytes: Int64(data.count), modifiedAt: modifiedAt)
+        } catch {
+#if DEBUG
+            dlog("model.loader.failed path=\(path) error=\(error.localizedDescription)")
+#endif
+            return .parseFailed(error.localizedDescription)
+        }
     }
 
     // MARK: - File watcher via DispatchSource
@@ -438,7 +464,7 @@ final class ModelPanel: Panel, ObservableObject {
                 guard let self, self.watchState.generation == generation else { return }
                 if flags.contains(.delete) || flags.contains(.rename) {
                     self.stopFileWatcher()
-                    self.loadFileData()
+                    self.loadFileContent()
                     if FileManager.default.fileExists(atPath: self.filePath) {
                         self.startFileWatcher()
                     }
@@ -455,7 +481,7 @@ final class ModelPanel: Panel, ObservableObject {
                               case .debouncing(let currentGeneration, let currentSource, let currentReload, _) = self.watchState,
                               currentGeneration == generation, currentReload == reloadToken else { return }
                         self.watchState = .watching(generation, currentSource)
-                        self.loadFileData()
+                        self.loadFileContent()
                     }
                     guard let resource = self.watchState.resource else { return }
                     self.watchState = .debouncing(generation, resource, reloadToken, reload)
@@ -484,7 +510,7 @@ final class ModelPanel: Panel, ObservableObject {
                   currentGeneration == generation, currentAttempt == attempt else { return }
             self.watchState = .stopped
             if FileManager.default.fileExists(atPath: self.filePath) {
-                self.loadFileData()
+                self.loadFileContent()
                 self.startFileWatcher()
             } else {
                 self.scheduleReattach(attempt: attempt + 1)

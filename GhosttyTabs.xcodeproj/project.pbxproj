@@ -250,6 +250,7 @@
 		A5001420 /* MarkdownPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001418 /* MarkdownPanel.swift */; };
 		MODL000001 /* ModelPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* ModelPanel.swift */; };
 		MODL000003 /* ModelPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000004 /* ModelPanelView.swift */; };
+		MODL000009 /* ModelMeshLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000010 /* ModelMeshLoader.swift */; };
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
@@ -470,7 +471,6 @@
 		DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000002 /* InfoPlist.xcstrings */; };
 		MRMD000003 /* mermaid.min.js in Resources */ = {isa = PBXBuildFile; fileRef = MRMD000004 /* mermaid.min.js */; };
 		PDIF00000003 /* review-diff-viewer in Resources */ = {isa = PBXBuildFile; fileRef = PDIF00000004 /* review-diff-viewer */; };
-		MODL000007 /* ModelViewer in Resources */ = {isa = PBXBuildFile; fileRef = MODL000008 /* ModelViewer */; };
 					46F6AC15863EC84DCD3770A2 /* TerminalAndGhosttyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */; };
 					6B524A0BA34FD46A771335AB /* WorkspaceUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */; };
 					063BC42CEE257D6213A2E30C /* WindowAndDragTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */; };
@@ -864,6 +864,7 @@
 		A5001418 /* MarkdownPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanel.swift; sourceTree = "<group>"; };
 		MODL000002 /* ModelPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanel.swift; sourceTree = "<group>"; };
 		MODL000004 /* ModelPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanelView.swift; sourceTree = "<group>"; };
+		MODL000010 /* ModelMeshLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelMeshLoader.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000001 /* ReviewComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewComment.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000003 /* ReviewCommentSerializer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCommentSerializer.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000005 /* ReviewDiffParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffParser.swift; sourceTree = "<group>"; };
@@ -1073,7 +1074,6 @@
 		DA7A10CA710E000000000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		MRMD000004 /* mermaid.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mermaid.min.js; sourceTree = "<group>"; };
 		PDIF00000004 /* review-diff-viewer */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "review-diff-viewer"; sourceTree = "<group>"; };
-		MODL000008 /* ModelViewer */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ModelViewer"; sourceTree = "<group>"; };
 				02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAndGhosttyTests.swift; sourceTree = "<group>"; };
 				71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceUnitTests.swift; sourceTree = "<group>"; };
 				BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAndDragTests.swift; sourceTree = "<group>"; };
@@ -1191,7 +1191,6 @@
 				DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */,
 				MRMD000003 /* mermaid.min.js in Resources */,
 				PDIF00000003 /* review-diff-viewer in Resources */,
-				MODL000007 /* ModelViewer in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1521,6 +1520,7 @@
 				A5001418 /* MarkdownPanel.swift */,
 				MODL000002 /* ModelPanel.swift */,
 				MODL000004 /* ModelPanelView.swift */,
+				MODL000010 /* ModelMeshLoader.swift */,
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
@@ -1684,7 +1684,6 @@
 				DA7A10CA710E000000000002 /* InfoPlist.xcstrings */,
 				MRMD000004 /* mermaid.min.js */,
 				PDIF00000004 /* review-diff-viewer */,
-				MODL000008 /* ModelViewer */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -2249,6 +2248,7 @@
 				A5001420 /* MarkdownPanel.swift in Sources */,
 				MODL000001 /* ModelPanel.swift in Sources */,
 				MODL000003 /* ModelPanelView.swift in Sources */,
+				MODL000009 /* ModelMeshLoader.swift in Sources */,
 				RVPN00000000000000000002 /* ReviewComment.swift in Sources */,
 				RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */,
 				RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */,

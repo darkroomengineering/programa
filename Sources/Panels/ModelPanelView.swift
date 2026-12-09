@@ -1,12 +1,12 @@
 import AppKit
 import Bonsplit
+import SceneKit
 import SwiftUI
-import WebKit
 
 // MARK: - ModelPanelView
 
 /// SwiftUI view that presents a `ModelPanel` with a compact toolbar, live geometry metrics,
-/// an embedded 3D WebKit viewport, and a "Send to Agent" note popover.
+/// a native Metal SceneKit 3D viewport, and a "Send to Agent" note popover.
 struct ModelPanelView: View {
     @ObservedObject var panel: ModelPanel
     let isFocused: Bool
@@ -82,6 +82,7 @@ struct ModelPanelView: View {
             Spacer(minLength: 8)
 
             cameraPresetMenu
+            wireframeToggleButton
             gridToggleButton
             reloadButton
             sendToAgentButton
@@ -151,6 +152,25 @@ struct ModelPanelView: View {
         .fixedSize()
         .safeHelp(String(localized: "model.camera.help", defaultValue: "Switch camera view"))
         .accessibilityLabel(String(localized: "model.camera.help", defaultValue: "Switch camera view"))
+    }
+
+    private var wireframeToggleButton: some View {
+        Button {
+            panel.showWireframe.toggle()
+        } label: {
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(panel.showWireframe ? programaAccentColor() : .secondary)
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(panel.showWireframe ? programaAccentColor().opacity(0.14) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .safeHelp(String(localized: "model.wireframe.help", defaultValue: "Toggle wireframe"))
+        .accessibilityLabel(String(localized: "model.wireframe.help", defaultValue: "Toggle wireframe"))
     }
 
     private var gridToggleButton: some View {
@@ -285,26 +305,18 @@ struct ModelPanelView: View {
         sendErrorMessage = nil
         isSendingNote = true
 
-        let deliver: (Data?) -> Void = { pngData in
-            isSendingNote = false
-            if panel.sendNoteToAgent(note: note, snapshotPNG: pngData) {
-                agentNoteText = ""
-                sendErrorMessage = nil
-                isSendPopoverPresented = false
-            } else {
-                sendErrorMessage = String(
-                    localized: "model.sendToAgent.noTerminal",
-                    defaultValue: "No active terminal was found in this workspace."
-                )
-            }
-        }
+        let pngData = includeSnapshot ? snapshotter.capturePNG() : nil
+        isSendingNote = false
 
-        if includeSnapshot {
-            snapshotter.capturePNG { pngData in
-                deliver(pngData)
-            }
+        if panel.sendNoteToAgent(note: note, snapshotPNG: pngData) {
+            agentNoteText = ""
+            sendErrorMessage = nil
+            isSendPopoverPresented = false
         } else {
-            deliver(nil)
+            sendErrorMessage = String(
+                localized: "model.sendToAgent.noTerminal",
+                defaultValue: "No active terminal was found in this workspace."
+            )
         }
     }
 
@@ -312,32 +324,24 @@ struct ModelPanelView: View {
 
     @ViewBuilder
     private var viewportContent: some View {
-        if let bundleDirectory = ModelPreviewWebView.bundleDirectory {
-            if let error = panel.loadError, panel.modelData == nil {
-                errorStateView(message: error)
-            } else {
-                ZStack(alignment: .top) {
-                    ModelPreviewWebView(
-                        panel: panel,
-                        isVisibleInUI: isVisibleInUI,
-                        bundleDirectory: bundleDirectory,
-                        snapshotter: snapshotter
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let error = panel.loadError, panel.loadedScene == nil {
+            errorStateView(message: error)
+        } else {
+            ZStack(alignment: .top) {
+                ModelSceneKitView(
+                    panel: panel,
+                    isVisibleInUI: isVisibleInUI,
+                    colorScheme: colorScheme,
+                    reduceMotion: reduceMotion,
+                    snapshotter: snapshotter
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if let error = panel.loadError {
-                        viewerErrorBanner(message: error)
-                            .padding(12)
-                    }
+                if let error = panel.loadError {
+                    viewerErrorBanner(message: error)
+                        .padding(12)
                 }
             }
-        } else {
-            errorStateView(
-                message: String(
-                    localized: "model.error.viewerMissing",
-                    defaultValue: "The embedded 3D viewer assets are missing from the app bundle."
-                )
-            )
         }
     }
 
@@ -405,117 +409,121 @@ struct ModelPanelView: View {
 
 @MainActor
 private final class ModelViewportSnapshotter: ObservableObject {
-    weak var webView: WKWebView?
+    weak var scnView: SCNView?
 
-    func capturePNG(completion: @escaping (Data?) -> Void) {
-        guard let webView else {
-            completion(nil)
-            return
+    func capturePNG() -> Data? {
+        guard let scnView else { return nil }
+        let image = scnView.snapshot()
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else {
+            return nil
         }
-        let config = WKSnapshotConfiguration()
-        webView.takeSnapshot(with: config) { image, _ in
-            guard let image,
-                  let tiff = image.tiffRepresentation,
-                  let rep = NSBitmapImageRep(data: tiff),
-                  let png = rep.representation(using: .png, properties: [:]) else {
-                DispatchQueue.main.async {
-                    completion(nil)
-                }
-                return
-            }
-            DispatchQueue.main.async {
-                completion(png)
-            }
-        }
+        return rep.representation(using: .png, properties: [:])
     }
 }
 
-// MARK: - ModelPreviewWebView
+// MARK: - ModelSceneKitView
 
-private struct ModelPreviewWebView: NSViewRepresentable {
-    static let scheme = "programa-model"
-    static let host = "preview"
-    fileprivate static let messageHandlerName = "programaModel"
-    private static let allowedCameraPresets: Set<String> = ["iso", "top", "front", "side", "reset"]
-
-    static var bundleDirectory: URL? {
-        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("ModelViewer", isDirectory: true),
-              FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.html").path) else {
-            return nil
-        }
-        return directory
-    }
-
+private struct ModelSceneKitView: NSViewRepresentable {
     @ObservedObject var panel: ModelPanel
     let isVisibleInUI: Bool
-    let bundleDirectory: URL
+    let colorScheme: ColorScheme
+    let reduceMotion: Bool
     let snapshotter: ModelViewportSnapshotter
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            panel: panel,
-            schemeHandler: ModelPreviewSchemeHandler(rootDirectory: bundleDirectory)
-        )
+        Coordinator()
     }
 
-    func makeNSView(context: Context) -> WKWebView {
-        let coordinator = context.coordinator
-        coordinator.panel = panel
-        coordinator.schemeHandler.setModel(data: panel.modelData, format: panel.format)
-        coordinator.lastReloadRevision = panel.reloadRevision
-        coordinator.lastShowGrid = panel.showGrid
-
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.setURLSchemeHandler(coordinator.schemeHandler, forURLScheme: Self.scheme)
-        configuration.userContentController.add(
-            WeakModelScriptMessageHandler(target: coordinator),
-            name: Self.messageHandlerName
-        )
-
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.setValue(false, forKey: "drawsBackground")
-        webView.underPageBackgroundColor = .clear
-        webView.navigationDelegate = coordinator
-        webView.isHidden = !isVisibleInUI
-        coordinator.webView = webView
-        snapshotter.webView = webView
-
-        var components = URLComponents()
-        components.scheme = Self.scheme
-        components.host = Self.host
-        components.path = "/index.html"
-        var queryItems: [URLQueryItem] = [
-            URLQueryItem(name: "grid", value: panel.showGrid ? "1" : "0"),
-            URLQueryItem(name: "rev", value: String(panel.reloadRevision)),
+    func makeNSView(context: Context) -> SCNView {
+        let options: [String: Any] = [
+            SCNView.Option.preferredRenderingAPI.rawValue: NSNumber(value: SCNRenderingAPI.metal.rawValue)
         ]
-        if let format = panel.format {
-            queryItems.append(URLQueryItem(name: "format", value: format.rawValue))
+        let scnView = SCNView(frame: .zero, options: options)
+        scnView.allowsCameraControl = true
+        scnView.autoenablesDefaultLighting = false
+        scnView.antialiasingMode = .multisampling4X
+        scnView.backgroundColor = Self.viewportBackgroundColor(for: colorScheme)
+        scnView.isHidden = !isVisibleInUI
+
+        scnView.defaultCameraController.interactionMode = .orbitTurntable
+        scnView.defaultCameraController.inertiaEnabled = true
+        scnView.defaultCameraController.maximumVerticalAngle = 89.0
+        scnView.defaultCameraController.minimumVerticalAngle = -89.0
+
+        let scene = SCNScene()
+        let coordinator = context.coordinator
+
+        // 3-point studio lighting rig + ambient fill
+        Self.installStudioLighting(on: scene.rootNode)
+
+        // Camera node
+        let camera = SCNCamera()
+        camera.automaticallyAdjustsZRange = true
+        camera.fieldOfView = 38.0
+        let cameraNode = SCNNode()
+        cameraNode.name = "camera"
+        cameraNode.camera = camera
+        cameraNode.position = SCNVector3(160, 125, 160)
+        cameraNode.look(at: SCNVector3(0, 20, 0), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        scene.rootNode.addChildNode(cameraNode)
+        scnView.pointOfView = cameraNode
+
+        // Toggleable 256x256 mm build-plate grid at y = 0
+        let gridNode = Self.makeBuildPlateGridNode(isDark: colorScheme == .dark)
+        gridNode.name = "buildPlateGrid"
+        gridNode.isHidden = !panel.showGrid
+        scene.rootNode.addChildNode(gridNode)
+
+        // Dedicated modelRoot container for camera-preserving hot-reload
+        let modelRoot = SCNNode()
+        modelRoot.name = "modelRoot"
+        scene.rootNode.addChildNode(modelRoot)
+
+        scnView.scene = scene
+        scnView.debugOptions = panel.showWireframe ? [.renderAsWireframe] : []
+
+        coordinator.scnView = scnView
+        coordinator.cameraNode = cameraNode
+        coordinator.modelRoot = modelRoot
+        coordinator.gridNode = gridNode
+        coordinator.lastShowGrid = panel.showGrid
+        coordinator.lastShowWireframe = panel.showWireframe
+        coordinator.lastIsDark = (colorScheme == .dark)
+        snapshotter.scnView = scnView
+
+        if let loaded = panel.loadedScene {
+            coordinator.applyLoadedScene(loaded, revision: panel.reloadRevision, reduceMotion: true)
         }
-        components.queryItems = queryItems
-        if let url = components.url {
-            webView.load(URLRequest(url: url))
-        }
-        return webView
+
+        return scnView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ scnView: SCNView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.panel = panel
-        snapshotter.webView = webView
-        webView.isHidden = !isVisibleInUI
+        coordinator.scnView = scnView
+        snapshotter.scnView = scnView
+        scnView.isHidden = !isVisibleInUI
 
-        coordinator.schemeHandler.setModel(data: panel.modelData, format: panel.format)
-
-        if coordinator.lastReloadRevision != panel.reloadRevision {
-            coordinator.lastReloadRevision = panel.reloadRevision
-            webView.evaluateJavaScript("window.programaModel?.reload(\(panel.reloadRevision))", completionHandler: nil)
+        let isDark = (colorScheme == .dark)
+        if coordinator.lastIsDark != isDark {
+            coordinator.lastIsDark = isDark
+            scnView.backgroundColor = Self.viewportBackgroundColor(for: colorScheme)
+            coordinator.rebuildGridAppearance(isDark: isDark, visible: panel.showGrid)
         }
 
         if coordinator.lastShowGrid != panel.showGrid {
             coordinator.lastShowGrid = panel.showGrid
-            let gridLiteral = panel.showGrid ? "true" : "false"
-            webView.evaluateJavaScript("window.programaModel?.setGrid(\(gridLiteral))", completionHandler: nil)
+            coordinator.gridNode?.isHidden = !panel.showGrid
+        }
+
+        if coordinator.lastShowWireframe != panel.showWireframe {
+            coordinator.lastShowWireframe = panel.showWireframe
+            scnView.debugOptions = panel.showWireframe ? [.renderAsWireframe] : []
+        }
+
+        if let loaded = panel.loadedScene, coordinator.lastReloadRevision != panel.reloadRevision {
+            coordinator.applyLoadedScene(loaded, revision: panel.reloadRevision, reduceMotion: reduceMotion)
         }
 
         if let preset = panel.pendingCameraPreset {
@@ -524,213 +532,293 @@ private struct ModelPreviewWebView: NSViewRepresentable {
                     panel.pendingCameraPreset = nil
                 }
             }
-            if Self.allowedCameraPresets.contains(preset) {
-                webView.evaluateJavaScript("window.programaModel?.setCameraPreset('\(preset)')", completionHandler: nil)
-            }
+            coordinator.applyCameraPreset(preset, reduceMotion: reduceMotion)
         }
     }
 
-    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: messageHandlerName)
-        webView.stopLoading()
-        webView.navigationDelegate = nil
-        webView.loadHTMLString("", baseURL: nil)
-        coordinator.webView = nil
-        coordinator.panel = nil
-        coordinator.schemeHandler.setModel(data: nil, format: nil)
+    static func dismantleNSView(_ scnView: SCNView, coordinator: Coordinator) {
+        scnView.scene = nil
+        coordinator.scnView = nil
+        coordinator.cameraNode = nil
+        coordinator.modelRoot = nil
+        coordinator.gridNode = nil
+    }
+
+    // MARK: - Appearance & Studio Lighting
+
+    private static func viewportBackgroundColor(for colorScheme: ColorScheme) -> NSColor {
+        colorScheme == .dark
+            ? NSColor(srgbRed: 0.11, green: 0.115, blue: 0.125, alpha: 1.0)
+            : NSColor(srgbRed: 0.94, green: 0.945, blue: 0.955, alpha: 1.0)
+    }
+
+    private static func installStudioLighting(on rootNode: SCNNode) {
+        // Key directional light with soft shadows
+        let keyLight = SCNLight()
+        keyLight.type = .directional
+        keyLight.color = NSColor(srgbRed: 1.0, green: 0.99, blue: 0.97, alpha: 1.0)
+        keyLight.intensity = 900
+        keyLight.castsShadow = true
+        keyLight.shadowMode = .deferred
+        keyLight.shadowRadius = 4.0
+        keyLight.shadowSampleCount = 8
+        keyLight.shadowColor = NSColor(white: 0.0, alpha: 0.28)
+        let keyNode = SCNNode()
+        keyNode.name = "keyLight"
+        keyNode.light = keyLight
+        keyNode.position = SCNVector3(120, 180, 140)
+        keyNode.look(at: SCNVector3Zero)
+        rootNode.addChildNode(keyNode)
+
+        // Cool fill directional light
+        let fillLight = SCNLight()
+        fillLight.type = .directional
+        fillLight.color = NSColor(srgbRed: 0.86, green: 0.92, blue: 1.0, alpha: 1.0)
+        fillLight.intensity = 420
+        fillLight.castsShadow = false
+        let fillNode = SCNNode()
+        fillNode.name = "fillLight"
+        fillNode.light = fillLight
+        fillNode.position = SCNVector3(-150, 90, 80)
+        fillNode.look(at: SCNVector3Zero)
+        rootNode.addChildNode(fillNode)
+
+        // Crisp rim directional light to separate overhangs and bevels
+        let rimLight = SCNLight()
+        rimLight.type = .directional
+        rimLight.color = NSColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 1.0)
+        rimLight.intensity = 380
+        rimLight.castsShadow = false
+        let rimNode = SCNNode()
+        rimNode.name = "rimLight"
+        rimNode.light = rimLight
+        rimNode.position = SCNVector3(-60, 140, -160)
+        rimNode.look(at: SCNVector3Zero)
+        rootNode.addChildNode(rimNode)
+
+        // Soft ambient base
+        let ambientLight = SCNLight()
+        ambientLight.type = .ambient
+        ambientLight.color = NSColor(srgbRed: 0.95, green: 0.96, blue: 0.98, alpha: 1.0)
+        ambientLight.intensity = 260
+        let ambientNode = SCNNode()
+        ambientNode.name = "ambientLight"
+        ambientNode.light = ambientLight
+        rootNode.addChildNode(ambientNode)
+    }
+
+    // MARK: - Build-Plate Grid (256x256 mm)
+
+    fileprivate static func makeBuildPlateGridNode(isDark: Bool) -> SCNNode {
+        let container = SCNNode()
+        let halfExtent: Float = 128.0 // 256 x 256 mm build plate
+
+        var minorVertices: [SIMD3<Float>] = []
+        var majorVertices: [SIMD3<Float>] = []
+
+        // 10mm minor lines and 50mm major lines inside [-120, 120], plus +/-128 outer border
+        for mm in stride(from: -120, through: 120, by: 10) {
+            if mm == 0 { continue } // Axis markers draw x = 0 and z = 0
+            let coord = Float(mm)
+            let isMajor = (mm % 50 == 0)
+            if isMajor {
+                majorVertices.append(SIMD3<Float>(coord, 0, -halfExtent))
+                majorVertices.append(SIMD3<Float>(coord, 0, halfExtent))
+                majorVertices.append(SIMD3<Float>(-halfExtent, 0, coord))
+                majorVertices.append(SIMD3<Float>(halfExtent, 0, coord))
+            } else {
+                minorVertices.append(SIMD3<Float>(coord, 0, -halfExtent))
+                minorVertices.append(SIMD3<Float>(coord, 0, halfExtent))
+                minorVertices.append(SIMD3<Float>(-halfExtent, 0, coord))
+                minorVertices.append(SIMD3<Float>(halfExtent, 0, coord))
+            }
+        }
+
+        // Outer 256x256 border as major lines
+        for edge in [-halfExtent, halfExtent] {
+            majorVertices.append(SIMD3<Float>(edge, 0, -halfExtent))
+            majorVertices.append(SIMD3<Float>(edge, 0, halfExtent))
+            majorVertices.append(SIMD3<Float>(-halfExtent, 0, edge))
+            majorVertices.append(SIMD3<Float>(halfExtent, 0, edge))
+        }
+
+        let minorColor = isDark
+            ? NSColor(white: 1.0, alpha: 0.08)
+            : NSColor(white: 0.0, alpha: 0.08)
+        let majorColor = isDark
+            ? NSColor(white: 1.0, alpha: 0.18)
+            : NSColor(white: 0.0, alpha: 0.18)
+        let xAxisColor = isDark
+            ? NSColor(srgbRed: 0.92, green: 0.36, blue: 0.36, alpha: 0.55)
+            : NSColor(srgbRed: 0.80, green: 0.22, blue: 0.22, alpha: 0.50)
+        let zAxisColor = isDark
+            ? NSColor(srgbRed: 0.36, green: 0.58, blue: 0.95, alpha: 0.55)
+            : NSColor(srgbRed: 0.20, green: 0.44, blue: 0.85, alpha: 0.50)
+
+        if let minorNode = makeLineSegmentNode(vertices: minorVertices, color: minorColor) {
+            container.addChildNode(minorNode)
+        }
+        if let majorNode = makeLineSegmentNode(vertices: majorVertices, color: majorColor) {
+            container.addChildNode(majorNode)
+        }
+
+        // Subtle X and Z center axis markers
+        let xAxisVerts = [
+            SIMD3<Float>(-halfExtent, 0.002, 0),
+            SIMD3<Float>(halfExtent, 0.002, 0),
+        ]
+        if let xNode = makeLineSegmentNode(vertices: xAxisVerts, color: xAxisColor) {
+            container.addChildNode(xNode)
+        }
+
+        let zAxisVerts = [
+            SIMD3<Float>(0, 0.002, -halfExtent),
+            SIMD3<Float>(0, 0.002, halfExtent),
+        ]
+        if let zNode = makeLineSegmentNode(vertices: zAxisVerts, color: zAxisColor) {
+            container.addChildNode(zNode)
+        }
+
+        return container
+    }
+
+    private static func makeLineSegmentNode(vertices: [SIMD3<Float>], color: NSColor) -> SCNNode? {
+        guard vertices.count >= 2 else { return nil }
+        struct PackedLineVec { var x, y, z: Float }
+        let packed = vertices.map { PackedLineVec(x: $0.x, y: $0.y, z: $0.z) }
+        let vertexData = packed.withUnsafeBytes { Data($0) }
+
+        let source = SCNGeometrySource(
+            data: vertexData,
+            semantic: .vertex,
+            vectorCount: packed.count,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<PackedLineVec>.stride
+        )
+
+        var indices = [UInt32](repeating: 0, count: packed.count)
+        for i in 0..<packed.count {
+            indices[i] = UInt32(i)
+        }
+        let indexData = indices.withUnsafeBytes { Data($0) }
+        let element = SCNGeometryElement(
+            data: indexData,
+            primitiveType: .line,
+            primitiveCount: packed.count / 2,
+            bytesPerIndex: MemoryLayout<UInt32>.size
+        )
+
+        let geometry = SCNGeometry(sources: [source], elements: [element])
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = color
+        material.readsFromDepthBuffer = true
+        material.writesToDepthBuffer = false
+        geometry.materials = [material]
+
+        let node = SCNNode(geometry: geometry)
+        node.castsShadow = false
+        return node
     }
 
     // MARK: - Coordinator
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        let schemeHandler: ModelPreviewSchemeHandler
-        weak var panel: ModelPanel?
-        weak var webView: WKWebView?
-        var lastReloadRevision: Int = 0
+    final class Coordinator {
+        weak var scnView: SCNView?
+        weak var cameraNode: SCNNode?
+        weak var modelRoot: SCNNode?
+        weak var gridNode: SCNNode?
+
+        var lastReloadRevision: Int = -1
         var lastShowGrid: Bool = true
-        private var webContentTerminations = 0
+        var lastShowWireframe: Bool = false
+        var lastIsDark: Bool = true
+        private var hasFramedInitialModel: Bool = false
+        private var currentBoundingRadius: CGFloat = 50.0
+        private var currentCenterY: CGFloat = 20.0
+        private var currentGridScale: CGFloat = 1.0
 
-        init(panel: ModelPanel, schemeHandler: ModelPreviewSchemeHandler) {
-            self.panel = panel
-            self.schemeHandler = schemeHandler
-        }
+        func applyLoadedScene(_ loaded: LoadedModelScene, revision: Int, reduceMotion: Bool) {
+            lastReloadRevision = revision
+            currentBoundingRadius = loaded.boundingRadius
+            currentCenterY = loaded.centerY
 
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            let origin = message.frameInfo.securityOrigin
-            guard message.frameInfo.isMainFrame,
-                  origin.protocol == ModelPreviewWebView.scheme,
-                  origin.host == ModelPreviewWebView.host,
-                  let body = message.body as? [String: Any],
-                  let type = body["type"] as? String else {
-                return
+            // Swap ONLY modelRoot's children so pointOfView is preserved across hot-reloads.
+            if let modelRoot {
+                for existing in modelRoot.childNodes {
+                    existing.removeFromParentNode()
+                }
+                modelRoot.addChildNode(loaded.rootNode)
             }
 
-            switch type {
-            case "loaded":
-                guard let panel else { return }
-                let format = (body["format"] as? String) ?? panel.format?.rawValue ?? ""
-                let sizeX = (body["sizeX"] as? NSNumber)?.doubleValue ?? 0
-                let sizeY = (body["sizeY"] as? NSNumber)?.doubleValue ?? 0
-                let sizeZ = (body["sizeZ"] as? NSNumber)?.doubleValue ?? 0
-                let unit = (body["unit"] as? String) ?? "mm"
-                let triangles = (body["triangles"] as? NSNumber)?.intValue ?? 0
-                let volumeCm3 = (body["volumeCm3"] as? NSNumber)?.doubleValue
-                let fileSizeBytes = (body["fileSizeBytes"] as? NSNumber)?.int64Value ?? panel.fileSizeBytes
-                let metrics = ModelMetrics(
-                    format: format,
-                    sizeX: sizeX,
-                    sizeY: sizeY,
-                    sizeZ: sizeZ,
-                    unit: unit,
-                    triangles: triangles,
-                    volumeCm3: volumeCm3,
-                    fileSizeBytes: fileSizeBytes
-                )
-                MainActor.assumeIsolated {
-                    panel.updateMetrics(metrics)
-                }
+            // Scale the 256x256 mm build-plate grid cleanly to fit the loaded model.
+            let gridScale: CGFloat
+            if loaded.metrics.unit.lowercased() == "mm" {
+                let neededHalfExtent = max(loaded.boundingRadius * 1.4, 128.0)
+                gridScale = neededHalfExtent > 128.0 ? (neededHalfExtent / 128.0) : 1.0
+            } else {
+                let targetHalfExtent = max(loaded.boundingRadius * 1.8, 0.5)
+                gridScale = targetHalfExtent / 128.0
+            }
+            currentGridScale = gridScale
+            gridNode?.scale = SCNVector3(gridScale, gridScale, gridScale)
 
-            case "error":
-                let errorMessage = (body["message"] as? String) ?? ""
-#if DEBUG
-                dlog("model.viewer.error \(errorMessage.prefix(500))")
-#endif
-                guard let panel else { return }
-                MainActor.assumeIsolated {
-                    panel.reportViewerError(errorMessage)
-                }
+            if !hasFramedInitialModel {
+                hasFramedInitialModel = true
+                applyCameraPreset("iso", reduceMotion: true)
+            }
+        }
 
+        func rebuildGridAppearance(isDark: Bool, visible: Bool) {
+            guard let sceneRoot = scnView?.scene?.rootNode else { return }
+            gridNode?.removeFromParentNode()
+            let newGrid = ModelSceneKitView.makeBuildPlateGridNode(isDark: isDark)
+            newGrid.name = "buildPlateGrid"
+            newGrid.isHidden = !visible
+            newGrid.scale = SCNVector3(currentGridScale, currentGridScale, currentGridScale)
+            sceneRoot.addChildNode(newGrid)
+            gridNode = newGrid
+        }
+
+        func applyCameraPreset(_ preset: String, reduceMotion: Bool) {
+            guard let scnView, let cameraNode else { return }
+
+            let halfFovRad = 38.0 * Double.pi / 360.0
+            let distance = max(Double(currentBoundingRadius) / sin(halfFovRad) * 1.35, 0.05)
+            let target = SCNVector3(0, currentCenterY, 0)
+
+            let rawDir: SIMD3<Double>
+            switch preset {
+            case "top":
+                rawDir = SIMD3<Double>(0.0, 1.0, 0.001)
+            case "front":
+                rawDir = SIMD3<Double>(0.0, 0.08, 1.0)
+            case "side":
+                rawDir = SIMD3<Double>(1.0, 0.08, 0.0)
+            case "iso", "reset":
+                rawDir = SIMD3<Double>(1.0, 0.78, 1.0)
             default:
-                break
-            }
-        }
-
-        /// Strict navigation policy: only `programa-model://preview/index.html` is allowed.
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-        ) {
-            let url = navigationAction.request.url
-            let allowed = url?.scheme == ModelPreviewWebView.scheme
-                && url?.host == ModelPreviewWebView.host
-                && url?.path == "/index.html"
-            decisionHandler(allowed ? .allow : .cancel)
-        }
-
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            webContentTerminations += 1
-#if DEBUG
-            dlog("model.viewer.webContentTerminated count=\(webContentTerminations)")
-#endif
-            if webContentTerminations == 1 {
-                webView.reload()
-            }
-        }
-    }
-}
-
-// MARK: - WeakModelScriptMessageHandler
-
-/// Breaks the retain cycle between `WKUserContentController` and `ModelPreviewWebView.Coordinator`.
-private final class WeakModelScriptMessageHandler: NSObject, WKScriptMessageHandler {
-    weak var target: WKScriptMessageHandler?
-
-    init(target: WKScriptMessageHandler) {
-        self.target = target
-    }
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        target?.userContentController(userContentController, didReceive: message)
-    }
-}
-
-// MARK: - ModelPreviewSchemeHandler
-
-/// Serves bundled viewer assets (`/index.html`, `/model-viewer.min.js`, `/viewer.js`) from
-/// `ModelViewer/` in the app bundle and the in-memory model bytes at `/model.<format>`.
-private final class ModelPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
-    let rootDirectory: URL
-    private var modelData: Data?
-    private var modelFormat: ModelFileFormat?
-
-    init(rootDirectory: URL) {
-        self.rootDirectory = rootDirectory.standardizedFileURL
-    }
-
-    func setModel(data: Data?, format: ModelFileFormat?) {
-        self.modelData = data
-        self.modelFormat = format
-    }
-
-    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url, url.host == ModelPreviewWebView.host else {
-            urlSchemeTask.didFailWithError(URLError(.badURL))
-            return
-        }
-
-        if let modelFormat, url.path == "/model.\(modelFormat.rawValue)" {
-            guard let modelData else {
-                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            respond(urlSchemeTask, url: url, data: modelData, contentType: modelFormat.mimeType)
-            return
-        }
 
-        let relativePath = String(url.path.dropFirst())
-        let fileURL = rootDirectory.appendingPathComponent(relativePath).standardizedFileURL
-        guard fileURL.path.hasPrefix(rootDirectory.path + "/"),
-              let data = try? Data(contentsOf: fileURL) else {
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        respond(urlSchemeTask, url: url, data: data, contentType: Self.contentType(forExtension: fileURL.pathExtension))
-    }
+            let dir = simd_normalize(rawDir)
+            let camPos = SCNVector3(
+                CGFloat(dir.x * distance),
+                currentCenterY + CGFloat(dir.y * distance),
+                CGFloat(dir.z * distance)
+            )
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
-
-    private static let origin = "\(ModelPreviewWebView.scheme)://\(ModelPreviewWebView.host)"
-
-    private static let contentSecurityPolicy = [
-        "default-src 'none'",
-        "script-src 'self' \(origin) 'wasm-unsafe-eval'",
-        "worker-src 'self' \(origin) blob:",
-        "connect-src 'self' \(origin) blob: data:",
-        "style-src 'self' \(origin) 'unsafe-inline'",
-        "img-src 'self' \(origin) blob: data:",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-src 'none'",
-    ].joined(separator: "; ")
-
-    private func respond(_ task: WKURLSchemeTask, url: URL, data: Data, contentType: String) {
-        var headers = [
-            "Content-Type": contentType,
-            "Content-Length": String(data.count),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        ]
-        if contentType.hasPrefix("text/html") {
-            headers["Content-Security-Policy"] = Self.contentSecurityPolicy
-        }
-        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
-            task.didFailWithError(URLError(.cannotParseResponse))
-            return
-        }
-        task.didReceive(response)
-        task.didReceive(data)
-        task.didFinish()
-    }
-
-    private static func contentType(forExtension pathExtension: String) -> String {
-        switch pathExtension.lowercased() {
-        case "html": return "text/html; charset=utf-8"
-        case "mjs", "js": return "text/javascript; charset=utf-8"
-        case "css": return "text/css; charset=utf-8"
-        case "json": return "application/json"
-        case "wasm": return "application/wasm"
-        default: return "application/octet-stream"
+            scnView.pointOfView = cameraNode
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = reduceMotion ? 0.0 : 0.22
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            cameraNode.position = camPos
+            cameraNode.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+            scnView.defaultCameraController.target = target
+            SCNTransaction.commit()
         }
     }
 }

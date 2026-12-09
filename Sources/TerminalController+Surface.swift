@@ -126,7 +126,7 @@ extension TerminalController {
         guard ModelFileFormat(filePath: filePath) != nil else {
             return .err(
                 code: "invalid_params",
-                message: "Unsupported 3D model format (use .glb, .gltf, .stl, .obj, or .3mf): \(filePath)",
+                message: "Unsupported 3D model format (use .glb, .gltf, .stl, .obj, .3mf, or .usdz): \(filePath)",
                 data: ["path": filePath]
             )
         }

@@ -4,7 +4,7 @@ import Darwin
 extension ProgramaCLI {
     // MARK: - 3D Model Commands
 
-    private static let supportedModelExtensions: [String] = ["glb", "gltf", "stl", "obj", "3mf"]
+    private static let supportedModelExtensions: [String] = ["glb", "gltf", "stl", "obj", "3mf", "usdz"]
     private static let validModelDirections: [String] = ["left", "right", "up", "down"]
 
     func runModelCommand(

@@ -178,7 +178,7 @@ enum ToolCatalog {
             ProgramaTool(
                 name: "model_open",
                 socketMethod: V2MethodNames.modelOpen,
-                description: "Open a 3D model (.glb, .gltf, .stl, .obj, .3mf) in a live-reloading split viewer panel with mm bounding-box dimensions and print review controls.",
+                description: "Open a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native Metal viewer panel with mm bounding-box dimensions and print review controls.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
