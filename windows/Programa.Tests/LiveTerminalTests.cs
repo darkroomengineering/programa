@@ -39,10 +39,10 @@ public sealed class LiveTerminalTests
         GlobalChatRequest? Input(string input) =>
             Global($$$"""{"terminalInput":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","input":{{{input}}},"id":"{{{id}}}"}}""");
         Assert.AreEqual(new GlobalChatRequest.TerminalInput(Workspace, Surface, new LiveTerminalInput.Text("ls\n"), id), Input("""{"text":{"_0":"ls\n"}}"""));
-        Assert.AreEqual(new LiveTerminalInput.Paste("a\nb"), (Input("""{"paste":{"_0":"a\nb"}}""") as GlobalChatRequest.TerminalInput)?.Input);
-        Assert.AreEqual(new LiveTerminalInput.Key(LiveTerminalKey.CtrlC), (Input("""{"key":{"_0":"ctrlC"}}""") as GlobalChatRequest.TerminalInput)?.Input);
-        Assert.AreEqual(new LiveTerminalInput.Key(LiveTerminalKey.Up), (Input("""{"key":{"_0":"up"}}""") as GlobalChatRequest.TerminalInput)?.Input);
-        Assert.AreEqual(new LiveTerminalInput.Control("r"), (Input("""{"control":{"_0":"r"}}""") as GlobalChatRequest.TerminalInput)?.Input);
+        Assert.AreEqual(new LiveTerminalInput.Paste("a\nb"), (Input("""{"paste":{"_0":"a\nb"}}""") as GlobalChatRequest.TerminalInput)?.Typed);
+        Assert.AreEqual(new LiveTerminalInput.Key(LiveTerminalKey.CtrlC), (Input("""{"key":{"_0":"ctrlC"}}""") as GlobalChatRequest.TerminalInput)?.Typed);
+        Assert.AreEqual(new LiveTerminalInput.Key(LiveTerminalKey.Up), (Input("""{"key":{"_0":"up"}}""") as GlobalChatRequest.TerminalInput)?.Typed);
+        Assert.AreEqual(new LiveTerminalInput.Control("r"), (Input("""{"control":{"_0":"r"}}""") as GlobalChatRequest.TerminalInput)?.Typed);
         // A key the phone may not name, and an unknown case, are refused.
         Assert.IsNull(Input("""{"key":{"_0":"f12"}}"""));
         Assert.IsNull(Input("""{"raw":{"_0":"x"}}"""));
@@ -177,7 +177,7 @@ public sealed class LiveTerminalTests
 
             allowed = true;
             Assert.AreEqual(new GlobalChatResponse.LiveTerminal(new LiveTerminalFrame.Heartbeat()), controller.Handle(typed));
-            Assert.AreEqual(typed.Input, workspaces.Typed.Single().Input);
+            Assert.AreEqual(typed.Typed, workspaces.Typed.Single().Input);
             Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Stale), controller.Handle(typed with { SurfaceId = Guid.NewGuid() }));
         }
         finally

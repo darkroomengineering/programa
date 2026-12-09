@@ -168,7 +168,7 @@ internal abstract record GlobalChatRequest
     internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
     /// <summary>Types into one terminal from the phone's live view (macOS terminalInput), once per id, only while the
     /// owner allows Mobile Remote Control.</summary>
-    internal sealed record TerminalInput(Guid WorkspaceId, Guid SurfaceId, LiveTerminalInput Input, Guid Id) : GlobalChatRequest;
+    internal sealed record TerminalInput(Guid WorkspaceId, Guid SurfaceId, LiveTerminalInput Typed, Guid Id) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>

@@ -239,7 +239,7 @@ internal sealed class GlobalChatController
                 return LaunchTask(launch);
             case GlobalChatRequest.TerminalInput typed:
                 // Checked right before the keystrokes, as macOS's terminalInput.
-                return AllowsTyping() && _workspaces.DeliverInput(typed.WorkspaceId, typed.SurfaceId, typed.Input, typed.Id)
+                return AllowsTyping() && _workspaces.DeliverInput(typed.WorkspaceId, typed.SurfaceId, typed.Typed, typed.Id)
                     ? new GlobalChatResponse.LiveTerminal(new LiveTerminalFrame.Heartbeat())
                     : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
             case GlobalChatRequest.Deliver deliver:
