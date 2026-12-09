@@ -174,6 +174,35 @@ enum ToolCatalog {
         + PaneTools.tools
         + NotificationTools.tools
         + ReviewTools.tools
+        + [
+            ProgramaTool(
+                name: "model_open",
+                socketMethod: V2MethodNames.modelOpen,
+                description: "Open a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native Metal viewer panel with mm bounding-box dimensions and print review controls.",
+                inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "path": .object([
+                            "type": .string("string"),
+                            "description": .string("Absolute path to the 3D model file (.glb, .gltf, .stl, .obj, or .3mf).")
+                        ]),
+                        "direction": .object([
+                            "type": .string("string"),
+                            "description": .string("Split direction relative to the current surface: left, right, up, or down (default: right).")
+                        ]),
+                        "workspace_id": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional workspace ID or ref (workspace:N).")
+                        ]),
+                        "surface_id": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional source surface ID or ref (surface:N) to split from.")
+                        ])
+                    ]),
+                    "required": .array([.string("path")])
+                ])
+            )
+        ]
         + FocusTools.tools
 
     static func register(on server: Server) async {

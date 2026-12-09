@@ -375,6 +375,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         for url in urls where url.scheme?.lowercased() == "programa" && url.host?.lowercased() == "dispatch" {
             handleUltronDispatchURL(url)
         }
+        if let settingsTarget = urls.compactMap({ AppReference.settingsNavigationTarget(from: $0) }).last {
+            NSApp.activate(ignoringOtherApps: true)
+            SettingsWindowController.shared.show(navigationTarget: settingsTarget)
+        }
         if let reference = urls.compactMap({ AppReference.workspace.id(from: $0.absoluteString) }).last {
             pendingWorkspaceReference = reference
         }
@@ -1689,6 +1693,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let userMode = SocketControlSettings.migrateMode(raw)
         let mode = SocketControlSettings.effectiveMode(userMode: userMode)
         guard mode != .off else { return nil }
+        if mode == .password {
+            SocketControlPasswordStore.ensurePasswordIfNeeded()
+        }
         return (mode: mode, path: SocketControlSettings.socketPath())
     }
 

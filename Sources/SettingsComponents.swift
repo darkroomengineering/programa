@@ -129,7 +129,8 @@ struct SettingsIconTile: View {
     }
 }
 
-/// Top header for each Settings pane: category tile, title, and one-line plain-English summary.
+/// Centered hero header for each Settings pane (matches macOS System Settings):
+/// icon tile, category title, and plain-English summary with no card chrome.
 private struct SettingsPaneHeader: View {
     let category: SettingsCategory
     @AppStorage(SocketControlSettings.appStorageKey) private var socketControlMode = SocketControlSettings.defaultMode.rawValue
@@ -139,11 +140,12 @@ private struct SettingsPaneHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                SettingsIconTile(category, size: 28)
+        VStack(spacing: 8) {
+            SettingsIconTile(category, size: 48)
+            HStack(spacing: 8) {
                 Text(category.title())
-                    .font(.title2.weight(.semibold))
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
                 if showsOpenAccessBadge {
                     HStack(spacing: 4) {
@@ -156,26 +158,29 @@ private struct SettingsPaneHeader: View {
                     .background(.quaternary.opacity(0.6), in: Capsule())
                     .overlay(Capsule().strokeBorder(.red.opacity(0.35), lineWidth: 0.5))
                 }
-                Spacer(minLength: 0)
             }
             Text(category.summary())
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 38)
+                .frame(maxWidth: 420)
         }
-        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .textCase(nil)
     }
 }
 
-/// A Settings category's detail pane: a grouped form that shows the category header and any
-/// settings.json parse error on top, and scrolls to and highlights the row a deep link or search
-/// result asks for.
+/// A Settings category's detail pane: a grouped form that shows the centered category hero header
+/// at scroll top and cross-fades the title into the native toolbar once the header scrolls past.
 struct SettingsForm<Content: View>: View {
     @EnvironmentObject private var navigation: SettingsNavigationModel
     @EnvironmentObject private var fileStatus: SettingsFileStatusModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var highlightedAnchor: String?
+    @State private var showToolbarTitle = false
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -184,21 +189,56 @@ struct SettingsForm<Content: View>: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            Form {
-                SettingsPaneHeader(category: navigation.state.category)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
-                if let parseError = fileStatus.parseError {
-                    SettingsFileParseErrorSection(message: parseError)
+            settingsForm(proxy: proxy)
+                .navigationTitle("")
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Text(navigation.state.category.title())
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .opacity(showToolbarTitle ? 1 : 0)
+                            .offset(y: showToolbarTitle || reduceMotion ? 0 : 4)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: showToolbarTitle)
+                            .accessibilityHidden(!showToolbarTitle)
+                    }
                 }
-                content
+        }
+    }
+
+    @ViewBuilder
+    private func settingsForm(proxy: ScrollViewProxy) -> some View {
+        let baseForm = Form {
+            Section {
+                EmptyView()
+            } header: {
+                SettingsPaneHeader(category: navigation.state.category)
             }
-            .formStyle(.grouped)
-            .environment(\.settingsHighlightedAnchor, highlightedAnchor)
-            .onAppear { reveal(navigation.state.reveal, with: proxy) }
-            .onChange(of: navigation.state.reveal) { _, reveal in
-                self.reveal(reveal, with: proxy)
+            if let parseError = fileStatus.parseError {
+                SettingsFileParseErrorSection(message: parseError)
             }
+            content
+        }
+        .formStyle(.grouped)
+        .environment(\.settingsHighlightedAnchor, highlightedAnchor)
+        .onAppear {
+            if #unavailable(macOS 15.0) {
+                showToolbarTitle = true
+            }
+            reveal(navigation.state.reveal, with: proxy)
+        }
+        .onChange(of: navigation.state.reveal) { _, reveal in
+            self.reveal(reveal, with: proxy)
+        }
+
+        if #available(macOS 15.0, *) {
+            baseForm.onScrollGeometryChange(for: Bool.self) { geometry in
+                (geometry.contentOffset.y + geometry.contentInsets.top) > 68
+            } action: { _, scrolledPastHeader in
+                guard showToolbarTitle != scrolledPastHeader else { return }
+                showToolbarTitle = scrolledPastHeader
+            }
+        } else {
+            baseForm
         }
     }
 

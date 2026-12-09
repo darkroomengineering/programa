@@ -37,6 +37,7 @@ enum V2CommandCatalog {
         "layout.list",
         "layout.save",
         "markdown.open",
+        "model.open",
         "notification.claim_banners",
         "notification.clear",
         "notification.create",

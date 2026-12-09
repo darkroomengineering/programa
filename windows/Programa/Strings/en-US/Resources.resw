@@ -363,4 +363,39 @@
   <data name="GlobalNeedsYouReply" xml:space="preserve"><value>Reply</value></data>
   <data name="GlobalNeedsYouWaiting" xml:space="preserve"><value>Waiting on You</value></data>
   <data name="GlobalNeedsYouReady" xml:space="preserve"><value>Ready for Review</value></data>
+  <data name="GlobalTaskTitle" xml:space="preserve"><value>New Task</value></data>
+  <data name="GlobalTaskAsk" xml:space="preserve"><value>I can start this task in {0} on a new worktree. Should I start it?</value></data>
+  <data name="GlobalTaskAskCheckout" xml:space="preserve"><value>I can start this task in {0} on a new worktree. Starting also adds it to Task Access, where it stays after the task ends. Should I start it?</value></data>
+  <data name="GlobalTaskStart" xml:space="preserve"><value>Start</value></data>
+  <data name="GlobalTaskStartIn" xml:space="preserve"><value>Start in {0}</value></data>
+  <data name="GlobalTaskStartNamed" xml:space="preserve"><value>Start {0}</value></data>
+  <data name="GlobalTaskCancelNamed" xml:space="preserve"><value>Cancel {0}</value></data>
+  <data name="GlobalTaskStarting" xml:space="preserve"><value>Starting “{0}”…</value></data>
+  <data name="GlobalTaskStarted" xml:space="preserve"><value>Started “{0}” in a new workspace on {1}, with {2} working on it there. Its questions and approvals come to you like any other agent’s.</value></data>
+  <data name="GlobalTaskTimedOut" xml:space="preserve"><value>“{0}” didn’t start: {1} hadn’t reported running in its new workspace after 60 seconds, so I removed the workspace and its worktree. Press Start below to try again.</value></data>
+  <data name="GlobalTaskTimedOutOpen" xml:space="preserve"><value>{0} hasn’t reported running in the workspace for “{1}” after 60 seconds. Something is still running there, so I left it open for you to check. Press Start below to try again in a new workspace.</value></data>
+  <data name="GlobalTaskOpenFailed" xml:space="preserve"><value>I couldn’t start “{0}”. Check Settings &gt; Task Access, then press Start below to try again.</value></data>
+  <data name="GlobalTaskCheckoutMissing" xml:space="preserve"><value>I couldn’t find a Git checkout at {0}, so “{1}” didn’t start.</value></data>
+  <data name="GlobalTaskGrantFull" xml:space="preserve"><value>Task Access already has {0} repositories, so I couldn’t add {1} and “{2}” didn’t start. Remove repositories under Settings &gt; Task Access, then ask me again.</value></data>
+  <data name="GlobalTaskUnavailable" xml:space="preserve"><value>I couldn’t start “{0}”. Check Settings &gt; Task Access.</value></data>
+  <data name="GlobalTaskUpdateRequired" xml:space="preserve"><value>To start “{0}” from your iPhone, update Programa there first: this version can’t show which repository the task would use. You can also start it here on the PC.</value></data>
+  <data name="TaskAccessTitle" xml:space="preserve"><value>Task Access</value></data>
+  <data name="TaskAccessDetail" xml:space="preserve"><value>Ultra can propose tasks in these repositories. Pressing Start on one opens a new worktree of the repository as a workspace, with a coding agent working on the task there. A task Ultra proposes in another Git checkout adds that checkout here when you start it.</value></data>
+  <data name="TaskAccessAdd" xml:space="preserve"><value>Add Repository…</value></data>
+  <data name="TaskAccessEmpty" xml:space="preserve"><value>No repositories yet.</value></data>
+  <data name="TaskAccessRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="TaskAccessRemoveNamed" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="TaskAccessAddedByUltra" xml:space="preserve"><value>Added when you started one of Ultra’s tasks.</value></data>
+  <data name="TaskAccessNotGit" xml:space="preserve"><value>That folder isn’t inside a Git checkout.</value></data>
+  <data name="TaskAccessFull" xml:space="preserve"><value>Task access is limited to {0} repositories. Remove one, then try again.</value></data>
+  <data name="TaskAccessInvalid" xml:space="preserve"><value>Programa couldn’t update task access. Try again.</value></data>
+  <data name="GlobalCardDismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="GlobalCardAnswered" xml:space="preserve"><value>You answered “{0}”.</value></data>
+  <data name="GlobalCardReplaced" xml:space="preserve"><value>The agent asked again below.</value></data>
+  <data name="GlobalCardAskSuperseded" xml:space="preserve"><value>This question no longer applies: the agent moved on or its terminal closed.</value></data>
+  <data name="GlobalCardAskClosed" xml:space="preserve"><value>The agent closed this question.</value></data>
+  <data name="GlobalCardDismissed" xml:space="preserve"><value>Dismissed.</value></data>
+  <data name="GlobalCardFailedTerminalClosed" xml:space="preserve"><value>Not sent: the terminal closed.</value></data>
+  <data name="GlobalCardFailedAgentChanged" xml:space="preserve"><value>Not sent: a different agent runs in that terminal now.</value></data>
+  <data name="GlobalCardFailedNotWaiting" xml:space="preserve"><value>Not sent: the agent wasn’t waiting at its prompt.</value></data>
 </root>

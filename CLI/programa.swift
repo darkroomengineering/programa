@@ -2165,6 +2165,7 @@ struct ProgramaCLI {
         if let text = treeSubcommandUsage(command) { return text }
         if let text = hooksSubcommandUsage(command) { return text }
         if let text = markdownSubcommandUsage(command) { return text }
+        if let text = modelSubcommandUsage(command) { return text }
         if let text = reviewSubcommandUsage(command) { return text }
         if let text = recapSubcommandUsage(command) { return text }
         if let text = themesSubcommandUsage(command) { return text }

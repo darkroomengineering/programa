@@ -301,6 +301,7 @@ final class Workspace: Identifiable, ObservableObject {
         static let terminal = "terminal"
         static let markdown = "markdown"
         static let review = "review"
+        static let model = "model"
     }
 
     enum PanelShellActivityState: String {
@@ -747,6 +748,30 @@ final class Workspace: Identifiable, ObservableObject {
         panelSubscriptions[markdownPanel.id] = subscription
     }
 
+    func installModelPanelSubscription(_ modelPanel: ModelPanel) {
+        let subscription = modelPanel.$displayTitle
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak modelPanel] newTitle in
+                guard let self,
+                      let modelPanel,
+                      let tabId = self.surfaceIdFromPanelId(modelPanel.id) else { return }
+                guard let existing = self.bonsplitController.tab(tabId) else { return }
+
+                if self.panelTitles[modelPanel.id] != newTitle {
+                    self.panelTitles[modelPanel.id] = newTitle
+                }
+                let resolvedTitle = self.resolvedPanelTitle(panelId: modelPanel.id, fallback: newTitle)
+                guard existing.title != resolvedTitle else { return }
+                self.bonsplitController.updateTab(
+                    tabId,
+                    title: resolvedTitle,
+                    hasCustomTitle: self.panelCustomTitles[modelPanel.id] != nil
+                )
+            }
+        panelSubscriptions[modelPanel.id] = subscription
+    }
+
     /// Auto-refresh trigger for a review panel: subscribes to `$panelAgentPresence` filtered to
     /// the *reviewed* (source) terminal surface's id, and refreshes the diff on a
     /// `.working/.blocked -> .idle` (or "state clears") edge -- deliberately not on every state change,
@@ -844,6 +869,10 @@ final class Workspace: Identifiable, ObservableObject {
         panels[panelId] as? ReviewPanel
     }
 
+    func modelPanel(for panelId: UUID) -> ModelPanel? {
+        panels[panelId] as? ModelPanel
+    }
+
     func surfaceKind(for panel: any Panel) -> String {
         switch panel.panelType {
         case .terminal:
@@ -852,6 +881,8 @@ final class Workspace: Identifiable, ObservableObject {
             return SurfaceKind.markdown
         case .review:
             return SurfaceKind.review
+        case .model:
+            return SurfaceKind.model
         }
     }
 
@@ -1543,6 +1574,9 @@ final class Workspace: Identifiable, ObservableObject {
         case let reviewPanel as ReviewPanel:
             reviewPanel.updateWorkspaceId(id)
             installReviewPanelSubscription(reviewPanel)
+        case let modelPanel as ModelPanel:
+            modelPanel.updateWorkspaceId(id)
+            installModelPanelSubscription(modelPanel)
         default:
             break
         }

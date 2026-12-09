@@ -530,6 +530,8 @@ extension CommandPaletteView {
             return String(localized: "commandPalette.kind.markdown", defaultValue: "Markdown")
         case .review:
             return String(localized: "commandPalette.kind.review", defaultValue: "Review")
+        case .model:
+            return String(localized: "commandPalette.kind.model", defaultValue: "3D Model")
         }
     }
     func commandPaletteSurfaceKeywords(for panelType: PanelType) -> [String] {
@@ -540,6 +542,8 @@ extension CommandPaletteView {
             return ["markdown", "note", "preview"]
         case .review:
             return ["review", "diff", "comments"]
+        case .model:
+            return ["model", "3d", "glb", "gltf", "stl", "3mf", "obj", "print", "cad"]
         }
     }
     private static let cliPathCacheLock = NSLock()

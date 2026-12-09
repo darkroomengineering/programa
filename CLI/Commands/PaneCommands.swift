@@ -762,6 +762,19 @@ extension ProgramaCLI {
             ),
 
             CommandDescriptor(
+                names: ["model"],
+                helpLines: ["model [open] <path>                (open 3D model .glb/.gltf/.stl/.obj/.3mf in live-reloading print viewer)"],
+                grammar: CLIArgumentGrammar(valueOptions: ["workspace", "window", "surface", "direction"], minPositionals: 1, maxPositionals: 2, validate: { _, parsed in
+                    if parsed.positional.count == 2, parsed.positional[0].lowercased() != "open" {
+                        throw CLIError(message: "model: unexpected subcommand \(parsed.positional[0])")
+                    }
+                }),
+                execute: { ctx in
+                    try self.runModelCommand(commandArgs: ctx.commandArgs, client: ctx.client, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat, windowOverride: ctx.windowId)
+                }
+            ),
+
+            CommandDescriptor(
                 names: ["review"],
                 helpLines: ["review open|refresh|comment|send  (agent diff review panel: worktree/branch diff, line comments)"],
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "window", "surface", "direction", "mode", "base-branch", "preamble"], minPositionals: 1, maxPositionals: nil, validate: { _, parsed in

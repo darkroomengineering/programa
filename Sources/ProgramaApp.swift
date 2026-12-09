@@ -686,6 +686,9 @@ struct programaApp: App {
     private func updateSocketController() {
         let mode = SocketControlSettings.effectiveMode(userMode: currentSocketMode)
         if mode != .off {
+            if mode == .password {
+                SocketControlPasswordStore.ensurePasswordIfNeeded()
+            }
             TerminalController.shared.start(
                 tabManager: tabManager,
                 socketPath: SocketControlSettings.socketPath(),
