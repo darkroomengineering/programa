@@ -43,6 +43,7 @@ private struct ProgramaHome: View {
     private enum Route: Hashable {
         case job(UUID)
         case workspace(WorkspaceSelection)
+        case workspaceFocus(workspaceID: UUID, initialSurfaceID: UUID?)
         case liveTerminal(workspaceID: UUID, surfaceID: UUID?, title: String)
         case diff(workspaceID: UUID, surfaceID: UUID)
         case inbox
@@ -182,11 +183,8 @@ private struct ProgramaHome: View {
                             MissionControlView(
                                 store: store,
                                 mac: mac,
-                                onOpenLiveTerminal: { workspaceID, surfaceID, title in
-                                    path.append(.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, title: title))
-                                },
-                                onOpenDiff: { workspaceID, surfaceID in
-                                    path.append(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+                                onOpenWorkspace: { workspaceID, surfaceID in
+                                    path.append(.workspaceFocus(workspaceID: workspaceID, initialSurfaceID: surfaceID))
                                 },
                                 onNewTask: { showTaskLauncher = true },
                                 onOpenLegacyInbox: { path.append(.inbox) },
@@ -492,6 +490,18 @@ private struct ProgramaHome: View {
             ConversationView(store: store, jobID: id)
         case let .workspace(selection):
             WorkspaceDetail(store: store, selection: selection)
+        case let .workspaceFocus(workspaceID, initialSurfaceID):
+            WorkspaceFocusView(
+                store: store,
+                workspaceID: workspaceID,
+                initialSurfaceID: initialSurfaceID,
+                onOpenDiff: { surfaceID in
+                    path.append(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+                },
+                onOpenRawTerminal: { surfaceID, title in
+                    path.append(.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, title: title))
+                }
+            )
         case let .liveTerminal(workspaceID, surfaceID, title):
             LiveTerminalView(workspaceID: workspaceID, surfaceID: surfaceID) {
                 store.liveTerminal(workspaceID: $0, surfaceID: $1)
@@ -545,28 +555,20 @@ private struct ProgramaHome: View {
 private struct MissionControlView: View {
     let store: CompanionStore
     let mac: PairedMac
-    let onOpenLiveTerminal: (UUID, UUID?, String) -> Void
-    let onOpenDiff: (UUID, UUID) -> Void
+    let onOpenWorkspace: (UUID, UUID?) -> Void
     let onNewTask: () -> Void
     let onOpenLegacyInbox: () -> Void
     let onForgetMac: () -> Void
 
     @State private var busyPromptIDs: Set<UUID> = []
 
-    private var workspaces: [GlobalChatWorkspace] {
-        store.globalSnapshot?.workspaces ?? []
-    }
-
-    private var pendingPrompts: [(workspace: GlobalChatWorkspace, surface: GlobalChatSurface, prompt: GlobalChatPrompt)] {
-        workspaces.flatMap { workspace in
-            workspace.surfaces.compactMap { surface in
-                surface.prompt.map { (workspace, surface, $0) }
-            }
+    private var sortedWorkspaces: [GlobalChatWorkspace] {
+        (store.globalSnapshot?.workspaces ?? []).sorted { lhs, rhs in
+            let lRank = urgencyRank(for: lhs)
+            let rRank = urgencyRank(for: rhs)
+            if lRank != rRank { return lRank < rRank }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
-    }
-
-    private var readyPRWorkspaces: [GlobalChatWorkspace] {
-        workspaces.filter { $0.readyPullRequest != nil }
     }
 
     var body: some View {
@@ -578,92 +580,15 @@ private struct MissionControlView: View {
                 }
             }
 
-            if store.allowsTerminalControl == false {
+            if sortedWorkspaces.isEmpty {
                 Section {
-                    Label(
-                        String(
-                            localized: "mission.readOnlyHint",
-                            defaultValue: "Remote Control is off on your Mac. Enable iPhone Remote Control in Settings > Integrations to type and launch tasks."
-                        ),
-                        systemImage: "lock"
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                }
-            }
-
-            if !pendingPrompts.isEmpty || !readyPRWorkspaces.isEmpty {
-                Section(String(localized: "mission.needsYou", defaultValue: "Needs You")) {
-                    ForEach(pendingPrompts, id: \.prompt.id) { item in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(item.workspace.title)
-                                    .font(.headline)
-                                Spacer()
-                                Text(item.surface.title)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(item.prompt.text)
-                                .font(.subheadline)
-                                .lineLimit(4)
-                            HStack(spacing: 10) {
-                                if item.prompt.kind == .permission {
-                                    Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
-                                        answer(item.prompt.id, allow: false)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    if item.prompt.reportsWholeCommand {
-                                        Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
-                                            answer(item.prompt.id, allow: true)
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                    }
-                                } else if item.prompt.kind == .question, let labels = item.prompt.optionLabels, !labels.isEmpty {
-                                    ForEach(Array(labels.prefix(3).enumerated()), id: \.offset) { idx, label in
-                                        Button(label) {
-                                            pick(item.prompt.id, number: idx + 1)
-                                        }
-                                        .buttonStyle(.bordered)
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    onOpenLiveTerminal(item.workspace.id, item.surface.id, item.surface.title)
-                                } label: {
-                                    Image(systemName: "terminal")
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(String(localized: "live.open", defaultValue: "Live Terminal"))
-                            }
-                            .disabled(busyPromptIDs.contains(item.prompt.id))
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    ForEach(readyPRWorkspaces) { workspace in
-                        if let pr = workspace.readyPullRequest {
-                            Button {
-                                onOpenLiveTerminal(workspace.id, pr.surfaceID, workspace.title)
-                            } label: {
-                                HStack {
-                                    Label(workspace.title, systemImage: "checkmark.seal.fill")
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Text(pr.label)
-                                        .font(.caption)
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section(String(localized: "mission.workspaces", defaultValue: "Workspaces")) {
-                if workspaces.isEmpty {
                     if store.globalSnapshot == nil {
-                        ProgressView()
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                            Spacer()
+                        }
+                        .padding(.vertical, 24)
                     } else {
                         ContentUnavailableView(
                             String(localized: "mission.empty.title", defaultValue: "No Open Workspaces"),
@@ -671,70 +596,15 @@ private struct MissionControlView: View {
                             description: Text(String(localized: "mission.empty.detail", defaultValue: "Tap + to launch a new agent workspace on your Mac."))
                         )
                     }
-                } else {
-                    ForEach(workspaces) { workspace in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(workspace.title)
-                                    .font(.headline)
-                                Spacer()
-                                if let pr = workspace.readyPullRequest {
-                                    Text(pr.label)
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(.green.opacity(0.16), in: Capsule())
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                            ForEach(workspace.surfaces) { surface in
-                                HStack(spacing: 8) {
-                                    Button {
-                                        onOpenLiveTerminal(workspace.id, surface.id, surface.title)
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Circle()
-                                                .fill(statusColor(for: surface))
-                                                .frame(width: 8, height: 8)
-                                            Text(surface.title)
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            if let provider = surface.provider {
-                                                Text(provider.title)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            Spacer()
-                                            if let activity = surface.activity {
-                                                Text(activity.label)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-
-                                    if store.globalSnapshot?.supportsDiff == true {
-                                        Button {
-                                            onOpenDiff(workspace.id, surface.id)
-                                        } label: {
-                                            Image(systemName: "doc.text.magnifyingglass")
-                                                .font(.caption)
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.mini)
-                                        .accessibilityLabel(String(localized: "global.diff.open", defaultValue: "Changes"))
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
+                }
+            } else {
+                ForEach(sortedWorkspaces) { workspace in
+                    workspaceCard(workspace)
                 }
             }
         }
-        .navigationTitle(mac.name)
+        .listStyle(.insetGrouped)
+        .navigationTitle(String(localized: "tab.missionControl", defaultValue: "Workspaces"))
         .refreshable {
             await store.refresh()
             await store.refreshGlobalSnapshot()
@@ -778,10 +648,146 @@ private struct MissionControlView: View {
         }
     }
 
-    private func statusColor(for surface: GlobalChatSurface) -> Color {
-        if surface.prompt != nil || surface.activity == .blocked { return .orange }
-        if surface.activity == .working { return .green }
-        return .secondary.opacity(0.5)
+    @ViewBuilder
+    private func workspaceCard(_ workspace: GlobalChatWorkspace) -> some View {
+        let primary = primarySurface(in: workspace)
+        let status = statusBadge(for: workspace, primary: primary)
+
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                onOpenWorkspace(workspace.id, primary?.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(workspace.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(status.label)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(status.color.opacity(0.16), in: Capsule())
+                            .foregroundStyle(status.color)
+                    }
+
+                    Text(summaryText(for: workspace, primary: primary))
+                        .font(.subheadline)
+                        .foregroundStyle(primary?.prompt != nil ? .primary : .secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if let prompt = primary?.prompt {
+                inlinePromptActions(prompt: prompt, workspaceID: workspace.id, surfaceID: primary?.id)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func inlinePromptActions(prompt: GlobalChatPrompt, workspaceID: UUID, surfaceID: UUID?) -> some View {
+        let isBusy = busyPromptIDs.contains(prompt.id)
+        HStack(spacing: 10) {
+            if prompt.kind == .permission {
+                Button(String(localized: "global.ask.deny", defaultValue: "Deny")) {
+                    answer(prompt.id, allow: false)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                if prompt.reportsWholeCommand {
+                    Button(String(localized: "global.ask.allow", defaultValue: "Allow")) {
+                        answer(prompt.id, allow: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else {
+                    Button(String(localized: "mission.reviewAndUnblock", defaultValue: "Review & Unblock")) {
+                        onOpenWorkspace(workspaceID, surfaceID)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            } else if prompt.kind == .question, let labels = prompt.optionLabels, !labels.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(labels.prefix(4).enumerated()), id: \.offset) { idx, label in
+                            Button("\(idx + 1). \(label)") {
+                                pick(prompt.id, number: idx + 1)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            } else {
+                Button(String(localized: "mission.unblock", defaultValue: "Open to Unblock")) {
+                    onOpenWorkspace(workspaceID, surfaceID)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .disabled(isBusy)
+    }
+
+    private func primarySurface(in workspace: GlobalChatWorkspace) -> GlobalChatSurface? {
+        workspace.surfaces.first(where: { $0.prompt != nil })
+            ?? workspace.surfaces.first(where: { $0.activity == .blocked })
+            ?? workspace.surfaces.first(where: { $0.activity == .working })
+            ?? workspace.surfaces.first(where: { $0.provider != nil })
+            ?? workspace.surfaces.first
+    }
+
+    private func urgencyRank(for workspace: GlobalChatWorkspace) -> Int {
+        if workspace.surfaces.contains(where: { $0.prompt != nil || $0.activity == .blocked }) { return 0 }
+        if workspace.surfaces.contains(where: { $0.activity == .working }) { return 1 }
+        if workspace.readyPullRequest != nil { return 2 }
+        return 3
+    }
+
+    private func statusBadge(for workspace: GlobalChatWorkspace, primary: GlobalChatSurface?) -> (label: String, color: Color) {
+        if primary?.prompt != nil || primary?.activity == .blocked {
+            return (String(localized: "mission.status.needsYou", defaultValue: "Needs You"), .orange)
+        }
+        if primary?.activity == .working {
+            return (String(localized: "mission.status.working", defaultValue: "Working"), .green)
+        }
+        if let pr = workspace.readyPullRequest {
+            return (pr.label, .blue)
+        }
+        return (String(localized: "mission.status.idle", defaultValue: "Idle"), .secondary)
+    }
+
+    private func summaryText(for workspace: GlobalChatWorkspace, primary: GlobalChatSurface?) -> String {
+        if let prompt = primary?.prompt {
+            let trimmed = prompt.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+            return String(localized: "mission.summary.waiting", defaultValue: "Waiting for your approval or reply")
+        }
+        if let pr = workspace.readyPullRequest {
+            return String(localized: "mission.summary.prReady", defaultValue: "\(pr.label) checks passed — ready to review or ship")
+        }
+        if let primary {
+            let agentName = primary.provider?.title
+            if primary.activity == .working {
+                return agentName.map { String(localized: "mission.summary.agentWorking", defaultValue: "\($0) is working") }
+                    ?? String(localized: "mission.summary.working", defaultValue: "Agent is working")
+            }
+            if let agentName {
+                return String(localized: "mission.summary.agentIdle", defaultValue: "\(agentName) · Ready for instructions")
+            }
+        }
+        if workspace.surfaces.count > 1 {
+            return String(localized: "mission.summary.terminals", defaultValue: "\(workspace.surfaces.count) terminals")
+        }
+        return String(localized: "mission.summary.ready", defaultValue: "Ready")
     }
 
     private func answer(_ promptID: UUID, allow: Bool) {
@@ -799,6 +805,422 @@ private struct MissionControlView: View {
             _ = await store.global(.pick(promptID: promptID, number: number))
             await store.refreshGlobalSnapshot()
             busyPromptIDs.remove(promptID)
+        }
+    }
+}
+
+private struct WorkspaceFocusView: View {
+    let store: CompanionStore
+    let workspaceID: UUID
+    let initialSurfaceID: UUID?
+    let onOpenDiff: (UUID) -> Void
+    let onOpenRawTerminal: (UUID?, String) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedSurfaceID: UUID?
+    @State private var terminalText: String?
+    @State private var terminalCutOff = true
+    @State private var loadError: String?
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var actionFeedback: String?
+
+    private var workspace: GlobalChatWorkspace? {
+        store.globalSnapshot?.workspaces.first(where: { $0.id == workspaceID })
+    }
+
+    private var activeSurface: GlobalChatSurface? {
+        guard let workspace else { return nil }
+        if let selectedSurfaceID, let match = workspace.surfaces.first(where: { $0.id == selectedSurfaceID }) {
+            return match
+        }
+        if let initialSurfaceID, let match = workspace.surfaces.first(where: { $0.id == initialSurfaceID }) {
+            return match
+        }
+        return workspace.surfaces.first(where: { $0.prompt != nil })
+            ?? workspace.surfaces.first(where: { $0.activity == .blocked })
+            ?? workspace.surfaces.first(where: { $0.provider != nil })
+            ?? workspace.surfaces.first
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let workspace, workspace.surfaces.count > 1 {
+                surfaceSwitcher(workspace)
+            }
+
+            if let surface = activeSurface {
+                statusBanner(for: surface)
+            }
+
+            outputBody
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let surface = activeSurface {
+                unblockDock(for: surface)
+            }
+        }
+        .navigationTitle(workspace?.title ?? String(localized: "workspaces.detail", defaultValue: "Workspace"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let surface = activeSurface {
+                if store.globalSnapshot?.supportsDiff == true {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(String(localized: "global.diff.open", defaultValue: "Changes")) {
+                            onOpenDiff(surface.id)
+                        }
+                    }
+                }
+                if store.supportsLiveTerminal {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Menu {
+                            Button {
+                                onOpenRawTerminal(surface.id, surface.title)
+                            } label: {
+                                Label(String(localized: "mission.rawTerminal", defaultValue: "Full Keyboard Terminal"), systemImage: "keyboard")
+                            }
+                            Button {
+                                Task { await refreshOutput() }
+                            } label: {
+                                Label(String(localized: "mission.refresh", defaultValue: "Refresh"), systemImage: "arrow.clockwise")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if selectedSurfaceID == nil {
+                selectedSurfaceID = activeSurface?.id
+            }
+        }
+        .task(id: "\(activeSurface?.id.uuidString ?? "none"):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await refreshOutput()
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
+    }
+
+    private func surfaceSwitcher(_ workspace: GlobalChatWorkspace) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(workspace.surfaces) { surface in
+                    let isSelected = surface.id == activeSurface?.id
+                    Button {
+                        selectedSurfaceID = surface.id
+                        terminalText = nil
+                        loadError = nil
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(dotColor(for: surface))
+                                .frame(width: 7, height: 7)
+                            Text(surface.provider?.title ?? surface.title)
+                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(isSelected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12), in: Capsule())
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private func statusBanner(for surface: GlobalChatSurface) -> some View {
+        if let prompt = surface.prompt {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(
+                    prompt.kind == .permission
+                        ? String(localized: "mission.banner.permission", defaultValue: "Waiting for permission")
+                        : String(localized: "mission.banner.question", defaultValue: "Waiting for your answer"),
+                    systemImage: "exclamationmark.bubble.fill"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
+                Text(prompt.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .background(Color.orange.opacity(0.12))
+        } else if surface.activity == .working {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(
+                    surface.provider.map { String(localized: "mission.summary.agentWorking", defaultValue: "\($0.title) is working") }
+                        ?? String(localized: "mission.summary.working", defaultValue: "Agent is working")
+                )
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(Color.green.opacity(0.08))
+        }
+    }
+
+    @ViewBuilder
+    private var outputBody: some View {
+        if let terminalText {
+            ScrollView(.vertical) {
+                Text(verbatim: GlobalChatTerminal.recent(terminalText))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .defaultScrollAnchor(.bottom)
+        } else if let loadError {
+            ContentUnavailableView(
+                loadError,
+                systemImage: "terminal",
+                description: Text(String(localized: "mission.output.retryHint", defaultValue: "Pull or tap Refresh to try again."))
+            )
+        } else {
+            ProgressView()
+        }
+    }
+
+    private func unblockDock(for surface: GlobalChatSurface) -> some View {
+        VStack(spacing: 8) {
+            if let actionFeedback {
+                Text(actionFeedback)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+            }
+
+            if let prompt = surface.prompt {
+                if prompt.kind == .permission {
+                    HStack(spacing: 10) {
+                        Button {
+                            sendPermission(prompt: prompt, allow: false, surface: surface)
+                        } label: {
+                            Text(String(localized: "global.ask.deny", defaultValue: "Deny"))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+
+                        Button {
+                            sendPermission(prompt: prompt, allow: true, surface: surface)
+                        } label: {
+                            Text(
+                                (!terminalCutOff && prompt.reportsWholeCommand)
+                                    ? String(localized: "global.ask.allow", defaultValue: "Allow")
+                                    : String(localized: "mission.allowEnter", defaultValue: "Allow (Enter)")
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                    }
+                    .padding(.horizontal)
+                    .disabled(sending)
+                } else if prompt.kind == .question, let labels = prompt.optionLabels, !labels.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(labels.enumerated()), id: \.offset) { idx, label in
+                                Button("\(idx + 1). \(label)") {
+                                    sendPick(prompt: prompt, number: idx + 1)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.regular)
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .disabled(sending)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    quickKeyChip(String(localized: "mission.key.enter", defaultValue: "Enter ⏎"), key: "enter", liveKey: .enter, surface: surface)
+                    quickKeyChip(String(localized: "mission.key.yes", defaultValue: "Yes"), text: "y", surface: surface)
+                    quickKeyChip(String(localized: "mission.key.no", defaultValue: "No"), text: "n", surface: surface)
+                    quickKeyChip(String(localized: "live.key.escape", defaultValue: "Esc"), key: "escape", liveKey: .escape, surface: surface)
+                    quickKeyChip(String(localized: "live.key.interrupt", defaultValue: "Ctrl-C"), key: "ctrl-c", liveKey: .ctrlC, surface: surface)
+                }
+                .padding(.horizontal)
+            }
+            .disabled(sending)
+
+            HStack(spacing: 8) {
+                TextField(
+                    String(localized: "mission.reply.placeholder", defaultValue: "Reply or tell agent what to do…"),
+                    text: $draft,
+                    axis: .vertical
+                )
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.send)
+                .onSubmit { sendDraft(to: surface) }
+
+                Button {
+                    sendDraft(to: surface)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                }
+                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(String(localized: "mission.reply.send", defaultValue: "Send"))
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func quickKeyChip(_ label: String, key: String, liveKey: LiveTerminalKey, surface: GlobalChatSurface) -> some View {
+        Button(label) {
+            sendQuickKey(key: key, liveKey: liveKey, surface: surface)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private func quickKeyChip(_ label: String, text: String, surface: GlobalChatSurface) -> some View {
+        Button(label) {
+            sendText(text, to: surface)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private func dotColor(for surface: GlobalChatSurface) -> Color {
+        if surface.prompt != nil || surface.activity == .blocked { return .orange }
+        if surface.activity == .working { return .green }
+        return .secondary.opacity(0.5)
+    }
+
+    private func refreshOutput() async {
+        guard let surface = activeSurface else { return }
+        let response = await store.global(.terminal(workspaceID: workspaceID, surfaceID: surface.id, promptID: surface.prompt?.id))
+        switch response {
+        case let .terminal(terminal):
+            terminalText = terminal.text
+            terminalCutOff = terminal.cutOff ?? true
+            loadError = nil
+        case let .failure(issue):
+            if terminalText == nil {
+                loadError = issue == .disabled
+                    ? String(localized: "mission.output.disabled", defaultValue: "Enable iPhone Remote Control on your Mac.")
+                    : String(localized: "mission.output.unavailable", defaultValue: "Terminal output unavailable.")
+            }
+        default:
+            break
+        }
+    }
+
+    private func sendPermission(prompt: GlobalChatPrompt, allow: Bool, surface: GlobalChatSurface) {
+        sending = true
+        actionFeedback = nil
+        Task {
+            let response: GlobalChatResponse
+            if !allow || (!terminalCutOff && prompt.reportsWholeCommand) {
+                response = await store.global(.answer(promptID: prompt.id, allow: allow))
+            } else {
+                let inputResp = await store.global(.input(workspaceID: workspaceID, surfaceID: surface.id, text: nil, key: "enter", promptID: prompt.id))
+                if case .failure = inputResp {
+                    response = await store.global(.terminalInput(workspaceID: workspaceID, surfaceID: surface.id, input: .key(.enter), id: UUID()))
+                } else {
+                    response = inputResp
+                }
+            }
+            if case .failure = response {
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+            }
+            await store.refreshGlobalSnapshot()
+            await refreshOutput()
+            sending = false
+        }
+    }
+
+    private func sendPick(prompt: GlobalChatPrompt, number: Int) {
+        sending = true
+        actionFeedback = nil
+        Task {
+            let response = await store.global(.pick(promptID: prompt.id, number: number))
+            if case .failure = response {
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+            }
+            await store.refreshGlobalSnapshot()
+            await refreshOutput()
+            sending = false
+        }
+    }
+
+    private func sendQuickKey(key: String, liveKey: LiveTerminalKey, surface: GlobalChatSurface) {
+        sending = true
+        actionFeedback = nil
+        Task {
+            var delivered = false
+            if surface.prompt != nil || surface.activity == .blocked {
+                let resp = await store.global(.input(workspaceID: workspaceID, surfaceID: surface.id, text: nil, key: key, promptID: surface.prompt?.id))
+                if case .failure = resp { delivered = false } else { delivered = true }
+            }
+            if !delivered {
+                let resp = await store.global(.terminalInput(workspaceID: workspaceID, surfaceID: surface.id, input: .key(liveKey), id: UUID()))
+                if case .liveTerminal = resp { delivered = true }
+            }
+            if !delivered {
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+            }
+            await store.refreshGlobalSnapshot()
+            await refreshOutput()
+            sending = false
+        }
+    }
+
+    private func sendDraft(to surface: GlobalChatSurface) {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        draft = ""
+        sendText(text, to: surface)
+    }
+
+    private func sendText(_ text: String, to surface: GlobalChatSurface) {
+        sending = true
+        actionFeedback = nil
+        Task {
+            var delivered = false
+            if surface.prompt != nil || surface.activity == .blocked {
+                let resp = await store.global(.input(workspaceID: workspaceID, surfaceID: surface.id, text: text, key: "enter", promptID: surface.prompt?.id))
+                if case .failure = resp { delivered = false } else { delivered = true }
+            }
+            if !delivered {
+                let resp = await store.global(.terminalInput(workspaceID: workspaceID, surfaceID: surface.id, input: .text(text + "\n"), id: UUID()))
+                if case .liveTerminal = resp { delivered = true }
+            }
+            if !delivered, let revision = store.globalSnapshot?.providerRevision {
+                let resp = await store.global(.send(id: UUID(), text: text, workspaceID: workspaceID, providerRevision: revision))
+                if case .snapshot = resp { delivered = true }
+            }
+            if !delivered {
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+            }
+            await store.refreshGlobalSnapshot()
+            await refreshOutput()
+            sending = false
         }
     }
 }
