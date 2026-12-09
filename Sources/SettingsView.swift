@@ -25,7 +25,6 @@ struct SettingsRootView: View {
             SettingsDetail(category: navigation.state.category)
                 .id(navigation.state.category)
         }
-        .navigationTitle(navigation.state.category.title())
         .toggleStyle(.switch)
         .environmentObject(navigation)
         .environmentObject(settingsFileStatus)
