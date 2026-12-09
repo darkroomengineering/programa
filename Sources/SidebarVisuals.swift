@@ -1301,12 +1301,12 @@ struct SidebarSurface<Content: View>: View {
                         }
                     }
                     .clipShape(cardShape)
-                    .overlay(cardShape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+                    .overlay(cardShape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
                 }
             }
             .padding(.top, topBarHeight)
             .padding(.leading, cardInset)
+            .padding(.trailing, cardInset)
             .padding(.bottom, cardInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1327,23 +1327,20 @@ struct SidebarSurface<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(shape)
                 .glassEffect(.regular, in: shape)
-                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1))
-                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.22), lineWidth: 0.5))
         } else {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.regularMaterial, in: shape)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
-                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
         }
         #else
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.regularMaterial, in: shape)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
-            .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5))
         #endif
     }
 

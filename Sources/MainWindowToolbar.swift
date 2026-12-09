@@ -18,7 +18,9 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let trackingID = NSToolbarItem.Identifier("titlebarControl.sidebarTracking")
     /// Gap between the collapsed-sidebar controls and the content after them.
     static let controlsTrailingGap: CGFloat = 10
-    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+    /// AppKit scales `NSToolbarItem` SF Symbols larger than SwiftUI's `.font(.system(size: 14))`;
+    /// 12 pt `.medium` at `.medium` scale matches Browsee and Mesinyer's optical top-bar icon size.
+    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium, scale: .medium)
     private nonisolated static let identifierPrefix = "programa.main.titlebar."
     private static var associationKey: UInt8 = 0
 
