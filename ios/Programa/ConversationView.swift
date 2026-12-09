@@ -179,6 +179,7 @@ struct ConversationView: View {
     @State private var reply = ""
     @State private var submission: PromptSubmission = .editing
     @State private var newReplies = 0
+    @State private var replySentCount = 0
 
     private var job: MobileChatJob? { store.job(jobID) }
 
@@ -239,6 +240,7 @@ struct ConversationView: View {
             if scenePhase == .active { await watch() }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+        .sensoryFeedback(.success, trigger: replySentCount)
     }
 
     private func connectionNotice(_ issue: CompanionIssue) -> some View {
@@ -303,7 +305,9 @@ struct ConversationView: View {
         }
     }
 
-    private var bubbleSpring: Animation { .spring(duration: 0.4, bounce: 0.22) }
+    private var bubbleSpring: Animation? {
+        reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.22)
+    }
 
     private func arrival(outgoing: Bool) -> AnyTransition {
         if reduceMotion { return .opacity }
@@ -434,7 +438,7 @@ struct ConversationView: View {
             }
             .padding(.trailing, 4)
             .padding(.vertical, 2)
-            .animation(.spring(duration: 0.3, bounce: 0.3), value: hasText)
+            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: hasText)
             .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24, style: .continuous))
         }
         .padding(.horizontal)
@@ -512,6 +516,7 @@ struct ConversationView: View {
                 reply = ""
                 submission = .editing
                 newReplies += 1
+                replySentCount += 1
             } catch {
                 submission = .failed(draft, CompanionIssue(error))
             }

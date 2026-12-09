@@ -598,6 +598,114 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Conversation Unavailable" } },
         "ja" : { "stringUnit" : { "state" : "translated", "value" : "会話を表示できません" } }
       }
+    },
+    "common.done" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } }
+      }
+    },
+    "common.retryShort" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "再試行" } }
+      }
+    },
+    "devices.forgetMenu" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Forget Mac…" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Macの登録を解除…" } }
+      }
+    },
+    "settings.about" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "About" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "このアプリについて" } }
+      }
+    },
+    "settings.about.build" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ビルド" } }
+      }
+    },
+    "settings.about.version" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "バージョン" } }
+      }
+    },
+    "settings.connection.offline" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "オフライン" } }
+      }
+    },
+    "settings.connection.online" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Online" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "オンライン" } }
+      }
+    },
+    "settings.connection.reconnecting" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting…" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "再接続中…" } }
+      }
+    },
+    "settings.macConnection" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mac Connection" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Mac接続" } }
+      }
+    },
+    "settings.notifications" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Notifications" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "通知" } }
+      }
+    },
+    "settings.notifications.authorized" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Authorized" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "許可済み" } }
+      }
+    },
+    "settings.notifications.denied" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Denied" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "拒否" } }
+      }
+    },
+    "settings.notifications.notDetermined" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not Determined" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "未設定" } }
+      }
+    },
+    "settings.notifications.openSettings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Notification Settings" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "通知設定を開く" } }
+      }
+    },
+    "settings.notifications.status" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Status" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "状態" } }
+      }
+    },
+    "settings.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "設定" } }
+      }
+    },
+    "workspaces.closeMenu" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Workspace…" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ワークスペースを閉じる…" } }
+      }
     }
   },
   "version" : "1.0"

@@ -19,8 +19,10 @@ import com.darkroom.programa.wire.MobileChatResponse
 import com.darkroom.programa.wire.MobileChatSnapshot
 import com.darkroom.programa.wire.MobileChatWire
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 sealed interface ConnectionState {
     data object Loading : ConnectionState
@@ -142,6 +145,23 @@ class CompanionStore(
         stopPushStream()
         snapshotGeneration += 1
         transport.disconnect()
+    }
+
+    fun close() {
+        stopPushStream()
+        snapshotGeneration += 1
+        val cleanupJob = SupervisorJob()
+        CoroutineScope(cleanupJob + Dispatchers.IO).launch {
+            try {
+                withTimeout(5_000L) {
+                    transport.disconnect()
+                }
+            } catch (_: Throwable) {
+                // Best-effort transport teardown during ViewModel clear.
+            } finally {
+                cleanupJob.cancel()
+            }
+        }
     }
 
     fun onForeground() {

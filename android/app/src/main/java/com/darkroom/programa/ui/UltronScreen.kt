@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +70,7 @@ fun UltronScreen(
     store: CompanionStore,
     uiState: CompanionUiState,
     mac: PairedMac,
+    onOpenSettings: () -> Unit,
     onForgetMac: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -128,8 +131,17 @@ fun UltronScreen(
                     Text(label)
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                    }
                     Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(Icons.Default.MoreVert, contentDescription = mac.name)
                         }
                         DropdownMenu(
@@ -156,7 +168,7 @@ fun UltronScreen(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Forget ${mac.name}", color = MaterialTheme.colorScheme.error) },
+                                text = { Text("Forget ${mac.name}…", color = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     menuExpanded = false
                                     onForgetMac()

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +74,7 @@ fun WorkspacesScreen(
     mac: PairedMac,
     onOpenWorkspace: (workspaceID: String, surfaceID: String?) -> Unit,
     onNewTask: () -> Unit,
+    onOpenSettings: () -> Unit,
     onForgetMac: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -106,8 +109,17 @@ fun WorkspacesScreen(
             TopAppBar(
                 title = { Text("Workspaces") },
                 actions = {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                    }
                     Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(Icons.Default.MoreVert, contentDescription = mac.name)
                         }
                         DropdownMenu(
@@ -123,7 +135,7 @@ fun WorkspacesScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Forget ${mac.name}", color = MaterialTheme.colorScheme.error) },
+                                text = { Text("Forget ${mac.name}…", color = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     menuExpanded = false
                                     onForgetMac()
@@ -348,7 +360,8 @@ private fun InlinePromptActions(
                 OutlinedButton(
                     onClick = { onAnswer(false) },
                     enabled = !isBusy,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text("Deny")
                 }
@@ -356,7 +369,8 @@ private fun InlinePromptActions(
                     Button(
                         onClick = { onAnswer(true) },
                         enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text("Allow")
                     }
@@ -364,7 +378,8 @@ private fun InlinePromptActions(
                     Button(
                         onClick = onOpen,
                         enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text("Review & Unblock")
                     }
@@ -380,7 +395,8 @@ private fun InlinePromptActions(
                     OutlinedButton(
                         onClick = { onPick(idx + 1) },
                         enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text("${idx + 1}. $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -391,7 +407,8 @@ private fun InlinePromptActions(
             Button(
                 onClick = onOpen,
                 enabled = !isBusy,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text("Open to Unblock")
             }

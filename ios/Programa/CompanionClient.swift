@@ -62,8 +62,27 @@ actor CompanionClient {
         }
     }
 
+    nonisolated static func normalizePairingCode(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmed),
+              components.scheme?.lowercased() == "programa",
+              components.host?.lowercased() == "pair" else {
+            return trimmed
+        }
+        if let items = components.queryItems,
+           items.count == 1,
+           items[0].name == "code",
+           let embedded = items[0].value?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !embedded.isEmpty {
+            return embedded
+        }
+        components.scheme = "programa-pair"
+        return components.string ?? trimmed
+    }
+
     func pair(with text: String, deviceName: String) async throws -> PairedMac {
-        guard let code = MobileChatPairingCode.parse(text) else { throw CompanionIssue.malformedCode }
+        let normalized = Self.normalizePairingCode(text)
+        guard let code = MobileChatPairingCode.parse(normalized) else { throw CompanionIssue.malformedCode }
         let mac = PairedMac(ticket: code.ticket, name: code.macName)
         let response = try await exchangeWithRetry(.pair(code: code.token, deviceName: deviceName), with: mac)
         guard case .paired = response else { throw CompanionIssue.pairingRefused }
