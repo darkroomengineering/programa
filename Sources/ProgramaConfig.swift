@@ -5,6 +5,7 @@ import Foundation
 struct ProgramaConfigFile: Decodable, Sendable, Equatable {
     var commands: [ProgramaCommandDefinition]
     var recipes: [ProgramaRecipeDefinition]?
+    var rigs: [String: ProgramaRigConfig]?
     var routes: [ProgramaRouteDefinition]
     /// The `routes` entries that did not load; they never cost the file its other entries.
     var routeIssues: [ProgramaRouteIssue]
@@ -19,7 +20,7 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
     var worktreeSetupDigest: String?
 
     private enum CodingKeys: String, CodingKey {
-        case commands, recipes, routes, worktreeSetup
+        case commands, recipes, rigs, routes, worktreeSetup
     }
 
     init(from decoder: Decoder) throws {
@@ -27,6 +28,7 @@ struct ProgramaConfigFile: Decodable, Sendable, Equatable {
         // A routes-only file must load, so `commands` may be absent.
         commands = try container.decodeIfPresent([ProgramaCommandDefinition].self, forKey: .commands) ?? []
         recipes = try container.decodeIfPresent([ProgramaRecipeDefinition].self, forKey: .recipes)
+        rigs = try container.decodeIfPresent([String: ProgramaRigConfig].self, forKey: .rigs)
         if container.contains(.worktreeSetup) {
             do {
                 worktreeSetup = try container.decode(WorktreeSetupConfig.self, forKey: .worktreeSetup)
@@ -428,6 +430,7 @@ enum ProgramaConfigParseError: Error {
 final class ProgramaConfigStore: ObservableObject {
     @Published private(set) var loadedCommands: [ProgramaCommandDefinition] = []
     @Published private(set) var loadedRecipes: [ProgramaRecipeDefinition] = []
+    @Published private(set) var loadedRigs: [String: ProgramaRigConfig] = [:]
     @Published private(set) var configRevision: UInt64 = 0
 
     /// Which config file each command came from, keyed by command id.
@@ -566,6 +569,8 @@ final class ProgramaConfigStore: ObservableObject {
         var seenRecipeNames = Set<String>()
         var recipeSources: [String: String] = [:]
 
+        var rigs: [String: ProgramaRigConfig] = [:]
+
         // Local config takes precedence
         if let localPath = localConfigPath {
             if let localConfig = parseConfig(at: localPath) {
@@ -582,6 +587,9 @@ final class ProgramaConfigStore: ObservableObject {
                         seenRecipeNames.insert(recipe.name)
                         recipeSources[recipe.id] = localPath
                     }
+                }
+                for (rigName, rigConfig) in localConfig.rigs ?? [:] {
+                    rigs[rigName] = rigConfig
                 }
             }
         }
@@ -603,6 +611,9 @@ final class ProgramaConfigStore: ObservableObject {
                     recipeSources[recipe.id] = globalConfigPath
                 }
             }
+            for (rigName, rigConfig) in globalConfig.rigs ?? [:] where rigs[rigName] == nil {
+                rigs[rigName] = rigConfig
+            }
         }
 
         let routes = globalConfig?.routes ?? []
@@ -614,6 +625,7 @@ final class ProgramaConfigStore: ObservableObject {
                 sourcePaths != commandSourcePaths ||
                 recipes != loadedRecipes ||
                 recipeSources != recipeSourcePaths ||
+                rigs != loadedRigs ||
                 routes != loadedRoutes ||
                 issues != routeIssues ||
                 digest != routesDigest else {
@@ -624,6 +636,7 @@ final class ProgramaConfigStore: ObservableObject {
         commandSourcePaths = sourcePaths
         loadedRecipes = recipes
         recipeSourcePaths = recipeSources
+        loadedRigs = rigs
         loadedRoutes = routes
         routeIssues = issues
         routesDigest = digest

@@ -288,6 +288,10 @@ private fun WorkspaceCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                val seatName = trimmedSeatName(primary)
+                if (seatName != null) {
+                    StatusPill(label = "@$seatName", color = MaterialTheme.colorScheme.primary)
+                }
                 StatusPill(label = badgeLabel, color = badgeColor)
             }
 
@@ -424,6 +428,19 @@ private fun statusBadge(
         "Idle" to MaterialTheme.colorScheme.onSurfaceVariant
 }
 
+private fun trimmedSeatName(surface: GlobalChatSurface?): String? =
+    surface?.seatName?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun seatDisplayLabel(surface: GlobalChatSurface): String? {
+    val seat = trimmedSeatName(surface)
+    val provider = surface.provider?.title
+    return when {
+        seat != null && provider != null -> "$seat · $provider"
+        seat != null -> seat
+        else -> provider
+    }
+}
+
 private fun summaryText(
     workspace: GlobalChatWorkspace,
     primary: GlobalChatSurface?
@@ -438,9 +455,13 @@ private fun summaryText(
         return "${pr.label} checks passed — ready to review or ship"
     }
     if (primary != null) {
-        val agentName = primary.provider?.title
+        val agentName = seatDisplayLabel(primary)
         if (primary.activity == MobileChatWorkspace.Activity.WORKING) {
             return if (agentName != null) "$agentName is working" else "Agent is working"
+        }
+        val seatNames = workspace.surfaces.mapNotNull { trimmedSeatName(it) }
+        if (seatNames.size > 1) {
+            return seatNames.joinToString(" · ") { "@$it" }
         }
         if (agentName != null) {
             return "$agentName · Ready for instructions"

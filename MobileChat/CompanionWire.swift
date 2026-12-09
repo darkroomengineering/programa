@@ -331,6 +331,8 @@ nonisolated struct GlobalChatSurface: Codable, Identifiable, Sendable {
     let provider: GlobalChatProvider?
     let activity: MobileChatWorkspace.Activity?
     let prompt: GlobalChatPrompt?
+    var seatName: String? = nil
+    var seatRole: String? = nil
 }
 
 /// The tool call an agent asks permission for, as its hook reported it: the tool, the command or path it names,
