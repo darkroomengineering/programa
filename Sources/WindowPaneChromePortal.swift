@@ -920,6 +920,10 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
 private final class PaneHeaderControlsView: NSView {
     static let buttonSize: CGFloat = ChromeScale.minimumHitTarget
     private static let spacing: CGFloat = 2
+    private static let horizontalPadding: CGFloat = 4
+
+    private let glass = NSGlassEffectView(frame: .zero)
+    private let contentContainer = NSView(frame: .zero)
 
     private let openReviewButton = PaneHeaderControlButton(
         symbol: "plus.forwardslash.minus",
@@ -952,7 +956,13 @@ private final class PaneHeaderControlsView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        for button in buttons { addSubview(button) }
+        #if compiler(>=6.2)
+        glass.style = .regular
+        glass.cornerRadius = Self.buttonSize / 2
+        glass.contentView = contentContainer
+        #endif
+        addSubview(glass)
+        for button in buttons { contentContainer.addSubview(button) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -966,7 +976,9 @@ private final class PaneHeaderControlsView: NSView {
     var preferredWidth: CGFloat { Self.width(of: fittedButtons().count) }
 
     private static func width(of count: Int) -> CGFloat {
-        count == 0 ? 0 : CGFloat(count) * buttonSize + CGFloat(count - 1) * spacing
+        guard count > 0 else { return 0 }
+        let padding: CGFloat = count == 1 ? 0 : horizontalPadding * 2
+        return padding + CGFloat(count) * buttonSize + CGFloat(count - 1) * spacing
     }
 
     private func fittedButtons() -> [PaneHeaderControlButton] {
@@ -1030,7 +1042,11 @@ private final class PaneHeaderControlsView: NSView {
     override func layout() {
         super.layout()
         let fitted = fittedButtons()
-        var x: CGFloat = 0
+        glass.isHidden = fitted.isEmpty
+        glass.frame = bounds
+        contentContainer.frame = bounds
+        let leadingPadding: CGFloat = fitted.count <= 1 ? 0 : Self.horizontalPadding
+        var x: CGFloat = leadingPadding
         for button in buttons { button.isHidden = !fitted.contains { $0 === button } }
         for button in fitted {
             button.frame = NSRect(x: x, y: 0, width: Self.buttonSize, height: Self.buttonSize)
@@ -1058,9 +1074,9 @@ private final class PaneHeaderControlButton: NSButton {
         super.init(frame: .zero)
         isBordered = false
         imagePosition = .imageOnly
-        contentTintColor = .tertiaryLabelColor
+        contentTintColor = .labelColor
         wantsLayer = true
-        layer?.cornerRadius = WindowGlassEffect.controlCornerRadius
+        layer?.cornerRadius = ChromeScale.minimumHitTarget / 2
         target = self
         action = #selector(pressed)
         addTrackingArea(NSTrackingArea(
@@ -1075,7 +1091,7 @@ private final class PaneHeaderControlButton: NSButton {
 
     func setSymbol(_ symbol: String, label: String) {
         self.label = label
-        let configuration = NSImage.SymbolConfiguration(pointSize: ChromeScale.controlIconSize, weight: .regular)
+        let configuration = NSImage.SymbolConfiguration(pointSize: ChromeScale.toolbarIconSize, weight: .medium)
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image = base?.withSymbolConfiguration(configuration) ?? base
         setAccessibilityLabel(label)
@@ -1085,7 +1101,8 @@ private final class PaneHeaderControlButton: NSButton {
     func setAvailable(_ available: Bool, unavailableTooltip: String? = nil) {
         self.unavailableTooltip = unavailableTooltip
         isEnabled = available
-        alphaValue = available ? 1 : 0.35
+        contentTintColor = available ? .labelColor : .tertiaryLabelColor
+        alphaValue = available ? 1 : 0.45
         toolTip = available ? label : (unavailableTooltip ?? label)
         if !available { isHovered = false }
     }

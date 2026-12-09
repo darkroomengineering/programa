@@ -89,7 +89,7 @@ final class MainSidebarSplitViewController: NSSplitViewController {
         sidebarController.view = sidebarHost
         let contentController = NSViewController()
         contentController.view = contentHost
-        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarController)
+        sidebarItem = NSSplitViewItem(viewController: sidebarController)
         sidebarItem.canCollapse = true
         // Only the user hides the sidebar; a narrow window keeps it at the minimum width.
         sidebarItem.canCollapseFromWindowResize = false

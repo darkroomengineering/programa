@@ -1273,28 +1273,43 @@ struct SidebarSurface<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @State private var terminalScheme: ColorScheme = SidebarTerminalAppearance.colorScheme()
+    private let topBarHeight: CGFloat = 38
+    private let cardCornerRadius: CGFloat = 14
+    private let cardInset: CGFloat = 8
+
     var body: some View {
-        Group {
-            if usesLocalNativeGlass {
-                // The system sidebar split item draws the floating glass panel and follows
-                // the system appearance; the content sits on it with no material of its own.
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                // Fallback path (pre-26 / Reduce Transparency): the backdrop can
-                // render terminal-colored when Match Terminal Background is on,
-                // so labels must resolve contrast against the terminal, not the
-                // system scheme.
-                ZStack {
-                    SidebarBackdrop()
-                    if matchTerminalBackground {
-                        content.environment(\.colorScheme, terminalScheme)
-                    } else {
-                        content
+        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+
+        ZStack(alignment: .topLeading) {
+            // Keep the continuous 38 pt top strip draggable above the floating sidebar card.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: topBarHeight)
+                .background(WindowDragHandleView())
+
+            Group {
+                if usesLocalNativeGlass {
+                    floatingCard(shape: cardShape)
+                } else {
+                    // Fallback path (pre-26 / Reduce Transparency): preserve Match Terminal Background contrast.
+                    ZStack {
+                        SidebarBackdrop()
+                        if matchTerminalBackground {
+                            content.environment(\.colorScheme, terminalScheme)
+                        } else {
+                            content
+                        }
                     }
+                    .clipShape(cardShape)
+                    .overlay(cardShape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
                 }
             }
+            .padding(.top, topBarHeight)
+            .padding(.leading, cardInset)
+            .padding(.bottom, cardInset)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Subscribed outside the glass branch so the scheme stays current while
         // Reduce Transparency toggles the branch off and back on.
         .onReceive(
@@ -1302,6 +1317,34 @@ struct SidebarSurface<Content: View>: View {
         ) { _ in
             terminalScheme = SidebarTerminalAppearance.colorScheme()
         }
+    }
+
+    @ViewBuilder
+    private func floatingCard(shape: RoundedRectangle) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(shape)
+                .glassEffect(.regular, in: shape)
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1))
+                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+        } else {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.regularMaterial, in: shape)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
+                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+        }
+        #else
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1))
+            .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 2)
+        #endif
     }
 
     private var usesLocalNativeGlass: Bool {

@@ -1,7 +1,7 @@
 import XCTest
 
 final class SidebarResizeUITests: XCTestCase {
-    private let minimumSidebarWidth: CGFloat = 238
+    private let minimumSidebarWidth: CGFloat = 216
 
     override func setUp() {
         super.setUp()
@@ -83,7 +83,7 @@ final class SidebarResizeUITests: XCTestCase {
         let windowFrame = window.frame
         let sidebarWidth = max(0, divider.frame.midX - sidebarMinX)
         // The cap is a third of the window, but never below the minimum.
-        let expectedMaximum = max(minimumSidebarWidth, min(600, windowFrame.width / 3))
+        let expectedMaximum = max(minimumSidebarWidth, min(420, windowFrame.width / 3))
         XCTAssertLessThanOrEqual(
             sidebarWidth,
             expectedMaximum + 6,
