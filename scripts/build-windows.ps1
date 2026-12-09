@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$Build,
@@ -109,13 +109,22 @@ try {
     # The MCP server agents in Programa terminals get (docs/mcp-server.md), built with the CLI.
     Copy-Item -LiteralPath (Join-Path $CoreTarget 'x86_64-pc-windows-msvc\release\programa-mcp.exe') -Destination (Join-Path $NativeRoot 'programa-mcp.exe')
 
+    # Stage upstream Ghostty themes (matching ghostty/build.zig.zon) + Programa custom overlays.
+    $ThemesRoot = Join-Path $BuildRoot 'themes'
+    New-Item -ItemType Directory -Path $ThemesRoot | Out-Null
+    $ThemesArchive = Join-Path $BuildRoot 'ghostty-themes.tgz'
+    $ThemesUrl = 'https://deps.files.ghostty.org/ghostty-themes-release-20261116-150709-494b809.tgz'
+    Invoke-WebRequest -Uri $ThemesUrl -OutFile $ThemesArchive -UseBasicParsing
+    Invoke-Checked 'extract Ghostty themes' { tar -xzf $ThemesArchive --strip-components=1 -C $ThemesRoot }
+    Copy-Item -Path (Join-Path $RepositoryRoot 'Resources\ghostty\themes\*') -Destination $ThemesRoot -Force
+
     $TestProject = Join-Path $RepositoryRoot 'windows\Programa.Tests\Programa.Tests.csproj'
-    Invoke-Checked 'managed tests' { dotnet test $TestProject --configuration Release --runtime win-x64 --property:PublishSingleFile=false --property:ProgramaNativeDirectory=$NativeRoot }
+    Invoke-Checked 'managed tests' { dotnet test $TestProject --configuration Release --runtime win-x64 --property:PublishSingleFile=false --property:ProgramaNativeDirectory=$NativeRoot --property:ProgramaThemesDirectory=$ThemesRoot }
 
     $AppProject = Join-Path $RepositoryRoot 'windows\Programa\Programa.csproj'
     Invoke-Checked 'WinUI publish' {
         dotnet publish $AppProject --configuration Release --runtime win-x64 --self-contained true --output $PublishRoot `
-            --property:ProgramaNativeDirectory=$NativeRoot --property:ProgramaVersion=$Version `
+            --property:ProgramaNativeDirectory=$NativeRoot --property:ProgramaThemesDirectory=$ThemesRoot --property:ProgramaVersion=$Version `
             --property:ProgramaBuild=$Build --property:ProgramaCommit=$Commit --property:ProgramaMsix=$($StorePackage.IsPresent)
     }
 
