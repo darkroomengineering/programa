@@ -89,8 +89,8 @@ enum ChromeScale {
 
     // MARK: Icons (SF Symbol point sizes)
 
-    /// Titlebar buttons and the sidebar footer buttons below them (regular weight).
-    static let toolbarIconSize: CGFloat = 15
+    /// Titlebar buttons and the sidebar footer buttons below them (medium weight).
+    static let toolbarIconSize: CGFloat = 14
     /// Pane-header and tab-strip action buttons (regular weight).
     static let controlIconSize: CGFloat = 13
     /// Leading icon of a sidebar row or tab (medium weight).

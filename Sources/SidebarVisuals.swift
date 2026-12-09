@@ -1387,10 +1387,10 @@ final class TitlebarLeadingInsetPassthroughView: NSView {
             onInsetChange?(controlsEdge + MainWindowToolbar.controlsTrailingGap)
             return
         }
-        // No main window toolbar: start past the traffic lights.
-        var leading: CGFloat = 88
+        // No main window toolbar: start past the traffic lights with a 10 pt gap.
+        var leading: CGFloat = 82
         if let zoom = window.standardWindowButton(.zoomButton), zoom.superview != nil {
-            leading = max(leading, zoom.convert(zoom.bounds, to: nil).maxX + 9)
+            leading = max(leading, zoom.convert(zoom.bounds, to: nil).maxX + 10)
         }
         onInsetChange?(leading)
     }
