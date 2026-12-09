@@ -35,15 +35,11 @@ sealed interface ConnectionState {
     data class Unpaired(val issue: CompanionIssue? = null) : ConnectionState
     data object Pairing : ConnectionState
     data object Forgetting : ConnectionState
-    data class Online(val mac: PairedMac) : ConnectionState
-    data class Offline(val mac: PairedMac, val issue: CompanionIssue) : ConnectionState
+    data class Online(override val mac: PairedMac) : ConnectionState
+    data class Offline(override val mac: PairedMac, val issue: CompanionIssue) : ConnectionState
 
     val mac: PairedMac?
-        get() = when (this) {
-            is Online -> mac
-            is Offline -> mac
-            Loading, is Unpaired, Pairing, Forgetting -> null
-        }
+        get() = null
 }
 
 data class CompanionUiState(
