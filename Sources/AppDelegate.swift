@@ -372,6 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 debugSource: "application.openURLs"
             )
         }
+        if let settingsTarget = urls.compactMap({ AppReference.settingsNavigationTarget(from: $0) }).last {
+            NSApp.activate(ignoringOtherApps: true)
+            SettingsWindowController.shared.show(navigationTarget: settingsTarget)
+        }
         if let reference = urls.compactMap({ AppReference.workspace.id(from: $0.absoluteString) }).last {
             pendingWorkspaceReference = reference
         }

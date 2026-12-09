@@ -48,6 +48,24 @@ enum AppReference: String {
         guard let id = chat.id(from: trimmed) ?? chat.id(from: chat.rawValue + trimmed) else { return nil }
         return URL(string: chat.string(for: id))
     }
+
+    static func settingsNavigationTarget(from url: URL) -> SettingsNavigationTarget? {
+        guard url.scheme?.lowercased() == "programa",
+              url.host?.lowercased() == "settings" else { return nil }
+        let segments = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        guard let rawSegment = segments.first else {
+            return .category(SettingsCategory.lastSelected())
+        }
+        guard segments.count == 1 else { return nil }
+        if let target = SettingsNavigationTarget(rawValue: rawSegment) {
+            return target
+        }
+        let lower = rawSegment.lowercased()
+        if lower == "worktrees" {
+            return .category(.storage)
+        }
+        return SettingsNavigationTarget(rawValue: lower)
+    }
 }
 
 /// One policy for every hand-off to another app. http, https and mailto open silently;
