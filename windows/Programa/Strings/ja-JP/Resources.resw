@@ -414,4 +414,17 @@
   <data name="GlobalCardFailedChecksNotPassing" xml:space="preserve"><value>送信できませんでした：保留中または失敗しているチェックがあると GitHub が示しています。</value></data>
   <data name="GlobalCardFailedPullRequestChanged" xml:space="preserve"><value>送信できませんでした：チェック通過後にプルリクエストが変更されたと GitHub が示しています。</value></data>
   <data name="GlobalCardFailedUnverified" xml:space="preserve"><value>送信できませんでした：Programa は GitHub でプルリクエストを確認できませんでした。</value></data>
+  <data name="GlobalLimitTitle" xml:space="preserve"><value>使用量の上限</value></data>
+  <data name="GlobalLimitHit" xml:space="preserve"><value>{2} の {1} で {0} が使用量の上限に達しました。{3} にリセットされます。</value></data>
+  <data name="GlobalLimitHitUnknown" xml:space="preserve"><value>{2} の {1} で {0} が使用量の上限に達しました。リセット時刻はわかりませんでした。</value></data>
+  <data name="GlobalLimitScheduled" xml:space="preserve"><value>{2} に {1} の {0} へ続行を伝えます。</value></data>
+  <data name="GlobalLimitResume" xml:space="preserve"><value>{0} に再開</value></data>
+  <data name="GlobalLimitCancel" xml:space="preserve"><value>再開しない</value></data>
+  <data name="GlobalLimitResumed" xml:space="preserve"><value>使用量の上限がリセットされたので、{1} の {0} に続行を伝えました。</value></data>
+  <data name="GlobalLimitSkippedWorking" xml:space="preserve"><value>{1} の {0} はすでに作業を再開していたため、再開しませんでした。</value></data>
+  <data name="GlobalLimitSkippedBusy" xml:space="preserve"><value>{1} の {0} はメッセージを待っていなかったため、再開しませんでした。</value></data>
+  <data name="GlobalLimitSkippedClosed" xml:space="preserve"><value>{1} の {0} はターミナルが閉じられているため、再開しませんでした。</value></data>
+  <data name="GlobalLimitSkippedAgent" xml:space="preserve"><value>{1} の {0} では別のエージェントが実行中のため、再開しませんでした。</value></data>
+  <data name="GlobalLimitSkippedNotice" xml:space="preserve"><value>{1} の {0} の上限の通知が消えていたため、再開しませんでした。</value></data>
+  <data name="GlobalLimitEvicted" xml:space="preserve"><value>使用量の上限を待っているエージェントが多すぎるため、{1} の {0} の再開を取り消しました。</value></data>
 </root>

@@ -802,7 +802,9 @@ fn run(args: &[String], env: Env) -> i32 {
         );
         let event = args.get(1).map_or("", String::as_str);
         match event {
-            "prompt-submit" | "stop" | "session-end" => permission::forget_session(&input, env),
+            "prompt-submit" | "stop" | "stop-failure" | "session-end" => {
+                permission::forget_session(&input, env)
+            }
             "permission-request" => permission::record(&input, env),
             "subagent-stop" => permission::forget_subagent(&input, env),
             _ => {}

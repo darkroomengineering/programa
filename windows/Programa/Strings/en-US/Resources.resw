@@ -414,4 +414,17 @@
   <data name="GlobalCardFailedChecksNotPassing" xml:space="preserve"><value>Not sent: GitHub shows a check pending or failing.</value></data>
   <data name="GlobalCardFailedPullRequestChanged" xml:space="preserve"><value>Not sent: GitHub shows the pull request changed since its checks passed.</value></data>
   <data name="GlobalCardFailedUnverified" xml:space="preserve"><value>Not sent: Programa couldn’t confirm the pull request with GitHub.</value></data>
+  <data name="GlobalLimitTitle" xml:space="preserve"><value>Usage Limit</value></data>
+  <data name="GlobalLimitHit" xml:space="preserve"><value>{0} hit its usage limit in {1} in {2}. It resets at {3}.</value></data>
+  <data name="GlobalLimitHitUnknown" xml:space="preserve"><value>{0} hit its usage limit in {1} in {2}. I couldn’t tell when it resets.</value></data>
+  <data name="GlobalLimitScheduled" xml:space="preserve"><value>I’ll tell {0} in {1} to continue at {2}.</value></data>
+  <data name="GlobalLimitResume" xml:space="preserve"><value>Resume at {0}</value></data>
+  <data name="GlobalLimitCancel" xml:space="preserve"><value>Don’t Resume</value></data>
+  <data name="GlobalLimitResumed" xml:space="preserve"><value>Its usage limit reset, so I told {0} in {1} to continue.</value></data>
+  <data name="GlobalLimitSkippedWorking" xml:space="preserve"><value>{0} in {1} was already working again, so I didn’t resume it.</value></data>
+  <data name="GlobalLimitSkippedBusy" xml:space="preserve"><value>I didn’t resume {0} in {1}: it wasn’t waiting for a message.</value></data>
+  <data name="GlobalLimitSkippedClosed" xml:space="preserve"><value>I didn’t resume {0} in {1}: its terminal is closed.</value></data>
+  <data name="GlobalLimitSkippedAgent" xml:space="preserve"><value>I didn’t resume {0} in {1}: a different agent is running there now.</value></data>
+  <data name="GlobalLimitSkippedNotice" xml:space="preserve"><value>I didn’t resume {0} in {1}: its limit notice is gone.</value></data>
+  <data name="GlobalLimitEvicted" xml:space="preserve"><value>I cancelled the resume for {0} in {1}: too many agents are waiting on usage limits.</value></data>
 </root>

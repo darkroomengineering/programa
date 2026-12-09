@@ -13,6 +13,30 @@ namespace Programa;
 public sealed partial class MainWindow
 {
     private static GlobalChatController? _globalChat;
+    private static GlobalChatUsageLimits? _usageLimits;
+
+    /// <summary>Offers to resume agents stopped at their usage limit; made on the UI thread on first use.</summary>
+    internal static GlobalChatUsageLimits UsageLimits =>
+        _usageLimits ??= new GlobalChatUsageLimits(GlobalAccess.Shared, new DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+
+    /// <summary>Runs an action later on the UI thread's queue.</summary>
+    private sealed class DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue queue) : IGlobalChatScheduler
+    {
+        public IDisposable After(TimeSpan delay, Action action)
+        {
+            var timer = queue.CreateTimer();
+            timer.Interval = delay;
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) => action();
+            timer.Start();
+            return new Stop(timer);
+        }
+
+        private sealed class Stop(Microsoft.UI.Dispatching.DispatcherQueueTimer timer) : IDisposable
+        {
+            public void Dispose() => timer.Stop();
+        }
+    }
 
     /// <summary>The one Global chat, shared by every window; made on the UI thread on first use.</summary>
     internal static GlobalChatController GlobalChat
@@ -24,7 +48,7 @@ public sealed partial class MainWindow
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
-                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())));
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits);
             return _globalChat;
         }
     }
@@ -140,7 +164,7 @@ public sealed partial class MainWindow
         finally { _dialogOpen = false; }
     }
 
-    internal sealed class GlobalAccess : IGlobalWorkspaces, IGlobalShipAccess
+    internal sealed class GlobalAccess : IGlobalWorkspaces, IGlobalShipAccess, IGlobalUsageAccess
     {
         internal static readonly GlobalAccess Shared = new();
 
@@ -238,6 +262,22 @@ public sealed partial class MainWindow
             return new GlobalAskTarget(Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), Utf8Text.Bounded(window.TabTitle(terminal), 256),
                 provider, session, terminal.ShellPid);
         }
+
+        public GlobalUsagePlace? Place(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (var window, var workspace, var terminal)
+                ? new GlobalUsagePlace(Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), Utf8Text.Bounded(window.TabTitle(terminal), 256),
+                    terminal.RouteState == "working" || terminal.AgentState.State == "working")
+                : null;
+
+        public GlobalUsageAgent? Agent(Guid workspaceId, Guid surfaceId)
+        {
+            if (Resolve(new Target(workspaceId, surfaceId)) is not (_, _, var terminal) || HookSession(terminal) is not { } session
+                || GlobalChatNames.ProviderFor(terminal.HookStatus?.App) is not { } provider) return null;
+            return new GlobalUsageAgent(provider, session, terminal.ShellPid is 0 ? null : AgentProcess(terminal.ShellPid, provider));
+        }
+
+        public string? Screen(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (_, _, var terminal) ? terminal.OutputText(60) : null;
 
         /// <summary>The Claude Code or Codex session the terminal's hooks named, busy or not, as "app:session".</summary>
         private static string? HookSession(TerminalView terminal) =>
@@ -347,10 +387,12 @@ public sealed partial class MainWindow
         }
 
         /// <summary>A hook's report: a finished or aborted turn, or the state moving to working or idle.</summary>
-        internal void NoteHookChange(MainWindow window, WorkspaceSnapshot workspace, TerminalView terminal, string? previous, string? eventType)
+        internal void NoteHookChange(MainWindow window, WorkspaceSnapshot workspace, TerminalView terminal, string? previous, string? eventType,
+            string? stopReason = null)
         {
             if (_private.Contains(workspace.Id)) return;
             var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
+            UsageLimits.NoteHook(target.WorkspaceId, target.SurfaceId, eventType, stopReason, terminal.RouteState, previous);
             if (ActivePrompt(target, terminal) is null) _prompts.Remove(target);
             // A new turn means the agent got its next message some other way, so its open ask is moot, as is one
             // whose session ended.

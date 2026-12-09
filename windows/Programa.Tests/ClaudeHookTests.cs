@@ -26,6 +26,8 @@ public sealed class ClaudeHookTests
         // A failed tool ends a stop for input like a finished one.
         Assert.AreEqual("programa claude-hook post-tool-use", Command("programa", "PostToolUseFailure"));
         Assert.AreEqual("programa claude-hook permission-request", Command("programa", "PermissionRequest"));
+        // A usage limit ends the turn with StopFailure instead of Stop.
+        Assert.AreEqual("programa claude-hook stop-failure", Command("programa", "StopFailure"));
         // PreToolUse runs on every tool, so Claude does not wait for it.
         Assert.IsTrue(hooks.GetProperty("PreToolUse")[0].GetProperty("hooks")[0].GetProperty("async").GetBoolean());
         Assert.IsFalse(hooks.GetProperty("PostToolUse")[0].GetProperty("hooks")[0].TryGetProperty("async", out _), "PostToolUse must land before the next tool's prompt");

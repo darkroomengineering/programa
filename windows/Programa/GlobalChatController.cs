@@ -81,6 +81,7 @@ internal sealed class GlobalChatController
     private readonly IGlobalChatTasks? _tasks;
     private readonly GlobalChatAsks? _asks;
     private readonly GlobalChatShips? _ships;
+    private readonly GlobalChatUsageLimits? _limits;
     private History _history;
     /// <summary>The running turn or import, or null when idle with <see cref="_issue"/>.</summary>
     private Guid? _running;
@@ -98,7 +99,7 @@ internal sealed class GlobalChatController
 
     internal GlobalChatController(string directory, IGlobalWorkspaces workspaces, IGlobalChatRunner runner,
         Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null, GlobalChatAsks? asks = null,
-        GlobalChatShips? ships = null)
+        GlobalChatShips? ships = null, GlobalChatUsageLimits? limits = null)
     {
         _tasks = tasks;
         _asks = asks;
@@ -106,6 +107,12 @@ internal sealed class GlobalChatController
         if (asks is not null) asks.Changed += () => _post(() => Changed?.Invoke());
         _ships = ships;
         if (ships is not null) ships.Changed += () => _post(() => Changed?.Invoke());
+        _limits = limits;
+        if (limits is not null)
+        {
+            limits.Changed += () => _post(() => Changed?.Invoke());
+            limits.Outcome += (text, workspaceId, surfaceId) => _post(() => NoteUsageLimitOutcome(text, workspaceId, surfaceId));
+        }
         _directory = directory;
         _historyFile = Path.Combine(directory, "history.json");
         _workspaces = workspaces;
@@ -205,6 +212,7 @@ internal sealed class GlobalChatController
                 if (_pendingTask?.Id == dismiss.ActionId) _pendingTask = null;
                 _asks?.Dismiss(dismiss.ActionId);
                 _ships?.Hold(dismiss.ActionId);
+                _limits?.Dismiss(dismiss.ActionId);
                 break;
             case GlobalChatRequest.Choose choose:
                 return Choose(choose.CardId, choose.Option);
@@ -214,6 +222,9 @@ internal sealed class GlobalChatController
             case GlobalChatRequest.Deliver deliver:
                 // A started task's id is a delivery already sent, which DeliverAction answers.
                 if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null);
+                // Resume on a usage-limit card schedules the continue message.
+                if (_limits?.Resume(deliver.ActionId) is { } scheduled)
+                    return scheduled ? new GlobalChatResponse.Snapshot(Snapshot()) : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
                 return _ships?.Card(deliver.ActionId) is not null ? Ship(deliver.ActionId) : DeliverAction(deliver.ActionId);
             case GlobalChatRequest.StartTask start:
                 return StartTask(start.ActionId, start.Source);
@@ -236,6 +247,15 @@ internal sealed class GlobalChatController
             if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         }
         return new GlobalChatResponse.Snapshot(Snapshot());
+    }
+
+    /// <summary>What became of a scheduled resume, said by Ultra in the conversation.</summary>
+    private void NoteUsageLimitOutcome(string text, Guid workspaceId, Guid surfaceId)
+    {
+        var updated = _history.Copy();
+        updated.Messages.Add(new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, text, DateTimeOffset.UtcNow, _history.Provider, workspaceId, surfaceId));
+        if (!Store(updated)) _issue = GlobalChatIssue.Storage;
+        Changed?.Invoke();
     }
 
     /// <summary>The owner pressed Ship. GitHub is asked again in the background; the card shows what happened.</summary>
@@ -571,6 +591,7 @@ internal sealed class GlobalChatController
             ClearedThrough = _history.ClearedThrough,
             PendingTask = _pendingTask,
             Cards = Cards(messages),
+            UsageLimits = _limits?.Actions ?? [],
             Shipping = _ships is null ? [] : [.. _ships.Cards.Where(card => _ships.InFlight(card.Id)).Select(card => card.Id)],
         };
     }

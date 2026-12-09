@@ -106,7 +106,7 @@ pub fn record_hook(agent: Agent, event: &str, input: &str, env: Env, now: f64) {
     let live = agent.store(env);
     let asking = input["tool_name"].as_str() == Some("AskUserQuestion");
     match event {
-        "session-start" | "prompt-submit" | "stop" | "notification" => {
+        "session-start" | "prompt-submit" | "stop" | "stop-failure" | "notification" => {
             let _ = update_live(&live, now, |sessions| {
                 let record = sessions
                     .entry(session.clone())

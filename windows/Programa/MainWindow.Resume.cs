@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         var provider = Text(p, "provider") is "claude" ? "claude-code" : Text(p, "provider");
         var previous = terminal.RouteState;
         terminal.ReportHookState(state, provider, Text(p, "session_id"), false, false);
-        GlobalAccess.Shared.NoteHookChange(this, workspace, terminal, previous, eventType);
+        GlobalAccess.Shared.NoteHookChange(this, workspace, terminal, previous, eventType, Text(p, "stop_reason"));
         return state is null
             ? new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType }
             : new { workspace_id = workspace.Id, surface_id = surfaceId, event_type = eventType, state, source = "hooks" };

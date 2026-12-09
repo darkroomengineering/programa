@@ -83,6 +83,7 @@ internal static class McpConfig
                 SessionStart = Hook("session-start", 10),
                 UserPromptSubmit = Hook("prompt-submit", 10),
                 Stop = Hook("stop", 10),
+                StopFailure = Hook("stop-failure", 10),
                 Notification = Hook("notification", 10),
                 PreToolUse = Hook("pre-tool-use", 5, isAsync: true),
                 PostToolUse = Hook("post-tool-use", 5),

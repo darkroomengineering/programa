@@ -95,7 +95,10 @@ internal sealed record GlobalChatPullRequest(int Number, string Label, Guid? Sur
 
 internal sealed record GlobalChatWorkspace(Guid Id, string Title, IReadOnlyList<GlobalChatSurface> Surfaces, GlobalChatPullRequest? ReadyPullRequest = null);
 
-internal sealed record GlobalChatAction(Guid Id, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string Text);
+/// <summary>A message for one agent's terminal. <see cref="UsageLimit"/> is set on an offer to resume an agent that
+/// stopped at its usage limit.</summary>
+internal sealed record GlobalChatAction(Guid Id, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string Text,
+    GlobalChatUsageLimit? UsageLimit = null);
 
 internal sealed record GlobalChatEvent(long Id, GlobalChatEventKind Kind, DateTimeOffset Date, Guid WorkspaceId, Guid SurfaceId, string WorkspaceTitle, string SurfaceTitle, string? Text);
 
@@ -117,6 +120,8 @@ internal sealed record GlobalChatSnapshot(
     internal IReadOnlyList<GlobalChatCard> Cards { get; init; } = [];
     /// <summary>Ship cards whose GitHub check is running; their Ship button waits.</summary>
     internal IReadOnlyList<Guid> Shipping { get; init; } = [];
+    /// <summary>Agents stopped at their usage limit, each offered or scheduled to resume.</summary>
+    internal IReadOnlyList<GlobalChatAction> UsageLimits { get; init; } = [];
 }
 
 /// <summary>What the chat screen asks the controller (macOS GlobalChatRequest).</summary>
