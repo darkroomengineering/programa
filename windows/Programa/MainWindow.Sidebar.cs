@@ -54,6 +54,7 @@ public sealed partial class MainWindow
         public required StackPanel Metadata;
         public required StackPanel Branches;
         public required StackPanel PullRequests;
+        public required HyperlinkButton ReviewNudge;
         public required StackPanel Ports;
         public required Border DropLine;
         public bool Hovered;
@@ -279,6 +280,8 @@ public sealed partial class MainWindow
         var ports = new StackPanel { Spacing = 1, Margin = new Thickness(0, 1, 0, 0), Visibility = Visibility.Collapsed };
         text.Children.Add(branches);
         text.Children.Add(pullRequests);
+        var reviewNudge = ReviewNudgeLink(id);
+        text.Children.Add(reviewNudge);
         text.Children.Add(ports);
 
         var rowGrid = new Grid { Padding = new Thickness(0, 6, 0, 6) };
@@ -309,7 +312,7 @@ public sealed partial class MainWindow
         {
             Item = item, Icon = icon, Title = title, Unread = unread, Elapsed = elapsed, More = more, CloseButton = close, Hint = hint,
             Pill = pill, PillIcon = pillIcon, PillLabel = pillLabel, Message = message, Helpers = helpersLine, Metadata = metadataLines,
-            Branches = branches, PullRequests = pullRequests, Ports = ports, DropLine = dropLine,
+            Branches = branches, PullRequests = pullRequests, ReviewNudge = reviewNudge, Ports = ports, DropLine = dropLine,
         };
         item.PointerEntered += (_, _) => { row.Hovered = true; UpdateRowAccessories(row); };
         item.PointerExited += (_, _) => { row.Hovered = false; UpdateRowAccessories(row); };
@@ -409,6 +412,7 @@ public sealed partial class MainWindow
         UpdateHelpersLine(workspace.Id, row.Helpers);
         UpdateBranchLines(workspace, surfaces, title, row);
         UpdatePullRequestLines(workspace, surfaces, row);
+        UpdateReviewNudge(surfaces, row.ReviewNudge);
         UpdatePortsLine(workspace, row);
 
         // One status line: the agent while it works or waits, else the latest notification, else the

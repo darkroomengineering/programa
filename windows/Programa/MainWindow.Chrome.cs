@@ -66,13 +66,16 @@ public sealed partial class MainWindow
         return footer;
     }
 
-    /// <summary>Split Right, Split Down, Zoom Pane and Close Tab for one pane. They act on that pane,
+    /// <summary>Open Review Panel (for a terminal), Split Right, Split Down, Zoom Pane and Close Tab for one pane. They act on that pane,
     /// not the focused one; Zoom dims while the workspace has a single pane.</summary>
     private FrameworkElement PaneControls(string workspaceId, string paneId)
     {
         var workspace = _snapshot.Workspaces.First(item => item.Id == workspaceId);
         var zoomed = _zoomedPanes.GetValueOrDefault(workspaceId) == paneId;
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 4, 2) };
+        // Open Review Panel beside the pane's terminal, as macOS's pane header button; app.reviewPanel never hides it.
+        if (_reviewPanelOpens.AllowsUserOpen() && workspace.Panes.FirstOrDefault(pane => pane.Id == paneId)?.SelectedSurfaceId is { } shownId && _terminals.GetValueOrDefault(shownId) is { } shownTerminal)
+            controls.Children.Add(PaneButton("\uE8A1", "Shortcut_open_review", "open_review", () => _ = OpenReviewFromUiAsync(shownTerminal)));
         controls.Children.Add(PaneButton("", "SplitRight", "split_vertical", () => Split("vertical", paneId)));
         controls.Children.Add(PaneButton("", "SplitDown", "split_horizontal", () => Split("horizontal", paneId)));
         var zoom = PaneButton(zoomed ? "" : "", zoomed ? "ExitZoom" : "ZoomPane", "toggle_zoom", () => TogglePaneZoom(paneId));
@@ -97,7 +100,8 @@ public sealed partial class MainWindow
             IsTabStop = false,
         };
         AutomationProperties.SetName(button, label);
-        ToolTipService.SetToolTip(button, $"{label} ({ShortcutSettings.Display(_shortcuts.Values[action])})");
+        var binding = _shortcuts.Values[action];
+        ToolTipService.SetToolTip(button, binding.Length == 0 ? label : $"{label} ({ShortcutSettings.Display(binding)})");
         button.Click += (_, _) => handler();
         return button;
     }

@@ -474,4 +474,8 @@
 
 {0}</value></data>
   <data name="ReviewRevertAnyway" xml:space="preserve"><value>Revert anyway</value></data>
+  <data name="SidebarReviewNudgeAction" xml:space="preserve"><value>Review</value></data>
+  <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} files changed</value></data>
+  <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 file changed</value></data>
+  <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>Open the review panel for these changes</value></data>
 </root>

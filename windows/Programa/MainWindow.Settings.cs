@@ -302,10 +302,12 @@ public sealed partial class MainWindow
         // The footer is rebuilt with the sidebar.
         var showUsage = settings.ShowProviderUsage;
         // The sidebar's Global row and the window title show the chat's name and emoji.
-        if (showUsage != _showProviderUsage || settings.GlobalChatIdentity != _globalChatIdentity)
+        // Pane headers' Review button and the sidebar's review link follow app.reviewPanel.
+        if (showUsage != _showProviderUsage || settings.GlobalChatIdentity != _globalChatIdentity || settings.ReviewPanel != _reviewPanelOpens)
         {
             _showProviderUsage = showUsage;
             _globalChatIdentity = settings.GlobalChatIdentity;
+            _reviewPanelOpens = settings.ReviewPanel;
             ProjectSnapshot();
         }
     }

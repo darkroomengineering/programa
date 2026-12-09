@@ -22,11 +22,14 @@ public sealed partial class MainWindow
             // A prompt answered mid-turn (blocked to working) is the same turn.
             _checkpointTurns.Remove(terminal.SurfaceId);
             if (terminal.WorkingDirectory is not { } directory) return;
+            NoteReviewNudgeTurn(terminal, directory, started: true);
             var turn = new Checkpoints.Turn(directory, terminal.WorkspaceId, terminal.SurfaceId, now);
             _checkpointTurns[terminal.SurfaceId] = (turn, RunCheckpointWork(() => turn.Begin()));
         }
-        else if (state is not ("working" or "blocked") && previous is ("working" or "blocked") && _checkpointTurns.Remove(terminal.SurfaceId, out var running))
+        else if (state is not ("working" or "blocked") && previous is ("working" or "blocked"))
         {
+            if (terminal.WorkingDirectory is { } directory) NoteReviewNudgeTurn(terminal, directory, started: false);
+            if (!_checkpointTurns.Remove(terminal.SurfaceId, out var running)) return;
             _ = running.Started.ContinueWith(_ => RunCheckpointWork(() => running.Turn.Finish(now)), TaskScheduler.Default).Unwrap();
         }
     }
@@ -100,6 +103,7 @@ public sealed partial class MainWindow
         {
             _turnStates.Remove(terminal.SurfaceId);
             _checkpointTurns.Remove(terminal.SurfaceId);
+            ReviewNudgeTracker.Clear(terminal.SurfaceId);
         }
         if (gone.Count == 0) return;
         _ = RunCheckpointWork(() => { foreach (var (workspaceId, directory) in gone) Checkpoints.DeleteWorkspace(directory, workspaceId); });
