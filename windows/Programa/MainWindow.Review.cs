@@ -63,6 +63,7 @@ public sealed partial class MainWindow
         return await OnUiThread(() =>
         {
             var (surfaceId, paneId, workspaceId) = SplitPanel(p, CreateReviewPanel(source, mode, baseBranch, snapshot), Flag(p, "focus"));
+            ClearReviewNudges(workspaceId);
             return new
             {
                 opened = true, surface_id = surfaceId, pane_id = paneId, workspace_id = workspaceId, source_surface_id = source, mode, base_branch = baseBranch,
@@ -140,15 +141,18 @@ public sealed partial class MainWindow
             foreach (var review in reviews) _ = review.RefreshAsync();
     }
 
-    /// <summary>The palette's Review changes: the focused terminal's uncommitted changes beside it.</summary>
-    private async Task OpenReviewFromUiAsync()
+    /// <summary>Review changes, from the palette, the shortcut, a pane's Review button or the sidebar's nudge: a
+    /// terminal's uncommitted changes beside it (the focused terminal's when none is given).</summary>
+    private async Task OpenReviewFromUiAsync(TerminalView? source = null)
     {
-        if (ActiveTerminal() is not { } terminal || !AppSettings.Load().ReviewPanel.AllowsUserOpen()) return;
+        if ((source ?? ActiveTerminal()) is not { } terminal || !AppSettings.Load().ReviewPanel.AllowsUserOpen()) return;
         var directory = terminal.WorkingDirectory;
         try
         {
             var snapshot = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), "uncommitted", null));
-            SplitPanel(default, CreateReviewPanel(terminal.SurfaceId, "uncommitted", null, snapshot), focus: true);
+            var target = JsonSerializer.SerializeToElement(new { surface_id = terminal.SurfaceId });
+            var (_, _, workspaceId) = SplitPanel(target, CreateReviewPanel(terminal.SurfaceId, "uncommitted", null, snapshot), focus: true);
+            ClearReviewNudges(workspaceId);
         }
         catch (ReviewDiff.ReviewException error)
         {

@@ -474,4 +474,8 @@
 
 {0}</value></data>
   <data name="ReviewRevertAnyway" xml:space="preserve"><value>上書きして戻す</value></data>
+  <data name="SidebarReviewNudgeAction" xml:space="preserve"><value>レビュー</value></data>
+  <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} 件のファイルを変更</value></data>
+  <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 件のファイルを変更</value></data>
+  <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>この変更のレビューパネルを開く</value></data>
 </root>
