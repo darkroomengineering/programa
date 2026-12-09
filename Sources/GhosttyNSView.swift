@@ -312,7 +312,12 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
             return
         }
         applySurfaceBackground()
-        let color = effectiveBackgroundColor()
+        // Keep the window backing anchored to the app's Light/Dark theme rather than a single
+        // pane's OSC 11 background override, so a dark TUI in Light Mode (or vice versa) never
+        // tints the translucent sidebar glass dark against the light top bar.
+        let themeColor = GhosttyApp.shared.defaultBackgroundColor
+            .withAlphaComponent(CGFloat(GhosttyApp.shared.effectiveTerminalBackgroundOpacity))
+        let color = themeColor
         if programaShouldUseClearWindowBackground(for: color.alphaComponent) {
             window.backgroundColor = programaTransparentWindowBaseColor()
             window.isOpaque = false
