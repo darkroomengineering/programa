@@ -166,6 +166,9 @@ internal abstract record GlobalChatRequest
     /// <summary>Restores one tracked file to the last commit, only while it still has the changes <paramref name="Revision"/> names.</summary>
     internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision) : GlobalChatRequest;
     internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
+    /// <summary>Types into one terminal from the phone's live view (macOS terminalInput), once per id, only while the
+    /// owner allows Mobile Remote Control.</summary>
+    internal sealed record TerminalInput(Guid WorkspaceId, Guid SurfaceId, LiveTerminalInput Input, Guid Id) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>
@@ -176,6 +179,8 @@ internal abstract record GlobalChatResponse
     internal sealed record Terminal(GlobalChatTerminal Value) : GlobalChatResponse;
     internal sealed record Diff(GlobalChatDiff Value) : GlobalChatResponse;
     internal sealed record Failure(GlobalChatIssue Issue) : GlobalChatResponse;
+    /// <summary>A live terminal frame: the answer to a terminal input (a heartbeat) and each tick of a live view.</summary>
+    internal sealed record LiveTerminal(LiveTerminalFrame Value) : GlobalChatResponse;
 }
 
 /// <summary>Workspace and surface ids as the Global chat names them. macOS ids are UUIDs; Windows ids
@@ -278,3 +283,47 @@ internal static class GlobalChatNeedsYou
         return new[] { (Kind.Waiting, waiting), (Kind.Ready, ready) }.Where(group => group.Item2.Count > 0).ToList();
     }
 }
+
+/// <summary>What the phone types into a terminal from its live view (MobileChat/LiveTerminalWire.swift). Never a raw
+/// key name: each case maps to keys here.</summary>
+internal abstract record LiveTerminalInput
+{
+    internal const int MaximumTextBytes = 4 * 1024;
+    internal const int MaximumPasteBytes = 6 * 1024;
+
+    /// <summary>Typed text; line breaks and tabs act as Return and Tab, like surface.send_text.</summary>
+    internal sealed record Text(string Value) : LiveTerminalInput;
+    /// <summary>One paste; the terminal decides how its newlines arrive, like surface.send_paste.</summary>
+    internal sealed record Paste(string Value) : LiveTerminalInput;
+    internal sealed record Key(LiveTerminalKey Value) : LiveTerminalInput;
+    /// <summary>Ctrl plus one letter, a to z.</summary>
+    internal sealed record Control(string Letter) : LiveTerminalInput;
+
+    /// <summary>Whether the input may be delivered: bounded, and a control names one ASCII letter.</summary>
+    internal bool IsAcceptable => this switch
+    {
+        Text text => text.Value.Length > 0 && Utf8Text.Bytes(text.Value) <= MaximumTextBytes,
+        Paste paste => paste.Value.Length > 0 && Utf8Text.Bytes(paste.Value) <= MaximumPasteBytes,
+        Key => true,
+        Control control => control.Letter.Length == 1 && control.Letter[0] is >= 'a' and <= 'z',
+        _ => false,
+    };
+}
+
+internal enum LiveTerminalKey { Enter, Tab, Escape, Backspace, Up, Down, Left, Right, CtrlC, CtrlD }
+
+/// <summary>One frame of a live terminal stream (LiveTerminalFrame).</summary>
+internal abstract record LiveTerminalFrame
+{
+    /// <summary>The visible screen; sent first, then only when it changed.</summary>
+    internal sealed record Screen(LiveTerminalScreen Value) : LiveTerminalFrame;
+    /// <summary>Proves the stream is up while the screen is unchanged.</summary>
+    internal sealed record Heartbeat : LiveTerminalFrame;
+    /// <summary>The stream is over; nothing follows.</summary>
+    internal sealed record End(LiveTerminalEnd Reason) : LiveTerminalFrame;
+}
+
+/// <summary>A terminal's visible rows as plain text, with the terminal the stream resolved.</summary>
+internal sealed record LiveTerminalScreen(Guid SurfaceId, string Title, string Text, int? Columns, int? Rows);
+
+internal enum LiveTerminalEnd { Unavailable, AuthPrompt }

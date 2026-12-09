@@ -1589,6 +1589,22 @@ fn output_text<T>(term: &Term<T>, max_lines: usize) -> String {
     .to_owned()
 }
 
+/// The visible screen as text, row by row with trailing blanks dropped, whatever the view is
+/// scrolled to: what a phone's live view of the terminal shows (macOS readTerminalText).
+fn screen_text<T>(term: &Term<T>) -> String {
+    let rows = term.screen_lines() as i32;
+    term.bounds_to_string(
+        Point::new(Line(0), Column(0)),
+        Point::new(Line(rows - 1), term.last_column()),
+    )
+    .lines()
+    .map(str::trim_end)
+    .collect::<Vec<_>>()
+    .join("\n")
+    .trim_end()
+    .to_owned()
+}
+
 /// The most text a restore replays, so a damaged session file cannot stall startup.
 const MAX_RESTORE_BYTES: usize = 1 << 20;
 
@@ -1627,6 +1643,21 @@ pub unsafe extern "C" fn programa_terminal_text(
     ffi_status(|| {
         clear_buffer(out)?;
         let text = output_text(&*session(value)?.term.lock(), max_lines as usize);
+        set_buffer(out, text.into_bytes())
+    })
+}
+
+/// # Safety
+///
+/// `value` is null or a live handle from `programa_terminal_create`; `out` is null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn programa_terminal_screen_text(
+    value: *mut ProgramaTerminalSession,
+    out: *mut ProgramaTerminalBuffer,
+) -> i32 {
+    ffi_status(|| {
+        clear_buffer(out)?;
+        let text = screen_text(&*session(value)?.term.lock());
         set_buffer(out, text.into_bytes())
     })
 }
@@ -2507,6 +2538,16 @@ mod tests {
         assert!(find(&mut term, "x.y", false));
         assert_eq!(selected(&term), "x.y");
         assert!(!find(&mut term, "missing", false));
+    }
+
+    #[test]
+    fn screen_text_is_the_visible_rows_not_the_scrollback() {
+        let (mut term, _) = term_with_state();
+        feed(&mut term, b"one\r\ntwo\r\nthree\r\nfour");
+        // Three rows: "one" scrolled into history.
+        assert_eq!(screen_text(&term), "two\nthree\nfour");
+        feed(&mut term, b"\x1b[2J\x1b[Hx");
+        assert_eq!(screen_text(&term), "x");
     }
 
     #[test]

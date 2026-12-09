@@ -513,6 +513,10 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// <summary>The last <paramref name="lines"/> lines of output, for session restore.</summary>
     internal string OutputText(int lines) => _session is null ? string.Empty : NativeTerminal.Text(_session, (uint)lines);
 
+    /// <summary>The visible rows as text, whatever the view is scrolled to, for the phone's live view; null before the
+    /// terminal starts.</summary>
+    internal string? ScreenText() => _session is null ? null : NativeTerminal.ScreenText(_session);
+
     /// <summary>Saved output not shown yet because this terminal has not started (its tab was never
     /// selected since launch); kept so the next save does not lose it.</summary>
     internal string? PendingRestoreText => _restoreText;
@@ -1361,6 +1365,8 @@ internal static class NativeTerminal
     internal static bool Find(SafeSessionHandle session, byte[] text, bool forward) => FindNative(session, text, (nuint)text.Length, forward);
     [DllImport(Dll, EntryPoint = "programa_terminal_text")] private static extern int TextNative(SafeSessionHandle session, uint maxLines, out Buffer buffer);
     internal static string Text(SafeSessionHandle session, uint maxLines) => TextNative(session, maxLines, out var buffer) == 0 ? ReadAndFree(buffer) : string.Empty;
+    [DllImport(Dll, EntryPoint = "programa_terminal_screen_text")] private static extern int ScreenTextNative(SafeSessionHandle session, out Buffer buffer);
+    internal static string ScreenText(SafeSessionHandle session) => ScreenTextNative(session, out var buffer) == 0 ? ReadAndFree(buffer) : string.Empty;
     [DllImport(Dll, EntryPoint = "programa_terminal_shell_pid")] internal static extern uint ShellPid(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_cwd_generation")] internal static extern ulong CwdGeneration(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_cwd")] private static extern int CwdNative(SafeSessionHandle session, out Buffer buffer);

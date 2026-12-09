@@ -24,6 +24,11 @@ internal static class CompanionWire
         internal sealed record Pair(string Code, string DeviceName) : Request;
         internal sealed record List : Request;
         internal sealed record Global(GlobalChatRequest Value) : Request;
+        /// <summary>Opens a stream of <c>MobileChatPush</c> frames on this connection instead of one answer. Windows
+        /// sends every topic when a stream opens, so the phone's <c>epoch</c> and <c>after</c> are read but not needed.</summary>
+        internal sealed record Subscribe(Guid? Epoch, long? After) : Request;
+        /// <summary>Opens a stream of live terminal frames; a null surface names the workspace's focused terminal.</summary>
+        internal sealed record LiveTerminal(Guid WorkspaceId, Guid? SurfaceId) : Request;
         internal sealed record Unsupported : Request;
     }
 
@@ -45,6 +50,10 @@ internal static class CompanionWire
                 "pair" => body is JsonObject pair && Text(pair, "code") is { } code && Text(pair, "deviceName") is { } device ? new Request.Pair(code, device) : null,
                 "list" => new Request.List(),
                 "global" => body is JsonObject wrapper && wrapper["_0"] is JsonObject inner && DecodeGlobal(inner) is { } global ? new Request.Global(global) : null,
+                "subscribe" => body is JsonObject subscribe && OptionalId(subscribe, "epoch", out var epoch) && OptionalLong(subscribe, "after", out var after)
+                    ? new Request.Subscribe(epoch, after) : null,
+                "liveTerminal" => body is JsonObject live && Id(live, "workspaceID") is { } workspaceId && OptionalId(live, "surfaceID", out var surfaceId)
+                    ? new Request.LiveTerminal(workspaceId, surfaceId) : null,
                 "start" or "reply" or "history" or "closeWorkspace" => new Request.Unsupported(),
                 _ => null,
             };
@@ -95,9 +104,28 @@ internal static class CompanionWire
             "revertFile" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
                 && Text(value, "revision") is { } revision
                 ? new GlobalChatRequest.RevertFile(workspaceId, surfaceId, path, revision) : null,
+            "terminalInput" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "id") is { } id
+                && value["input"] is JsonObject input && TerminalInput(input) is { } typed
+                ? new GlobalChatRequest.TerminalInput(workspaceId, surfaceId, typed, id) : null,
             "launchTask" => Id(value, "id") is { } id && Id(value, "repositoryID") is { } repository && Text(value, "title") is { } title
                 && Text(value, "prompt") is { } prompt && (value["provider"] is null || Provider(value["provider"]) is not null)
                 ? new GlobalChatRequest.LaunchTask(id, repository, title, prompt, Provider(value["provider"])) : null,
+            _ => null,
+        };
+    }
+
+    /// <summary>A live terminal input (LiveTerminalInput); null for an unknown case or key.</summary>
+    private static LiveTerminalInput? TerminalInput(JsonObject root)
+    {
+        if (Case(root) is not (var name, var body) || body is not JsonObject value || value["_0"] is not JsonValue unlabeled
+            || !unlabeled.TryGetValue<string>(out var text)) return null;
+        return name switch
+        {
+            "text" => new LiveTerminalInput.Text(text),
+            "paste" => new LiveTerminalInput.Paste(text),
+            "key" => Enum.GetValues<LiveTerminalKey>().Where(key => Camel(key.ToString()) == text)
+                .Select(key => (LiveTerminalInput?)new LiveTerminalInput.Key(key)).FirstOrDefault(),
+            "control" => new LiveTerminalInput.Control(text),
             _ => null,
         };
     }
@@ -141,6 +169,16 @@ internal static class CompanionWire
         return text is not null;
     }
 
+    /// <summary>An optional integer: absent (or null) is fine, anything else must be one.</summary>
+    private static bool OptionalLong(JsonObject value, string key, out long? number)
+    {
+        number = null;
+        if (value[key] is null) return true;
+        if (value[key] is not JsonValue node || !node.TryGetValue<long>(out var parsed)) return false;
+        number = parsed;
+        return true;
+    }
+
     /// <summary>An optional id: absent (or null) is fine, anything else must be an id.</summary>
     private static bool OptionalId(JsonObject value, string key, out Guid? id)
     {
@@ -181,6 +219,8 @@ internal static class CompanionWire
             snapshot["openWorkspaces"] = new JsonObject { ["items"] = items, ["hasMore"] = workspaces.HasMore };
         }
         snapshot["supportsGlobalChat"] = true;
+        snapshot["supportsPush"] = true;
+        snapshot["supportsLiveTerminal"] = true;
         return Encode(Wrap("snapshot", Unlabeled(snapshot)));
     }
 
@@ -202,6 +242,7 @@ internal static class CompanionWire
         })),
         GlobalChatResponse.Diff diff => Wrap("diff", Unlabeled(DiffNode(diff.Value))),
         GlobalChatResponse.Failure failure => Wrap("failure", Unlabeled(Camel(failure.Issue.ToString()))),
+        GlobalChatResponse.LiveTerminal live => Wrap("liveTerminal", Unlabeled(Frame(live.Value))),
         _ => Wrap("failure", Unlabeled("unavailable")),
     };
 
@@ -235,11 +276,48 @@ internal static class CompanionWire
         snapshot["supportsDiff"] = true;
         snapshot["supportsDiffActions"] = true;
         snapshot["supportsPick"] = true;
+        // Push streams of the inbox and this snapshot, and the live terminal view (typing in it follows
+        // allowsTerminalControl).
+        snapshot["supportsPush"] = true;
+        snapshot["supportsLiveTerminal"] = true;
         snapshot["supportsInput"] = true;
         snapshot["supportsDirectTaskLaunch"] = true;
         snapshot["allowsTerminalControl"] = value.AllowsTerminalControl;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
+    }
+
+    /// <summary>A live terminal frame (LiveTerminalFrame), as the live stream and a terminal input's answer carry it.</summary>
+    internal static JsonObject Frame(LiveTerminalFrame frame) => frame switch
+    {
+        LiveTerminalFrame.Screen screen => Wrap("screen", Unlabeled(ScreenNode(screen.Value))),
+        LiveTerminalFrame.End end => Wrap("end", Unlabeled(Camel(end.Reason.ToString()))),
+        _ => Wrap("heartbeat", new JsonObject()),
+    };
+
+    private static JsonObject ScreenNode(LiveTerminalScreen screen)
+    {
+        var node = new JsonObject { ["surfaceID"] = Uuid(screen.SurfaceId), ["title"] = screen.Title, ["text"] = screen.Text };
+        if (screen.Columns is { } columns) node["columns"] = columns;
+        if (screen.Rows is { } rows) node["rows"] = rows;
+        return node;
+    }
+
+    /// <summary>The push topics (MobileChatPush.Topic): the inbox's answer and the Global chat snapshot.</summary>
+    internal enum Topic { List, Global }
+
+    /// <summary>One push frame's body (MobileChatPush): <paramref name="response"/> is the encoded answer a poll of the
+    /// topic would get, or null with no topic for a heartbeat that says every change up to <paramref name="sequence"/>
+    /// was sent. The crate adds the length prefix.</summary>
+    internal static byte[] Push(Guid epoch, long sequence, Topic? topic, byte[]? response)
+    {
+        var head = new JsonObject { ["epoch"] = Uuid(epoch), ["sequence"] = sequence };
+        if (topic is not { } shown || response is null) return Encode(head);
+        head["topic"] = Camel(shown.ToString());
+        // The answer is spliced in as it was encoded, so it is not parsed again.
+        var text = head.ToJsonString();
+        var prefix = Encoding.UTF8.GetBytes(text[..^1] + ",\"response\":");
+        return [.. prefix, .. response, (byte)'}'];
     }
 
     /// <summary>A diff (GlobalChatDiff) as Swift's coders write it: optional fields left out when nil.</summary>

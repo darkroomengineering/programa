@@ -1,13 +1,17 @@
 //! The iPhone companion transport for the Windows app (programa_companion.dll), as the macOS
-//! app's MobileChatHost.swift does it with IrohLib: an Iroh endpoint that accepts one request
-//! per connection from the paired iPhone (or from a phone holding a live pairing code), hands
-//! it to the app, and writes the app's answer back. The app owns pairing, storage and every
-//! answer; this crate owns the network, admission and the size limits.
+//! app's MobileChatHost.swift does it with IrohLib: an Iroh endpoint that accepts requests from
+//! the paired iPhone (or from a phone holding a live pairing code), one per stream and up to 8
+//! streams per connection, hands each to the app, and writes the app's answer back. The app
+//! owns pairing, storage and every answer; this crate owns the network, admission and the size
+//! limits.
 //!
 //! The C ABI: `programa_companion_start` binds the endpoint with the app's 32-byte secret key
 //! and a request callback. Each admitted request reaches the callback on a worker thread with a
 //! request id, the peer's endpoint id and the request bytes; the app answers it (from any
-//! thread) with `programa_companion_respond`. `programa_companion_set_policy` says which peer
+//! thread) with `programa_companion_respond`, or keeps the stream open and writes
+//! length-prefixed frames to it with `programa_companion_push` until it calls
+//! `programa_companion_finish` (macOS's push and live terminal streams, which end their
+//! connection). `programa_companion_set_policy` says which peer
 //! may connect and whether a pairing code is open. `programa_companion_ticket` returns a
 //! relay-only endpoint ticket for the pairing QR code, `programa_companion_qr` the QR modules
 //! of a text, and `programa_companion_close` shuts the endpoint down.
@@ -24,7 +28,9 @@ use iroh::endpoint::{presets, Connection, Incoming, QuicTransportConfig, VarInt}
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, TransportAddr};
 use iroh_tickets::endpoint::EndpointTicket;
 use tokio::runtime::Runtime;
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::time::Instant;
 
 /// The ALPN the iPhone dials (MobileChatWire.alpn).
 pub const ALPN: &[u8] = b"programa/agent-companion/1";
@@ -34,13 +40,29 @@ pub const MAXIMUM_REQUEST_BYTES: usize = 40 * 1024;
 pub const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 /// Connections served at once, as on macOS.
 const MAXIMUM_ADMISSIONS: usize = 10;
-/// A connection gets this long to send its request and receive the answer.
+/// A connection gets this long to open its first stream, as on macOS.
 const CONNECTION_DEADLINE: Duration = Duration::from_secs(20);
+/// After its first stream, a connection closes once it opens no other for this long.
+const IDLE_DEADLINE: Duration = Duration::from_secs(60);
+/// How long the app gets to answer a request, or to write a stream's first frame.
+const ANSWER_DEADLINE: Duration = Duration::from_secs(60);
+/// Streams a phone may open on one connection, one at a time (macOS setMaxConcurrentBiStreams).
+const MAXIMUM_STREAMS: u32 = 8;
+/// Frames waiting for the network; a push past them is refused, not queued.
+const FRAME_BACKLOG: usize = 16;
 /// How long a pairing ticket waits for the home relay.
 const RELAY_WAIT: Duration = Duration::from_secs(12);
 
 const STATUS_OK: i32 = 0;
 const STATUS_ERROR: i32 = 1;
+/// A frame the network has not caught up with: it was not queued, and the stream stays open.
+const STATUS_BUSY: i32 = 2;
+
+/// What the app writes for a request: one answer, or a stream's next frame.
+enum Reply {
+    Answer(Vec<u8>),
+    Frame(Vec<u8>),
+}
 
 /// Called on a worker thread for each admitted request. The bytes are valid only during the
 /// call. The app must answer every request id exactly once with programa_companion_respond.
@@ -85,7 +107,7 @@ impl Policy {
 
 struct Shared {
     policy: Mutex<Policy>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Vec<u8>>>>,
+    pending: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
     next: AtomicU64,
     admissions: AtomicUsize,
     callback: RequestCallback,
@@ -142,8 +164,7 @@ impl Host {
                 state.admissions.fetch_add(1, Ordering::SeqCst);
                 let state = state.clone();
                 tokio::spawn(async move {
-                    let _ =
-                        tokio::time::timeout(CONNECTION_DEADLINE, serve(incoming, &state)).await;
+                    serve(incoming, &state).await;
                     state.admissions.fetch_sub(1, Ordering::SeqCst);
                 });
             }
@@ -183,9 +204,38 @@ impl Host {
             .ok()
             .and_then(|mut pending| pending.remove(&request));
         match sender {
-            Some(sender) => sender.send(bytes).is_ok(),
+            Some(sender) => sender.try_send(Reply::Answer(bytes)).is_ok(),
             None => false,
         }
+    }
+
+    /// Queues one frame on a request's open stream: STATUS_OK, STATUS_BUSY when the network is
+    /// behind (the frame is dropped), or STATUS_ERROR once the stream is gone.
+    fn push(&self, request: u64, bytes: Vec<u8>) -> i32 {
+        if bytes.is_empty() || bytes.len() > MAXIMUM_RESPONSE_BYTES {
+            return STATUS_ERROR;
+        }
+        let sender = self
+            .shared
+            .pending
+            .lock()
+            .ok()
+            .and_then(|pending| pending.get(&request).cloned());
+        match sender.map(|sender| sender.try_send(Reply::Frame(bytes))) {
+            Some(Ok(())) => STATUS_OK,
+            Some(Err(TrySendError::Full(_))) => STATUS_BUSY,
+            _ => STATUS_ERROR,
+        }
+    }
+
+    /// Ends a request's stream once its queued frames are written.
+    fn finish(&self, request: u64) -> bool {
+        self.shared
+            .pending
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.remove(&request))
+            .is_some()
     }
 
     fn close(self) {
@@ -201,29 +251,64 @@ impl Host {
 }
 
 async fn serve(incoming: Incoming, shared: &Arc<Shared>) {
-    let Ok(accepting) = incoming.accept() else {
+    let deadline = Instant::now() + CONNECTION_DEADLINE;
+    let connected =
+        tokio::time::timeout_at(deadline, async { incoming.accept().ok()?.await.ok() }).await;
+    let Ok(Some(connection)) = connected else {
         return;
     };
-    let Ok(connection) = accepting.await else {
-        return;
-    };
-    let _ = exchange(&connection, shared).await;
+    let _ = streams(&connection, shared, deadline).await;
     // Connection failures can contain dial strings and peer identifiers, so none are kept.
     connection.close(VarInt::from_u32(0), b"");
 }
 
-async fn exchange(connection: &Connection, shared: &Arc<Shared>) -> Option<()> {
+/// What became of one stream.
+enum Outcome {
+    /// The request got its one answer; the phone may open another stream.
+    Answered,
+    /// The stream was the app's to write until it finished, which ends the connection.
+    Streamed,
+}
+
+/// Serves the connection's streams one at a time, as macOS: the first must open before the
+/// connection deadline, each later one within the idle deadline, and a stream the app kept
+/// open ends the connection.
+async fn streams(connection: &Connection, shared: &Arc<Shared>, deadline: Instant) -> Option<()> {
     if connection.alpn() != ALPN {
         return None;
     }
     let peer = connection.remote_id().to_string();
-    let admitted = shared.policy.lock().ok()?.admits(&peer);
-    if !admitted {
-        return None;
+    connection.set_max_concurrent_bi_streams(VarInt::from_u32(MAXIMUM_STREAMS));
+    let mut limit = deadline;
+    loop {
+        if !shared.policy.lock().ok()?.admits(&peer) {
+            return None;
+        }
+        let (send, mut recv) = tokio::time::timeout_at(limit, connection.accept_bi())
+            .await
+            .ok()?
+            .ok()?;
+        let payload = tokio::time::timeout_at(
+            Instant::now() + ANSWER_DEADLINE,
+            recv.read_to_end(MAXIMUM_REQUEST_BYTES),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        match exchange(connection, shared, &peer, &payload, send).await? {
+            Outcome::Answered => limit = Instant::now() + IDLE_DEADLINE,
+            Outcome::Streamed => return Some(()),
+        }
     }
-    connection.set_max_concurrent_bi_streams(VarInt::from_u32(1));
-    let (mut send, mut recv) = connection.accept_bi().await.ok()?;
-    let payload = recv.read_to_end(MAXIMUM_REQUEST_BYTES).await.ok()?;
+}
+
+async fn exchange(
+    connection: &Connection,
+    shared: &Arc<Shared>,
+    peer: &str,
+    payload: &[u8],
+    mut send: iroh::endpoint::SendStream,
+) -> Option<Outcome> {
     struct PendingGuard<'a> {
         shared: &'a Arc<Shared>,
         id: u64,
@@ -238,7 +323,7 @@ async fn exchange(connection: &Connection, shared: &Arc<Shared>) -> Option<()> {
     }
 
     let id = shared.next.fetch_add(1, Ordering::SeqCst);
-    let (sender, receiver) = oneshot::channel();
+    let (sender, mut receiver) = mpsc::channel(FRAME_BACKLOG);
     shared.pending.lock().ok()?.insert(id, sender);
     let _pending_guard = PendingGuard { shared, id };
     let (callback, context) = (shared.callback, shared.context);
@@ -255,17 +340,49 @@ async fn exchange(connection: &Connection, shared: &Arc<Shared>) -> Option<()> {
     if delivered.is_err() {
         return None;
     }
-    let answer = receiver.await;
-    drop(_pending_guard);
-    let answer = answer.ok()?;
-    if answer.is_empty() || answer.len() > MAXIMUM_RESPONSE_BYTES {
-        return None;
+    let first = tokio::time::timeout(ANSWER_DEADLINE, receiver.recv())
+        .await
+        .ok()??;
+    match first {
+        Reply::Answer(answer) => {
+            if answer.is_empty() || answer.len() > MAXIMUM_RESPONSE_BYTES {
+                return None;
+            }
+            send.write_all(&answer).await.ok()?;
+            send.finish().ok()?;
+            // Keep the connection alive until the response's FIN is acknowledged.
+            let _ = send.stopped().await;
+            Some(Outcome::Answered)
+        }
+        Reply::Frame(frame) => {
+            let mut next = Some(Reply::Frame(frame));
+            loop {
+                match next {
+                    Some(Reply::Frame(frame)) => {
+                        send.write_all(&framed(&frame)).await.ok()?;
+                    }
+                    // A stream ends with finish; a late answer ends it as well.
+                    Some(Reply::Answer(_)) | None => {
+                        send.finish().ok()?;
+                        let _ = send.stopped().await;
+                        return Some(Outcome::Streamed);
+                    }
+                }
+                next = tokio::select! {
+                    reply = receiver.recv() => reply,
+                    _ = connection.closed() => return None,
+                };
+            }
+        }
     }
-    send.write_all(&answer).await.ok()?;
-    send.finish().ok()?;
-    // Keep the connection alive until the response's FIN is acknowledged.
-    let _ = send.stopped().await;
-    Some(())
+}
+
+/// A pushed frame: its length as four big-endian bytes, then the bytes (MobileChatWire.frame).
+fn framed(body: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(4 + body.len());
+    output.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    output.extend_from_slice(body);
+    output
 }
 
 /// The QR code of a text as its side length followed by one byte (0 or 1, 1 dark) per module,
@@ -380,6 +497,42 @@ pub unsafe extern "C" fn programa_companion_respond(
         } else {
             STATUS_ERROR
         }
+    }))
+    .unwrap_or(STATUS_ERROR)
+}
+
+#[no_mangle]
+/// Writes one frame to a request's open stream: 0 when queued, 2 when the network is behind and
+/// the frame was dropped, 1 once the stream is gone (or the frame is empty or over 256 KB).
+///
+/// # Safety
+///
+/// Handle must be live and data must identify len readable bytes.
+pub unsafe extern "C" fn programa_companion_push(
+    handle: *mut c_void,
+    request: u64,
+    data: *const u8,
+    len: usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let (Some(host), Some(bytes)) = (host(handle), input(data, len)) else {
+            return STATUS_ERROR;
+        };
+        host.push(request, bytes.to_vec())
+    }))
+    .unwrap_or(STATUS_ERROR)
+}
+
+#[no_mangle]
+/// Ends a request's stream after its queued frames, which closes the connection.
+///
+/// # Safety
+///
+/// Handle must be live.
+pub unsafe extern "C" fn programa_companion_finish(handle: *mut c_void, request: u64) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| match host(handle) {
+        Some(host) if host.finish(request) => STATUS_OK,
+        _ => STATUS_ERROR,
     }))
     .unwrap_or(STATUS_ERROR)
 }
@@ -523,6 +676,16 @@ mod tests {
         let bytes = unsafe { slice::from_raw_parts(data, len) }.to_vec();
         let host = unsafe { &*(context as *const Mutex<usize>) };
         let handle = *host.lock().unwrap() as *mut c_void;
+        if bytes == b"stream" {
+            for frame in [&b"one"[..], &b"two"[..]] {
+                let status = unsafe {
+                    programa_companion_push(handle, request, frame.as_ptr(), frame.len())
+                };
+                assert_eq!(status, STATUS_OK);
+            }
+            unsafe { programa_companion_finish(handle, request) };
+            return;
+        }
         unsafe { programa_companion_respond(handle, request, bytes.as_ptr(), bytes.len()) };
     }
 
@@ -566,10 +729,15 @@ mod tests {
                     .unwrap();
                 let result = tokio::time::timeout(Duration::from_secs(10), async {
                     let connection = client.connect(target, ALPN).await.ok()?;
-                    let (mut send, mut recv) = connection.open_bi().await.ok()?;
-                    send.write_all(b"{\"list\":{}}").await.ok()?;
-                    send.finish().ok()?;
-                    recv.read_to_end(MAXIMUM_RESPONSE_BYTES).await.ok()
+                    let mut answers = Vec::new();
+                    // Two requests on one connection, then a stream that ends it.
+                    for request in [&b"{\"list\":{}}"[..], &b"{\"list\":{}}"[..], &b"stream"[..]] {
+                        let (mut send, mut recv) = connection.open_bi().await.ok()?;
+                        send.write_all(request).await.ok()?;
+                        send.finish().ok()?;
+                        answers.push(recv.read_to_end(MAXIMUM_RESPONSE_BYTES).await.ok()?);
+                    }
+                    Some(answers)
                 })
                 .await
                 .ok()
@@ -578,7 +746,10 @@ mod tests {
                 result
             })
         };
-        assert_eq!(ask(phone_key).as_deref(), Some(&b"{\"list\":{}}"[..]));
+        let answers = ask(phone_key).unwrap();
+        assert_eq!(answers[0], b"{\"list\":{}}");
+        assert_eq!(answers[1], b"{\"list\":{}}");
+        assert_eq!(answers[2], b"\0\0\0\x03one\0\0\0\x03two");
         assert_eq!(ask(stranger_key), None);
         unsafe { programa_companion_close(handle) };
     }

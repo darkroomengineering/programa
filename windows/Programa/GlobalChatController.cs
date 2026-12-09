@@ -16,6 +16,8 @@ internal interface IGlobalWorkspaces
     bool Pick(Guid promptId, int number) => false;
     /// <summary>Types a reply or presses a quick key in a terminal whose agent waits (macOS sendReply).</summary>
     bool SendReply(Guid workspaceId, Guid surfaceId, string? text, string? key, Guid? promptId) => false;
+    /// <summary>Types the phone's live view input into a terminal, once per id (macOS GlobalWorkspaceAccess.deliver).</summary>
+    bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id) => false;
     IReadOnlyList<GlobalChatEvent> Events();
 }
 
@@ -235,6 +237,11 @@ internal sealed class GlobalChatController
                 break;
             case GlobalChatRequest.LaunchTask launch:
                 return LaunchTask(launch);
+            case GlobalChatRequest.TerminalInput typed:
+                // Checked right before the keystrokes, as macOS's terminalInput.
+                return AllowsTyping() && _workspaces.DeliverInput(typed.WorkspaceId, typed.SurfaceId, typed.Input, typed.Id)
+                    ? new GlobalChatResponse.LiveTerminal(new LiveTerminalFrame.Heartbeat())
+                    : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
             case GlobalChatRequest.Deliver deliver:
                 // A started task's id is a delivery already sent, which DeliverAction answers.
                 if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null);

@@ -11,7 +11,7 @@ namespace Programa;
 /// Global chat when the owner turns those on. Removing access or turning it off forgets the phone.
 /// Task access (the iPhone inbox's isolated tasks) is macOS only for now: the phone's task requests
 /// get "unavailable", as on a Mac without a repository. Everything here runs on the UI thread.</summary>
-internal static class Companion
+internal static partial class Companion
 {
     internal enum State { Stopped, Starting, Unpaired, Preparing, Inviting, Paired, Stopping }
 
@@ -270,6 +270,8 @@ internal static class Companion
         var transport = _transport;
         if (_dispatcher?.TryEnqueue(async () =>
             {
+                // A push or live terminal stream stays open, written by its own loop.
+                if (OpenStream(transport, request, peer, bytes)) return;
                 byte[] answer;
                 try { answer = await AnswerAsync(peer, bytes); }
                 catch (Exception) { answer = CompanionWire.Failed(CompanionWire.Failure.Unavailable); }
