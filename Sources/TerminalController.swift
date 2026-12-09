@@ -984,6 +984,9 @@ class TerminalController {
 
     private func start(tabManager: TabManager, socketPath: String, accessMode: SocketControlMode, rearmGeneration: UInt64?) {
         self.tabManager = tabManager
+        if accessMode == .password {
+            SocketControlPasswordStore.ensurePasswordIfNeeded()
+        }
 
         // Screen-manifest agent detection (docs/plans/screen-manifest-detection.md): lazily
         // starts its own background sampling thread, independent of the socket listener below --
@@ -1681,15 +1684,17 @@ class TerminalController {
             }
         }
 
-        // Descendant shells running inside Programa send preexec/precmd telemetry directly
-        // over the local Unix socket; resolve the peer's controlling TTY once per password-mode
-        // Unix connection so reports targeting the peer's own pane stay sub-ms without spawning the CLI.
+        // Shells running inside Programa (including pane-launchd escrowed shells whose ppid is 1)
+        // send preexec/precmd telemetry over the local Unix socket; resolve the peer's controlling
+        // TTY once per password-mode Unix connection so reports targeting the peer's own pane stay
+        // sub-ms without spawning the CLI.
         let peerTTYDevice: UInt32? = {
             guard unixPolicy != nil, requestPolicy.requiresPasswordAuthentication else { return nil }
-            guard let pid = peerPid ?? getPeerPid(socket), isDescendant(pid) else { return nil }
+            guard let pid = peerPid ?? getPeerPid(socket) else { return nil }
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+                  info.pbi_uid == getuid(),
                   info.e_tdev != 0, info.e_tdev != UInt32.max else { return nil }
             return info.e_tdev
         }()
