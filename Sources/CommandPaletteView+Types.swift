@@ -285,6 +285,7 @@ enum CommandPaletteSwitcherPicker {
     case sessionRestore
     case namedSessionRestore
     case namedSessionDelete
+    case rigBoot
 }
 
 @MainActor

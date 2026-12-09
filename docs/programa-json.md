@@ -15,6 +15,7 @@ trailing commas are accepted (JSONC).
 {
   "commands": [ /* ... */ ],
   "recipes": [ /* ... */ ],
+  "rigs": { /* ... */ },
   "routes": [ /* ... */ ],
   "worktreeSetup": { /* ... */ }
 }
@@ -195,6 +196,55 @@ matches no declared parameter is left **literal** (including its braces) -- it i
 and never stripped. Substituted values are **not** shell-quoted in `command` templates: the user
 typed them, and quoting would break legitimate uses like passing flags. The confirmation dialog
 showing the final substituted string is the control here, not escaping.
+
+## `rigs`
+
+Declarative multi-agent setups with named seats. Boot a rig from the command palette via **Boot Agent Rig…**. Programa loads `rigs` from the active workspace's `programa.json` and merges `~/.config/programa/programa.json` as a fallback (local rigs with the same name take precedence). When no rigs are declared, **Boot Agent Rig…** offers the built-in **Team (Builder + Reviewer)** preset (`builder` on `claude` + `reviewer` on `codex`).
+
+```jsonc
+{
+  "rigs": {
+    "team": {
+      "description": "Builder + Reviewer pair",
+      "seats": [
+        {
+          "name": "builder",
+          "role": "Builder",
+          "provider": "claude",
+          "prompt": "Implement the requested changes and run checks.",
+          "worktree": false,
+          "permissionMode": "acceptEdits"
+        },
+        {
+          "name": "reviewer",
+          "role": "Reviewer",
+          "provider": "codex",
+          "prompt": "Review the Builder's diff for regressions and edge cases.",
+          "worktree": false
+        }
+      ]
+    }
+  }
+}
+```
+
+### Fields of a rig (`rigs.<name>`)
+
+| Field | Type | Notes |
+|---|---|---|
+| `description` | string? | Shown as the palette subtitle; falls back to a summary of seats and providers. |
+| `seats` | array | Required, at least one seat. |
+
+### Fields of a seat (`seats[]`)
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | Required, non-blank. Used for the pane title (`<rig>/<seat>`) and seat delegation. |
+| `role` | string? | Human-readable role label; defaults to `name`. |
+| `provider` | `"claude" \| "codex" \| "agy" \| "shell"`? | Provider CLI to launch in the seat's terminal. Defaults to `"shell"`. |
+| `prompt` | string? | Initial role prompt passed to the provider CLI (or shell command when `provider` is `"shell"`). |
+| `worktree` | bool? | When `true`, creates or reuses a git worktree (`rig/<rig>/<seat>`) and opens the seat in its own worktree workspace instead of sharing the rig's split workspace. |
+| `permissionMode` | string? | Optional permission/approval mode passed to the provider (`--permission-mode` for `claude`, `--ask-for-approval` for `codex`). |
 
 ## `routes`
 

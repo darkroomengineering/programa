@@ -258,6 +258,7 @@ extension CommandPaletteView {
         case .sessionRestore: return sessionRestoreEntriesFingerprint()
         case .namedSessionRestore: return namedSessionEntriesFingerprint(kind: "namedSessionRestore")
         case .namedSessionDelete: return namedSessionEntriesFingerprint(kind: "namedSessionDelete")
+        case .rigBoot: return rigBootEntriesFingerprint()
         case nil: break
         }
         let windowContexts = commandPaletteSwitcherWindowContexts()
@@ -301,6 +302,7 @@ extension CommandPaletteView {
         case .sessionRestore: return sessionRestoreEntries()
         case .namedSessionRestore: return namedSessionRestoreEntries()
         case .namedSessionDelete: return namedSessionDeleteEntries()
+        case .rigBoot: return rigBootEntries()
         case nil: break
         }
         let windowContexts = commandPaletteSwitcherWindowContexts()

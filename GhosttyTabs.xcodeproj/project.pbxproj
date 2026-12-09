@@ -187,6 +187,9 @@
 		SSRP000001 /* CommandPaletteView+Sessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = SSRP000002 /* CommandPaletteView+Sessions.swift */; };
 		NMSS000001 /* NamedWorkspaceSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NMSS000002 /* NamedWorkspaceSessionStore.swift */; };
 		NMSS000003 /* CommandPaletteView+NamedSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = NMSS000004 /* CommandPaletteView+NamedSessions.swift */; };
+		RIGS000001 /* ProgramaRigConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000002 /* ProgramaRigConfig.swift */; };
+		RIGS000003 /* ProgramaRigController.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000004 /* ProgramaRigController.swift */; };
+		RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000006 /* CommandPaletteView+Rigs.swift */; };
 		WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTIS000002 /* WorktreeWorkspaceSheet.swift */; };
 		NRTM00000002 /* TabManager+UITestHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000001 /* TabManager+UITestHarness.swift */; };
 			A5001004 /* GhosttyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001014 /* GhosttyConfig.swift */; };
@@ -744,6 +747,9 @@
 			SSRP000002 /* CommandPaletteView+Sessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Sessions.swift"; sourceTree = "<group>"; };
 			NMSS000002 /* NamedWorkspaceSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamedWorkspaceSessionStore.swift; sourceTree = "<group>"; };
 			NMSS000004 /* CommandPaletteView+NamedSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+NamedSessions.swift"; sourceTree = "<group>"; };
+			RIGS000002 /* ProgramaRigConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRigConfig.swift; sourceTree = "<group>"; };
+			RIGS000004 /* ProgramaRigController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRigController.swift; sourceTree = "<group>"; };
+			RIGS000006 /* CommandPaletteView+Rigs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Rigs.swift"; sourceTree = "<group>"; };
 			WTIS000002 /* WorktreeWorkspaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeWorkspaceSheet.swift; sourceTree = "<group>"; };
 			A1D000000000000000000006 /* CLI+Handoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Handoff.swift"; sourceTree = "<group>"; };
 			A1D000000000000000000003 /* PaneHandoffFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneHandoffFormatter.swift; sourceTree = "<group>"; };
@@ -1357,6 +1363,9 @@
 					SSRP000002 /* CommandPaletteView+Sessions.swift */,
 					NMSS000002 /* NamedWorkspaceSessionStore.swift */,
 					NMSS000004 /* CommandPaletteView+NamedSessions.swift */,
+					RIGS000002 /* ProgramaRigConfig.swift */,
+					RIGS000004 /* ProgramaRigController.swift */,
+					RIGS000006 /* CommandPaletteView+Rigs.swift */,
 					WTIS000002 /* WorktreeWorkspaceSheet.swift */,
 					A2CV0000000000000000000B /* CommandPaletteView.swift */,
 					A2CV00000000000000000009 /* CommandPaletteView+Flows.swift */,
@@ -2072,6 +2081,9 @@
 					SSRP000001 /* CommandPaletteView+Sessions.swift in Sources */,
 					NMSS000001 /* NamedWorkspaceSessionStore.swift in Sources */,
 					NMSS000003 /* CommandPaletteView+NamedSessions.swift in Sources */,
+					RIGS000001 /* ProgramaRigConfig.swift in Sources */,
+					RIGS000003 /* ProgramaRigController.swift in Sources */,
+					RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */,
 					WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */,
 					A2CV0000000000000000000A /* CommandPaletteView.swift in Sources */,
 					A2CV00000000000000000008 /* CommandPaletteView+Flows.swift in Sources */,

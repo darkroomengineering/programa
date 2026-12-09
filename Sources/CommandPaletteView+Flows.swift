@@ -144,6 +144,8 @@ extension CommandPaletteView {
                 return String(localized: "commandPalette.search.namedSessionRestorePlaceholder", defaultValue: "Pick a named session to restore")
             case .namedSessionDelete:
                 return String(localized: "commandPalette.search.namedSessionDeletePlaceholder", defaultValue: "Pick a named session to delete")
+            case .rigBoot:
+                return String(localized: "commandPalette.search.rigBootPlaceholder", defaultValue: "Pick an agent rig to boot")
             case nil:
                 break
             }
@@ -165,6 +167,8 @@ extension CommandPaletteView {
                 return sessionRestoreEmptyStateText
             case .namedSessionRestore, .namedSessionDelete:
                 return namedSessionPickerEmptyStateText
+            case .rigBoot:
+                return rigBootEmptyStateText
             case nil:
                 break
             }
@@ -333,7 +337,7 @@ extension CommandPaletteView {
         switch switcherPicker {
         case .sessionRestore, .namedSessionRestore, .namedSessionDelete:
             preserveSessionOrder = true
-        case .paneHandoff, nil:
+        case .paneHandoff, .rigBoot, nil:
             preserveSessionOrder = false
         }
         if scope == .switcher, preserveSessionOrder {
