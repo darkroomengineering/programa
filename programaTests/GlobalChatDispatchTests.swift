@@ -30,6 +30,44 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(GlobalChatProviderRunner.claudePolicy(.readOnly, readable: []).contains("--add-dir"))
     }
 
+    func testAnOperatorModeClaudeTurnRegistersProgramaMCPAndPermitsItsTools() throws {
+        let mcp = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
+        let arguments = GlobalChatProviderRunner.claudePolicy(
+            .operatorMode, readable: [URL(fileURLWithPath: "/tmp/repo")], mcpExecutable: mcp
+        )
+        XCTAssertEqual(value(after: "--tools", in: arguments), "Read,Glob,Grep")
+        XCTAssertEqual(value(after: "--allowedTools", in: arguments), "Read,Glob,Grep,mcp__programa__*")
+        XCTAssertEqual(value(after: "--permission-prompts", in: arguments), "none")
+        XCTAssertEqual(value(after: "--add-dir", in: arguments), "/tmp/repo")
+        XCTAssertTrue(arguments.contains("--strict-mcp-config"))
+        XCTAssertFalse(arguments.contains("--restricted"))
+        XCTAssertFalse(arguments.contains("--disallowedTools"))
+        let configText = try XCTUnwrap(value(after: "--mcp-config", in: arguments))
+        let config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(configText.utf8)) as? [String: Any])
+        let servers = try XCTUnwrap(config["mcpServers"] as? [String: [String: String]])
+        XCTAssertEqual(servers["programa"]?["command"], mcp.path)
+    }
+
+    func testAnOperatorModeClaudeTurnFallsBackToReadOnlyWithoutMCP() {
+        let repo = [URL(fileURLWithPath: "/tmp/repo")]
+        XCTAssertEqual(
+            GlobalChatProviderRunner.claudePolicy(.operatorMode, readable: repo, mcpExecutable: nil),
+            GlobalChatProviderRunner.claudePolicy(.readOnly, readable: repo)
+        )
+    }
+
+    func testAnOperatorModeCodexTurnRegistersProgramaMCPAndFallsBackWithoutIt() {
+        let mcp = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
+        let withMCP = GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: mcp)
+        XCTAssertTrue(withMCP.contains(
+            #"mcp_servers={"programa"={command="/Applications/Programa.app/Contents/Resources/bin/programa-mcp",enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}"#
+        ))
+        XCTAssertEqual(
+            GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: nil),
+            GlobalChatProviderRunner.codexArguments(.readOnly, mcpExecutable: nil)
+        )
+    }
+
     func testAReadOnlyCodexTurnKeepsTheShellInsideTheReadOnlySandbox() {
         let arguments = GlobalChatProviderRunner.codexArguments(.readOnly)
         for setting in [#"sandbox_mode="read-only""#, #"approval_policy="never""#, #"web_search="disabled""#] {

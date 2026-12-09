@@ -12,15 +12,16 @@ nonisolated enum GlobalProviderRunError: Error, Equatable {
     case executableUnavailable, authenticationRequired, policyConflict, sessionUnavailable, failed, timedOut
 }
 
-/// Chat turns only read and answer: they can read files and search, but never write, run a state-changing
-/// command, use an MCP server or reach Programa's socket. Work goes to agents in workspaces instead. The
-/// autopilot judge reads an untrusted command and only returns a verdict, so it runs with no tools at all.
+/// Chat turns in read-only mode can read files and search, but never write, run a state-changing command, use an
+/// MCP server or reach Programa's socket. When Remote Control is enabled, `operatorMode` attaches the bundled
+/// `programa-mcp` server so Ultron can inspect terminals and delegate work across seats directly. The autopilot
+/// judge reads an untrusted command and only returns a verdict, so it runs with no tools at all.
 nonisolated enum GlobalProviderAccess: Sendable {
-    case readOnly, toolless
+    case readOnly, toolless, operatorMode
 
     var timeLimit: Duration {
         switch self {
-        case .readOnly: .seconds(5 * 60)
+        case .readOnly, .operatorMode: .seconds(5 * 60)
         case .toolless: .seconds(100)
         }
     }
@@ -37,6 +38,7 @@ nonisolated enum GlobalChatProviderRunner {
         provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL,
         readable: [URL] = []
     ) async throws -> GlobalProviderReply {
+        let socketPath: String? = access == .operatorMode ? await resolveOperatorSocketPath() : nil
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             guard let executable = executable(for: provider) else { throw GlobalProviderRunError.executableUnavailable }
@@ -45,12 +47,12 @@ nonisolated enum GlobalChatProviderRunner {
             case .codex:
                 return try runCodex(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, deadline: deadline
                 )
             case .claude:
                 return try runClaude(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, deadline: deadline
                 )
             }
         }
@@ -59,6 +61,26 @@ nonisolated enum GlobalChatProviderRunner {
         } onCancel: {
             worker.cancel()
         }
+    }
+
+    @MainActor
+    private static func resolveOperatorSocketPath() -> String? {
+        let controllerPath = TerminalController.shared.socketPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !controllerPath.isEmpty { return controllerPath }
+        let envPath = ProcessInfo.processInfo.environment["PROGRAMA_SOCKET_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return envPath?.isEmpty == false ? envPath : nil
+    }
+
+    static func programaMCPExecutable() -> URL? {
+        if let bundled = Bundle.main.url(forResource: "programa-mcp", withExtension: nil, subdirectory: "bin"),
+           FileManager.default.isExecutableFile(atPath: bundled.path) {
+            return bundled
+        }
+        let fallback = "/Applications/Programa.app/Contents/Resources/bin/programa-mcp"
+        if FileManager.default.isExecutableFile(atPath: fallback) {
+            return URL(fileURLWithPath: fallback)
+        }
+        return nil
     }
 
     private static func executable(for provider: GlobalChatProvider) -> URL? {
@@ -87,7 +109,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runClaude(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        deadline: ContinuousClock.Instant
+        socketPath: String?, deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
@@ -100,12 +122,17 @@ nonisolated enum GlobalChatProviderRunner {
             throw GlobalProviderRunError.failed
         }
         guard auth.loggedIn else { throw GlobalProviderRunError.authenticationRequired }
+        let mcpExecutable = access == .operatorMode ? programaMCPExecutable() : nil
+        let effectiveAccess: GlobalProviderAccess = (access == .operatorMode && mcpExecutable == nil) ? .readOnly : access
+        let extraEnvironment: [String: String] = (effectiveAccess == .operatorMode ? socketPath : nil)
+            .map { ["PROGRAMA_SOCKET_PATH": $0] } ?? [:]
         let worker = try GlobalProviderProcess(
             executable: executable,
-            arguments: ["--print", "--input-format", "text", "--output-format", "json"] + claudePolicy(access, readable: readable) + [
-                sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased(),
-            ],
+            arguments: ["--print", "--input-format", "text", "--output-format", "json"]
+                + claudePolicy(effectiveAccess, readable: readable, mcpExecutable: mcpExecutable)
+                + [sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased()],
             directory: directory,
+            extraEnvironment: extraEnvironment,
             deadline: deadline
         )
         try worker.write(Data(prompt.utf8))
@@ -120,8 +147,11 @@ nonisolated enum GlobalChatProviderRunner {
 
     /// Claude's flags for each level. `--restricted` removes every tool that runs commands or code and confines the
     /// file tools to the working directory and `--add-dir`; `--tools` then leaves only reading and searching, and no
-    /// MCP server loads. Nothing prompts, so anything else is denied.
-    static func claudePolicy(_ access: GlobalProviderAccess, readable: [URL]) -> [String] {
+    /// MCP server loads. In `operatorMode`, when `programa-mcp` is available, only the bundled `programa` MCP server
+    /// is registered alongside `Read,Glob,Grep`. Nothing prompts, so anything else is denied.
+    static func claudePolicy(
+        _ access: GlobalProviderAccess, readable: [URL], mcpExecutable: URL? = programaMCPExecutable()
+    ) -> [String] {
         switch access {
         case .readOnly:
             let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
@@ -134,7 +164,24 @@ nonisolated enum GlobalChatProviderRunner {
                 "--safe-mode", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
                 "--permission-prompts", "none",
             ]
+        case .operatorMode:
+            guard let mcpExecutable, let mcpConfig = claudeMCPConfig(executable: mcpExecutable) else {
+                return claudePolicy(.readOnly, readable: readable, mcpExecutable: nil)
+            }
+            let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
+            return [
+                "--permission-prompts", "none",
+                "--tools", "Read,Glob,Grep",
+                "--allowedTools", "Read,Glob,Grep,mcp__programa__*",
+                "--strict-mcp-config", "--mcp-config", mcpConfig,
+            ] + (folders.isEmpty ? [] : ["--add-dir"] + folders)
         }
+    }
+
+    private static func claudeMCPConfig(executable: URL) -> String? {
+        let payload: [String: Any] = ["mcpServers": ["programa": ["command": executable.path]]]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// Codex features each level turns off. A read-only turn keeps the shell, its only way to read files; the
@@ -147,13 +194,27 @@ nonisolated enum GlobalChatProviderRunner {
         return access == .toolless ? common + ["shell_tool", "unified_exec"] : common
     }
 
-    static func codexArguments(_ access: GlobalProviderAccess, profile: [String: String]? = nil) -> [String] {
-        let base = [
+    static func codexArguments(
+        _ access: GlobalProviderAccess, profile: [String: String]? = nil, mcpExecutable: URL? = programaMCPExecutable()
+    ) -> [String] {
+        var base = [
             "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
             "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
         ] + disabledCodexFeatures(access).flatMap { ["--disable", $0] }
+        if access == .operatorMode, let mcpExecutable, let table = programaMCPTable(executable: mcpExecutable) {
+            base += ["-c", table]
+        }
         guard let profile, let table = permissionsTable(profile) else { return base }
         return base + ["-c", "default_permissions=\"\(readProfile)\"", "-c", table]
+    }
+
+    /// `mcp_servers={"programa"={command="…",enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}` as TOML.
+    /// Nil when the path holds a control character that a TOML basic string cannot carry.
+    static func programaMCPTable(executable: URL) -> String? {
+        let path = executable.path
+        guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+        let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "mcp_servers={\"programa\"={command=\"\(escaped)\",enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}}"
     }
 
     /// The permissions profile a read-only Codex turn runs under. Codex's `read-only` sandbox alone reads the whole
@@ -185,13 +246,17 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runCodex(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        deadline: ContinuousClock.Instant
+        socketPath: String?, deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID)
+        let mcpExecutable = access == .operatorMode ? programaMCPExecutable() : nil
+        let effectiveAccess: GlobalProviderAccess = (access == .operatorMode && mcpExecutable == nil) ? .readOnly : access
+        let extraEnvironment: [String: String] = (effectiveAccess == .operatorMode ? socketPath : nil)
+            .map { ["PROGRAMA_SOCKET_PATH": $0] } ?? [:]
         // Its sandbox helper can't start Codex through a link, so a read-only turn runs the file the link points to.
-        let executable = access == .readOnly ? executable.resolvingSymlinksInPath() : executable
+        let executable = effectiveAccess != .toolless ? executable.resolvingSymlinksInPath() : executable
         let profile: [String: String]?
-        if access == .readOnly {
+        if effectiveAccess != .toolless {
             guard let readable = codexReadable(executable: executable, directory: directory, readable: readable) else {
                 throw GlobalProviderRunError.policyConflict
             }
@@ -199,19 +264,23 @@ nonisolated enum GlobalChatProviderRunner {
         } else {
             profile = nil
         }
-        let arguments = codexArguments(access, profile: profile)
+        let arguments = codexArguments(effectiveAccess, profile: profile, mcpExecutable: mcpExecutable)
         if profile != nil, !arguments.contains("default_permissions=\"\(readProfile)\"") { throw GlobalProviderRunError.policyConflict }
         var client = try CodexClient(
-            executable: executable, arguments: arguments, access: access, profile: profile, directory: directory, deadline: deadline
+            executable: executable, arguments: arguments, access: effectiveAccess, profile: profile, directory: directory,
+            extraEnvironment: extraEnvironment, deadline: deadline
         )
-        let enabled = try client.enabledServers(in: directory)
+        let allowedMCP: Set<String> = effectiveAccess == .operatorMode ? ["programa"] : []
+        let enabled = try client.enabledServers(in: directory).filter { !allowedMCP.contains($0) }
         if !enabled.isEmpty {
             guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
             client = try CodexClient(
-                executable: executable, arguments: arguments + ["-c", table], access: access, profile: profile,
-                directory: directory, deadline: deadline
+                executable: executable, arguments: arguments + ["-c", table], access: effectiveAccess, profile: profile,
+                directory: directory, extraEnvironment: extraEnvironment, deadline: deadline
             )
-            guard try client.enabledServers(in: directory).isEmpty else { throw GlobalProviderRunError.policyConflict }
+            guard try client.enabledServers(in: directory).filter({ !allowedMCP.contains($0) }).isEmpty else {
+                throw GlobalProviderRunError.policyConflict
+            }
         }
         // Omitted environments select Codex's default execution environment; an empty list disables the shell.
         let settings = CodexThreadSettings(
@@ -468,12 +537,13 @@ nonisolated enum GlobalChatProviderRunner {
 
         init(
             executable: URL, arguments: [String], access: GlobalProviderAccess, profile: [String: String]? = nil, directory: URL,
-            deadline: ContinuousClock.Instant
+            extraEnvironment: [String: String] = [:], deadline: ContinuousClock.Instant
         ) throws {
             self.access = access
             self.profile = profile
             worker = try GlobalProviderProcess(
-                executable: executable, arguments: arguments, directory: directory, deadline: deadline
+                executable: executable, arguments: arguments, directory: directory,
+                extraEnvironment: extraEnvironment, deadline: deadline
             )
             let _: Empty = try request("initialize", id: 0, params: CodexInitialize())
             try send("initialized", id: nil, params: Empty())
@@ -564,7 +634,7 @@ nonisolated enum GlobalChatProviderRunner {
         /// any that arrive are declined, questions to a person are declined or left unanswered, and anything else
         /// gets a JSON-RPC error, so the turn carries on either way.
         private func answer(_ id: CodexRequestID, method: String) throws {
-            guard access == .readOnly else { throw GlobalProviderRunError.policyConflict }
+            guard access != .toolless else { throw GlobalProviderRunError.policyConflict }
             switch method {
             case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
                 try reply(id, result: ["decision": "decline"])
@@ -623,7 +693,10 @@ nonisolated private final class GlobalProviderProcess {
     /// Bounds one unread line or a whole read-to-end result. A long tool turn streams far more than this in total.
     private let outputLimit = 4 * 1024 * 1024
 
-    init(executable: URL, arguments: [String], directory: URL, deadline: ContinuousClock.Instant) throws {
+    init(
+        executable: URL, arguments: [String], directory: URL,
+        extraEnvironment: [String: String] = [:], deadline: ContinuousClock.Instant
+    ) throws {
         self.deadline = deadline
         process.executableURL = executable
         process.currentDirectoryURL = directory
@@ -634,14 +707,18 @@ nonisolated private final class GlobalProviderProcess {
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         // The system PATH only, so the programa CLI in ~/.local/bin is not found, and no SSH agent. Programa's own
-        // variables stay out too, so a provider does not act as one of Programa's terminals. Codex's read-only
-        // sandbox also refuses a connection to the socket by absolute path; Claude has no tool that could make one.
+        // variables stay out unless explicitly passed in `extraEnvironment` (e.g. `PROGRAMA_SOCKET_PATH` in
+        // operator mode so `programa-mcp` connects to this running instance).
         let inherited = ["USER", "LOGNAME", "LANG", "LC_ALL"]
-        process.environment = environment.filter { inherited.contains($0.key) }.merging([
+        var controlled: [String: String] = [
             "HOME": home,
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "TMPDIR": FileManager.default.temporaryDirectory.path,
-        ]) { _, controlled in controlled }
+        ]
+        for (key, value) in extraEnvironment {
+            controlled[key] = value
+        }
+        process.environment = environment.filter { inherited.contains($0.key) }.merging(controlled) { _, controlled in controlled }
         let input = stdin.fileHandleForWriting.fileDescriptor
         let output = stdout.fileHandleForReading.fileDescriptor
         guard fcntl(input, F_SETNOSIGPIPE, 1) >= 0,
