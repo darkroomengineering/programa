@@ -111,6 +111,8 @@ internal sealed record GlobalChatSnapshot(
     internal Guid? RunningTurn { get; init; }
     /// <summary>The last message Clear hid; a screen that sees it change drops the earlier pages it loaded.</summary>
     internal Guid? ClearedThrough { get; init; }
+    /// <summary>The task the last turn proposed, until the owner starts or cancels it.</summary>
+    internal GlobalChatTaskProposal? PendingTask { get; init; }
 }
 
 /// <summary>What the chat screen asks the controller (macOS GlobalChatRequest).</summary>
@@ -129,6 +131,8 @@ internal abstract record GlobalChatRequest
     internal sealed record Stop(Guid TurnId) : GlobalChatRequest;
     /// <summary>Hides the conversation so far without ending it; once per <paramref name="Id"/>.</summary>
     internal sealed record Clear(Guid Id) : GlobalChatRequest;
+    /// <summary>Starts the proposed task <paramref name="ActionId"/>, only if it still runs in <paramref name="Source"/>.</summary>
+    internal sealed record StartTask(Guid ActionId, GlobalChatTaskSource Source) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>

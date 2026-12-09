@@ -73,9 +73,32 @@ internal static class CompanionWire
                 ? new GlobalChatRequest.Answer(prompt, allowed) : null,
             "stop" => Id(value, "turnID") is { } turn ? new GlobalChatRequest.Stop(turn) : null,
             "clear" => Id(value, "id") is { } id ? new GlobalChatRequest.Clear(id) : null,
+            "startTask" => Id(value, "actionID") is { } action && value["source"] is JsonObject source && TaskSource(source) is { } shown
+                ? new GlobalChatRequest.StartTask(action, shown) : null,
             _ => null,
         };
     }
+
+    /// <summary>A task's source (GlobalChatTaskProposal.Source); null for a case Windows does not offer, such as clone.</summary>
+    private static GlobalChatTaskSource? TaskSource(JsonObject root)
+    {
+        if (Case(root) is not (var name, var body) || body is not JsonObject value) return null;
+        return name switch
+        {
+            "granted" => Id(value, "repositoryID") is { } id ? new GlobalChatTaskSource.Granted(id) : null,
+            "grantedCheckout" => Id(value, "repositoryID") is { } id && Text(value, "path") is { } path ? new GlobalChatTaskSource.GrantedCheckout(id, path) : null,
+            "checkout" => Text(value, "path") is { } path ? new GlobalChatTaskSource.Checkout(path) : null,
+            _ => null,
+        };
+    }
+
+    private static JsonObject TaskSource(GlobalChatTaskSource source) => source switch
+    {
+        GlobalChatTaskSource.Granted granted => Wrap("granted", new JsonObject { ["repositoryID"] = Uuid(granted.RepositoryId) }),
+        GlobalChatTaskSource.GrantedCheckout shown => Wrap("grantedCheckout", new JsonObject { ["repositoryID"] = Uuid(shown.RepositoryId), ["path"] = shown.Path }),
+        GlobalChatTaskSource.Checkout checkout => Wrap("checkout", new JsonObject { ["path"] = checkout.Path }),
+        _ => new JsonObject(),
+    };
 
     private static (string Name, JsonNode? Body)? Case(JsonObject root) =>
         root.Count == 1 ? (root.First().Key, root.First().Value) : null;
@@ -167,6 +190,14 @@ internal static class CompanionWire
             {
                 ["id"] = Uuid(action.Id), ["workspaceID"] = Uuid(action.WorkspaceId), ["surfaceID"] = Uuid(action.SurfaceId),
                 ["workspaceTitle"] = action.WorkspaceTitle, ["surfaceTitle"] = action.SurfaceTitle, ["text"] = action.Text,
+            };
+        if (value.PendingTask is { } task)
+            snapshot["pendingTask"] = new JsonObject
+            {
+                // Older phones require repositoryID; an ungranted source has none yet, so the task's own id stands in.
+                ["id"] = Uuid(task.Id), ["source"] = TaskSource(task.Source),
+                ["repositoryID"] = Uuid(task.Source is GlobalChatTaskSource.Granted granted ? granted.RepositoryId : task.Id),
+                ["repositoryName"] = task.RepositoryName, ["title"] = task.Title, ["prompt"] = task.Prompt,
             };
         if (value.Issue is { } issue) snapshot["issue"] = Camel(issue.ToString());
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);

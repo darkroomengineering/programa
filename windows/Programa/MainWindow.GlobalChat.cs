@@ -23,7 +23,7 @@ public sealed partial class MainWindow
             var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
-                action => dispatcher.TryEnqueue(() => action()));
+                action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared);
             return _globalChat;
         }
     }
@@ -224,6 +224,20 @@ public sealed partial class MainWindow
                 return terminal.SendNamedKey(enter);
             }
             catch (ControlException) { return false; }
+        }
+
+        /// <summary>Gives a started task's agent its prompt: pasted as one block and submitted, once the agent in that
+        /// terminal is <paramref name="provider"/>, idle at its prompt with nothing typed. False while it is not.</summary>
+        internal bool SendTaskPrompt(Guid workspaceId, Guid surfaceId, GlobalChatProvider provider, string prompt)
+        {
+            if (Resolve(new Target(workspaceId, surfaceId)) is not (_, _, var terminal) || Runnable(terminal) is not { } agent
+                || GlobalChatNames.ProviderFor(agent.Provider) != provider || NamedKeys.Parse("enter") is not { } enter) return false;
+            try { terminal.PasteText(prompt); }
+            catch (ControlException) { return false; }
+            // Pasted, so it is not pasted again; a lost Enter leaves the prompt typed for the owner to send.
+            try { terminal.SendNamedKey(enter); }
+            catch (ControlException) { }
+            return true;
         }
 
         /// <summary>Answers an approval prompt with the agent's own allow-once key, so the answer does
