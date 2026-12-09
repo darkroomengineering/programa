@@ -478,4 +478,10 @@
   <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} files changed</value></data>
   <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 file changed</value></data>
   <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>Open the review panel for these changes</value></data>
+  <data name="CompanionRemoteControl" xml:space="preserve"><value>Enable Mobile Remote Control</value></data>
+  <data name="CompanionRemoteControlDetail" xml:space="preserve"><value>Your paired phone can view open workspaces, approve prompts, type in terminals, launch tasks in your Task Access repositories, and use Global chat.</value></data>
+  <data name="CompanionGetApp" xml:space="preserve"><value>Get the Mobile App</value></data>
+  <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
+  <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
+  <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
 </root>

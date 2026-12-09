@@ -24,6 +24,7 @@ internal static class Companion
         public bool Enabled { get; set; }
         public bool? ShareOpenWorkspaces { get; set; }
         public bool? ShareGlobalChat { get; set; }
+        public bool? ShareTerminalControl { get; set; }
     }
 
     internal sealed class Peer
@@ -85,6 +86,26 @@ internal static class Companion
         }
     }
 
+    /// <summary>Whether the paired phone may type into terminals and launch tasks, a grant of its own as on macOS:
+    /// Global chat sharing alone lets it read terminals and message agents, not type in a shell.</summary>
+    internal static bool ShareTerminalControl => _configuration.ShareTerminalControl == true && ShareGlobalChat;
+
+    /// <summary>Enable Mobile Remote Control, as macOS's single switch: open workspaces, the Global chat and typing
+    /// into terminals and launching tasks, all on or all off.</summary>
+    internal static bool RemoteControlEnabled
+    {
+        get => ShareOpenWorkspaces && ShareTerminalControl;
+        set
+        {
+            if (!HasPairedPhone) return;
+            _configuration.ShareOpenWorkspaces = value;
+            _configuration.ShareGlobalChat = value;
+            _configuration.ShareTerminalControl = value;
+            Save();
+            Changed?.Invoke();
+        }
+    }
+
     /// <summary>At launch: reads the settings and starts the connection when it was on.</summary>
     internal static void ResumeIfEnabled(DispatcherQueue dispatcher)
     {
@@ -114,6 +135,7 @@ internal static class Companion
             {
                 _configuration.ShareOpenWorkspaces = null;
                 _configuration.ShareGlobalChat = null;
+                _configuration.ShareTerminalControl = null;
             }
             _configuration.Enabled = true;
             Save();
@@ -135,6 +157,7 @@ internal static class Companion
         Current = State.Stopping;
         _configuration.ShareOpenWorkspaces = null;
         _configuration.ShareGlobalChat = null;
+        _configuration.ShareTerminalControl = null;
         Save();
         Changed?.Invoke();
         var transport = _transport;
@@ -222,6 +245,7 @@ internal static class Companion
         var previous = identity.Peer;
         _configuration.ShareOpenWorkspaces = null;
         _configuration.ShareGlobalChat = null;
+        _configuration.ShareTerminalControl = null;
         Save();
         _transport?.SetPolicy(null, false);
         try
@@ -282,7 +306,8 @@ internal static class Companion
             CompanionWire.Request.Global global => CompanionWire.Global(ShareGlobalChat
                 ? MainWindow.GlobalChat.Handle(global.Value)
                 : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled)),
-            CompanionWire.Request.List => CompanionWire.Snapshot(ShareOpenWorkspaces ? OpenWorkspaces() : null),
+            CompanionWire.Request.List => CompanionWire.Snapshot(ShareOpenWorkspaces ? OpenWorkspaces() : null,
+                ShareTerminalControl ? TaskAccess.Shared.Repositories : null),
             _ => CompanionWire.Failed(CompanionWire.Failure.Unavailable),
         };
     }

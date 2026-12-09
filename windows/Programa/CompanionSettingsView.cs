@@ -61,10 +61,11 @@ internal sealed class CompanionSettingsView : StackPanel
                         Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()),
                     },
                 });
-                _body.Children.Add(Toggle("CompanionShareWorkspaces", "CompanionShareWorkspacesDetail", Companion.ShareOpenWorkspaces, on => Companion.ShareOpenWorkspaces = on));
-                _body.Children.Add(Toggle("CompanionShareGlobal", "CompanionShareGlobalDetail", Companion.ShareGlobalChat, on => Companion.ShareGlobalChat = on));
+                // One switch, as macOS's: open workspaces, the Global chat, typing into terminals and launching tasks.
+                _body.Children.Add(Toggle("CompanionRemoteControl", "CompanionRemoteControlDetail", Companion.RemoteControlEnabled, on => Companion.RemoteControlEnabled = on));
                 break;
         }
+        _body.Children.Add(AppLinks());
         if (Companion.Issue is { } issue)
             _body.Children.Add(new InfoBar
             {
@@ -171,6 +172,20 @@ internal sealed class CompanionSettingsView : StackPanel
         Orientation = Orientation.Horizontal, Spacing = 8,
         Children = { new ProgressRing { IsActive = true, Width = 16, Height = 16 }, new TextBlock { Text = Localizer.Get(key) } },
     };
+
+    /// <summary>Get the Mobile App: where the iPhone and Android companions come from, as on macOS.</summary>
+    private static StackPanel AppLinks()
+    {
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        foreach (var (key, url) in new[]
+        {
+            ("CompanionGetAppIos", "https://github.com/darkroomengineering/programa/releases/latest"),
+            ("CompanionGetAppAndroidPlay", "https://play.google.com/store/apps/details?id=com.darkroom.programa.android"),
+            ("CompanionGetAppAndroidApk", "https://github.com/darkroomengineering/programa/releases/latest/download/programa-android.apk"),
+        })
+            links.Children.Add(new HyperlinkButton { Content = Localizer.Get(key), NavigateUri = new Uri(url), Padding = new Thickness(0) });
+        return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = Localizer.Get("CompanionGetApp") }, links } };
+    }
 
     private static StackPanel Toggle(string key, string detailKey, bool on, Action<bool> changed)
     {

@@ -60,6 +60,37 @@ public sealed class CompanionTests
     }
 
     [TestMethod]
+    public void DecodesTheRemoteControlRequests()
+    {
+        var id = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        Assert.AreEqual(new GlobalChatRequest.Pick(id, 2), Global($$$"""{"pick":{"promptID":"{{{id}}}","number":2}}"""));
+        Assert.AreEqual(new GlobalChatRequest.Input(Workspace, Surface, "yes", "enter", id),
+            Global($$$"""{"input":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","text":"yes","key":"enter","promptID":"{{{id}}}"}}"""));
+        // Text, key and prompt are each optional, as Swift's defaulted parameters leave them out.
+        Assert.AreEqual(new GlobalChatRequest.Input(Workspace, Surface, null, "escape", null),
+            Global($$$"""{"input":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","key":"escape"}}"""));
+        Assert.IsNull(Global($$$"""{"input":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","key":7}}"""));
+        Assert.AreEqual(new GlobalChatRequest.LaunchTask(id, repository, "Fix login", "Fix it.", GlobalChatProvider.Claude),
+            Global($$$"""{"launchTask":{"id":"{{{id}}}","repositoryID":"{{{repository}}}","title":"Fix login","prompt":"Fix it.","provider":"claude"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.LaunchTask(id, repository, "", "Fix it.", null),
+            Global($$$"""{"launchTask":{"id":"{{{id}}}","repositoryID":"{{{repository}}}","title":"","prompt":"Fix it."}}"""));
+        Assert.IsNull(Global($$$"""{"launchTask":{"id":"{{{id}}}","repositoryID":"{{{repository}}}","title":"","prompt":"Fix it.","provider":"gemini"}}"""));
+    }
+
+    [TestMethod]
+    public void TheInboxListsTaskAccessRepositoriesOnlyWhenGiven()
+    {
+        var repository = new TaskRepository(Guid.NewGuid(), "api", @"C:\code\api");
+        var listed = Parse(CompanionWire.Snapshot(null, [repository]))["snapshot"]!["_0"]!["repositories"]!.AsArray();
+        Assert.AreEqual(1, listed.Count);
+        Assert.AreEqual(CompanionWire.Uuid(repository.Id), listed[0]!["id"]!.GetValue<string>());
+        Assert.AreEqual("api", listed[0]!["name"]!.GetValue<string>());
+        // The checkout path stays on the PC.
+        Assert.IsFalse(listed[0]!.AsObject().ContainsKey("checkout"));
+    }
+
+    [TestMethod]
     public void EncodesAnswersInSwiftsShape()
     {
         Assert.AreEqual("""{"paired":{}}""", Encoding.UTF8.GetString(CompanionWire.Paired()));
@@ -110,17 +141,22 @@ public sealed class CompanionTests
         Assert.IsFalse(value.AsObject().ContainsKey("runningTurn"));
         Assert.IsFalse(value.AsObject().ContainsKey("clearedThrough"));
         Assert.IsTrue(value["supportsClear"]!.GetValue<bool>());
+        Assert.IsTrue(value["supportsPick"]!.GetValue<bool>());
+        Assert.IsTrue(value["supportsInput"]!.GetValue<bool>());
+        Assert.IsTrue(value["supportsDirectTaskLaunch"]!.GetValue<bool>());
+        Assert.IsFalse(value["allowsTerminalControl"]!.GetValue<bool>());
         Assert.IsFalse(value["workspaces"]![0]!.AsObject().ContainsKey("readyPullRequest"));
 
         var turn = Guid.NewGuid();
         var running = snapshot with
         {
             Workspaces = [new GlobalChatWorkspace(Workspace, "api", [], new GlobalChatPullRequest(12, "PR", Surface))],
-            RunningTurn = turn, ClearedThrough = turn,
+            RunningTurn = turn, ClearedThrough = turn, AllowsTerminalControl = true,
         };
         var busy = Parse(CompanionWire.Global(new GlobalChatResponse.Snapshot(running)))["global"]!["_0"]!["snapshot"]!["_0"]!;
         Assert.AreEqual(CompanionWire.Uuid(turn), busy["runningTurn"]!.GetValue<string>());
         Assert.AreEqual(CompanionWire.Uuid(turn), busy["clearedThrough"]!.GetValue<string>());
+        Assert.IsTrue(busy["allowsTerminalControl"]!.GetValue<bool>());
         var ready = busy["workspaces"]![0]!["readyPullRequest"]!;
         Assert.AreEqual((12, "PR", CompanionWire.Uuid(Surface)), (ready["number"]!.GetValue<int>(), ready["label"]!.GetValue<string>(), ready["surfaceID"]!.GetValue<string>()));
 

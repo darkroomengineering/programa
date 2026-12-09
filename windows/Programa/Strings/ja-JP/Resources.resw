@@ -478,4 +478,10 @@
   <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} 件のファイルを変更</value></data>
   <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 件のファイルを変更</value></data>
   <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>この変更のレビューパネルを開く</value></data>
+  <data name="CompanionRemoteControl" xml:space="preserve"><value>モバイルリモートコントロールを有効にする</value></data>
+  <data name="CompanionRemoteControlDetail" xml:space="preserve"><value>ペアリングしたスマートフォンから、開いているワークスペースの表示、プロンプトの承認、ターミナルへの入力、タスクアクセスのリポジトリでのタスクの起動、Global chat の利用ができます。</value></data>
+  <data name="CompanionGetApp" xml:space="preserve"><value>モバイルアプリを入手</value></data>
+  <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
+  <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
+  <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
 </root>

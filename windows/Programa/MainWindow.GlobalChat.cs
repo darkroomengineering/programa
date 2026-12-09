@@ -48,7 +48,10 @@ public sealed partial class MainWindow
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
-                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits);
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits)
+            {
+                AllowsTyping = () => Companion.ShareTerminalControl,
+            };
             return _globalChat;
         }
     }
@@ -363,6 +366,48 @@ public sealed partial class MainWindow
                 if ((stored.Record.App switch { "codex" => "y", "claude-code" or "claude" => "1", _ => (string?)null }) is not { } shortcut) return false;
                 terminal.SendText(shortcut);
                 return true;
+            }
+            catch (ControlException) { return false; }
+        }
+
+        /// <summary>Picks option <paramref name="number"/> in an agent's question menu by pressing that digit, as the owner
+        /// would, as macOS's pick: one key with no Enter, only while that question shows from the same hook report, with
+        /// no sign-in open and no more options than the menu has, so it can't reach a shell or an approval.</summary>
+        public bool Pick(Guid promptId, int number)
+        {
+            if (number is < 1 or > 9 || _prompts.FirstOrDefault(pair => pair.Value.Value.Id == promptId) is not { Value: { } stored } match
+                || number > (stored.Value.OptionCount ?? 9)) return false;
+            if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Question }
+                || terminal.EffectiveStatus?.Kind == "auth") return false;
+            try
+            {
+                terminal.SendText(number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return true;
+            }
+            catch (ControlException) { return false; }
+        }
+
+        /// <summary>The keys a reply may press, by their named-key names.</summary>
+        internal static readonly IReadOnlySet<string> InputKeys = new HashSet<string>(["enter", "escape", "ctrl-c"], StringComparer.Ordinal);
+
+        /// <summary>Text a reply may type: up to 1 KiB, no control character but a line break.</summary>
+        internal static bool AcceptsReply(string text) =>
+            text.Length > 0 && Utf8Text.Bytes(text) <= 1024 && !text.Any(c => char.IsControl(c) && c != '\n');
+
+        /// <summary>Types <paramref name="text"/>, then presses <paramref name="key"/>, in a terminal whose agent waits for an
+        /// answer the card could not name, as macOS's sendReply. Refused for a terminal that is not waiting, a sign-in,
+        /// a typed draft, an agent no hook named, and, with <paramref name="promptId"/>, once another prompt shows.</summary>
+        public bool SendReply(Guid workspaceId, Guid surfaceId, string? text, string? key, Guid? promptId)
+        {
+            var target = new Target(workspaceId, surfaceId);
+            if ((text is null && key is null) || (text is not null && !AcceptsReply(text)) || (key is not null && !InputKeys.Contains(key))) return false;
+            if (Resolve(target) is not (_, _, var terminal) || !terminal.StoppedForInput || HookSession(terminal) is null
+                || terminal.EffectiveStatus?.Kind == "auth" || terminal.HasDraft) return false;
+            if (promptId is { } id && (!_prompts.TryGetValue(target, out var prompt) || prompt.Value.Id != id || ActivePrompt(target, terminal) is null)) return false;
+            try
+            {
+                if (text is not null) terminal.SendText(text);
+                return key is null || (NamedKeys.Parse(key) is { } named && terminal.SendNamedKey(named));
             }
             catch (ControlException) { return false; }
         }

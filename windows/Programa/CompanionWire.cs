@@ -77,6 +77,14 @@ internal static class CompanionWire
                 ? new GlobalChatRequest.Choose(card, index) : null,
             "startTask" => Id(value, "actionID") is { } action && value["source"] is JsonObject source && TaskSource(source) is { } shown
                 ? new GlobalChatRequest.StartTask(action, shown) : null,
+            "pick" => Id(value, "promptID") is { } prompt && value["number"] is JsonValue number && number.TryGetValue<int>(out var picked)
+                ? new GlobalChatRequest.Pick(prompt, picked) : null,
+            "input" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId
+                && OptionalText(value, "text", out var typed) && OptionalText(value, "key", out var key) && OptionalId(value, "promptID", out var promptId)
+                ? new GlobalChatRequest.Input(workspaceId, surfaceId, typed, key, promptId) : null,
+            "launchTask" => Id(value, "id") is { } id && Id(value, "repositoryID") is { } repository && Text(value, "title") is { } title
+                && Text(value, "prompt") is { } prompt && (value["provider"] is null || Provider(value["provider"]) is not null)
+                ? new GlobalChatRequest.LaunchTask(id, repository, title, prompt, Provider(value["provider"])) : null,
             _ => null,
         };
     }
@@ -111,6 +119,15 @@ internal static class CompanionWire
     private static Guid? Id(JsonObject value, string key) =>
         Text(value, key) is { } text && Guid.TryParseExact(text, "D", out var id) ? id : null;
 
+    /// <summary>An optional string: absent (or null) is fine, anything else must be a string.</summary>
+    private static bool OptionalText(JsonObject value, string key, out string? text)
+    {
+        text = null;
+        if (value[key] is null) return true;
+        text = Text(value, key);
+        return text is not null;
+    }
+
     /// <summary>An optional id: absent (or null) is fine, anything else must be an id.</summary>
     private static bool OptionalId(JsonObject value, string key, out Guid? id)
     {
@@ -134,9 +151,11 @@ internal static class CompanionWire
 
     /// <summary>The inbox snapshot (MobileChatSnapshot): no repositories or tasks, the shared
     /// workspaces when the owner shares them, and the Global chat.</summary>
-    internal static byte[] Snapshot(OpenWorkspaces? workspaces)
+    internal static byte[] Snapshot(OpenWorkspaces? workspaces, IReadOnlyList<TaskRepository>? repositories = null)
     {
-        var snapshot = new JsonObject { ["repositories"] = new JsonArray(), ["jobs"] = new JsonArray() };
+        // The Task Access repositories, while Mobile Remote Control is on, are what the phone's New Task launches into.
+        var shared = new JsonArray((repositories ?? []).Select(repository => (JsonNode?)new JsonObject { ["id"] = Uuid(repository.Id), ["name"] = repository.Name }).ToArray());
+        var snapshot = new JsonObject { ["repositories"] = shared, ["jobs"] = new JsonArray() };
         if (workspaces is not null)
         {
             var items = new JsonArray();
@@ -196,6 +215,12 @@ internal static class CompanionWire
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
         // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
         snapshot["supportsClear"] = true;
+        // Picking a question's option, typing a reply and launching a task are accepted too; typing into terminals and
+        // launching only while the owner allows Mobile Remote Control.
+        snapshot["supportsPick"] = true;
+        snapshot["supportsInput"] = true;
+        snapshot["supportsDirectTaskLaunch"] = true;
+        snapshot["allowsTerminalControl"] = value.AllowsTerminalControl;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
     }
@@ -292,7 +317,10 @@ internal static class CompanionWire
             if (surface.Provider is { } provider) node["provider"] = Camel(provider.ToString());
             if (surface.Activity is { } activity) node["activity"] = Camel(activity.ToString());
             if (surface.Prompt is { } prompt)
+            {
                 node["prompt"] = new JsonObject { ["id"] = Uuid(prompt.Id), ["kind"] = Camel(prompt.Kind.ToString()), ["text"] = prompt.Text };
+                if (prompt.OptionCount is { } options) node["prompt"]!["optionCount"] = options;
+            }
             return (JsonNode?)node;
         }).ToArray()),
     };

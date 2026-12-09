@@ -105,6 +105,37 @@ public sealed class GlobalChatTaskTests
     }
 
     [TestMethod]
+    public void ThePhoneLaunchesATaskOnlyWithRemoteControlAndOnlyOnce()
+    {
+        var tasks = new Tasks();
+        var repository = tasks.Granted[0];
+        var allowed = false;
+        var controller = new GlobalChatController(_directory, new Workspaces(), new Runner(""), () => (GlobalChatPersona.Neutral, new GlobalChatIdentity("Ultra", null)),
+            _posted.Enqueue, tasks) { AllowsTyping = () => allowed };
+        var id = Guid.NewGuid();
+        var launch = new GlobalChatRequest.LaunchTask(id, repository.Id, "", "  Fix the login bug and add a test for it, then open a pull request.  ", GlobalChatProvider.Claude);
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled), controller.Handle(launch));
+        Assert.IsFalse(Current(controller).AllowsTerminalControl);
+
+        allowed = true;
+        Assert.IsTrue(Current(controller).AllowsTerminalControl);
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Invalid), controller.Handle(launch with { RepositoryId = Guid.NewGuid() }));
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Invalid), controller.Handle(launch with { Prompt = "  " }));
+        Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(controller.Handle(launch));
+        Pump(() => tasks.Started.Count == 1);
+        var started = tasks.Started[0];
+        Assert.AreEqual(repository, started.Repository);
+        Assert.AreEqual(GlobalChatTasks.Branch(id), started.Branch);
+        // An empty title is the prompt's first 48 characters; the provider is the one the phone picked.
+        Assert.AreEqual("Fix the login bug and add a test for it, then op", started.Title);
+        Assert.AreEqual(GlobalChatProvider.Claude, started.Provider);
+        // A retried request with the same id starts nothing more.
+        Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(controller.Handle(launch));
+        Pump(() => true);
+        Assert.AreEqual(1, tasks.Started.Count);
+    }
+
+    [TestMethod]
     public void AnswersReadATaskFieldByField()
     {
         var id = Guid.NewGuid();

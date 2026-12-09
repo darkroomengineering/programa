@@ -86,7 +86,9 @@ internal sealed record GlobalChatIdentity
 
 internal sealed record GlobalChatTerminal(Guid WorkspaceId, Guid SurfaceId, string Title, string Text);
 
-internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, string Text);
+/// <summary>An agent's open question or approval. <see cref="OptionCount"/> is how many numbered options a question
+/// has, when Programa could tell.</summary>
+internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, string Text, int? OptionCount = null);
 
 internal sealed record GlobalChatSurface(Guid Id, string Title, GlobalChatProvider? Provider, GlobalChatActivity? Activity, GlobalChatPrompt? Prompt);
 
@@ -118,6 +120,8 @@ internal sealed record GlobalChatSnapshot(
     internal GlobalChatTaskProposal? PendingTask { get; init; }
     /// <summary>Agents' ask cards, live and settled, then the open follow-up and task cards, in date order.</summary>
     internal IReadOnlyList<GlobalChatCard> Cards { get; init; } = [];
+    /// <summary>Whether the paired phone may type into terminals and launch tasks (Mobile Remote Control).</summary>
+    internal bool AllowsTerminalControl { get; init; }
     /// <summary>Ship cards whose GitHub check is running; their Ship button waits.</summary>
     internal IReadOnlyList<Guid> Shipping { get; init; } = [];
     /// <summary>Agents stopped at their usage limit, each offered or scheduled to resume.</summary>
@@ -144,6 +148,13 @@ internal abstract record GlobalChatRequest
     internal sealed record StartTask(Guid ActionId, GlobalChatTaskSource Source) : GlobalChatRequest;
     /// <summary>Answers the ask card <paramref name="CardId"/> with its option at <paramref name="Option"/>.</summary>
     internal sealed record Choose(Guid CardId, int Option) : GlobalChatRequest;
+    /// <summary>Picks option <paramref name="Number"/> (1 to 9) in the question menu of prompt <paramref name="PromptId"/>.</summary>
+    internal sealed record Pick(Guid PromptId, int Number) : GlobalChatRequest;
+    /// <summary>Types <paramref name="Text"/> and/or presses <paramref name="Key"/> (enter, escape or ctrl-c) in a terminal
+    /// whose agent waits for an answer; with <paramref name="PromptId"/>, only while that prompt shows.</summary>
+    internal sealed record Input(Guid WorkspaceId, Guid SurfaceId, string? Text, string? Key, Guid? PromptId) : GlobalChatRequest;
+    /// <summary>Starts a task in a Task Access repository straight from the phone, with no Ultra turn; once per <paramref name="Id"/>.</summary>
+    internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>
