@@ -66,9 +66,34 @@ public sealed partial class TerminalView
         var hover = args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control) ? LinkAt(column, row) : null;
         if (hover == _hoverLink) return;
         _hoverLink = hover;
-        ProtectedCursor = hover is null ? null : InputSystemCursor.Create(InputSystemCursorShape.Hand);
+        ApplyPointerCursor();
         _canvas.Invalidate();
     }
+
+    /// <summary>The shape the program last asked for with OSC 22 (core's <c>pointer_shape</c> numbers); the I-beam until it asks.</summary>
+    private uint _pointerShape = uint.MaxValue;
+
+    /// <summary>The hand over a Ctrl-hovered link, else the program's pointer shape, as Ghostty shows it.</summary>
+    private void ApplyPointerCursor() =>
+        ProtectedCursor = InputSystemCursor.Create(_hoverLink is not null ? InputSystemCursorShape.Hand : CursorShape(_pointerShape));
+
+    /// <summary>The Windows cursor for an OSC 22 shape, following macOS's choices where Windows has one.</summary>
+    internal static InputSystemCursorShape CursorShape(uint shape) => shape switch
+    {
+        1 => InputSystemCursorShape.Arrow,
+        2 => InputSystemCursorShape.Hand,
+        3 => InputSystemCursorShape.Cross,
+        4 => InputSystemCursorShape.SizeAll,
+        5 => InputSystemCursorShape.UniversalNo,
+        6 => InputSystemCursorShape.Help,
+        7 => InputSystemCursorShape.Wait,
+        8 => InputSystemCursorShape.AppStarting,
+        9 => InputSystemCursorShape.SizeWestEast,
+        10 => InputSystemCursorShape.SizeNorthSouth,
+        11 => InputSystemCursorShape.SizeNortheastSouthwest,
+        12 => InputSystemCursorShape.SizeNorthwestSoutheast,
+        _ => InputSystemCursorShape.IBeam,
+    };
 
     private bool InHoverLink(TerminalCell cell) =>
         _hoverLink is { } link && cell.Row == link.Row && cell.Column >= link.Start && cell.Column <= link.End;
