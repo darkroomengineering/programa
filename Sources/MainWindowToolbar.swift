@@ -6,9 +6,9 @@ extension Notification.Name {
     static let programaMainWindowToolbarDidChange = Notification.Name("programa.mainWindowToolbarDidChange")
 }
 
-/// The main window's system toolbar: `[flexible space, (notifications, new tab), toggle,
-/// tracking separator]`, with the tracking separator pinned to the sidebar split's divider so
-/// the controls sit at the sidebar's trailing edge and follow divider drags.
+/// The main window's system toolbar: `[toggle, (notifications, new tab), tracking separator]`.
+/// `sidebar.left` stays at one fixed leading position immediately after the traffic lights in both
+/// expanded and collapsed states so toggling the sidebar never moves the button under the cursor.
 @MainActor
 final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let groupID = NSToolbarItem.Identifier("titlebarControl.group")
@@ -76,20 +76,17 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         }
     }
 
-    /// With the sidebar collapsed the group and toggle sit right after the traffic lights.
-    /// The flexible space and tracking separator are removed rather than hidden: hidden items
-    /// still reserve width and push the controls into the overflow menu.
+    /// With the sidebar collapsed the tracking separator is removed rather than hidden so it does
+    /// not reserve phantom width, while `toggleID` and `groupID` stay anchored at the exact same
+    /// leading position immediately after the traffic lights.
     static func setSidebarCollapsed(_ collapsed: Bool, in window: NSWindow) {
         guard let toolbar = window.toolbar, toolbar.delegate is MainWindowToolbar else { return }
         if collapsed {
             for index in toolbar.items.indices.reversed()
-            where [.flexibleSpace, trackingID].contains(toolbar.items[index].itemIdentifier) {
+            where toolbar.items[index].itemIdentifier == trackingID {
                 toolbar.removeItem(at: index)
             }
         } else {
-            if toolbar.items.first?.itemIdentifier != .flexibleSpace {
-                toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: 0)
-            }
             if !toolbar.items.contains(where: { $0.itemIdentifier == trackingID }) {
                 toolbar.insertItem(withItemIdentifier: trackingID, at: toolbar.items.count)
             }
@@ -178,7 +175,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         for index in toolbar.items.indices.reversed()
-        where [.flexibleSpace, trackingID].contains(toolbar.items[index].itemIdentifier) {
+        where toolbar.items[index].itemIdentifier == trackingID {
             toolbar.removeItem(at: index)
         }
         let edge = collapsedControlsTrailingEdge(in: window)
@@ -206,7 +203,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.groupID, Self.toggleID, Self.trackingID]
+        [Self.toggleID, Self.groupID, Self.trackingID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
