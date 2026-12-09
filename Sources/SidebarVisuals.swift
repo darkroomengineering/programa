@@ -180,7 +180,7 @@ private struct SidebarHelpMenuButton: View {
                 isExternalLink: false
             )
             helpOptionButton(
-                title: String(localized: "sidebar.help.sendFeedback", defaultValue: "Send Feedback"),
+                title: String(localized: "sidebar.help.sendFeedback", defaultValue: "Send Feedback…"),
                 action: .sendFeedback,
                 accessibilityIdentifier: "SidebarHelpMenuOptionSendFeedback",
                 isExternalLink: false,
@@ -242,7 +242,7 @@ private struct SidebarHelpMenuButton: View {
                 )
             }
             helpOptionButton(
-                title: String(localized: "command.checkForUpdates.title", defaultValue: "Check for Updates"),
+                title: String(localized: "command.checkForUpdates.title", defaultValue: "Check for Updates…"),
                 action: .checkForUpdates,
                 accessibilityIdentifier: "SidebarHelpMenuOptionCheckForUpdates",
                 isExternalLink: false

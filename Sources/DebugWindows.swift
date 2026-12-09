@@ -297,19 +297,19 @@ private struct DebugWindowControlsView: View {
 
                 GroupBox(localizedDebugLabel("Open")) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Button(localizedDebugLabel("Settings/About Titlebar Debug…")) {
+                        Button(localizedDebugLabel("Settings/About Titlebar Debug")) {
                             SettingsAboutTitlebarDebugWindowController.shared.show()
                         }
-                        Button(localizedDebugLabel("Sidebar Debug…")) {
+                        Button(localizedDebugLabel("Sidebar Debug")) {
                             SidebarDebugWindowController.shared.show()
                         }
-                        Button(localizedDebugLabel("Background Debug…")) {
+                        Button(localizedDebugLabel("Background Debug")) {
                             BackgroundDebugWindowController.shared.show()
                         }
-                        Button(localizedDebugLabel("Menu Bar Extra Debug…")) {
+                        Button(localizedDebugLabel("Menu Bar Extra Debug")) {
                             MenuBarExtraDebugWindowController.shared.show()
                         }
-                        Button(String(localized: "debug.menu.overlayGlass", defaultValue: "Overlay Glass Debug…")) {
+                        Button(String(localized: "debug.menu.overlayGlass", defaultValue: "Overlay Glass Debug")) {
                             OverlayGlassDebugWindowController.shared.show()
                         }
                         Button(localizedDebugLabel("Open All Debug Windows")) {
