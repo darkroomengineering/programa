@@ -154,6 +154,17 @@ internal abstract record GlobalChatRequest
     /// whose agent waits for an answer; with <paramref name="PromptId"/>, only while that prompt shows.</summary>
     internal sealed record Input(Guid WorkspaceId, Guid SurfaceId, string? Text, string? Key, Guid? PromptId) : GlobalChatRequest;
     /// <summary>Starts a task in a Task Access repository straight from the phone, with no Ultra turn; once per <paramref name="Id"/>.</summary>
+    /// <summary>One terminal's uncommitted changes, read-only.</summary>
+    internal sealed record Diff(Guid WorkspaceId, Guid SurfaceId) : GlobalChatRequest;
+    /// <summary>A review comment on new-file lines of the diff, the Review panel's own.</summary>
+    internal sealed record ReviewComment(Guid WorkspaceId, Guid SurfaceId, string FilePath, int StartLine, int EndLine, string Text) : GlobalChatRequest;
+    internal sealed record ReviewRemoveComment(Guid WorkspaceId, Guid SurfaceId, Guid CommentId) : GlobalChatRequest;
+    /// <summary>Sends every pending review comment to the agent as one message.</summary>
+    internal sealed record ReviewSend(Guid WorkspaceId, Guid SurfaceId) : GlobalChatRequest;
+    /// <summary>Asks the agent to fix one changed file, with the owner's comments on it.</summary>
+    internal sealed record AskToFix(Guid WorkspaceId, Guid SurfaceId, string FilePath) : GlobalChatRequest;
+    /// <summary>Restores one tracked file to the last commit, only while it still has the changes <paramref name="Revision"/> names.</summary>
+    internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision) : GlobalChatRequest;
     internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
 }
 
@@ -163,6 +174,7 @@ internal abstract record GlobalChatResponse
     internal sealed record Snapshot(GlobalChatSnapshot Value) : GlobalChatResponse;
     internal sealed record Messages(IReadOnlyList<GlobalChatMessage> Value) : GlobalChatResponse;
     internal sealed record Terminal(GlobalChatTerminal Value) : GlobalChatResponse;
+    internal sealed record Diff(GlobalChatDiff Value) : GlobalChatResponse;
     internal sealed record Failure(GlobalChatIssue Issue) : GlobalChatResponse;
 }
 

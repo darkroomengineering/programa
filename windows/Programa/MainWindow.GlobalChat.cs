@@ -521,6 +521,12 @@ public sealed partial class MainWindow
         private static IEnumerable<TerminalView> Terminals(MainWindow window, WorkspaceSnapshot workspace) =>
             workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => window._terminals.GetValueOrDefault(surface.Id)).OfType<TerminalView>();
 
+        /// <summary>A terminal the phone may read the diff of, as macOS's diffDirectory: shared, still open, and not at a
+        /// sign-in. Null otherwise.</summary>
+        internal (MainWindow Window, TerminalView Terminal)? DiffTarget(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) && terminal.EffectiveStatus?.Kind != "auth"
+                ? (window, terminal) : null;
+
         private (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Resolve(Target target)
         {
             foreach (var window in WindowRegistry.Windows)

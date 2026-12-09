@@ -82,6 +82,19 @@ internal static class CompanionWire
             "input" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId
                 && OptionalText(value, "text", out var typed) && OptionalText(value, "key", out var key) && OptionalId(value, "promptID", out var promptId)
                 ? new GlobalChatRequest.Input(workspaceId, surfaceId, typed, key, promptId) : null,
+            "diff" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.Diff(workspaceId, surfaceId) : null,
+            "reviewComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                && value["startLine"] is JsonValue start && start.TryGetValue<int>(out var startLine) && value["endLine"] is JsonValue end && end.TryGetValue<int>(out var endLine)
+                && Text(value, "text") is { } comment
+                ? new GlobalChatRequest.ReviewComment(workspaceId, surfaceId, path, startLine, endLine, comment) : null,
+            "reviewRemoveComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "commentID") is { } commentId
+                ? new GlobalChatRequest.ReviewRemoveComment(workspaceId, surfaceId, commentId) : null,
+            "reviewSend" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.ReviewSend(workspaceId, surfaceId) : null,
+            "askToFix" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                ? new GlobalChatRequest.AskToFix(workspaceId, surfaceId, path) : null,
+            "revertFile" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                && Text(value, "revision") is { } revision
+                ? new GlobalChatRequest.RevertFile(workspaceId, surfaceId, path, revision) : null,
             "launchTask" => Id(value, "id") is { } id && Id(value, "repositoryID") is { } repository && Text(value, "title") is { } title
                 && Text(value, "prompt") is { } prompt && (value["provider"] is null || Provider(value["provider"]) is not null)
                 ? new GlobalChatRequest.LaunchTask(id, repository, title, prompt, Provider(value["provider"])) : null,
@@ -187,6 +200,7 @@ internal static class CompanionWire
             ["workspaceID"] = Uuid(terminal.Value.WorkspaceId), ["surfaceID"] = Uuid(terminal.Value.SurfaceId),
             ["title"] = terminal.Value.Title, ["text"] = terminal.Value.Text,
         })),
+        GlobalChatResponse.Diff diff => Wrap("diff", Unlabeled(DiffNode(diff.Value))),
         GlobalChatResponse.Failure failure => Wrap("failure", Unlabeled(Camel(failure.Issue.ToString()))),
         _ => Wrap("failure", Unlabeled("unavailable")),
     };
@@ -217,12 +231,48 @@ internal static class CompanionWire
         snapshot["supportsClear"] = true;
         // Picking a question's option, typing a reply and launching a task are accepted too; typing into terminals and
         // launching only while the owner allows Mobile Remote Control.
+        // The read-only diff and its review actions (comments, send, ask to fix, revert).
+        snapshot["supportsDiff"] = true;
+        snapshot["supportsDiffActions"] = true;
         snapshot["supportsPick"] = true;
         snapshot["supportsInput"] = true;
         snapshot["supportsDirectTaskLaunch"] = true;
         snapshot["allowsTerminalControl"] = value.AllowsTerminalControl;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
+    }
+
+    /// <summary>A diff (GlobalChatDiff) as Swift's coders write it: optional fields left out when nil.</summary>
+    internal static JsonObject DiffNode(GlobalChatDiff diff)
+    {
+        var node = new JsonObject
+        {
+            ["workspaceID"] = Uuid(diff.WorkspaceId), ["surfaceID"] = Uuid(diff.SurfaceId),
+            ["files"] = new JsonArray(diff.Files.Select(file =>
+            {
+                var item = new JsonObject
+                {
+                    ["path"] = file.Path, ["status"] = file.Status, ["additions"] = file.Additions, ["deletions"] = file.Deletions,
+                    ["hunks"] = new JsonArray(file.Hunks.Select(hunk => (JsonNode?)new JsonObject
+                    {
+                        ["header"] = hunk.Header, ["lines"] = new JsonArray(hunk.Lines.Select(line => (JsonNode?)line).ToArray()),
+                    }).ToArray()),
+                    ["revision"] = file.Revision,
+                };
+                if (file.OldPath is { } old) item["oldPath"] = old;
+                if (file.Skipped is { } skip) item["skip"] = Camel(skip.ToString());
+                return (JsonNode?)item;
+            }).ToArray()),
+            ["omittedFiles"] = diff.OmittedFiles,
+        };
+        if (diff.Note is { } note) node["note"] = Camel(note.ToString());
+        if (diff.Comments is { } comments)
+            node["comments"] = new JsonArray(comments.Select(comment => (JsonNode?)new JsonObject
+            {
+                ["id"] = Uuid(comment.Id), ["filePath"] = comment.FilePath, ["startLine"] = comment.StartLine, ["endLine"] = comment.EndLine,
+                ["text"] = comment.Text, ["isStale"] = comment.IsStale,
+            }).ToArray());
+        return node;
     }
 
     private static JsonObject ActionNode(GlobalChatAction action)
@@ -351,7 +401,7 @@ internal static class CompanionWire
 
     private static JsonObject Unlabeled(JsonNode value) => new() { ["_0"] = value };
 
-    private static byte[] Encode(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
+    internal static byte[] Encode(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
 
     /// <summary>The pairing link the QR code holds (MobileChatPairingCode.url).</summary>
     internal static string PairingUrl(string ticket, string token, string hostName) =>

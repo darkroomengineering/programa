@@ -268,14 +268,26 @@ internal static class Companion
     private static void Received(ulong request, string peer, byte[] bytes)
     {
         var transport = _transport;
-        if (_dispatcher?.TryEnqueue(() =>
+        if (_dispatcher?.TryEnqueue(async () =>
             {
                 byte[] answer;
-                try { answer = Answer(peer, bytes); }
+                try { answer = await AnswerAsync(peer, bytes); }
                 catch (Exception) { answer = CompanionWire.Failed(CompanionWire.Failure.Unavailable); }
                 transport?.Respond(request, answer);
             }) != true)
             transport?.Respond(request, CompanionWire.Failed(CompanionWire.Failure.Unavailable));
+    }
+
+    /// <summary>The phone's diff and its review actions run git, so they are answered once it is done, off the UI
+    /// thread; everything else at once.</summary>
+    private static async Task<byte[]> AnswerAsync(string peer, byte[] bytes)
+    {
+        if (Current == State.Paired && _identity?.Peer?.Id == peer && CompanionWire.Decode(bytes) is CompanionWire.Request.Global { Value: var global }
+            && MainWindow.IsDiffRequest(global))
+            return CompanionWire.Global(ShareGlobalChat
+                ? await MainWindow.HandleDiffAsync(global, () => ShareGlobalChat, () => ShareTerminalControl)
+                : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled));
+        return Answer(peer, bytes);
     }
 
     private static byte[] Answer(string peer, byte[] bytes)
