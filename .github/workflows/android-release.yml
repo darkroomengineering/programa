@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -80,25 +80,73 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Check release signing secrets
-        id: release_signing
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+  publish-play-store:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, Linux, ARM64, darky-body]
+    timeout-minutes: 30
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Download Debug APK fallback
+        uses: actions/download-artifact@v4
+        with:
+          name: programa-android-debug-apk
+          path: dist-debug
+
+      - name: Check Play Store & signing credentials
+        id: creds
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "signing_ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Release APK skipped: signing secrets not configured." >> "$GITHUB_STEP_SUMMARY"
+            echo "signing_ready=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing skipped: missing ANDROID_KEYSTORE_* secrets in 'release' environment." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "play_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "play_ready=false" >> "$GITHUB_OUTPUT"
+            echo "Google Play Internal Testing upload skipped: missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret in 'release' environment." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Assemble signed Release APK
-        if: steps.release_signing.outputs.ready == 'true'
+      - name: Set up JDK 17
+        if: steps.creds.outputs.signing_ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        if: steps.creds.outputs.signing_ready == 'true'
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Set up Gradle
+        if: steps.creds.outputs.signing_ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Assemble signed Release APK and AAB
+        if: steps.creds.outputs.signing_ready == 'true'
         working-directory: android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -112,19 +160,43 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
           if [ -x "./gradlew" ]; then
-            ./gradlew assembleRelease --stacktrace
+            ./gradlew assembleRelease bundleRelease --stacktrace
           else
-            gradle assembleRelease --stacktrace
+            gradle assembleRelease bundleRelease --stacktrace
           fi
 
-      - name: Upload Release APK
-        if: steps.release_signing.outputs.ready == 'true'
+      - name: Upload signed Release AAB & APK artifacts
+        if: steps.creds.outputs.signing_ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: programa-android-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: programa-android-release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+
+      - name: Upload AAB to Google Play Internal Testing
+        if: steps.creds.outputs.signing_ready == 'true' && steps.creds.outputs.play_ready == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.darkroom.programa.android
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+
+      - name: Attach APK to rolling GitHub release for direct testing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK_SOURCE="dist-debug/app-debug.apk"
+          if [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
+            APK_SOURCE="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+          cp "$APK_SOURCE" "$RUNNER_TEMP/programa-android.apk"
+          gh release upload rolling "$RUNNER_TEMP/programa-android.apk" --clobber --repo "${{ github.repository }}"
 
       - name: Remove signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/programa-android.apk"
