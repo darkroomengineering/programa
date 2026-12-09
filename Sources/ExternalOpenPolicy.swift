@@ -49,8 +49,17 @@ enum AppReference: String {
         return URL(string: chat.string(for: id))
     }
 
+    static func isProgramaScheme(_ scheme: String?) -> Bool {
+        guard let lower = scheme?.lowercased() else { return false }
+        #if DEBUG
+        return lower == "programa" || lower == "programa-dev"
+        #else
+        return lower == "programa"
+        #endif
+    }
+
     static func settingsNavigationTarget(from url: URL) -> SettingsNavigationTarget? {
-        guard url.scheme?.lowercased() == "programa",
+        guard isProgramaScheme(url.scheme),
               url.host?.lowercased() == "settings" else { return nil }
         let segments = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
         guard let rawSegment = segments.first else {
@@ -63,6 +72,9 @@ enum AppReference: String {
         let lower = rawSegment.lowercased()
         if lower == "worktrees" {
             return .category(.storage)
+        }
+        if lower == "keyboardshortcuts" || lower == "keyboard-shortcuts" {
+            return .keyboardShortcuts
         }
         return SettingsNavigationTarget(rawValue: lower)
     }

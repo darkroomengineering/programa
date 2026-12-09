@@ -100,8 +100,11 @@ enum ChromeScale {
 
     // MARK: Hit targets
 
-    /// Minimum clickable area for an icon-only button; the glyph and hover fill may be smaller.
-    static let minimumHitTarget: CGFloat = 24
+    /// Minimum clickable area for toolbar and pane icon-only controls (macOS HIG default);
+    /// the glyph and hover fill may be smaller.
+    static let minimumHitTarget: CGFloat = 28
+    /// Compact clickable area reserved exclusively for dense tab close (`xmark`) controls.
+    static let closeHitTarget: CGFloat = 20
 
     // MARK: Radii
 

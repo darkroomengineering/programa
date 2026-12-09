@@ -291,7 +291,7 @@ struct programaApp: App {
                     Button(String(localized: "menu.app.openProgramaSettingsFile", defaultValue: "Open settings.json")) {
                         openProgramaSettingsFileInEditor()
                     }
-                    Button(String(localized: "menu.app.ghosttySettings", defaultValue: "Ghostty Settings…")) {
+                    Button(String(localized: "menu.app.ghosttySettings", defaultValue: "Ghostty Settings")) {
                         GhosttyApp.shared.openConfigurationInTextEdit()
                     }
                     splitCommandButton(title: String(localized: "menu.app.reloadConfiguration", defaultValue: "Reload Configuration"), shortcut: menuShortcut(for: .reloadConfiguration)) {
@@ -400,31 +400,31 @@ struct programaApp: App {
 
                 Divider()
                 Menu(String(localized: "debug.menu.windows", defaultValue: "Debug Windows")) {
-                    Button(String(localized: "debug.menu.background", defaultValue: "Background Debug…")) {
+                    Button(String(localized: "debug.menu.background", defaultValue: "Background Debug")) {
                         BackgroundDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.windowControls", defaultValue: "Debug Window Controls…")) {
+                    Button(String(localized: "debug.menu.windowControls", defaultValue: "Debug Window Controls")) {
                         DebugWindowControlsWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.density", defaultValue: "Density Debug…")) {
+                    Button(String(localized: "debug.menu.density", defaultValue: "Density Debug")) {
                         DensityDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.menuBarExtra", defaultValue: "Menu Bar Extra Debug…")) {
+                    Button(String(localized: "debug.menu.menuBarExtra", defaultValue: "Menu Bar Extra Debug")) {
                         MenuBarExtraDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.overlayGlass", defaultValue: "Overlay Glass Debug…")) {
+                    Button(String(localized: "debug.menu.overlayGlass", defaultValue: "Overlay Glass Debug")) {
                         OverlayGlassDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.settingsAboutTitlebar", defaultValue: "Settings/About Titlebar Debug…")) {
+                    Button(String(localized: "debug.menu.settingsAboutTitlebar", defaultValue: "Settings/About Titlebar Debug")) {
                         SettingsAboutTitlebarDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.sidebar", defaultValue: "Sidebar Debug…")) {
+                    Button(String(localized: "debug.menu.sidebar", defaultValue: "Sidebar Debug")) {
                         SidebarDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.splitButtonLayout", defaultValue: "Split Button Layout Debug…")) {
+                    Button(String(localized: "debug.menu.splitButtonLayout", defaultValue: "Split Button Layout Debug")) {
                         SplitButtonLayoutDebugWindowController.shared.show()
                     }
-                    Button(String(localized: "debug.menu.tabBarGlass", defaultValue: "Tab Bar Glass Debug…")) {
+                    Button(String(localized: "debug.menu.tabBarGlass", defaultValue: "Tab Bar Glass Debug")) {
                         TabBarGlassDebugWindowController.shared.show()
                     }
                     Button(String(localized: "debug.menu.openAllWindows", defaultValue: "Open All Debug Windows")) {
@@ -1423,6 +1423,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.isReleasedWhenClosed = false
+        window.titlebarSeparatorStyle = .none
         window.contentMinSize = SettingsWindowMetrics.minContentSize
         window.identifier = NSUserInterfaceItemIdentifier("programa.settings")
         let hostingView = NSHostingView(rootView: SettingsRootView(navigation: navigation))

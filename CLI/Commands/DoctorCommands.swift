@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import SQLite3
@@ -70,6 +71,55 @@ private struct UltronSSEDiscovery {
 }
 
 extension ProgramaCLI {
+    /// Prints Darkroom App Link v1 status JSON without launching UI or touching Keychain.
+    func printAppLinkStatus(socketPath: String) throws {
+        if socketPath == CLISocketPathResolver.defaultSocketPath {
+            try printAppLinkIdentity()
+            return
+        }
+        let bundle = resolvedExecutableURL()
+            .map { $0.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+            .flatMap { Bundle(url: $0) }
+        let bundleID = bundle?.bundleIdentifier ?? "com.darkroom.programa"
+        let state = appLinkState(bundle: bundle, bundleID: bundleID, socketPath: socketPath)
+        let identity = DarkroomPeer.Identity(
+            contract: 1,
+            app: "programa",
+            bundleID: bundleID,
+            version: bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            state: state,
+            capabilities: ["mcp.stdio"]
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        print(String(decoding: try encoder.encode(identity), as: UTF8.self))
+    }
+
+    private func appLinkState(bundle: Bundle?, bundleID: String, socketPath: String) -> String {
+        guard let bundle, bundle.bundleIdentifier == bundleID else { return "incompatible" }
+        let url = bundle.bundleURL.resolvingSymlinksInPath()
+        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.bundleURL?.resolvingSymlinksInPath() == url && !$0.isTerminated }
+            .map(\.processIdentifier))
+        guard !pids.isEmpty else { return "not_running" }
+        let client = SocketClient(path: socketPath)
+        defer { client.close() }
+        do {
+            try client.connect()
+            guard let pid = client.peerProcessIdentifier(), pids.contains(pid) else { return "incompatible" }
+            _ = try client.sendV2(method: V2MethodNames.systemPing, receiveTimeout: 0.25)
+            return "ready"
+        } catch let error as SocketConnectError where error.errnoValue == EACCES || error.errnoValue == EPERM {
+            return "denied"
+        } catch let error as SocketConnectError where error.isTransient {
+            return "not_running"
+        } catch let error as CLIError where error.message.hasPrefix("auth_required:") || error.message.hasPrefix("ERROR: Access denied") {
+            return "denied"
+        } catch {
+            return "incompatible"
+        }
+    }
+
     func doctorDescriptors() -> [CommandDescriptor] {
         [
             CommandDescriptor(

@@ -5,21 +5,152 @@ import Bonsplit
 import CoreVideo
 import Combine
 
+// MARK: - Lifecycle Monitoring for Periodic Polling
+
+private struct GitMetadataPollingScheduleState: Equatable {
+    let isAsleep: Bool
+    let isActiveAndUnhidden: Bool
+    let canPollGit: Bool
+}
+
+@MainActor
+private final class GitMetadataPollingLifecycleMonitor {
+    static let shared = GitMetadataPollingLifecycleMonitor()
+
+    private struct WeakTabManager {
+        weak var value: TabManager?
+    }
+
+    private(set) var isSystemAsleep = false
+    var lastScheduleState: [ObjectIdentifier: GitMetadataPollingScheduleState] = [:]
+    private var managers: [WeakTabManager] = []
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+
+    private init() {}
+
+    func register(_ manager: TabManager) {
+        managers.removeAll { $0.value == nil }
+        let liveIds = Set(managers.compactMap { $0.value.map(ObjectIdentifier.init) })
+        lastScheduleState = lastScheduleState.filter { liveIds.contains($0.key) }
+        if !managers.contains(where: { $0.value === manager }) {
+            managers.append(WeakTabManager(value: manager))
+        }
+        startObservingIfNeeded()
+    }
+
+    private func startObservingIfNeeded() {
+        guard notificationObservers.isEmpty && workspaceObservers.isEmpty else { return }
+
+        let center = NotificationCenter.default
+        notificationObservers.append(center.addObserver(
+            forName: NSApplication.didHideNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                GitMetadataPollingLifecycleMonitor.shared.syncAllManagers()
+            }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: NSApplication.didUnhideNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                GitMetadataPollingLifecycleMonitor.shared.syncAllManagers()
+            }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: NSApplication.didChangeOcclusionStateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                GitMetadataPollingLifecycleMonitor.shared.syncAllManagers()
+            }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            MainActor.assumeIsolated {
+                let targetWindow = notification.object as? NSWindow
+                GitMetadataPollingLifecycleMonitor.shared.syncManagers(for: targetWindow)
+            }
+        })
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(workspaceCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let monitor = GitMetadataPollingLifecycleMonitor.shared
+                monitor.isSystemAsleep = true
+                monitor.syncAllManagers()
+            }
+        })
+        workspaceObservers.append(workspaceCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let monitor = GitMetadataPollingLifecycleMonitor.shared
+                monitor.isSystemAsleep = false
+                monitor.syncAllManagers()
+            }
+        })
+    }
+
+    private func syncAllManagers() {
+        managers.removeAll { $0.value == nil }
+        for entry in managers {
+            entry.value?.syncPeriodicTimersForLifecycleChange()
+        }
+    }
+
+    private func syncManagers(for window: NSWindow?) {
+        guard let window else {
+            syncAllManagers()
+            return
+        }
+        managers.removeAll { $0.value == nil }
+        for entry in managers where entry.value?.window === window || entry.value?.window == nil {
+            entry.value?.syncPeriodicTimersForLifecycleChange()
+        }
+    }
+}
+
 // MARK: - Agent PID Sweep
 
 extension TabManager {
     private static let inactiveAgentPIDSweepInterval: TimeInterval = 120
+
+    /// 25% timer tolerance for OS wakeup coalescing (satisfies >= 20% tolerance floor).
+    private static func timerLeeway(for interval: TimeInterval) -> DispatchTimeInterval {
+        let milliseconds = max(100, Int((interval * 250).rounded()))
+        return .milliseconds(milliseconds)
+    }
 
     /// Periodically checks agent PIDs associated with status entries.
     /// If a process has exited (SIGKILL, crash, etc.), clears the stale status entry.
     /// This is the safety net for cases where no hook fires (e.g. SIGKILL).
     func startAgentPIDSweepTimer() {
         guard !isStopped, agentPIDSweepTimer == nil else { return }
+        GitMetadataPollingLifecycleMonitor.shared.register(self)
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        scheduleAgentPIDSweepTimer(timer, isActive: NSApp.isActive)
+        let isAsleep = GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep
+        let isActive = (NSApp?.isActive ?? false) && !(NSApp?.isHidden ?? false)
+        scheduleAgentPIDSweepTimer(timer, isActive: isActive, isAsleep: isAsleep)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
-                guard let self, !self.isStopped else { return }
+                guard let self,
+                      !self.isStopped,
+                      !GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep else { return }
                 self.sweepStaleAgentPIDs()
             }
         }
@@ -32,11 +163,12 @@ extension TabManager {
     /// even when the local branch/directory does not change.
     func startWorkspaceGitMetadataPollTimer() {
         guard !isStopped, workspaceGitMetadataPollTimer == nil else { return }
+        GitMetadataPollingLifecycleMonitor.shared.register(self)
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        scheduleWorkspaceGitMetadataPollTimer(timer, isActive: NSApp.isActive)
+        scheduleWorkspaceGitMetadataPollTimer(timer, isEligible: isEligibleForGitMetadataPolling)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
-                guard let self, !self.isStopped, NSApp.isActive else { return }
+                guard let self, self.isEligibleForGitMetadataPolling else { return }
                 self.refreshTrackedWorkspaceGitMetadata()
             }
         }
@@ -52,8 +184,9 @@ extension TabManager {
     /// throttled further by `GitMetadataProber` (branch change, then every 60 s).
     func startSelectedWorkspaceGitMetadataPollTimer() {
         guard !isStopped, selectedWorkspaceGitMetadataPollTimer == nil else { return }
+        GitMetadataPollingLifecycleMonitor.shared.register(self)
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: NSApp.isActive)
+        scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isEligible: isEligibleForGitMetadataPolling)
         timer.setEventHandler { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isStopped, self.isFrontmostForGitMetadataPolling else { return }
@@ -65,31 +198,55 @@ extension TabManager {
     }
 
     func pausePeriodicTimersForInactiveApp() {
+        let isAsleep = GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep
         if let timer = agentPIDSweepTimer {
-            scheduleAgentPIDSweepTimer(timer, isActive: false)
+            scheduleAgentPIDSweepTimer(timer, isActive: false, isAsleep: isAsleep)
         }
         if let timer = workspaceGitMetadataPollTimer {
-            scheduleWorkspaceGitMetadataPollTimer(timer, isActive: false)
+            scheduleWorkspaceGitMetadataPollTimer(timer, isEligible: false)
         }
         if let timer = selectedWorkspaceGitMetadataPollTimer {
-            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: false)
+            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isEligible: false)
         }
     }
 
     func resumePeriodicTimersForActiveApp() {
-        if let timer = agentPIDSweepTimer {
-            scheduleAgentPIDSweepTimer(timer, isActive: true)
+        syncPeriodicTimersForLifecycleChange()
+    }
+
+    fileprivate func syncPeriodicTimersForLifecycleChange() {
+        guard !isStopped else { return }
+        let isAsleep = GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep
+        let isActiveAndUnhidden = !isAsleep && (NSApp?.isActive ?? false) && !(NSApp?.isHidden ?? false)
+        let canPollGit = isEligibleForGitMetadataPolling
+        let key = ObjectIdentifier(self)
+        let previous = GitMetadataPollingLifecycleMonitor.shared.lastScheduleState[key]
+        let current = GitMetadataPollingScheduleState(
+            isAsleep: isAsleep,
+            isActiveAndUnhidden: isActiveAndUnhidden,
+            canPollGit: canPollGit
+        )
+        guard previous != current else { return }
+        GitMetadataPollingLifecycleMonitor.shared.lastScheduleState[key] = current
+
+        if let timer = agentPIDSweepTimer,
+           previous == nil || previous?.isAsleep != isAsleep || previous?.isActiveAndUnhidden != isActiveAndUnhidden {
+            scheduleAgentPIDSweepTimer(timer, isActive: isActiveAndUnhidden, isAsleep: isAsleep)
         }
-        if let timer = workspaceGitMetadataPollTimer {
-            scheduleWorkspaceGitMetadataPollTimer(timer, isActive: true)
-        }
-        if let timer = selectedWorkspaceGitMetadataPollTimer {
-            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isActive: true)
+        if previous == nil || previous?.canPollGit != canPollGit {
+            if let timer = workspaceGitMetadataPollTimer {
+                scheduleWorkspaceGitMetadataPollTimer(timer, isEligible: canPollGit)
+            }
+            if let timer = selectedWorkspaceGitMetadataPollTimer {
+                scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isEligible: canPollGit)
+            }
         }
     }
 
-    private func scheduleAgentPIDSweepTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
-        if isActive {
+    private func scheduleAgentPIDSweepTimer(_ timer: DispatchSourceTimer, isActive: Bool, isAsleep: Bool) {
+        if isAsleep {
+            timer.schedule(deadline: .distantFuture)
+        } else if isActive {
             timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(10))
         } else {
             let interval = Self.inactiveAgentPIDSweepInterval
@@ -97,26 +254,47 @@ extension TabManager {
         }
     }
 
-    private func scheduleWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
-        if isActive {
+    private func scheduleWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isEligible: Bool) {
+        if isEligible {
             let interval = Self.workspaceGitMetadataPollInterval
-            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: Self.timerLeeway(for: interval))
         } else {
             timer.schedule(deadline: .distantFuture)
         }
     }
 
-    private func scheduleSelectedWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isActive: Bool) {
-        if isActive {
+    private func scheduleSelectedWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isEligible: Bool) {
+        if isEligible {
             let interval = Self.selectedWorkspaceGitMetadataPollInterval
-            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: Self.timerLeeway(for: interval))
         } else {
             timer.schedule(deadline: .distantFuture)
         }
+    }
+
+    private var hasVisibleNonOccludedWindow: Bool {
+        if let window {
+            return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        }
+        guard let app = NSApp else { return false }
+        return app.windows.contains {
+            $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+        }
+    }
+
+    private var isEligibleForGitMetadataPolling: Bool {
+        guard !isStopped,
+              !GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep,
+              let app = NSApp,
+              app.isActive,
+              !app.isHidden else {
+            return false
+        }
+        return hasVisibleNonOccludedWindow
     }
 
     private var isFrontmostForGitMetadataPolling: Bool {
-        guard NSApp.isActive, let window else { return false }
+        guard isEligibleForGitMetadataPolling, let window else { return false }
         // `isMainWindow` stays true while a sheet, popover or panel of this window is key.
         return window.isMainWindow || window.isKeyWindow
     }

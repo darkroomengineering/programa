@@ -14,7 +14,7 @@ enum RendererRealizationSettings {
 
     /// Under system memory pressure a hidden renderer is released without waiting out the idle window.
     static func underMemoryPressure(_ base: Values) -> Values {
-        Values(enabled: base.enabled, idleSeconds: 0, maxWarmRenderers: base.maxWarmRenderers)
+        Values(enabled: base.enabled, idleSeconds: 0, maxWarmRenderers: 0)
     }
 }
 
@@ -43,7 +43,7 @@ enum RendererRealizationPlanner {
             }
 
         // With no surface visible, no renderer stays warm; reclaiming releases only the swap chain.
-        let warmCap = inputs.contains(where: \.isVisible) ? max(1, settings.maxWarmRenderers) : 0
+        let warmCap = inputs.contains(where: \.isVisible) ? max(0, settings.maxWarmRenderers) : 0
         var selected: Set<UUID> = []
         for (index, input) in ranked.enumerated() {
             if index < warmCap || input.isVisible { continue }
@@ -61,22 +61,41 @@ enum RendererRealizationPlanner {
 final class RendererRealizationController {
     static let shared = RendererRealizationController()
 
+    private static let timerInitialDelaySeconds = 10
+    private static let timerIntervalSeconds = 20
+    // 25% tolerance lets the OS coalesce wakeups with other background work.
+    private static let timerLeewaySeconds = 5
+
     private let timerQueue = DispatchQueue(label: "com.darkroom.programa.renderer-realization", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var isSystemAsleep = false
     private var hasScheduledImmediatePass = false
 
     private init() {}
 
     func start() {
         startMemoryPressureMonitoring()
+        startLifecycleMonitoring()
         armTimerIfNeeded()
     }
 
+    private func hasHiddenRealizedSurfaces() -> Bool {
+        TerminalSurfaceRegistry.shared.allSurfaces().contains {
+            $0.hasLiveSurface && !$0.isRendererPortalVisible && $0.isRendererRealized
+        }
+    }
+
     private func armTimerIfNeeded() {
-        guard timer == nil else { return }
+        guard timer == nil, !isSystemAsleep else { return }
         let timer = DispatchSource.makeTimerSource(queue: timerQueue)
-        timer.schedule(deadline: .now() + 10, repeating: 20, leeway: .seconds(5))
+        timer.schedule(
+            deadline: .now() + .seconds(Self.timerInitialDelaySeconds),
+            repeating: .seconds(Self.timerIntervalSeconds),
+            leeway: .seconds(Self.timerLeewaySeconds)
+        )
         timer.setEventHandler {
             let now = Date()
             Task { @MainActor in
@@ -92,12 +111,90 @@ final class RendererRealizationController {
         timer = nil
     }
 
+    private func startLifecycleMonitoring() {
+        guard notificationObservers.isEmpty && workspaceObservers.isEmpty else { return }
+
+        let center = NotificationCenter.default
+        notificationObservers.append(center.addObserver(
+            forName: NSApplication.didHideNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.handleAppDidHide()
+            }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: NSApplication.didUnhideNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.scheduleImmediatePass()
+            }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.scheduleImmediatePass()
+            }
+        })
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(workspaceCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.handleSystemWillSleep()
+            }
+        })
+        workspaceObservers.append(workspaceCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                RendererRealizationController.shared.handleSystemDidWake()
+            }
+        })
+    }
+
+    private func handleAppDidHide() {
+        evaluate(
+            now: Date(),
+            settings: RendererRealizationSettings.underMemoryPressure(RendererRealizationSettings.current)
+        )
+        // Window occlusion notifications can arrive on the next turn; run one coalesced follow-up pass.
+        scheduleImmediatePass()
+    }
+
+    private func handleSystemWillSleep() {
+        isSystemAsleep = true
+        evaluate(
+            now: Date(),
+            settings: RendererRealizationSettings.underMemoryPressure(RendererRealizationSettings.current)
+        )
+        disarmTimer()
+    }
+
+    private func handleSystemDidWake() {
+        isSystemAsleep = false
+        scheduleImmediatePass()
+    }
+
     private func startMemoryPressureMonitoring() {
         guard memoryPressureSource == nil else { return }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         source.setEventHandler {
             MainActor.assumeIsolated {
-                RendererRealizationController.shared.shedUnderMemoryPressure()
+                let controller = RendererRealizationController.shared
+                let event = controller.memoryPressureSource?.data ?? .warning
+                controller.shedUnderMemoryPressure(event: event)
             }
         }
         source.resume()
@@ -105,7 +202,15 @@ final class RendererRealizationController {
     }
 
     func shedUnderMemoryPressure() {
-        NSLog("memory.pressure releasing hidden terminal renderers")
+        shedUnderMemoryPressure(event: .warning)
+    }
+
+    func shedUnderMemoryPressure(event: DispatchSource.MemoryPressureEvent) {
+        if event.contains(.critical) {
+            NSLog("memory.pressure.critical aggressively reclaiming all non-visible terminal renderers")
+        } else {
+            NSLog("memory.pressure.warning releasing hidden warm terminal renderers")
+        }
         evaluate(now: Date(), settings: RendererRealizationSettings.underMemoryPressure(RendererRealizationSettings.current))
     }
 
@@ -114,13 +219,13 @@ final class RendererRealizationController {
     }
 
     func scheduleImmediatePass() {
-        armTimerIfNeeded()
+        guard !isSystemAsleep else { return }
         guard !hasScheduledImmediatePass else { return }
         hasScheduledImmediatePass = true
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(50))
-            RendererRealizationController.shared.evaluate(now: Date())
             RendererRealizationController.shared.hasScheduledImmediatePass = false
+            RendererRealizationController.shared.evaluate(now: Date())
         }
     }
 
@@ -130,11 +235,18 @@ final class RendererRealizationController {
             return
         }
 
+        let isHiddenOrAsleep = isSystemAsleep || (NSApp?.isHidden ?? false)
+        let effectiveSettings = isHiddenOrAsleep
+            ? RendererRealizationSettings.underMemoryPressure(settings)
+            : settings
+
         let surfaces = TerminalSurfaceRegistry.shared.allSurfaces()
-        for surface in surfaces where surface.isRendererPortalVisible {
-            surface.noteBecameVisibleForRendererReclamation()
-            if surface.hasLiveSurface, !surface.isRendererRealized {
-                surface.realizeRenderer()
+        if !isHiddenOrAsleep {
+            for surface in surfaces where surface.isRendererPortalVisible {
+                surface.noteBecameVisibleForRendererReclamation()
+                if surface.hasLiveSurface, !surface.isRendererRealized {
+                    surface.realizeRenderer()
+                }
             }
         }
 
@@ -150,18 +262,18 @@ final class RendererRealizationController {
 
         let selected = RendererRealizationPlanner.selectedSurfaceIds(
             inputs: inputs,
-            settings: settings,
+            settings: effectiveSettings,
             now: now.timeIntervalSince1970
         )
         for surface in surfaces where selected.contains(surface.id) {
             surface.releaseRenderer()
         }
 
-        // Disarm the periodic timer once no hidden realized surfaces remain to reclaim.
+        // Disarm the periodic timer once asleep or no hidden realized surfaces remain to reclaim.
         let hasHiddenRealized = surfaces.contains {
             $0.hasLiveSurface && !$0.isRendererPortalVisible && $0.isRendererRealized
         }
-        if hasHiddenRealized {
+        if hasHiddenRealized && !isSystemAsleep {
             armTimerIfNeeded()
         } else {
             disarmTimer()

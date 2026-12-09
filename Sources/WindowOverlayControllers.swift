@@ -67,7 +67,7 @@ func debugCommandPaletteTextPreview(_ text: String, limit: Int = 120) -> String 
         return escaped
     }
     let prefix = escaped.prefix(limit)
-    return "\(prefix)..."
+    return "\(prefix)…"
 }
 
 func debugCommandPaletteResponderSummary(_ responder: NSResponder?) -> String {

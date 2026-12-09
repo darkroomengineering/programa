@@ -891,7 +891,7 @@ extension TerminalController {
                     currentSuperview = nextSuperview.superview
                 }
                 if currentSuperview != nil {
-                    chain.append("...")
+                    chain.append("…")
                 }
                 return chain
             }

@@ -68,6 +68,7 @@ struct CLICommandDispatcher {
             cli.printVersion(jsonOutput: jsonOutput)
             return
         }
+        if arg == "--app-link-status" { try cli.printAppLinkStatus(socketPath: CLISocketPathResolver.resolve(requestedPath: socketPath, source: socketPathSource, environment: processEnv)); return }
         if arg == "-h" || arg == "--help" {
             print(cli.usage())
             return

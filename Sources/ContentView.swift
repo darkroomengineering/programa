@@ -11,6 +11,7 @@ struct ContentView: View {
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var sidebarState: SidebarState
     @EnvironmentObject var sidebarSelectionState: SidebarSelectionState
+    @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
     @State var selectedTabIds: Set<UUID> = []
     @State private var mountedWorkspaceIds: [UUID] = []
     @State var lastSidebarSelectionIndex: Int? = nil
@@ -203,6 +204,10 @@ struct ContentView: View {
             ? Color.black.opacity(0.78)
             : Color.white.opacity(0.82)
     }
+    private var showsCustomTitlebarSeparator: Bool {
+        !(WindowGlassEffect.isAvailable && !accessibilityReduceTransparency)
+    }
+
     private var customTitlebar: some View {
         ZStack {
             // Enable window dragging from the titlebar strip without making the entire content
@@ -243,9 +248,11 @@ struct ContentView: View {
             )
         }())
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(height: 1)
+            if showsCustomTitlebarSeparator {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(height: 1)
+            }
         }
     }
 
