@@ -80,8 +80,9 @@
     <Content Include="Icon\Programa.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- JetBrains Mono is Ghostty's embedded default font (the macOS app's default). -->
     <Content Include="Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- The same Ghostty theme catalog the macOS app bundles. -->
-    <Content Include="..\..\Resources\ghostty\themes\*" Link="themes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The same Ghostty theme catalog the macOS app bundles: upstream Ghostty themes staged by build-windows.ps1 plus Programa's custom overlays. -->
+    <Content Include="$(ProgramaThemesDirectory)\*" Link="themes\%(Filename)%(Extension)" Condition="'$(ProgramaThemesDirectory)' != '' and Exists('$(ProgramaThemesDirectory)')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\Resources\ghostty\themes\*" Link="themes\%(Filename)%(Extension)" Condition="'$(ProgramaThemesDirectory)' == '' or !Exists('$(ProgramaThemesDirectory)')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Screen-based agent detection manifests, shared with macOS (docs/agent-detection-manifests.md). -->
     <Content Include="..\..\Resources\AgentDetection\*.json" Link="AgentDetection\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The macOS agent logos for tabs and sidebar rows (Lobe Icons, MIT; ATTRIBUTIONS.md beside them). -->
