@@ -2058,6 +2058,8 @@ class TerminalController {
             return v2Result(id: id, self.v2RoutesList(params: params))
 
         // Ultron task queue, explicit seat states, and metadata-only activity hooks
+        case "ultron.dispatch":
+            return v2Result(id: id, self.v2UltronDispatch(params: params))
         case "ultron.tasks.create":
             return v2Result(id: id, self.v2UltronTasksCreate(params: params))
         case "ultron.tasks.list":

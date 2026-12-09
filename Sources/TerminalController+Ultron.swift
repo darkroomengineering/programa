@@ -1,6 +1,54 @@
 import Foundation
 
 extension TerminalController {
+    nonisolated func v2UltronDispatch(params: [String: Any]) -> V2CallResult {
+        guard let title = v2String(params, "title")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else {
+            return .err(code: "invalid_params", message: "title is required", data: nil)
+        }
+        let source = v2String(params, "source")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedSource = (source?.isEmpty == false) ? source! : "programa.ultron"
+        let rawBody = v2String(params, "body")
+        let sanitizedBody = UltronEventEnvelope.sanitizeMetadataBody(rawBody, maxBytes: 512)
+        let links = (params["links"] as? [String: String]) ?? [:]
+        let taskId = v2String(params, "id") ?? UUID().uuidString
+
+        guard let record = UltronTaskQueueStore.shared.enqueueTask(
+            id: taskId,
+            title: title,
+            repository: v2String(params, "repository"),
+            prompt: rawBody,
+            provider: v2String(params, "provider"),
+            seatName: v2String(params, "seat_name"),
+            initialState: .working,
+            statusDetail: sanitizedBody,
+            links: links
+        ) else {
+            return .err(code: "internal_error", message: "Failed to persist dispatched Ultron task", data: nil)
+        }
+
+        let envelope = UltronEventEnvelope(
+            source: resolvedSource,
+            kind: .taskUpdate,
+            taskId: record.id,
+            status: record.state.rawValue,
+            title: record.title,
+            body: sanitizedBody,
+            links: record.links
+        )
+        UltronTaskQueueStore.shared.recordEnvelope(envelope)
+
+        var result: [String: Any] = [
+            "task": record.toDictionary(),
+            "envelope": envelope.toJSONObject(),
+            "counts": UltronTaskQueueStore.shared.countsByState(),
+        ]
+        if let sseUrl = UltronSSEServer.shared.sseURLString {
+            result["sse_url"] = sseUrl
+        }
+        return .ok(result)
+    }
+
     nonisolated func v2UltronTasksCreate(params: [String: Any]) -> V2CallResult {
         guard let title = v2String(params, "title")?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else {

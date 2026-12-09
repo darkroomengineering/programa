@@ -372,6 +372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 debugSource: "application.openURLs"
             )
         }
+        for url in urls where url.scheme?.lowercased() == "programa" && url.host?.lowercased() == "dispatch" {
+            handleUltronDispatchURL(url)
+        }
         if let settingsTarget = urls.compactMap({ AppReference.settingsNavigationTarget(from: $0) }).last {
             NSApp.activate(ignoringOtherApps: true)
             SettingsWindowController.shared.show(navigationTarget: settingsTarget)
@@ -380,6 +383,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             pendingWorkspaceReference = reference
         }
         openPendingWorkspaceReference()
+    }
+
+    private func handleUltronDispatchURL(_ url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        let items = components.queryItems ?? []
+        func query(_ name: String) -> String? {
+            items.first(where: { $0.name == name })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        var title = query("title")
+        var body = query("body")
+        var source = query("source")
+        var repository = query("repository") ?? query("repo")
+        var seatName = query("seat") ?? query("seat_name")
+        var provider = query("provider")
+        var links: [String: String] = [:]
+
+        if let rawPayload = query("payload"), !rawPayload.isEmpty {
+            let payloadData: Data? = {
+                if let direct = rawPayload.data(using: .utf8),
+                   (try? JSONSerialization.jsonObject(with: direct)) != nil {
+                    return direct
+                }
+                var base64 = rawPayload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                while base64.count % 4 != 0 { base64.append("=") }
+                return Data(base64Encoded: base64)
+            }()
+            if let payloadData, let dict = (try? JSONSerialization.jsonObject(with: payloadData)) as? [String: Any] {
+                if title == nil { title = (dict["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                if body == nil { body = dict["body"] as? String }
+                if source == nil { source = dict["source"] as? String }
+                if repository == nil { repository = dict["repository"] as? String }
+                if seatName == nil { seatName = dict["seat_name"] as? String }
+                if provider == nil { provider = dict["provider"] as? String }
+                if let jsonLinks = dict["links"] as? [String: String] {
+                    links.merge(jsonLinks) { _, new in new }
+                }
+            }
+        }
+
+        if let slack = query("slack"), !slack.isEmpty { links["slack"] = slack }
+        if let linear = query("linear"), !linear.isEmpty { links["linear"] = linear }
+
+        guard let resolvedTitle = title, !resolvedTitle.isEmpty else { return }
+        let resolvedSource = (source?.isEmpty == false) ? source! : "programa.url"
+        let sanitizedBody = UltronEventEnvelope.sanitizeMetadataBody(body, maxBytes: 512)
+
+        guard let record = UltronTaskQueueStore.shared.enqueueTask(
+            title: resolvedTitle,
+            repository: repository,
+            prompt: body,
+            provider: provider,
+            seatName: seatName,
+            initialState: .working,
+            statusDetail: sanitizedBody,
+            links: links
+        ) else { return }
+
+        UltronTaskQueueStore.shared.recordEnvelope(UltronEventEnvelope(
+            source: resolvedSource,
+            kind: .taskUpdate,
+            taskId: record.id,
+            status: record.state.rawValue,
+            title: record.title,
+            body: sanitizedBody,
+            links: record.links
+        ))
     }
 
     private func openPendingWorkspaceReference() {

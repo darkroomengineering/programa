@@ -129,25 +129,35 @@ public struct UltronEventEnvelope: Codable, Sendable, Equatable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, source, kind, ts, taskId, status, title, body, links
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(source, forKey: .source)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(ts, forKey: .ts)
+        if let taskId { try container.encode(taskId, forKey: .taskId) } else { try container.encodeNil(forKey: .taskId) }
+        if let status { try container.encode(status, forKey: .status) } else { try container.encodeNil(forKey: .status) }
+        try container.encode(title, forKey: .title)
+        if let body { try container.encode(body, forKey: .body) } else { try container.encodeNil(forKey: .body) }
+        try container.encode(links, forKey: .links)
+    }
+
     public func toJSONObject() -> [String: Any] {
-        var object: [String: Any] = [
+        return [
             "id": id,
             "source": source,
             "kind": kind.rawValue,
             "ts": ts,
+            "taskId": taskId ?? NSNull(),
+            "status": status ?? NSNull(),
             "title": title,
+            "body": body ?? NSNull(),
             "links": links,
         ]
-        if let taskId {
-            object["taskId"] = taskId
-        }
-        if let status {
-            object["status"] = status
-        }
-        if let body {
-            object["body"] = body
-        }
-        return object
     }
 
     public func toJSONLine() -> String? {

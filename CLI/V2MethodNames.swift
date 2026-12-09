@@ -145,6 +145,7 @@ enum V2MethodNames {
     static let systemPing = "system.ping"
     static let systemTree = "system.tree"
     static let tabAction = "tab.action"
+    static let ultronDispatch = "ultron.dispatch"
     static let ultronHookActivity = "ultron.hook.activity"
     static let ultronSeatReport = "ultron.seat.report"
     static let ultronSeatsList = "ultron.seats.list"
