@@ -210,6 +210,8 @@ struct SettingsTerminalPane: View {
     @AppStorage(ScrollbackPersistenceSettings.persistScrollbackKey)
     private var persistScrollback = ScrollbackPersistenceSettings.defaultPersistScrollback
     @AppStorage(ScrollbackPersistenceSettings.failureKey) private var scrollbackFailure: String?
+    @AppStorage(FocusFollowsMouseSettings.focusFollowsMouseKey)
+    private var focusFollowsMouse = FocusFollowsMouseSettings.defaultFocusFollowsMouse
 
     var body: some View {
         SettingsForm {
@@ -284,6 +286,11 @@ struct SettingsTerminalPane: View {
                     SettingsItem.saveScrollbackOnQuit.label
                 }
                 .settingsRow(.saveScrollbackOnQuit)
+
+                Toggle(isOn: $focusFollowsMouse) {
+                    SettingsItem.focusFollowsMouse.label
+                }
+                .settingsRow(.focusFollowsMouse)
 
                 if scrollbackFailure != nil {
                     LabeledContent {

@@ -161,6 +161,7 @@ apply to digits 1 to 9.
 | `newWindow` | New Window | ⇧⌘N | "cmd+shift+n" |
 | `closeWindow` | Close Window | ⌃⌘W | "cmd+ctrl+w" |
 | `toggleFullScreen` | Toggle Full Screen | ⌃⌘F | "cmd+ctrl+f" |
+| `toggleQuickTerminal` | Toggle Quick Terminal | (unbound) | (none) |
 | `quit` | Quit Programa | ⌘Q | "cmd+q" |
 | `toggleSidebar` | Toggle Sidebar | ⌘B | "cmd+b" |
 | `newTab` | New Workspace | ⌘N | "cmd+n" |

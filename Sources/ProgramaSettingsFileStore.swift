@@ -546,6 +546,9 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["saveScrollbackOnQuit"]) {
             snapshot.managedUserDefaults[ScrollbackPersistenceSettings.persistScrollbackKey] = .bool(value)
         }
+        if let value = jsonBool(section["focusFollowsMouse"]) {
+            snapshot.managedUserDefaults[FocusFollowsMouseSettings.focusFollowsMouseKey] = .bool(value)
+        }
         if let value = jsonBool(section["autoResumeAgents"]) {
             snapshot.managedUserDefaults[AgentAutoResumeSettings.autoResumeAgentsKey] = .bool(value)
         }
@@ -1342,6 +1345,7 @@ final class ProgramaSettingsFileStore {
                     "warnBeforeQuit": QuitWarningSettings.defaultWarnBeforeQuit,
                     "confirmCloseLastPane": LastPaneCloseWarningSettings.defaultConfirmCloseLastPane,
                     "saveScrollbackOnQuit": ScrollbackPersistenceSettings.defaultPersistScrollback,
+                    "focusFollowsMouse": FocusFollowsMouseSettings.defaultFocusFollowsMouse,
                     "autoResumeAgents": AgentAutoResumeSettings.defaultAutoResumeAgents,
                     "reapLeftoverAgentProcesses": LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
                     "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,

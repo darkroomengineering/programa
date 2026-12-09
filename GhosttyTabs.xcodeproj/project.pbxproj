@@ -106,6 +106,7 @@
 			NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */; };
 			NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */; };
 			NRSP0066A1B2C3D4E5F60719 /* WindowOverlayControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */; };
+			A9E7D5C3B102468013579BE0 /* QuickTerminalWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E7D5C3B102468013579BDF /* QuickTerminalWindowController.swift */; };
 			NRSP0064A1B2C3D4E5F60719 /* WindowChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0063A1B2C3D4E5F60719 /* WindowChrome.swift */; };
 			GLASS00000000000000000002 /* ProgramaGlassSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLASS00000000000000000001 /* ProgramaGlassSettings.swift */; };
 			NRSP0060A1B2C3D4E5F60719 /* VerticalTabsSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRSP0059A1B2C3D4E5F60719 /* VerticalTabsSidebar.swift */; };
@@ -708,6 +709,7 @@
 			NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+FocusGeometry.swift"; sourceTree = "<group>"; };
 			NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTerminalHostView.swift; sourceTree = "<group>"; };
 			NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowOverlayControllers.swift; sourceTree = "<group>"; };
+			A9E7D5C3B102468013579BDF /* QuickTerminalWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickTerminalWindowController.swift; sourceTree = "<group>"; };
 			NRSP0063A1B2C3D4E5F60719 /* WindowChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowChrome.swift; sourceTree = "<group>"; };
 			GLASS00000000000000000001 /* ProgramaGlassSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaGlassSettings.swift; sourceTree = "<group>"; };
 			NRSP0059A1B2C3D4E5F60719 /* VerticalTabsSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerticalTabsSidebar.swift; sourceTree = "<group>"; };
@@ -1325,6 +1327,7 @@
 					NRSP0069A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift */,
 					NRSP0067A1B2C3D4E5F60719 /* WindowTerminalHostView.swift */,
 					NRSP0065A1B2C3D4E5F60719 /* WindowOverlayControllers.swift */,
+					A9E7D5C3B102468013579BDF /* QuickTerminalWindowController.swift */,
 					NRSP0063A1B2C3D4E5F60719 /* WindowChrome.swift */,
 					GLASS00000000000000000001 /* ProgramaGlassSettings.swift */,
 					NRSP0059A1B2C3D4E5F60719 /* VerticalTabsSidebar.swift */,
@@ -2041,6 +2044,7 @@
 					NRSP0070A1B2C3D4E5F60719 /* Workspace+FocusGeometry.swift in Sources */,
 					NRSP0068A1B2C3D4E5F60719 /* WindowTerminalHostView.swift in Sources */,
 					NRSP0066A1B2C3D4E5F60719 /* WindowOverlayControllers.swift in Sources */,
+					A9E7D5C3B102468013579BE0 /* QuickTerminalWindowController.swift in Sources */,
 					NRSP0064A1B2C3D4E5F60719 /* WindowChrome.swift in Sources */,
 					GLASS00000000000000000002 /* ProgramaGlassSettings.swift in Sources */,
 					NRSP0060A1B2C3D4E5F60719 /* VerticalTabsSidebar.swift in Sources */,

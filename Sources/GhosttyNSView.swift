@@ -193,11 +193,13 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         alreadyFirstResponder: Bool,
         visibleInUI: Bool,
         hasUsableGeometry: Bool,
-        hiddenInHierarchy: Bool
+        hiddenInHierarchy: Bool,
+        hasBlockingOverlay: Bool = false
     ) -> Bool {
         guard focusFollowsMouseEnabled else { return false }
         guard pressedMouseButtons == 0 else { return false }
         guard appIsActive, windowIsKey else { return false }
+        guard !hasBlockingOverlay else { return false }
         guard !alreadyFirstResponder else { return false }
         guard visibleInUI, hasUsableGeometry, !hiddenInHierarchy else { return false }
         return true

@@ -29252,6 +29252,91 @@
           }
         }
       }
+    },
+    "shortcut.toggleQuickTerminal.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Quick Terminal"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイックターミナルを切り替え"
+          }
+        }
+      }
+    },
+    "menu.view.toggleQuickTerminal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Quick Terminal"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイックターミナルを切り替え"
+          }
+        }
+      }
+    },
+    "quickTerminal.windowTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Terminal"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイックターミナル"
+          }
+        }
+      }
+    },
+    "settings.app.focusFollowsMouse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus Follows Mouse"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マウスに追従してフォーカス"
+          }
+        }
+      }
+    },
+    "settings.app.focusFollowsMouse.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically focus unfocused split terminal panes when moving the mouse pointer over them."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マウスポインタを移動したとき、非アクティブな分割ターミナルペインに自動的にフォーカスします。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

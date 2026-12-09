@@ -27,6 +27,7 @@ enum SettingsRow: String, CaseIterable {
     case terminalTheme = "app.terminalTheme"
     case terminalFont = "app.terminalFont"
     case saveScrollbackOnQuit = "app.saveScrollbackOnQuit"
+    case focusFollowsMouse = "app.focusFollowsMouse"
 
     // Notifications
     case desktopNotifications
@@ -76,6 +77,7 @@ enum SettingsRow: String, CaseIterable {
         case .warnBeforeQuit: QuitWarningSettings.warnBeforeQuitKey
         case .confirmCloseLastPane: LastPaneCloseWarningSettings.confirmCloseLastPaneKey
         case .saveScrollbackOnQuit: ScrollbackPersistenceSettings.persistScrollbackKey
+        case .focusFollowsMouse: FocusFollowsMouseSettings.focusFollowsMouseKey
         case .autoResumeAgents: AgentAutoResumeSettings.autoResumeAgentsKey
         case .reapLeftoverAgentProcesses: LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey
         case .keepMacAwake: KeepAwakeSettings.keepAwakeKey

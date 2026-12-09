@@ -873,6 +873,13 @@ extension GhosttyNSView {
 
     private func maybeRequestFirstResponderForMouseFocus() {
         guard let window else { return }
+        let hasVisiblePopover = window.childWindows?.contains(where: { child in
+            child.isVisible && String(describing: type(of: child)).contains("Popover")
+        }) == true
+        let hasBlockingOverlay = window.attachedSheet != nil
+            || commandPaletteOverlayIsPresented(in: window)
+            || hasVisiblePopover
+            || (QuickTerminalWindowController.shared.isVisible && window !== QuickTerminalWindowController.shared.panelWindow)
         let alreadyFirstResponder = window.firstResponder === self
         let shouldRequest = Self.shouldRequestFirstResponderForMouseFocus(
             focusFollowsMouseEnabled: GhosttyApp.shared.focusFollowsMouseEnabled(),
@@ -882,7 +889,8 @@ extension GhosttyNSView {
             alreadyFirstResponder: alreadyFirstResponder,
             visibleInUI: isVisibleInUI,
             hasUsableGeometry: hasUsableFocusGeometry,
-            hiddenInHierarchy: isHiddenOrHasHiddenAncestor
+            hiddenInHierarchy: isHiddenOrHasHiddenAncestor,
+            hasBlockingOverlay: hasBlockingOverlay
         )
         guard shouldRequest else { return }
         window.makeFirstResponder(self)

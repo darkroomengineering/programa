@@ -19,6 +19,7 @@ enum KeyboardShortcutSettings {
         case newWindow
         case closeWindow
         case toggleFullScreen
+        case toggleQuickTerminal
         case quit
 
         // Titlebar / primary UI
@@ -76,6 +77,7 @@ enum KeyboardShortcutSettings {
             case .newWindow: return String(localized: "shortcut.newWindow.label", defaultValue: "New Window")
             case .closeWindow: return String(localized: "shortcut.closeWindow.label", defaultValue: "Close Window")
             case .toggleFullScreen: return String(localized: "command.toggleFullScreen.title", defaultValue: "Toggle Full Screen")
+            case .toggleQuickTerminal: return String(localized: "shortcut.toggleQuickTerminal.label", defaultValue: "Toggle Quick Terminal")
             case .quit: return String(localized: "menu.quitPrograma", defaultValue: "Quit Programa")
             case .toggleSidebar: return String(localized: "shortcut.toggleSidebar.label", defaultValue: "Toggle Sidebar")
             case .newTab: return String(localized: "shortcut.newWorkspace.label", defaultValue: "New Workspace")
@@ -132,6 +134,8 @@ enum KeyboardShortcutSettings {
                 return StoredShortcut(key: "w", command: true, shift: false, option: false, control: true)
             case .toggleFullScreen:
                 return StoredShortcut(key: "f", command: true, shift: false, option: false, control: true)
+            case .toggleQuickTerminal:
+                return .unbound
             case .quit:
                 return StoredShortcut(key: "q", command: true, shift: false, option: false, control: false)
             case .toggleSidebar:

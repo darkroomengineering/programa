@@ -31,7 +31,7 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewDiffRenderer` and `reviewPanel` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont` and `saveScrollbackOnQuit` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewDiffRenderer` and `reviewPanel` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont`, `saveScrollbackOnQuit` and `focusFollowsMouse` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -43,6 +43,7 @@ General app preferences, spread over several Settings categories: `newWorkspaceP
 | `warnBeforeQuit` | boolean | `true` | Show a confirmation before quitting Programa. |
 | `confirmCloseLastPane` | boolean | `true` | Ask before closing a workspace's last tab closes the workspace, or the window when it is the last workspace. When off, an idle last tab closes without asking; a running process still asks. Shell `exit` never asks. |
 | `saveScrollbackOnQuit` | boolean | `true` | Save terminal scrollback when Programa quits and restore it on the next launch. When `false`, terminal scrollback is not written to disk. |
+| `focusFollowsMouse` | boolean | `false` | Automatically focus unfocused split terminal panes when moving the mouse pointer over them in the active key window. |
 | `autoResumeAgents` | boolean | `true` | Resume Claude Code, Codex and OpenCode sessions that were running at quit when their pane is restored. |
 | `keepMacAwake` | boolean | `true` | While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep, and the Mac sleeps normally two minutes after the last agent goes idle. Closing the lid still sleeps the Mac unless it is on power with an external display. |
 | `reapLeftoverAgentProcesses` | boolean | `true` | When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with `nohup` are kept. See [Processes an agent leaves behind](workspace-interface.md#processes-an-agent-leaves-behind). |

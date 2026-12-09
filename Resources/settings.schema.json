@@ -109,6 +109,11 @@
           "default": true,
           "description": "Save terminal scrollback when Programa quits and restore it on the next launch. When false, terminal scrollback is not written to disk."
         },
+        "focusFollowsMouse": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically focus unfocused split terminal panes when moving the mouse pointer over them in the active key window."
+        },
         "autoResumeAgents": {
           "type": "boolean",
           "default": true,
@@ -381,6 +386,7 @@
               "newWindow",
               "closeWindow",
               "toggleFullScreen",
+              "toggleQuickTerminal",
               "quit",
               "toggleSidebar",
               "newTab",

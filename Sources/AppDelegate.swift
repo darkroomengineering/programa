@@ -573,6 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             }
         }
 #endif
+        QuickTerminalWindowController.shared.startGlobalHotkeyMonitoring()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -676,6 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        QuickTerminalWindowController.shared.shutdown()
         ScopedAgentStatusPublisher.shared.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
@@ -2990,6 +2992,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     func sidebarVisibility(windowId: UUID) -> Bool? {
         mainWindowContexts.values.first(where: { $0.windowId == windowId })?.sidebarState.isVisible
+    }
+
+    func toggleQuickTerminal() {
+        QuickTerminalWindowController.shared.toggle()
     }
 
     /// Toggle the sidebar for the window identified by the given NSWindow.
