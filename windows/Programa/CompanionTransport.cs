@@ -7,7 +7,7 @@ namespace Programa;
 /// <summary>programa_companion.dll (core/crates/programa-companion): the Iroh endpoint the iPhone
 /// dials. It admits the paired phone, or any phone while a pairing code is open, and hands each
 /// request to <c>onRequest</c> on a worker thread; every request must be answered once with
-/// <see cref="Respond"/>.</summary>
+/// <see cref="Respond"/>, or streamed with <see cref="Push"/> until <see cref="Finish"/>.</summary>
 internal sealed partial class CompanionTransport : IDisposable
 {
     private nint _handle;
@@ -60,6 +60,24 @@ internal sealed partial class CompanionTransport : IDisposable
     {
         if (_handle == 0) return;
         fixed (byte* data = answer) Native.programa_companion_respond(_handle, request, data, (nuint)answer.Length);
+    }
+
+    internal enum PushResult { Sent, Busy, Gone }
+
+    /// <summary>Writes one frame to a request's open stream. Busy means the network is behind and the frame was
+    /// dropped; Gone that the phone left, so the stream is over.</summary>
+    internal unsafe PushResult Push(ulong request, byte[] frame)
+    {
+        if (_handle == 0) return PushResult.Gone;
+        int status;
+        fixed (byte* data = frame) status = Native.programa_companion_push(_handle, request, data, (nuint)frame.Length);
+        return status switch { 0 => PushResult.Sent, 2 => PushResult.Busy, _ => PushResult.Gone };
+    }
+
+    /// <summary>Ends a request's stream once its frames are written, which closes its connection.</summary>
+    internal void Finish(ulong request)
+    {
+        if (_handle != 0) Native.programa_companion_finish(_handle, request);
     }
 
     /// <summary>A relay-only endpoint ticket for the pairing code; blocks up to 12 seconds for the
@@ -122,6 +140,10 @@ internal sealed partial class CompanionTransport : IDisposable
         internal static partial int programa_companion_set_policy(nint handle, byte* peer, nuint peerLength, [MarshalAs(UnmanagedType.U1)] bool invitation);
         [LibraryImport(Library)]
         internal static partial int programa_companion_respond(nint handle, ulong request, byte* data, nuint length);
+        [LibraryImport(Library)]
+        internal static partial int programa_companion_push(nint handle, ulong request, byte* data, nuint length);
+        [LibraryImport(Library)]
+        internal static partial int programa_companion_finish(nint handle, ulong request);
         [LibraryImport(Library)]
         internal static partial int programa_companion_ticket(nint handle, out CompanionBuffer result);
         [LibraryImport(Library)]

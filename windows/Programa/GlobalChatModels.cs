@@ -86,7 +86,9 @@ internal sealed record GlobalChatIdentity
 
 internal sealed record GlobalChatTerminal(Guid WorkspaceId, Guid SurfaceId, string Title, string Text);
 
-internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, string Text);
+/// <summary>An agent's open question or approval. <see cref="OptionCount"/> is how many numbered options a question
+/// has, when Programa could tell.</summary>
+internal sealed record GlobalChatPrompt(Guid Id, GlobalChatPromptKind Kind, string Text, int? OptionCount = null);
 
 internal sealed record GlobalChatSurface(Guid Id, string Title, GlobalChatProvider? Provider, GlobalChatActivity? Activity, GlobalChatPrompt? Prompt);
 
@@ -118,6 +120,8 @@ internal sealed record GlobalChatSnapshot(
     internal GlobalChatTaskProposal? PendingTask { get; init; }
     /// <summary>Agents' ask cards, live and settled, then the open follow-up and task cards, in date order.</summary>
     internal IReadOnlyList<GlobalChatCard> Cards { get; init; } = [];
+    /// <summary>Whether the paired phone may type into terminals and launch tasks (Mobile Remote Control).</summary>
+    internal bool AllowsTerminalControl { get; init; }
     /// <summary>Ship cards whose GitHub check is running; their Ship button waits.</summary>
     internal IReadOnlyList<Guid> Shipping { get; init; } = [];
     /// <summary>Agents stopped at their usage limit, each offered or scheduled to resume.</summary>
@@ -144,6 +148,27 @@ internal abstract record GlobalChatRequest
     internal sealed record StartTask(Guid ActionId, GlobalChatTaskSource Source) : GlobalChatRequest;
     /// <summary>Answers the ask card <paramref name="CardId"/> with its option at <paramref name="Option"/>.</summary>
     internal sealed record Choose(Guid CardId, int Option) : GlobalChatRequest;
+    /// <summary>Picks option <paramref name="Number"/> (1 to 9) in the question menu of prompt <paramref name="PromptId"/>.</summary>
+    internal sealed record Pick(Guid PromptId, int Number) : GlobalChatRequest;
+    /// <summary>Types <paramref name="Text"/> and/or presses <paramref name="Key"/> (enter, escape or ctrl-c) in a terminal
+    /// whose agent waits for an answer; with <paramref name="PromptId"/>, only while that prompt shows.</summary>
+    internal sealed record Input(Guid WorkspaceId, Guid SurfaceId, string? Text, string? Key, Guid? PromptId) : GlobalChatRequest;
+    /// <summary>Starts a task in a Task Access repository straight from the phone, with no Ultra turn; once per <paramref name="Id"/>.</summary>
+    /// <summary>One terminal's uncommitted changes, read-only.</summary>
+    internal sealed record Diff(Guid WorkspaceId, Guid SurfaceId) : GlobalChatRequest;
+    /// <summary>A review comment on new-file lines of the diff, the Review panel's own.</summary>
+    internal sealed record ReviewComment(Guid WorkspaceId, Guid SurfaceId, string FilePath, int StartLine, int EndLine, string Text) : GlobalChatRequest;
+    internal sealed record ReviewRemoveComment(Guid WorkspaceId, Guid SurfaceId, Guid CommentId) : GlobalChatRequest;
+    /// <summary>Sends every pending review comment to the agent as one message.</summary>
+    internal sealed record ReviewSend(Guid WorkspaceId, Guid SurfaceId) : GlobalChatRequest;
+    /// <summary>Asks the agent to fix one changed file, with the owner's comments on it.</summary>
+    internal sealed record AskToFix(Guid WorkspaceId, Guid SurfaceId, string FilePath) : GlobalChatRequest;
+    /// <summary>Restores one tracked file to the last commit, only while it still has the changes <paramref name="Revision"/> names.</summary>
+    internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision) : GlobalChatRequest;
+    internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
+    /// <summary>Types into one terminal from the phone's live view (macOS terminalInput), once per id, only while the
+    /// owner allows Mobile Remote Control.</summary>
+    internal sealed record TerminalInput(Guid WorkspaceId, Guid SurfaceId, LiveTerminalInput Typed, Guid Id) : GlobalChatRequest;
 }
 
 /// <summary>What the controller answers (macOS GlobalChatResponse).</summary>
@@ -152,7 +177,10 @@ internal abstract record GlobalChatResponse
     internal sealed record Snapshot(GlobalChatSnapshot Value) : GlobalChatResponse;
     internal sealed record Messages(IReadOnlyList<GlobalChatMessage> Value) : GlobalChatResponse;
     internal sealed record Terminal(GlobalChatTerminal Value) : GlobalChatResponse;
+    internal sealed record Diff(GlobalChatDiff Value) : GlobalChatResponse;
     internal sealed record Failure(GlobalChatIssue Issue) : GlobalChatResponse;
+    /// <summary>A live terminal frame: the answer to a terminal input (a heartbeat) and each tick of a live view.</summary>
+    internal sealed record LiveTerminal(LiveTerminalFrame Value) : GlobalChatResponse;
 }
 
 /// <summary>Workspace and surface ids as the Global chat names them. macOS ids are UUIDs; Windows ids
@@ -255,3 +283,47 @@ internal static class GlobalChatNeedsYou
         return new[] { (Kind.Waiting, waiting), (Kind.Ready, ready) }.Where(group => group.Item2.Count > 0).ToList();
     }
 }
+
+/// <summary>What the phone types into a terminal from its live view (MobileChat/LiveTerminalWire.swift). Never a raw
+/// key name: each case maps to keys here.</summary>
+internal abstract record LiveTerminalInput
+{
+    internal const int MaximumTextBytes = 4 * 1024;
+    internal const int MaximumPasteBytes = 6 * 1024;
+
+    /// <summary>Typed text; line breaks and tabs act as Return and Tab, like surface.send_text.</summary>
+    internal sealed record Text(string Value) : LiveTerminalInput;
+    /// <summary>One paste; the terminal decides how its newlines arrive, like surface.send_paste.</summary>
+    internal sealed record Paste(string Value) : LiveTerminalInput;
+    internal sealed record Key(LiveTerminalKey Value) : LiveTerminalInput;
+    /// <summary>Ctrl plus one letter, a to z.</summary>
+    internal sealed record Control(string Letter) : LiveTerminalInput;
+
+    /// <summary>Whether the input may be delivered: bounded, and a control names one ASCII letter.</summary>
+    internal bool IsAcceptable => this switch
+    {
+        Text text => text.Value.Length > 0 && Utf8Text.Bytes(text.Value) <= MaximumTextBytes,
+        Paste paste => paste.Value.Length > 0 && Utf8Text.Bytes(paste.Value) <= MaximumPasteBytes,
+        Key => true,
+        Control control => control.Letter.Length == 1 && control.Letter[0] is >= 'a' and <= 'z',
+        _ => false,
+    };
+}
+
+internal enum LiveTerminalKey { Enter, Tab, Escape, Backspace, Up, Down, Left, Right, CtrlC, CtrlD }
+
+/// <summary>One frame of a live terminal stream (LiveTerminalFrame).</summary>
+internal abstract record LiveTerminalFrame
+{
+    /// <summary>The visible screen; sent first, then only when it changed.</summary>
+    internal sealed record Screen(LiveTerminalScreen Value) : LiveTerminalFrame;
+    /// <summary>Proves the stream is up while the screen is unchanged.</summary>
+    internal sealed record Heartbeat : LiveTerminalFrame;
+    /// <summary>The stream is over; nothing follows.</summary>
+    internal sealed record End(LiveTerminalEnd Reason) : LiveTerminalFrame;
+}
+
+/// <summary>A terminal's visible rows as plain text, with the terminal the stream resolved.</summary>
+internal sealed record LiveTerminalScreen(Guid SurfaceId, string Title, string Text, int? Columns, int? Rows);
+
+internal enum LiveTerminalEnd { Unavailable, AuthPrompt }

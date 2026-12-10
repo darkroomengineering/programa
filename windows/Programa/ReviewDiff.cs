@@ -8,8 +8,9 @@ internal sealed record ReviewDiffLine(char Kind, int? Old, int? New, string Text
 
 internal sealed record ReviewHunk(string Header, List<ReviewDiffLine> Lines);
 
-/// <summary>A changed file. <see cref="Note"/> replaces the hunks of a binary or oversized file.</summary>
-internal sealed record ReviewFileDiff(string Path, string? OldPath, string Status, List<ReviewHunk> Hunks, string? Note = null);
+/// <summary>A changed file. <see cref="Note"/> replaces the hunks of a binary or oversized file;
+/// <see cref="Untracked"/> marks a file git does not track yet, read from disk.</summary>
+internal sealed record ReviewFileDiff(string Path, string? OldPath, string Status, List<ReviewHunk> Hunks, string? Note = null, bool Untracked = false);
 
 internal sealed record ReviewComment(string Id, string FilePath, int Start, int End, string Text, DateTimeOffset CreatedAt, bool IsStale = false);
 
@@ -25,6 +26,8 @@ internal static class ReviewDiff
     internal sealed class ReviewException(string code, string message) : Exception(message)
     {
         internal string Code { get; } = code;
+        /// <summary>The directory is not in a Git work tree (the phone's diff says so rather than "failed").</summary>
+        internal bool NotRepository { get; init; }
     }
 
     /// <summary>Parses `git diff` unified output.</summary>
@@ -103,7 +106,7 @@ internal static class ReviewDiff
     internal static ReviewSnapshot Snapshot(string directory, string mode, string? baseBranch)
     {
         var (code, output, _) = Git(directory, "rev-parse", "--show-toplevel");
-        if (code != 0) throw new ReviewException("unavailable", $"{directory} is not inside a git worktree.");
+        if (code != 0) throw new ReviewException("unavailable", $"{directory} is not inside a git worktree.") { NotRepository = true };
         var root = Path.GetFullPath(output.Trim().Replace('/', '\\'));
         string range;
         if (mode == "branch")
@@ -136,15 +139,15 @@ internal static class ReviewDiff
         try
         {
             var info = new FileInfo(full);
-            if (info.Length > MaxBytesPerFile) return new ReviewFileDiff(relative, null, "added", [], "too_large");
+            if (info.Length > MaxBytesPerFile) return new ReviewFileDiff(relative, null, "added", [], "too_large", Untracked: true);
             var bytes = File.ReadAllBytes(full);
-            if (bytes.Contains((byte)0)) return new ReviewFileDiff(relative, null, "added", [], "binary");
+            if (bytes.Contains((byte)0)) return new ReviewFileDiff(relative, null, "added", [], "binary", Untracked: true);
             var lines = Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
-            return new ReviewFileDiff(relative, null, "added", [new ReviewHunk($"@@ -0,0 +1,{lines.Length} @@", lines.Select((line, index) => new ReviewDiffLine('+', null, index + 1, line)).ToList())]);
+            return new ReviewFileDiff(relative, null, "added", [new ReviewHunk($"@@ -0,0 +1,{lines.Length} @@", lines.Select((line, index) => new ReviewDiffLine('+', null, index + 1, line)).ToList())], Untracked: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new ReviewFileDiff(relative, null, "added", [], "unreadable");
+            return new ReviewFileDiff(relative, null, "added", [], "unreadable", Untracked: true);
         }
     }
 

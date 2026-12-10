@@ -24,6 +24,11 @@ internal static class CompanionWire
         internal sealed record Pair(string Code, string DeviceName) : Request;
         internal sealed record List : Request;
         internal sealed record Global(GlobalChatRequest Value) : Request;
+        /// <summary>Opens a stream of <c>MobileChatPush</c> frames on this connection instead of one answer. Windows
+        /// sends every topic when a stream opens, so the phone's <c>epoch</c> and <c>after</c> are read but not needed.</summary>
+        internal sealed record Subscribe(Guid? Epoch, long? After) : Request;
+        /// <summary>Opens a stream of live terminal frames; a null surface names the workspace's focused terminal.</summary>
+        internal sealed record LiveTerminal(Guid WorkspaceId, Guid? SurfaceId) : Request;
         internal sealed record Unsupported : Request;
     }
 
@@ -45,6 +50,10 @@ internal static class CompanionWire
                 "pair" => body is JsonObject pair && Text(pair, "code") is { } code && Text(pair, "deviceName") is { } device ? new Request.Pair(code, device) : null,
                 "list" => new Request.List(),
                 "global" => body is JsonObject wrapper && wrapper["_0"] is JsonObject inner && DecodeGlobal(inner) is { } global ? new Request.Global(global) : null,
+                "subscribe" => body is JsonObject subscribe && OptionalId(subscribe, "epoch", out var epoch) && OptionalLong(subscribe, "after", out var after)
+                    ? new Request.Subscribe(epoch, after) : null,
+                "liveTerminal" => body is JsonObject live && Id(live, "workspaceID") is { } workspaceId && OptionalId(live, "surfaceID", out var surfaceId)
+                    ? new Request.LiveTerminal(workspaceId, surfaceId) : null,
                 "start" or "reply" or "history" or "closeWorkspace" => new Request.Unsupported(),
                 _ => null,
             };
@@ -77,6 +86,46 @@ internal static class CompanionWire
                 ? new GlobalChatRequest.Choose(card, index) : null,
             "startTask" => Id(value, "actionID") is { } action && value["source"] is JsonObject source && TaskSource(source) is { } shown
                 ? new GlobalChatRequest.StartTask(action, shown) : null,
+            "pick" => Id(value, "promptID") is { } prompt && value["number"] is JsonValue number && number.TryGetValue<int>(out var picked)
+                ? new GlobalChatRequest.Pick(prompt, picked) : null,
+            "input" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId
+                && OptionalText(value, "text", out var typed) && OptionalText(value, "key", out var key) && OptionalId(value, "promptID", out var promptId)
+                ? new GlobalChatRequest.Input(workspaceId, surfaceId, typed, key, promptId) : null,
+            "diff" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.Diff(workspaceId, surfaceId) : null,
+            "reviewComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                && value["startLine"] is JsonValue start && start.TryGetValue<int>(out var startLine) && value["endLine"] is JsonValue end && end.TryGetValue<int>(out var endLine)
+                && Text(value, "text") is { } comment
+                ? new GlobalChatRequest.ReviewComment(workspaceId, surfaceId, path, startLine, endLine, comment) : null,
+            "reviewRemoveComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "commentID") is { } commentId
+                ? new GlobalChatRequest.ReviewRemoveComment(workspaceId, surfaceId, commentId) : null,
+            "reviewSend" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.ReviewSend(workspaceId, surfaceId) : null,
+            "askToFix" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                ? new GlobalChatRequest.AskToFix(workspaceId, surfaceId, path) : null,
+            "revertFile" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
+                && Text(value, "revision") is { } revision
+                ? new GlobalChatRequest.RevertFile(workspaceId, surfaceId, path, revision) : null,
+            "terminalInput" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "id") is { } id
+                && value["input"] is JsonObject input && TerminalInput(input) is { } typed
+                ? new GlobalChatRequest.TerminalInput(workspaceId, surfaceId, typed, id) : null,
+            "launchTask" => Id(value, "id") is { } id && Id(value, "repositoryID") is { } repository && Text(value, "title") is { } title
+                && Text(value, "prompt") is { } prompt && (value["provider"] is null || Provider(value["provider"]) is not null)
+                ? new GlobalChatRequest.LaunchTask(id, repository, title, prompt, Provider(value["provider"])) : null,
+            _ => null,
+        };
+    }
+
+    /// <summary>A live terminal input (LiveTerminalInput); null for an unknown case or key.</summary>
+    private static LiveTerminalInput? TerminalInput(JsonObject root)
+    {
+        if (Case(root) is not (var name, var body) || body is not JsonObject value || value["_0"] is not JsonValue unlabeled
+            || !unlabeled.TryGetValue<string>(out var text)) return null;
+        return name switch
+        {
+            "text" => new LiveTerminalInput.Text(text),
+            "paste" => new LiveTerminalInput.Paste(text),
+            "key" => Enum.GetValues<LiveTerminalKey>().Where(key => Camel(key.ToString()) == text)
+                .Select(key => (LiveTerminalInput?)new LiveTerminalInput.Key(key)).FirstOrDefault(),
+            "control" => new LiveTerminalInput.Control(text),
             _ => null,
         };
     }
@@ -111,6 +160,25 @@ internal static class CompanionWire
     private static Guid? Id(JsonObject value, string key) =>
         Text(value, key) is { } text && Guid.TryParseExact(text, "D", out var id) ? id : null;
 
+    /// <summary>An optional string: absent (or null) is fine, anything else must be a string.</summary>
+    private static bool OptionalText(JsonObject value, string key, out string? text)
+    {
+        text = null;
+        if (value[key] is null) return true;
+        text = Text(value, key);
+        return text is not null;
+    }
+
+    /// <summary>An optional integer: absent (or null) is fine, anything else must be one.</summary>
+    private static bool OptionalLong(JsonObject value, string key, out long? number)
+    {
+        number = null;
+        if (value[key] is null) return true;
+        if (value[key] is not JsonValue node || !node.TryGetValue<long>(out var parsed)) return false;
+        number = parsed;
+        return true;
+    }
+
     /// <summary>An optional id: absent (or null) is fine, anything else must be an id.</summary>
     private static bool OptionalId(JsonObject value, string key, out Guid? id)
     {
@@ -134,9 +202,11 @@ internal static class CompanionWire
 
     /// <summary>The inbox snapshot (MobileChatSnapshot): no repositories or tasks, the shared
     /// workspaces when the owner shares them, and the Global chat.</summary>
-    internal static byte[] Snapshot(OpenWorkspaces? workspaces)
+    internal static byte[] Snapshot(OpenWorkspaces? workspaces, IReadOnlyList<TaskRepository>? repositories = null)
     {
-        var snapshot = new JsonObject { ["repositories"] = new JsonArray(), ["jobs"] = new JsonArray() };
+        // The Task Access repositories, while Mobile Remote Control is on, are what the phone's New Task launches into.
+        var shared = new JsonArray((repositories ?? []).Select(repository => (JsonNode?)new JsonObject { ["id"] = Uuid(repository.Id), ["name"] = repository.Name }).ToArray());
+        var snapshot = new JsonObject { ["repositories"] = shared, ["jobs"] = new JsonArray() };
         if (workspaces is not null)
         {
             var items = new JsonArray();
@@ -149,6 +219,8 @@ internal static class CompanionWire
             snapshot["openWorkspaces"] = new JsonObject { ["items"] = items, ["hasMore"] = workspaces.HasMore };
         }
         snapshot["supportsGlobalChat"] = true;
+        snapshot["supportsPush"] = true;
+        snapshot["supportsLiveTerminal"] = true;
         return Encode(Wrap("snapshot", Unlabeled(snapshot)));
     }
 
@@ -168,7 +240,9 @@ internal static class CompanionWire
             ["workspaceID"] = Uuid(terminal.Value.WorkspaceId), ["surfaceID"] = Uuid(terminal.Value.SurfaceId),
             ["title"] = terminal.Value.Title, ["text"] = terminal.Value.Text,
         })),
+        GlobalChatResponse.Diff diff => Wrap("diff", Unlabeled(DiffNode(diff.Value))),
         GlobalChatResponse.Failure failure => Wrap("failure", Unlabeled(Camel(failure.Issue.ToString()))),
+        GlobalChatResponse.LiveTerminal live => Wrap("liveTerminal", Unlabeled(Frame(live.Value))),
         _ => Wrap("failure", Unlabeled("unavailable")),
     };
 
@@ -196,8 +270,87 @@ internal static class CompanionWire
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
         // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
         snapshot["supportsClear"] = true;
+        // Picking a question's option, typing a reply and launching a task are accepted too; typing into terminals and
+        // launching only while the owner allows Mobile Remote Control.
+        // The read-only diff and its review actions (comments, send, ask to fix, revert).
+        snapshot["supportsDiff"] = true;
+        snapshot["supportsDiffActions"] = true;
+        snapshot["supportsPick"] = true;
+        // Push streams of the inbox and this snapshot, and the live terminal view (typing in it follows
+        // allowsTerminalControl).
+        snapshot["supportsPush"] = true;
+        snapshot["supportsLiveTerminal"] = true;
+        snapshot["supportsInput"] = true;
+        snapshot["supportsDirectTaskLaunch"] = true;
+        snapshot["allowsTerminalControl"] = value.AllowsTerminalControl;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;
+    }
+
+    /// <summary>A live terminal frame (LiveTerminalFrame), as the live stream and a terminal input's answer carry it.</summary>
+    internal static JsonObject Frame(LiveTerminalFrame frame) => frame switch
+    {
+        LiveTerminalFrame.Screen screen => Wrap("screen", Unlabeled(ScreenNode(screen.Value))),
+        LiveTerminalFrame.End end => Wrap("end", Unlabeled(Camel(end.Reason.ToString()))),
+        _ => Wrap("heartbeat", new JsonObject()),
+    };
+
+    private static JsonObject ScreenNode(LiveTerminalScreen screen)
+    {
+        var node = new JsonObject { ["surfaceID"] = Uuid(screen.SurfaceId), ["title"] = screen.Title, ["text"] = screen.Text };
+        if (screen.Columns is { } columns) node["columns"] = columns;
+        if (screen.Rows is { } rows) node["rows"] = rows;
+        return node;
+    }
+
+    /// <summary>The push topics (MobileChatPush.Topic): the inbox's answer and the Global chat snapshot.</summary>
+    internal enum Topic { List, Global }
+
+    /// <summary>One push frame's body (MobileChatPush): <paramref name="response"/> is the encoded answer a poll of the
+    /// topic would get, or null with no topic for a heartbeat that says every change up to <paramref name="sequence"/>
+    /// was sent. The crate adds the length prefix.</summary>
+    internal static byte[] Push(Guid epoch, long sequence, Topic? topic, byte[]? response)
+    {
+        var head = new JsonObject { ["epoch"] = Uuid(epoch), ["sequence"] = sequence };
+        if (topic is not { } shown || response is null) return Encode(head);
+        head["topic"] = Camel(shown.ToString());
+        // The answer is spliced in as it was encoded, so it is not parsed again.
+        var text = head.ToJsonString();
+        var prefix = Encoding.UTF8.GetBytes(text[..^1] + ",\"response\":");
+        return [.. prefix, .. response, (byte)'}'];
+    }
+
+    /// <summary>A diff (GlobalChatDiff) as Swift's coders write it: optional fields left out when nil.</summary>
+    internal static JsonObject DiffNode(GlobalChatDiff diff)
+    {
+        var node = new JsonObject
+        {
+            ["workspaceID"] = Uuid(diff.WorkspaceId), ["surfaceID"] = Uuid(diff.SurfaceId),
+            ["files"] = new JsonArray(diff.Files.Select(file =>
+            {
+                var item = new JsonObject
+                {
+                    ["path"] = file.Path, ["status"] = file.Status, ["additions"] = file.Additions, ["deletions"] = file.Deletions,
+                    ["hunks"] = new JsonArray(file.Hunks.Select(hunk => (JsonNode?)new JsonObject
+                    {
+                        ["header"] = hunk.Header, ["lines"] = new JsonArray(hunk.Lines.Select(line => (JsonNode?)line).ToArray()),
+                    }).ToArray()),
+                    ["revision"] = file.Revision,
+                };
+                if (file.OldPath is { } old) item["oldPath"] = old;
+                if (file.Skipped is { } skip) item["skip"] = Camel(skip.ToString());
+                return (JsonNode?)item;
+            }).ToArray()),
+            ["omittedFiles"] = diff.OmittedFiles,
+        };
+        if (diff.Note is { } note) node["note"] = Camel(note.ToString());
+        if (diff.Comments is { } comments)
+            node["comments"] = new JsonArray(comments.Select(comment => (JsonNode?)new JsonObject
+            {
+                ["id"] = Uuid(comment.Id), ["filePath"] = comment.FilePath, ["startLine"] = comment.StartLine, ["endLine"] = comment.EndLine,
+                ["text"] = comment.Text, ["isStale"] = comment.IsStale,
+            }).ToArray());
+        return node;
     }
 
     private static JsonObject ActionNode(GlobalChatAction action)
@@ -292,7 +445,10 @@ internal static class CompanionWire
             if (surface.Provider is { } provider) node["provider"] = Camel(provider.ToString());
             if (surface.Activity is { } activity) node["activity"] = Camel(activity.ToString());
             if (surface.Prompt is { } prompt)
+            {
                 node["prompt"] = new JsonObject { ["id"] = Uuid(prompt.Id), ["kind"] = Camel(prompt.Kind.ToString()), ["text"] = prompt.Text };
+                if (prompt.OptionCount is { } options) node["prompt"]!["optionCount"] = options;
+            }
             return (JsonNode?)node;
         }).ToArray()),
     };
@@ -323,7 +479,7 @@ internal static class CompanionWire
 
     private static JsonObject Unlabeled(JsonNode value) => new() { ["_0"] = value };
 
-    private static byte[] Encode(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
+    internal static byte[] Encode(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
 
     /// <summary>The pairing link the QR code holds (MobileChatPairingCode.url).</summary>
     internal static string PairingUrl(string ticket, string token, string hostName) =>

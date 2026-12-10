@@ -48,7 +48,10 @@ public sealed partial class MainWindow
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
-                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits);
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits)
+            {
+                AllowsTyping = () => Companion.ShareTerminalControl,
+            };
             return _globalChat;
         }
     }
@@ -367,6 +370,114 @@ public sealed partial class MainWindow
             catch (ControlException) { return false; }
         }
 
+        /// <summary>Picks option <paramref name="number"/> in an agent's question menu by pressing that digit, as the owner
+        /// would, as macOS's pick: one key with no Enter, only while that question shows from the same hook report, with
+        /// no sign-in open and no more options than the menu has, so it can't reach a shell or an approval.</summary>
+        public bool Pick(Guid promptId, int number)
+        {
+            if (number is < 1 or > 9 || _prompts.FirstOrDefault(pair => pair.Value.Value.Id == promptId) is not { Value: { } stored } match
+                || number > (stored.Value.OptionCount ?? 9)) return false;
+            if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Question }
+                || terminal.EffectiveStatus?.Kind == "auth") return false;
+            try
+            {
+                terminal.SendText(number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return true;
+            }
+            catch (ControlException) { return false; }
+        }
+
+        /// <summary>The keys a reply may press, by their named-key names.</summary>
+        internal static readonly IReadOnlySet<string> InputKeys = new HashSet<string>(["enter", "escape", "ctrl-c"], StringComparer.Ordinal);
+
+        /// <summary>Text a reply may type: up to 1 KiB, no control character but a line break.</summary>
+        internal static bool AcceptsReply(string text) =>
+            text.Length > 0 && Utf8Text.Bytes(text) <= 1024 && !text.Any(c => char.IsControl(c) && c != '\n');
+
+        /// <summary>Types <paramref name="text"/>, then presses <paramref name="key"/>, in a terminal whose agent waits for an
+        /// answer the card could not name, as macOS's sendReply. Refused for a terminal that is not waiting, a sign-in,
+        /// a typed draft, an agent no hook named, and, with <paramref name="promptId"/>, once another prompt shows.</summary>
+        public bool SendReply(Guid workspaceId, Guid surfaceId, string? text, string? key, Guid? promptId)
+        {
+            var target = new Target(workspaceId, surfaceId);
+            if ((text is null && key is null) || (text is not null && !AcceptsReply(text)) || (key is not null && !InputKeys.Contains(key))) return false;
+            if (Resolve(target) is not (_, _, var terminal) || !terminal.StoppedForInput || HookSession(terminal) is null
+                || terminal.EffectiveStatus?.Kind == "auth" || terminal.HasDraft) return false;
+            if (promptId is { } id && (!_prompts.TryGetValue(target, out var prompt) || prompt.Value.Id != id || ActivePrompt(target, terminal) is null)) return false;
+            try
+            {
+                if (text is not null) terminal.SendText(text);
+                return key is null || (NamedKeys.Parse(key) is { } named && terminal.SendNamedKey(named));
+            }
+            catch (ControlException) { return false; }
+        }
+
+        private readonly List<Guid> _deliveredInputs = [];
+
+        /// <summary>The visible screen of one terminal for the phone's live view, or why there is none, as macOS's
+        /// liveScreen. A null <paramref name="surfaceId"/> names the workspace's focused terminal. Refuses the terminals
+        /// <see cref="Terminal"/> refuses: private, gone, or at a sign-in.</summary>
+        internal LiveTerminalFrame LiveScreen(Guid workspaceId, Guid? surfaceId)
+        {
+            if (LiveTarget(workspaceId, surfaceId) is not (var window, var terminal)) return new LiveTerminalFrame.End(LiveTerminalEnd.Unavailable);
+            if (terminal.EffectiveStatus?.Kind == "auth") return new LiveTerminalFrame.End(LiveTerminalEnd.AuthPrompt);
+            terminal.EnsureStarted();
+            if (terminal.ScreenText() is not { } text) return new LiveTerminalFrame.End(LiveTerminalEnd.Unavailable);
+            var grid = terminal.GridMetrics;
+            return new LiveTerminalFrame.Screen(new LiveTerminalScreen(GlobalIds.For(terminal.SurfaceId), Utf8Text.Bounded(window.TabTitle(terminal), 256),
+                Utf8Text.Suffix(text, 48 * 1024), grid?.Columns, grid?.Rows));
+        }
+
+        private (MainWindow Window, TerminalView Terminal)? LiveTarget(Guid workspaceId, Guid? surfaceId)
+        {
+            if (surfaceId is { } id) return Resolve(new Target(workspaceId, id)) is (var window, _, var terminal) ? (window, terminal) : null;
+            foreach (var window in WindowRegistry.Windows)
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (GlobalIds.For(workspace.Id) != workspaceId || !Visible(window, workspace)) continue;
+                    var focused = workspace.Panes.FirstOrDefault(pane => pane.Id == workspace.SelectedPaneId)?.SelectedSurface?.Id;
+                    var terminal = (focused is null ? null : window._terminals.GetValueOrDefault(focused)) ?? Terminals(window, workspace).FirstOrDefault();
+                    return terminal is null ? null : (window, terminal);
+                }
+            return null;
+        }
+
+        /// <summary>Types the phone's live view input into a terminal as surface.send_text, send_paste and send_key do,
+        /// with no focus change, as macOS's deliver: once per id, and refused for a gone or private terminal and while a
+        /// sign-in is up.</summary>
+        public bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id)
+        {
+            if (_deliveredInputs.Contains(id)) return true;
+            if (!input.IsAcceptable || Resolve(new Target(workspaceId, surfaceId)) is not (_, _, var terminal) || terminal.EffectiveStatus?.Kind == "auth") return false;
+            try
+            {
+                switch (input)
+                {
+                    case LiveTerminalInput.Text text: terminal.SendText(text.Value); break;
+                    case LiveTerminalInput.Paste paste: terminal.PasteText(paste.Value); break;
+                    case LiveTerminalInput.Key key:
+                        if (NamedKeys.Parse(KeyName(key.Value)) is not { } named || !terminal.SendNamedKey(named)) return false;
+                        break;
+                    case LiveTerminalInput.Control control:
+                        if (NamedKeys.Parse($"ctrl+{control.Letter}") is not { } chord || !terminal.SendNamedKey(chord)) return false;
+                        break;
+                    default: return false;
+                }
+            }
+            catch (ControlException) { return false; }
+            _deliveredInputs.Add(id);
+            if (_deliveredInputs.Count > 64) _deliveredInputs.RemoveRange(0, _deliveredInputs.Count - 64);
+            return true;
+        }
+
+        /// <summary>The named key a live view key presses (LiveTerminalKey.name).</summary>
+        internal static string KeyName(LiveTerminalKey key) => key switch
+        {
+            LiveTerminalKey.CtrlC => "ctrl+c",
+            LiveTerminalKey.CtrlD => "ctrl+d",
+            _ => key.ToString().ToLowerInvariant(),
+        };
+
         /// <summary>The journal, without questions that are no longer showing.</summary>
         public IReadOnlyList<GlobalChatEvent> Events() =>
             _journal.Where(item => item.Kind != GlobalChatEventKind.NeedsInput
@@ -475,6 +586,12 @@ public sealed partial class MainWindow
 
         private static IEnumerable<TerminalView> Terminals(MainWindow window, WorkspaceSnapshot workspace) =>
             workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => window._terminals.GetValueOrDefault(surface.Id)).OfType<TerminalView>();
+
+        /// <summary>A terminal the phone may read the diff of, as macOS's diffDirectory: shared, still open, and not at a
+        /// sign-in. Null otherwise.</summary>
+        internal (MainWindow Window, TerminalView Terminal)? DiffTarget(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) && terminal.EffectiveStatus?.Kind != "auth"
+                ? (window, terminal) : null;
 
         private (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Resolve(Target target)
         {

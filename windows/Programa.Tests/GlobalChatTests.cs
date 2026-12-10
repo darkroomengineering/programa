@@ -469,4 +469,19 @@ public sealed class GlobalChatTests
         Assert.AreEqual(("docs", (string?)"PR #12", (Guid?)ready.Surfaces[0].Id), (item.Title, item.Detail, item.SurfaceId));
         Assert.AreEqual(0, GlobalChatNeedsYou.Groups([working, quiet]).Count);
     }
+
+    [TestMethod]
+    public void APhoneReplyIsShortPlainTextAndAPickIsOneDigit()
+    {
+        Assert.IsTrue(MainWindow.GlobalAccess.AcceptsReply("yes, go ahead\nand add a test"));
+        Assert.IsFalse(MainWindow.GlobalAccess.AcceptsReply(""));
+        Assert.IsFalse(MainWindow.GlobalAccess.AcceptsReply("rm -rf /\u001b[A"));
+        Assert.IsFalse(MainWindow.GlobalAccess.AcceptsReply(new string('x', 1025)));
+        CollectionAssert.AreEquivalent(new[] { "enter", "escape", "ctrl-c" }, MainWindow.GlobalAccess.InputKeys.ToArray());
+        // A workspace view that cannot pick or type answers Stale, and a digit outside 1 to 9 never reaches it.
+        var controller = Controller();
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Stale), controller.Handle(new GlobalChatRequest.Pick(Guid.NewGuid(), 0)));
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Stale),
+            controller.Handle(new GlobalChatRequest.Input(FakeWorkspaces.Workspace, FakeWorkspaces.Surface, "y", null, null)));
+    }
 }

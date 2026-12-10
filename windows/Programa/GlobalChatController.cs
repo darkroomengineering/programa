@@ -12,6 +12,12 @@ internal interface IGlobalWorkspaces
     GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text);
     bool Deliver(GlobalChatAction action);
     bool Answer(Guid promptId, bool allow);
+    /// <summary>Presses digit <paramref name="number"/> in an open question's menu (macOS GlobalWorkspaceAccess.pick).</summary>
+    bool Pick(Guid promptId, int number) => false;
+    /// <summary>Types a reply or presses a quick key in a terminal whose agent waits (macOS sendReply).</summary>
+    bool SendReply(Guid workspaceId, Guid surfaceId, string? text, string? key, Guid? promptId) => false;
+    /// <summary>Types the phone's live view input into a terminal, once per id (macOS GlobalWorkspaceAccess.deliver).</summary>
+    bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id) => false;
     IReadOnlyList<GlobalChatEvent> Events();
 }
 
@@ -96,6 +102,10 @@ internal sealed class GlobalChatController
 
     /// <summary>Raised on the UI thread when a turn or import ends.</summary>
     internal event Action? Changed;
+
+    /// <summary>Whether the paired phone may type into terminals and launch tasks (Mobile Remote Control), asked right
+    /// before it does, as macOS's <c>allowsTyping</c>.</summary>
+    internal Func<bool> AllowsTyping { get; init; } = () => false;
 
     internal GlobalChatController(string directory, IGlobalWorkspaces workspaces, IGlobalChatRunner runner,
         Func<(GlobalChatPersona, GlobalChatIdentity)> settings, Action<Action> post, IGlobalChatTasks? tasks = null, GlobalChatAsks? asks = null,
@@ -219,6 +229,19 @@ internal sealed class GlobalChatController
             case GlobalChatRequest.Answer answer:
                 if (!_workspaces.Answer(answer.PromptId, answer.Allow)) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
                 break;
+            case GlobalChatRequest.Pick pick:
+                if (pick.Number is < 1 or > 9 || !_workspaces.Pick(pick.PromptId, pick.Number)) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
+                break;
+            case GlobalChatRequest.Input input:
+                if (!_workspaces.SendReply(input.WorkspaceId, input.SurfaceId, input.Text, input.Key, input.PromptId)) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
+                break;
+            case GlobalChatRequest.LaunchTask launch:
+                return LaunchTask(launch);
+            case GlobalChatRequest.TerminalInput typed:
+                // Checked right before the keystrokes, as macOS's terminalInput.
+                return AllowsTyping() && _workspaces.DeliverInput(typed.WorkspaceId, typed.SurfaceId, typed.Typed, typed.Id)
+                    ? new GlobalChatResponse.LiveTerminal(new LiveTerminalFrame.Heartbeat())
+                    : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
             case GlobalChatRequest.Deliver deliver:
                 // A started task's id is a delivery already sent, which DeliverAction answers.
                 if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null);
@@ -319,6 +342,27 @@ internal sealed class GlobalChatController
         if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         _pendingTask = null;
         _ = RunTaskAsync(_tasks, task, _history.Provider);
+        return new GlobalChatResponse.Snapshot(Snapshot());
+    }
+
+    /// <summary>A task the phone launched itself, as macOS's launchDirectTask: no Ultra turn and no card, straight into a
+    /// Task Access repository, once per id. Only while the owner allows Mobile Remote Control.</summary>
+    private GlobalChatResponse LaunchTask(GlobalChatRequest.LaunchTask launch)
+    {
+        if (!AllowsTyping()) return new GlobalChatResponse.Failure(GlobalChatIssue.Disabled);
+        if (_history.Operations.Contains(launch.Id)) return new GlobalChatResponse.Snapshot(Snapshot());
+        var prompt = launch.Prompt.Trim();
+        var title = launch.Title.Trim();
+        if (_tasks is null || prompt.Length == 0 || Utf8Text.Bytes(prompt) > MaximumPromptBytes
+            || _tasks.Repositories().FirstOrDefault(item => item.Id == launch.RepositoryId) is not { } repository)
+            return new GlobalChatResponse.Failure(GlobalChatIssue.Invalid);
+        if (title.Length == 0) title = string.Concat(prompt.EnumerateRunes().Take(48).Select(rune => rune.ToString()));
+        var task = new GlobalChatTaskProposal(launch.Id, new GlobalChatTaskSource.Granted(repository.Id), repository.Name, title, prompt);
+        var updated = _history.Copy();
+        updated.Operations.Add(launch.Id);
+        updated.Deliveries[launch.Id] = Delivery.Sent;
+        if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
+        _ = RunTaskAsync(_tasks, task, launch.Provider ?? _history.Provider);
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
 
@@ -591,6 +635,7 @@ internal sealed class GlobalChatController
             ClearedThrough = _history.ClearedThrough,
             PendingTask = _pendingTask,
             Cards = Cards(messages),
+            AllowsTerminalControl = AllowsTyping(),
             UsageLimits = _limits?.Actions ?? [],
             Shipping = _ships is null ? [] : [.. _ships.Cards.Where(card => _ships.InFlight(card.Id)).Select(card => card.Id)],
         };
