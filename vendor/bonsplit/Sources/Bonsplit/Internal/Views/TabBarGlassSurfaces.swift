@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 enum TabBarGlassStyling {
-    // Chrome spacing grid: 8pt above and below the 28pt pill row.
-    static let verticalInset: CGFloat = 8
+    // Match macOS 26 .unifiedCompact NSToolbar height (40pt) so leading toolbar items,
+    // traffic lights, and trailing pane glass capsules share the exact 20pt vertical centerY.
+    static let verticalInset: CGFloat = 6
     static let barHeight: CGFloat = 28 + (verticalInset * 2)
 
     static var isAvailable: Bool {
