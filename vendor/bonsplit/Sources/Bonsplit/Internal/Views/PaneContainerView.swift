@@ -579,29 +579,25 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
                     .frame(height: usesNativePaneChrome ? TabBarGlassStyling.barHeight : TabBarMetrics.barHeight)
                     .accessibilityHidden(true)
                     .overlay(alignment: .trailing) {
-                        HStack(spacing: 6) {
-                            if bonsplitController.configuration.appearance.showsOpenReviewButton,
-                               pane.selectedTab?.kind == "terminal" {
-                                FloatingPaneButton(
-                                    symbol: "plus.forwardslash.minus",
-                                    title: bonsplitController.configuration.appearance.splitButtonTooltips.openReview,
-                                    identifier: "paneFloatingOpenReviewButton"
-                                ) { [weak pane, weak bonsplitController] in
-                                    guard let pane, let bonsplitController else { return }
-                                    bonsplitController.requestReview(inPane: pane.id)
-                                }
-                                .frame(width: 24, height: 22)
-                            }
-                            FloatingPaneButton(
-                                symbol: "plus",
-                                title: BonsplitStrings.newTab,
-                                identifier: "paneFloatingNewTabButton"
-                            ) { [weak pane, weak bonsplitController] in
+                        let showsOpenReview = bonsplitController.configuration.appearance.showsOpenReviewButton
+                            && pane.selectedTab?.kind == "terminal"
+                        FloatingPaneCapsule(
+                            showsOpenReview: showsOpenReview,
+                            openReviewTitle: bonsplitController.configuration.appearance.splitButtonTooltips.openReview,
+                            newTabTitle: BonsplitStrings.newTab,
+                            onOpenReview: { [weak pane, weak bonsplitController] in
+                                guard let pane, let bonsplitController else { return }
+                                bonsplitController.requestReview(inPane: pane.id)
+                            },
+                            onNewTab: { [weak pane, weak bonsplitController] in
                                 guard let pane, let bonsplitController else { return }
                                 bonsplitController.requestNewTab(kind: "terminal", inPane: pane.id)
                             }
-                            .frame(width: 24, height: 22)
-                        }
+                        )
+                        .frame(
+                            width: FloatingPaneCapsule.width(showsOpenReview: showsOpenReview),
+                            height: FloatingPaneCapsule.capsuleHeight
+                        )
                         .padding(.trailing, 8)
                     }
             }
@@ -989,52 +985,187 @@ struct UnifiedPaneDropDelegate: DropDelegate {
     }
 }
 
-/// A control ("+" new tab, "±" open review) on the empty strip a single tab leaves behind.
-/// It is an AppKit button on purpose: the window's titlebar-drag routing in
-/// `programa_sendEvent` turns a click on plain SwiftUI content there into a window drag.
-private struct FloatingPaneButton: NSViewRepresentable {
-    let symbol: String
-    let title: String
-    let identifier: String
-    let action: () -> Void
+/// Unified trailing capsule ("±" open review + "+" new tab) on the empty strip a single tab
+/// leaves behind. Uses AppKit `NSButton` controls inside a single `NSGlassEffectView` so
+/// `programa_sendEvent` titlebar-drag routing does not hijack clicks as window drags.
+private struct FloatingPaneCapsule: NSViewRepresentable {
+    static let capsuleHeight: CGFloat = 28
+    private static let buttonSize: CGFloat = 28
+    private static let spacing: CGFloat = 2
+    private static let horizontalPadding: CGFloat = 4
 
-    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+    let showsOpenReview: Bool
+    let openReviewTitle: String
+    let newTabTitle: String
+    let onOpenReview: () -> Void
+    let onNewTab: () -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let button = NSButton(frame: .zero)
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        button.isBordered = false
-        button.contentTintColor = .secondaryLabelColor
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
-        button.setAccessibilityIdentifier(identifier)
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.pressed)
+    static func width(showsOpenReview: Bool) -> CGFloat {
+        showsOpenReview
+            ? horizontalPadding * 2 + buttonSize * 2 + spacing
+            : buttonSize
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onOpenReview: onOpenReview, onNewTab: onNewTab)
+    }
+
+    func makeNSView(context: Context) -> FloatingPaneCapsuleHostView {
+        let host = FloatingPaneCapsuleHostView(
+            openReviewTitle: openReviewTitle,
+            newTabTitle: newTabTitle,
+            target: context.coordinator,
+            openReviewAction: #selector(Coordinator.openReviewPressed),
+            newTabAction: #selector(Coordinator.newTabPressed)
+        )
+        host.configure(
+            showsOpenReview: showsOpenReview,
+            openReviewTitle: openReviewTitle,
+            newTabTitle: newTabTitle
+        )
+        return host
+    }
+
+    func updateNSView(_ nsView: FloatingPaneCapsuleHostView, context: Context) {
+        context.coordinator.onOpenReview = onOpenReview
+        context.coordinator.onNewTab = onNewTab
+        nsView.configure(
+            showsOpenReview: showsOpenReview,
+            openReviewTitle: openReviewTitle,
+            newTabTitle: newTabTitle
+        )
+    }
+
+    final class Coordinator: NSObject {
+        var onOpenReview: () -> Void
+        var onNewTab: () -> Void
+
+        init(onOpenReview: @escaping () -> Void, onNewTab: @escaping () -> Void) {
+            self.onOpenReview = onOpenReview
+            self.onNewTab = onNewTab
+        }
+
+        @objc func openReviewPressed() { onOpenReview() }
+        @objc func newTabPressed() { onNewTab() }
+    }
+}
+
+private final class FloatingPaneCapsuleHostView: NSView {
+    private static let buttonSize: CGFloat = 28
+    private static let spacing: CGFloat = 2
+    private static let horizontalPadding: CGFloat = 4
+    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+
+    private let contentContainer = NSView(frame: .zero)
+    private let openReviewButton: NSButton
+    private let newTabButton: NSButton
+    private var showsOpenReview = false
+
+    #if compiler(>=6.2)
+    private var glassView: NSView?
+    #endif
+
+    init(
+        openReviewTitle: String,
+        newTabTitle: String,
+        target: AnyObject,
+        openReviewAction: Selector,
+        newTabAction: Selector
+    ) {
+        self.openReviewButton = Self.makeButton(
+            symbol: "plus.forwardslash.minus",
+            title: openReviewTitle,
+            identifier: "paneFloatingOpenReviewButton",
+            target: target,
+            action: openReviewAction
+        )
+        self.newTabButton = Self.makeButton(
+            symbol: "plus",
+            title: newTabTitle,
+            identifier: "paneFloatingNewTabButton",
+            target: target,
+            action: newTabAction
+        )
+        super.init(frame: .zero)
+
+        contentContainer.addSubview(openReviewButton)
+        contentContainer.addSubview(newTabButton)
+
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: .zero)
             glass.style = .regular
-            glass.cornerRadius = 11
-            glass.contentView = button
-            return glass
+            glass.cornerRadius = Self.buttonSize / 2
+            glass.contentView = contentContainer
+            addSubview(glass)
+            self.glassView = glass
+            return
         }
         #endif
+        addSubview(contentContainer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func makeButton(
+        symbol: String,
+        title: String,
+        identifier: String,
+        target: AnyObject,
+        action: Selector
+    ) -> NSButton {
+        let button = NSButton(frame: .zero)
+        let base = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        let image = base?.withSymbolConfiguration(symbolConfiguration) ?? base
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.contentTintColor = .labelColor
+        button.toolTip = title
+        button.setAccessibilityLabel(title)
+        button.setAccessibilityIdentifier(identifier)
+        button.target = target
+        button.action = action
         return button
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.action = action
+    func configure(showsOpenReview: Bool, openReviewTitle: String, newTabTitle: String) {
+        self.showsOpenReview = showsOpenReview
+        openReviewButton.isHidden = !showsOpenReview
+        openReviewButton.toolTip = openReviewTitle
+        openReviewButton.setAccessibilityLabel(openReviewTitle)
+        newTabButton.toolTip = newTabTitle
+        newTabButton.setAccessibilityLabel(newTabTitle)
+        needsLayout = true
     }
 
-    final class Coordinator: NSObject {
-        var action: () -> Void
-
-        init(action: @escaping () -> Void) {
-            self.action = action
-        }
-
-        @objc func pressed() {
-            action()
+    override func layout() {
+        super.layout()
+        #if compiler(>=6.2)
+        glassView?.frame = bounds
+        #endif
+        contentContainer.frame = bounds
+        if showsOpenReview {
+            openReviewButton.frame = NSRect(
+                x: Self.horizontalPadding,
+                y: 0,
+                width: Self.buttonSize,
+                height: Self.buttonSize
+            )
+            newTabButton.frame = NSRect(
+                x: Self.horizontalPadding + Self.buttonSize + Self.spacing,
+                y: 0,
+                width: Self.buttonSize,
+                height: Self.buttonSize
+            )
+        } else {
+            newTabButton.frame = NSRect(
+                x: 0,
+                y: 0,
+                width: Self.buttonSize,
+                height: Self.buttonSize
+            )
         }
     }
 }
