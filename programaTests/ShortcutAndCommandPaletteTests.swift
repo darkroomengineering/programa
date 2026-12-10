@@ -809,9 +809,14 @@ final class UpdateViewModelPresentationTests: XCTestCase {
         viewModel.detectedUpdateVersion = "9.9.9"
         viewModel.state = .checking(.init(cancel: {}))
 
-        XCTAssertTrue(viewModel.showsPill)
+        XCTAssertFalse(viewModel.showsPill)
+        XCTAssertNil(viewModel.iconName)
         XCTAssertFalse(viewModel.showsDetectedBackgroundUpdate)
         XCTAssertEqual(viewModel.text, "Checking for Updates…")
+
+        viewModel.state = .notFound(.init(acknowledgement: {}))
+        XCTAssertFalse(viewModel.showsPill)
+        XCTAssertNil(viewModel.iconName)
     }
 }
 
