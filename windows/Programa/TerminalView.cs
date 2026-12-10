@@ -652,6 +652,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _exitRaised = false;
         _programStatusGeneration = 0;
         _cwdGeneration = 0;
+        _pointerShape = uint.MaxValue;
         if (ProgramStatus is not null)
         {
             ProgramStatus = null;
@@ -756,6 +757,13 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // Shell commands that finished (OSC 133;D), for the long-running command notification.
         foreach (var finished in NativeTerminal.TakeFinishedCommands(session))
             CommandFinished?.Invoke(SurfaceId, finished.ExitCode, TimeSpan.FromMilliseconds((double)finished.DurationMs));
+        // The pointer shape a program asked for with OSC 22.
+        var pointerShape = NativeTerminal.PointerShape(session);
+        if (pointerShape != _pointerShape)
+        {
+            _pointerShape = pointerShape;
+            ApplyPointerCursor();
+        }
         var cwdGeneration = NativeTerminal.CwdGeneration(session);
         if (cwdGeneration != _cwdGeneration)
         {
@@ -1369,6 +1377,7 @@ internal static class NativeTerminal
     internal static string ScreenText(SafeSessionHandle session) => ScreenTextNative(session, out var buffer) == 0 ? ReadAndFree(buffer) : string.Empty;
     [DllImport(Dll, EntryPoint = "programa_terminal_shell_pid")] internal static extern uint ShellPid(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_cwd_generation")] internal static extern ulong CwdGeneration(SafeSessionHandle session);
+    [DllImport(Dll, EntryPoint = "programa_terminal_pointer_shape")] internal static extern uint PointerShape(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_cwd")] private static extern int CwdNative(SafeSessionHandle session, out Buffer buffer);
     internal static string Cwd(SafeSessionHandle session) => CwdNative(session, out var buffer) == 0 ? ReadAndFree(buffer) : string.Empty;
     [DllImport(Dll, EntryPoint = "programa_terminal_link_at")] private static extern int LinkAtNative(SafeSessionHandle session, nuint column, nuint row, out Buffer buffer);

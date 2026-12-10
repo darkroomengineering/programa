@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -172,6 +172,8 @@ struct SharedState {
     /// on every report, so a frontend notices a new prompt in the same directory.
     cwd: Mutex<Option<String>>,
     cwd_generation: AtomicU64,
+    /// The pointer shape the program last asked for (`program_status::pointer_shape`).
+    pointer_shape: AtomicU32,
     colors: Mutex<Colors>,
     program_status: Mutex<ProgramStatus>,
     program_status_generation: AtomicU64,
@@ -282,6 +284,11 @@ impl EventListener for EventProxy {
         }
         if !result.reply.is_empty() {
             self.0.write_to_pty(result.reply);
+        }
+        if let Some(shape) = result.pointer_shape {
+            if self.0.pointer_shape.swap(shape, Ordering::AcqRel) != shape {
+                self.0.changed();
+            }
         }
         if let Some(cwd) = result.cwd {
             *lock(&self.0.cwd) = Some(cwd);
@@ -487,6 +494,7 @@ impl ProgramaTerminalSession {
             finished_commands: Mutex::new(Vec::new()),
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
+            pointer_shape: AtomicU32::new(program_status::pointer_shape::TEXT),
             colors: Mutex::new(config.colors.resolve()),
             program_status: Mutex::new(ProgramStatus::default()),
             program_status_generation: AtomicU64::new(0),
@@ -1775,6 +1783,24 @@ pub unsafe extern "C" fn programa_terminal_cwd_generation(
     .unwrap_or(0)
 }
 
+/// The pointer shape the program last asked for with OSC 22 (`program_status::pointer_shape`),
+/// the I-beam until it asks.
+///
+/// # Safety
+///
+/// `value` is null or a live handle from `programa_terminal_create`.
+#[no_mangle]
+pub unsafe extern "C" fn programa_terminal_pointer_shape(
+    value: *mut ProgramaTerminalSession,
+) -> u32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        session(value)
+            .map(|v| v.state.pointer_shape.load(Ordering::Acquire))
+            .unwrap_or(program_status::pointer_shape::TEXT)
+    }))
+    .unwrap_or(program_status::pointer_shape::TEXT)
+}
+
 /// # Safety
 ///
 /// `value` is null or a live handle from `programa_terminal_create`; `out` is null or writable.
@@ -2255,6 +2281,7 @@ mod tests {
             finished_commands: Mutex::new(Vec::new()),
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
+            pointer_shape: AtomicU32::new(program_status::pointer_shape::TEXT),
             colors: Mutex::new(Colors::default()),
             program_status: Mutex::new(ProgramStatus::default()),
             program_status_generation: AtomicU64::new(0),

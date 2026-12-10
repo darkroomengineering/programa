@@ -38,13 +38,59 @@ const GROWL_PREFIX: &[u8] = b"9;";
 /// Working directory: `OSC 7;file://host/path` (Ghostty, macOS shells, Programa's PowerShell
 /// integration) and ConEmu's `OSC 9;9;path`, which Windows Terminal profiles commonly emit.
 const CWD_PREFIX: &[u8] = b"7;";
-const SCANNED_PREFIXES: [&[u8]; 5] = [
+/// The pointer shape a program asks for: `OSC 22;name`, with CSS cursor names, as Ghostty reads it.
+const POINTER_PREFIX: &[u8] = b"22;";
+const SCANNED_PREFIXES: [&[u8]; 6] = [
     REPORT_PREFIX,
     SEMANTIC_PREFIX,
     NOTIFY_PREFIX,
     GROWL_PREFIX,
     CWD_PREFIX,
+    POINTER_PREFIX,
 ];
+
+/// The pointer shapes a frontend draws, by number, shared with the Windows app's `PointerShape`.
+pub(crate) mod pointer_shape {
+    /// The I-beam, as in Ghostty, until a program asks for another shape.
+    pub const TEXT: u32 = 0;
+    pub const DEFAULT: u32 = 1;
+    pub const POINTER: u32 = 2;
+    pub const CROSSHAIR: u32 = 3;
+    pub const MOVE: u32 = 4;
+    pub const NOT_ALLOWED: u32 = 5;
+    pub const HELP: u32 = 6;
+    pub const WAIT: u32 = 7;
+    pub const PROGRESS: u32 = 8;
+    pub const EW_RESIZE: u32 = 9;
+    pub const NS_RESIZE: u32 = 10;
+    pub const NESW_RESIZE: u32 = 11;
+    pub const NWSE_RESIZE: u32 = 12;
+}
+
+/// The shape an `OSC 22;name` asks for, or `None` for a name Ghostty does not know, which leaves
+/// the shape as it was.
+fn parse_pointer_shape(payload: &[u8]) -> Option<u32> {
+    use pointer_shape::*;
+    let name = std::str::from_utf8(payload.strip_prefix(POINTER_PREFIX)?)
+        .ok()?
+        .trim();
+    Some(match name {
+        "text" | "vertical-text" => TEXT,
+        "default" | "context-menu" | "copy" | "alias" | "zoom-in" | "zoom-out" => DEFAULT,
+        "pointer" => POINTER,
+        "crosshair" | "cell" => CROSSHAIR,
+        "move" | "all-scroll" | "grab" | "grabbing" => MOVE,
+        "not-allowed" | "no-drop" => NOT_ALLOWED,
+        "help" => HELP,
+        "wait" => WAIT,
+        "progress" => PROGRESS,
+        "e-resize" | "w-resize" | "ew-resize" | "col-resize" => EW_RESIZE,
+        "n-resize" | "s-resize" | "ns-resize" | "row-resize" => NS_RESIZE,
+        "ne-resize" | "sw-resize" | "nesw-resize" => NESW_RESIZE,
+        "nw-resize" | "se-resize" | "nwse-resize" => NWSE_RESIZE,
+        _ => return None,
+    })
+}
 
 /// The working directory an OSC 7 or OSC 9;9 report names, as a native path.
 fn parse_cwd(payload: &[u8]) -> Option<String> {
@@ -664,6 +710,8 @@ pub(crate) struct FeedResult {
     pub prompts: Vec<usize>,
     /// Commands that finished in this chunk (OSC 133;D), in order.
     pub finished: Vec<CommandFinished>,
+    /// The last pointer shape this chunk asked for (OSC 22, or text again after `ESC c`).
+    pub pointer_shape: Option<u32>,
 }
 
 /// The scanner and the store for one terminal.
@@ -686,7 +734,10 @@ impl ProgramStatus {
         let store = &mut self.store;
         let command_started = &mut self.command_started;
         self.scanner.feed(bytes, |sequence, end| match sequence {
-            Sequence::Reset => result.changed |= store.reset_all(),
+            Sequence::Reset => {
+                result.changed |= store.reset_all();
+                result.pointer_shape = Some(pointer_shape::TEXT);
+            }
             Sequence::Osc(payload, terminator) => {
                 if let Some(body) = payload.strip_prefix(REPORT_PREFIX) {
                     match parse(body, terminator) {
@@ -717,6 +768,8 @@ impl ProgramStatus {
                     }
                 } else if let Some(cwd) = parse_cwd(payload) {
                     result.cwd = Some(cwd);
+                } else if let Some(shape) = parse_pointer_shape(payload) {
+                    result.pointer_shape = Some(shape);
                 } else if let Some(notification) = parse_notification(payload) {
                     result.notifications.push(notification);
                 }
@@ -759,6 +812,35 @@ mod tests {
             msg: None,
             token: None,
         }
+    }
+
+    #[test]
+    fn osc22_asks_for_a_pointer_shape_and_a_reset_restores_the_ibeam() {
+        let mut status = ProgramStatus::default();
+        assert_eq!(status.feed(b"plain output").pointer_shape, None);
+        assert_eq!(
+            status.feed(b"\x1b]22;pointer\x07").pointer_shape,
+            Some(pointer_shape::POINTER)
+        );
+        assert_eq!(
+            status.feed(b"\x1b]22;col-resize\x1b\\").pointer_shape,
+            Some(pointer_shape::EW_RESIZE)
+        );
+        // The last request in a chunk wins; a name Ghostty does not know changes nothing.
+        assert_eq!(
+            status
+                .feed(b"\x1b]22;wait\x07\x1b]22;grabbing\x07\x1b]22;sparkles\x07")
+                .pointer_shape,
+            Some(pointer_shape::MOVE)
+        );
+        assert_eq!(status.feed(b"\x1b]22;sparkles\x07").pointer_shape, None);
+        assert_eq!(status.feed(b"\x1b]22;\x07").pointer_shape, None);
+        assert_eq!(
+            status.feed(b"\x1bc").pointer_shape,
+            Some(pointer_shape::TEXT)
+        );
+        // OSC 2 (a title) is not OSC 22.
+        assert_eq!(status.feed(b"\x1b]2;pointer\x07").pointer_shape, None);
     }
 
     // Parser
