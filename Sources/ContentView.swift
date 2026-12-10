@@ -430,7 +430,7 @@ struct ContentView: View {
         let baseLayout =
             contentAndSidebarLayout
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .frame(minWidth: CGFloat(SessionPersistencePolicy.minimumWindowWidth), minHeight: CGFloat(SessionPersistencePolicy.minimumWindowHeight))
+                .frame(minWidth: CGFloat(SessionPersistencePolicy.liveMinimumWindowWidth), minHeight: CGFloat(SessionPersistencePolicy.liveMinimumWindowHeight))
                 .background(Color.clear)
 
         let step1 = attachWorkspaceLifecycleHandlers(to: baseLayout)

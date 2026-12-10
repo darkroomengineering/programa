@@ -94,7 +94,7 @@ class UpdateViewModel: ObservableObject {
 
     var iconName: String? {
         if showsDetectedBackgroundUpdate {
-            return "shippingbox.fill"
+            return "arrow.down.circle.fill"
         }
         switch effectiveState {
         case .idle:
@@ -104,18 +104,118 @@ class UpdateViewModel: ObservableObject {
         case .checking:
             return "arrow.triangle.2.circlepath"
         case .updateAvailable:
-            return "shippingbox.fill"
+            return "arrow.down.circle.fill"
         case .downloading:
             return "arrow.down.circle"
         case .extracting:
-            return "shippingbox"
+            return "arrow.down.circle"
         case .installing:
-            return "power.circle"
+            return "arrow.down.circle.fill"
         case .notFound:
             return "info.circle"
         case .error:
             return "exclamationmark.triangle.fill"
         }
+    }
+
+    var targetVersion: String? {
+        if showsDetectedBackgroundUpdate, let version = detectedUpdateVersion {
+            return version
+        }
+        switch effectiveState {
+        case .updateAvailable(let update):
+            return Self.normalizedDetectedUpdateVersion(from: update.appcastItem.displayVersionString)
+        case .installing(let install):
+            if let item = install.appcastItem {
+                return Self.normalizedDetectedUpdateVersion(from: item.displayVersionString)
+            }
+            return detectedUpdateVersion
+        default:
+            return detectedUpdateVersion
+        }
+    }
+
+    var chipLabel: String {
+        if showsDetectedBackgroundUpdate {
+            return Self.updateAvailableTooltip(version: targetVersion)
+        }
+        switch effectiveState {
+        case .updateAvailable:
+            return Self.updateAvailableTooltip(version: targetVersion)
+        case .installing(let install) where install.isAutoUpdate:
+            return Self.updateAvailableTooltip(version: targetVersion)
+        default:
+            return text
+        }
+    }
+
+    var chipTintColor: Color {
+        if showsDetectedBackgroundUpdate {
+            return .accentColor
+        }
+        switch effectiveState {
+        case .updateAvailable, .installing:
+            return .accentColor
+        case .error:
+            return .orange
+        default:
+            return .secondary
+        }
+    }
+
+    var chipBackgroundColor: Color {
+        if showsDetectedBackgroundUpdate {
+            return Color.accentColor.opacity(0.14)
+        }
+        switch effectiveState {
+        case .updateAvailable, .installing:
+            return Color.accentColor.opacity(0.14)
+        case .error:
+            return Color.orange.opacity(0.14)
+        default:
+            return Color.primary.opacity(0.06)
+        }
+    }
+
+    private static func updateAvailableTooltip(version: String?) -> String {
+        if let version, !version.isEmpty {
+            return String(localized: "update.available.parenthesized", defaultValue: "Update Available (\(version))")
+        }
+        return String(localized: "update.available.short", defaultValue: "Update Available")
+    }
+
+    static func renderedReleaseNotes(from item: SUAppcastItem?) -> AttributedString? {
+        guard let item,
+              let raw = item.itemDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        let format = item.itemDescriptionFormat?.lowercased()
+        if format == "plain-text" {
+            return AttributedString(raw)
+        }
+        let normalized = format == "markdown" ? raw : stripSimpleHTMLIfNeeded(raw)
+        guard !normalized.isEmpty else { return nil }
+        return (try? AttributedString(
+            markdown: normalized,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        )) ?? AttributedString(normalized)
+    }
+
+    private static func stripSimpleHTMLIfNeeded(_ text: String) -> String {
+        guard text.contains("<"), text.contains(">") else { return text }
+        var result = text
+        result = result.replacingOccurrences(of: "(?i)<br\\s*/?>", with: "\n", options: .regularExpression)
+        result = result.replacingOccurrences(of: "(?i)</p>\\s*<p[^>]*>", with: "\n\n", options: .regularExpression)
+        result = result.replacingOccurrences(of: "(?i)<li[^>]*>", with: "• ", options: .regularExpression)
+        result = result.replacingOccurrences(of: "(?i)</li>", with: "\n", options: .regularExpression)
+        result = result.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var description: String {
@@ -514,6 +614,7 @@ enum UpdateState: Equatable {
 
     struct Installing {
         var isAutoUpdate = false
+        var appcastItem: SUAppcastItem? = nil
         let retryTerminatingApplication: () -> Void
         let dismiss: () -> Void
     }

@@ -8,8 +8,6 @@ struct UpdatePill: View {
     @State private var showPopover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let textFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-
     var body: some View {
         if model.showsPill {
             pillButton
@@ -26,28 +24,19 @@ struct UpdatePill: View {
     @ViewBuilder
     private var pillButton: some View {
         Button(action: handleTap) {
-            HStack(spacing: 6) {
-                UpdateBadge(model: model)
-                    .frame(width: 14, height: 14)
-
-                Text(model.text)
-                    .font(Font(textFont))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: textWidth, alignment: .leading)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(model.backgroundColor)
-            )
-            .foregroundColor(model.foregroundColor)
-            .contentShape(Capsule())
+            UpdateBadge(model: model)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: ChromeScale.minimumHitTarget, height: ChromeScale.minimumHitTarget)
+                .background(
+                    Circle()
+                        .fill(model.chipBackgroundColor)
+                )
+                .foregroundStyle(model.chipTintColor)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .safeHelp(model.text)
-        .accessibilityLabel(model.text)
+        .safeHelp(model.chipLabel)
+        .accessibilityLabel(model.chipLabel)
         .accessibilityIdentifier("UpdatePill")
     }
 
@@ -70,12 +59,6 @@ struct UpdatePill: View {
         } else {
             showPopover.toggle()
         }
-    }
-
-    private var textWidth: CGFloat? {
-        let attributes: [NSAttributedString.Key: Any] = [.font: textFont]
-        let size = (model.maxWidthText as NSString).size(withAttributes: attributes)
-        return size.width
     }
 }
 

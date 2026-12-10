@@ -52,7 +52,7 @@ struct UpdatePopoverView: View {
                 UpdateErrorView(error: error, dismiss: dismiss)
             }
         }
-        .frame(width: 300)
+        .frame(width: 340)
     }
 }
 
@@ -94,6 +94,23 @@ fileprivate struct UpdateMetadataView: View {
     }
 }
 
+fileprivate struct UpdateChangelogSection: View {
+    let item: SUAppcastItem?
+
+    var body: some View {
+        if let notes = UpdateViewModel.renderedReleaseNotes(from: item) {
+            ScrollView {
+                Text(notes)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 240)
+        }
+    }
+}
+
 fileprivate struct UpdateReleaseNotesLink: View {
     let notes: UpdateState.ReleaseNotes
 
@@ -132,6 +149,7 @@ fileprivate struct DetectedBackgroundUpdateView: View {
                         .font(.system(size: 13, weight: .semibold))
 
                     UpdateMetadataView(item: item, labelWidth: labelWidth)
+                    UpdateChangelogSection(item: item)
                 }
 
                 HStack(spacing: 8) {
@@ -275,6 +293,7 @@ fileprivate struct UpdateAvailableView: View {
                         .font(.system(size: 13, weight: .semibold))
 
                     UpdateMetadataView(item: update.appcastItem, labelWidth: labelWidth)
+                    UpdateChangelogSection(item: update.appcastItem)
                 }
 
                 HStack(spacing: 8) {
@@ -327,7 +346,7 @@ fileprivate struct DownloadingView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: progress)
                         Text(String(format: "%.0f%%", progress * 100))
-                            .font(.system(size: 11))
+                            .font(.system(size: 11).monospacedDigit())
                             .foregroundColor(.secondary)
                     }
                 } else {
@@ -361,7 +380,7 @@ fileprivate struct ExtractingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: min(1, max(0, extracting.progress)), total: 1.0)
                 Text(String(format: "%.0f%%", min(1, max(0, extracting.progress)) * 100))
-                    .font(.system(size: 11))
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundColor(.secondary)
             }
         }
@@ -376,38 +395,59 @@ fileprivate struct InstallingView: View {
     @State private var midTurnAgentCounts = InstallingView.observeMidTurnAgentCount()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "update.popover.restartRequired", defaultValue: "Restart Required"))
-                    .font(.system(size: 13, weight: .semibold))
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(headerTitle)
+                        .font(.system(size: 13, weight: .semibold))
 
-                Text(restartMessage)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    if let item = installing.appcastItem {
+                        UpdateMetadataView(item: item, labelWidth: 60)
+                    }
+
+                    UpdateChangelogSection(item: installing.appcastItem)
+
+                    Text(restartMessage)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack {
+                    Button(String(localized: "common.later", defaultValue: "Later")) {
+                        installing.dismiss()
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    Button(String(localized: "common.restartToUpdate", defaultValue: "Restart to Update")) {
+                        installing.retryTerminatingApplication()
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
             }
+            .padding(16)
 
-            HStack {
-                Button(String(localized: "common.restartLater", defaultValue: "Restart Later")) {
-                    installing.dismiss()
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .controlSize(.small)
-
-                Spacer()
-
-                Button(String(localized: "common.restartNow", defaultValue: "Restart Now")) {
-                    installing.retryTerminatingApplication()
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            if let item = installing.appcastItem,
+               let notes = UpdateState.ReleaseNotes(appcastItem: item) {
+                Divider()
+                UpdateReleaseNotesLink(notes: notes)
             }
         }
-        .padding(16)
         .onReceive(midTurnAgentCounts) { midTurnAgentCount = $0 }
+    }
+
+    private var headerTitle: String {
+        if let version = installing.appcastItem.flatMap({ UpdateViewModel.normalizedDetectedUpdateVersion(from: $0.displayVersionString) }) {
+            return String(localized: "update.popover.versionHeader", defaultValue: "Programa \(version)")
+        }
+        return String(localized: "update.popover.updateAvailable", defaultValue: "Update Available")
     }
 
     private var restartMessage: String {

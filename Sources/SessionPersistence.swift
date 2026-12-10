@@ -14,6 +14,8 @@ enum SessionPersistencePolicy {
     static let maximumSidebarWidth: Double = 420
     static let minimumWindowWidth: Double = 300
     static let minimumWindowHeight: Double = 200
+    static let liveMinimumWindowWidth: Double = 680
+    static let liveMinimumWindowHeight: Double = 460
     static let autosaveInterval: TimeInterval = 8.0
     static let maxWindowsPerSnapshot: Int = 12
     static let maxWorkspacesPerWindow: Int = 128

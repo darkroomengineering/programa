@@ -34,9 +34,9 @@ final class UpdatePillUITests: XCTestCase {
         app.launchEnvironment["PROGRAMA_UI_TEST_UPDATE_VERSION"] = "9.9.9"
         launchAndActivate(app)
 
-        let pill = pillButton(app: app, expectedLabel: "Update Available: 9.9.9")
+        let pill = pillButton(app: app, expectedLabel: "Update Available (9.9.9)")
         XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(pill.label, "Update Available: 9.9.9")
+        XCTAssertEqual(pill.label, "Update Available (9.9.9)")
         assertVisibleSize(pill)
         attachScreenshot(name: "update-available")
         // Element screenshots are flaky on the UTM VM (image creation fails intermittently).
@@ -52,9 +52,9 @@ final class UpdatePillUITests: XCTestCase {
         app.launchEnvironment["PROGRAMA_UI_TEST_DETECTED_UPDATE_VERSION"] = "9.9.9"
         launchAndActivate(app)
 
-        let pill = pillButton(app: app, expectedLabel: "Update Available: 9.9.9")
+        let pill = pillButton(app: app, expectedLabel: "Update Available (9.9.9)")
         XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(pill.label, "Update Available: 9.9.9")
+        XCTAssertEqual(pill.label, "Update Available (9.9.9)")
         assertVisibleSize(pill)
         attachScreenshot(name: "background-detected-update-available")
     }
@@ -70,7 +70,7 @@ final class UpdatePillUITests: XCTestCase {
         app.launchEnvironment["PROGRAMA_UI_TEST_FEED_MODE"] = "none"
         launchAndActivate(app)
 
-        let pill = pillButton(app: app, expectedLabel: "Update Available: 9.9.9")
+        let pill = pillButton(app: app, expectedLabel: "Update Available (9.9.9)")
         XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
         assertVisibleSize(pill)
 
@@ -123,9 +123,9 @@ final class UpdatePillUITests: XCTestCase {
         systemSettings.terminate()
         let app = launchAppWithMockFeed(mode: "available", version: "9.9.9")
 
-        let pill = pillButton(app: app, expectedLabel: "Update Available: 9.9.9")
+        let pill = pillButton(app: app, expectedLabel: "Update Available (9.9.9)")
         XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(pill.label, "Update Available: 9.9.9")
+        XCTAssertEqual(pill.label, "Update Available (9.9.9)")
         assertVisibleSize(pill)
         attachScreenshot(name: "mock-update-available")
     }
@@ -176,7 +176,7 @@ final class UpdatePillUITests: XCTestCase {
         app.launchEnvironment["PROGRAMA_UI_TEST_UPDATE_VERSION"] = "9.9.9"
         launchAndActivate(app)
 
-        let pill = pillButton(app: app, expectedLabel: "Update Available: 9.9.9")
+        let pill = pillButton(app: app, expectedLabel: "Update Available (9.9.9)")
         XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
         assertVisibleSize(pill)
         XCTAssertFalse(app.otherElements["SidebarUpdateBanner"].exists)
