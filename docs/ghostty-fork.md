@@ -13,18 +13,19 @@ When we change the fork, update this document and the parent submodule SHA.
 
 ## Current fork changes
 
-The pinned fork head is `7874946dd` on the fork branch `franco/inc-2394-upstream-sync`. It merges
-upstream `ghostty-org/ghostty` `main` (`c459db3f5`) into the previous pin `5ea82415c` (branch
+The pinned fork head is `919ce4bdd` on the fork branch `feat/sync-vt-1.1.0`. It merges
+upstream `ghostty-org/ghostty` tag `vt-1.1.0` (`58deb5fb9`) into the previous pin `7874946dd`
+(branch `franco/inc-2394-upstream-sync`), which merged upstream `c459db3f5` into `5ea82415c` (branch
 `inc-1731-merge-upstream`, the fork's `main`), which merged upstream `64a6fedfd` into `e5eb93b00`
 (branch `inc-1723-merge-upstream`), which merged upstream into `60f5a29b7` (branch
 `inc-1281-fork-patches`), which sits on `e4b6b6bc6` (branch `inc-1279-merge-upstream`). Never
 delete these branches: the pins and their xcframework releases point at them. It builds with Zig
-0.17.0 and carries twelve patch groups: display-link restart, resize stale-frame mitigation, OSC 99
+0.17.0 and carries sixteen patch groups: display-link restart, resize stale-frame mitigation, OSC 99
 notification dispatch, color scheme mode 2031, keyboard copy mode selection API, layer-background
 flag, occluded-surface throttle, offscreen renderer realization, session introspection and revival
-APIs (which include the PTY tee), the OSC 7501 apprt action, the macOS responsibility disclaim, and
-the bounded app-mailbox drain. The embedder subprocess spawn hook, NFD Hangul font resolution and
-the vendored libxev with its write-backpressure patch are described in sections 12 to 14.
+APIs (which include the PTY tee), the OSC 7501 apprt action, the macOS responsibility disclaim,
+embedder subprocess spawn hook, NFD Hangul font resolution, vendored libxev with its
+write-backpressure patch, bounded app-mailbox drain, and contiguous bracketed paste writes.
 
 ### 1) macOS display link restart on display changes
 
@@ -259,6 +260,22 @@ tend to conflict together during rebases.
     drain-until-empty loop on the main thread. Any new mailbox consumer on a host's main thread
     needs the same cap and a continuation.
 
+### 16) Contiguous bracketed paste writes
+
+- Commit: `919ce4bdd` (fix(paste): coalesce bracketed paste fragments into one contiguous PTY write)
+- Files: `src/Surface.zig`
+- Summary:
+  - Upstream `completeClipboardPaste` queues the opening marker (`\x1b[200~`), payload, and closing
+    marker (`\x1b[201~`) as three separate `termio.Message.writeReq` messages. TUIs with short read
+    or escape timeouts (such as Antigravity `agy`) can observe the markers and payload across
+    separate reads and treat newlines inside the paste as early Enter submits.
+  - When more than one non-empty fragment is present, `completeClipboardPaste` concatenates them
+    into one contiguous buffer and queues a single `termio.Message.writeReq`, while keeping the
+    zero-copy single-fragment path for non-bracketed pastes.
+- Conflict notes:
+  - Keep the single-`writeReq` coalescing in `completeClipboardPaste` if upstream refactors paste
+    encoding or `pasteEncode`.
+
 ## Upstreamed fork changes
 
 ### cursor-click-to-move respects OSC 133 click-to-move
@@ -471,3 +488,14 @@ Semantic reconciliation:
 - `src/App.zig`: the bounded drain (section 15) sits on upstream's reduced mailbox.
 - `src/config/url.zig` merged without conflict: upstream's IPv6 bracket pattern change and its new
   no-match case apply, and the fork's spaced-path branches are unchanged.
+
+### December 10, 2026 vt-1.1.0 sync
+
+Merged upstream tag `vt-1.1.0` (`58deb5fb9`, 50 commits) into `7874946dd` on branch
+`feat/sync-vt-1.1.0` (`3778782b1`) with zero merge conflicts, then added contiguous bracketed paste
+coalescing (`919ce4bdd`; section 16). Upstream did not change the macOS C API (`include/ghostty.h`),
+`src/config/Config.zig`, `src/apprt/embedded.zig`, the minimum Zig version (0.17.0), or the
+vendored `libxev` pin; `build.zig.zon` makes `aro` eager for Zig 0.17 fetch reliability. Upstream
+highlights brought in include `libghostty-vt 1.1.0` (`win32-input-mode` key encoding, HTML
+`javascript:` URI filtering, grapheme/hyperlink scroll and resize crash fixes, and `cloneRow`
+unmanaged memory safety). `zig build test-lib-vt` passes all 20 shards.

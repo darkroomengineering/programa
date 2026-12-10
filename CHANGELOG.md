@@ -18,6 +18,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Side-by-side Race comparison panel:** Compare parallel `programa race` attempts in a native comparison pane or from `programa race list` and `programa race compare`, inspect commits, diff stats, and usage side by side, jump into Review, and pick a winner.
 
 ### Fixed
+- **Smoother multi-line pasting and terminal stability:** Updated the built-in terminal engine to the latest Ghostty release (fixing rare resize/scroll crashes and unsafe links) and made bracketed pastes arrive in one piece so multi-line pastes don't submit early in coding agents.
 - **Windows keyboard and link improvements:** Added full Windows keyboard support (including key-up events) for modern shells and editors, fixed URL clicking on lines containing emoji or complex characters, and blocked unsafe `javascript:`, `vbscript:`, and `data:` terminal links across macOS and Windows.
 
 ## [0.9.0] - 2026-12-09
