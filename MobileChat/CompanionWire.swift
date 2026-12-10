@@ -422,6 +422,17 @@ nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
     var surfaceID: UUID? = nil
 }
 
+/// Structured live digest rolled up across workspaces and pinned compactly above the
+/// Ultron composer on macOS, iOS, and Android.
+nonisolated struct GlobalChatDigest: Codable, Equatable, Sendable {
+    let headline: String
+    let needsYou: Int
+    let inProgress: Int
+    let done: Int
+    let needsYouItems: [String]
+    let inProgressItems: [String]
+}
+
 nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let messages: [GlobalChatMessage]
     let hasEarlier: Bool
@@ -468,6 +479,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     /// The last message Clear hid. A companion that sees it change drops the earlier pages it loaded. Nil before
     /// the first Clear and from older Macs.
     var clearedThrough: UUID? = nil
+    /// Compact structured live digest (`{headline, needsYou, inProgress, done}`). Nil from older Macs.
+    var digest: GlobalChatDigest? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to

@@ -350,7 +350,17 @@ extension ProgramaCLI {
                 id: "hooks.integrations",
                 status: "degraded",
                 detail: "No Programa hook integrations detected (checked Claude, Codex, OpenCode)",
-                fix: "Run: programa claude install-integration (or codex / opencode)"
+                fix: "Run: programa setup"
+            ))
+        }
+
+        // 6b. Per-host CLI integration health (detected CLIs only)
+        for host in detectHostCLIIntegrations() where host.detected {
+            checks.append(DoctorCheckResult(
+                id: host.id,
+                status: host.installed ? "ok" : "degraded",
+                detail: host.detail,
+                fix: host.fix
             ))
         }
 

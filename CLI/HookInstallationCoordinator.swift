@@ -36,6 +36,10 @@ struct HookInstallationCoordinator {
 
     @discardableResult
     func dispatch(command: String, arguments: [String]) throws -> Bool {
+        if command == "setup" {
+            try cli.runSetup(commandArgs: arguments)
+            return true
+        }
         guard let request = try Self.request(command: command, arguments: arguments) else { return false }
         switch (request.provider, request.action) {
         case (.codex, .install): try cli.runCodexHooksMutation(install: true)

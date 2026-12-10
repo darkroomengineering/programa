@@ -361,7 +361,7 @@ struct ProgramaCLI {
         // Each group is its own array literal in CLI/Commands/: one expression
         // spanning every descriptor times out the Swift type-checker.
         var descriptors = localCommandDescriptors()
-        descriptors += doctorDescriptors() + contextDescriptors() + ultronDescriptors()
+        descriptors += doctorDescriptors() + contextDescriptors() + ultronDescriptors() + setupDescriptors()
         descriptors += systemCommandDescriptors()
         descriptors += windowCommandDescriptors()
         descriptors += workspaceOrderingDescriptors()

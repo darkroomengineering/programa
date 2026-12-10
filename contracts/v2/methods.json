@@ -3185,7 +3185,7 @@
       "auth_required": true,
       "debug_only": false,
       "description": "Remove merged, clean, idle git worktrees and explicitly selected developer cache categories/items. paths restricts worktrees only. dry_run defaults to true; categories defaults to none. (clean).",
-      "errors": ["invalid_params"],
+      "errors": ["invalid_params", "snapshot_expired"],
       "focus_intent": false,
       "handler": "v2StorageClean",
       "params": {
@@ -3211,6 +3211,9 @@
           "paths": {
             "type": "array",
             "items": { "type": "string" }
+          },
+          "snapshot_id": {
+            "type": "string"
           }
         },
         "required": [],

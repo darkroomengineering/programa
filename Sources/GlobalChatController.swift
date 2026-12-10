@@ -1297,6 +1297,8 @@ final class GlobalChatController {
         case .stopping: busy = true; issue = storage.issue; runningTurn = nil
         }
         let current = workspaces.snapshot()
+        let stateSnapshot = UltronStateSnapshotBuilder.build(from: current)
+        UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
         cards.reconcile(current)
         let transcript = Self.transcript(Self.mergingReplies(storage.pendingReplies, into: history).messages, after: history.clearedThrough)
         return GlobalChatSnapshot(
@@ -1310,7 +1312,8 @@ final class GlobalChatController {
             supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, supportsInput: true,
             supportsPush: true, supportsLiveTerminal: true, supportsDirectTaskLaunch: true,
             allowsTerminalControl: MobileChatCompanionModel.shared.shareTerminalControl,
-            clearedThrough: history.clearedThrough
+            clearedThrough: history.clearedThrough,
+            digest: stateSnapshot.digest
         )
     }
 
