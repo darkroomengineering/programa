@@ -56,10 +56,11 @@ private struct SidebarFooterButtons: View {
             if showProviderUsage {
                 SidebarUsageButton()
             }
+            Spacer(minLength: 0)
             UpdatePill(model: updateViewModel)
-                .padding(.leading, SidebarFooterControlLayout.hitInset)
         }
         .padding(.leading, SidebarFooterControlLayout.leadingInset)
+        .padding(.trailing, SidebarFooterControlLayout.leadingInset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

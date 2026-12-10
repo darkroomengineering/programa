@@ -25,7 +25,13 @@ class UpdateViewModel: ObservableObject {
     }
 
     var showsPill: Bool {
-        !effectiveState.isIdle || showsDetectedBackgroundUpdate
+        if showsDetectedBackgroundUpdate { return true }
+        switch effectiveState {
+        case .updateAvailable, .downloading, .extracting, .installing:
+            return true
+        case .idle, .permissionRequest, .checking, .notFound, .error:
+            return false
+        }
     }
 
     func recordDetectedUpdate(_ item: SUAppcastItem) {
@@ -97,12 +103,10 @@ class UpdateViewModel: ObservableObject {
             return "arrow.down.circle.fill"
         }
         switch effectiveState {
-        case .idle:
+        case .idle, .checking, .notFound:
             return nil
         case .permissionRequest:
             return "questionmark.circle"
-        case .checking:
-            return "arrow.triangle.2.circlepath"
         case .updateAvailable:
             return "arrow.down.circle.fill"
         case .downloading:
@@ -111,8 +115,6 @@ class UpdateViewModel: ObservableObject {
             return "arrow.down.circle"
         case .installing:
             return "arrow.down.circle.fill"
-        case .notFound:
-            return "info.circle"
         case .error:
             return "exclamationmark.triangle.fill"
         }

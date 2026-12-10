@@ -86,36 +86,17 @@ final class UpdatePillUITests: XCTestCase {
         )
     }
 
-    func testUpdatePillShowsForNoUpdateThenDismisses() {
+    func testUpdatePillStaysHiddenForNoUpdate() {
         let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.systempreferences")
         systemSettings.terminate()
-        let timingPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("programa-ui-test-timing-\(UUID().uuidString).json")
         let app = XCUIApplication()
         app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
         app.launchEnvironment["PROGRAMA_UI_TEST_UPDATE_STATE"] = "notFound"
-        app.launchEnvironment["PROGRAMA_UI_TEST_TIMING_PATH"] = timingPath.path
         launchAndActivate(app)
 
-        let pill = pillButton(app: app, expectedLabel: "No Updates Available")
-        XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(pill.label, "No Updates Available")
-        assertVisibleSize(pill)
-        attachScreenshot(name: "no-updates")
-        attachElementDebug(name: "no-updates-pill", element: pill)
-
-        let gone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: pill
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 7.0), .completed)
-
-        let payload = loadTimingPayload(from: timingPath)
-        let shownAt = payload["noUpdateShownAt"] ?? 0
-        let hiddenAt = payload["noUpdateHiddenAt"] ?? 0
-        XCTAssertGreaterThan(shownAt, 0)
-        XCTAssertGreaterThan(hiddenAt, shownAt)
-        XCTAssertGreaterThanOrEqual(hiddenAt - shownAt, 4.8)
+        XCTAssertTrue(waitForWindowCount(atLeast: 1, app: app, timeout: 6.0))
+        let pill = app.buttons["UpdatePill"]
+        XCTAssertFalse(pill.waitForExistence(timeout: 2.0), "Update chip must stay hidden when no update is available")
     }
 
     func testCheckForUpdatesUsesMockFeedWithUpdate() {
@@ -130,40 +111,14 @@ final class UpdatePillUITests: XCTestCase {
         attachScreenshot(name: "mock-update-available")
     }
 
-    func testCheckForUpdatesUsesMockFeedWithNoUpdate() {
+    func testCheckForUpdatesUsesMockFeedWithNoUpdateKeepsChipHidden() {
         let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.systempreferences")
         systemSettings.terminate()
-        let timingPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("programa-ui-test-timing-\(UUID().uuidString).json")
-        let app = launchAppWithMockFeed(mode: "none", version: "9.9.9", timingPath: timingPath)
-
-        let pill = pillButton(app: app, expectedLabel: "No Updates Available")
-        XCTAssertTrue(pill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(pill.label, "No Updates Available")
-        assertVisibleSize(pill)
-        attachScreenshot(name: "mock-no-updates")
-    }
-
-    func testCheckForUpdatesShowsLoadingThenNoUpdateInSidebarFooter() {
-        let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.systempreferences")
-        systemSettings.terminate()
-        let app = launchAppWithMockFeed(
-            mode: "none",
-            version: "9.9.9",
-            extraEnvironment: [
-                "PROGRAMA_UI_TEST_MOCK_FEED_DELAY_MS": "7000",
-            ]
-        )
+        let app = launchAppWithMockFeed(mode: "none", version: "9.9.9")
 
         XCTAssertTrue(waitForWindowCount(atLeast: 1, app: app, timeout: 6.0))
-
-        let checkingPill = pillButton(app: app, expectedLabel: "Checking for Updates…")
-        XCTAssertTrue(checkingPill.waitForExistence(timeout: 6.0))
-        assertVisibleSize(checkingPill)
-
-        let noUpdatePill = pillButton(app: app, expectedLabel: "No Updates Available")
-        XCTAssertTrue(noUpdatePill.waitForExistence(timeout: 8.0))
-        assertVisibleSize(noUpdatePill)
+        let pill = app.buttons["UpdatePill"]
+        XCTAssertFalse(pill.waitForExistence(timeout: 2.0), "Update chip must stay hidden during checking and when no update is found")
     }
 
     func testBackgroundDetectedUpdateKeepsOnlyBottomUpdatePill() {
