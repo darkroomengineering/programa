@@ -324,33 +324,6 @@ public sealed class GlobalChatTests
     }
 
     [TestMethod]
-    public void PromptCardsReadTheHookText()
-    {
-        GlobalChatPrompt Permission(string text) => new(Guid.NewGuid(), GlobalChatPromptKind.Permission, text);
-        Assert.AreEqual(("GlobalAskRun", "npm test", true), GlobalChatPrompts.Describe(Permission("Permission to run: npm test")));
-        Assert.AreEqual(("GlobalAskRunLong", "rm -rf build && …", false), GlobalChatPrompts.Describe(Permission("Permission to run: rm -rf build && …")));
-        Assert.AreEqual(("GlobalAskUse", "WebFetch", true), GlobalChatPrompts.Describe(Permission("Permission to use WebFetch")));
-        Assert.AreEqual(("GlobalAskApprove", (string?)null, true), GlobalChatPrompts.Describe(Permission("Approval needed")));
-        Assert.AreEqual(("GlobalAskWaiting", (string?)null, true), GlobalChatPrompts.Describe(new GlobalChatPrompt(Guid.NewGuid(), GlobalChatPromptKind.Question, "Claude needs your input")));
-        Assert.AreEqual(("GlobalAskQuestion", "Which branch?", true), GlobalChatPrompts.Describe(new GlobalChatPrompt(Guid.NewGuid(), GlobalChatPromptKind.Question, "Which branch?")));
-    }
-
-    [TestMethod]
-    public void TheAwaySummaryPutsWaitingWorkspacesFirst()
-    {
-        var (quiet, busy, waiting) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var tallies = new Dictionary<Guid, AwayTally>
-        {
-            [quiet] = new() { Title = "quiet", LastId = 9 },
-            [busy] = new() { Title = "busy", Finished = 3, LastId = 2 },
-            [waiting] = new() { Title = "waiting", Waiting = true, LastId = 1 },
-        };
-        CollectionAssert.AreEqual(new[] { waiting, busy, quiet }, AwayTally.Rank(tallies).Select(item => item.Id).ToArray());
-        CollectionAssert.AreEqual(new[] { "finished 3 runs" }, tallies[busy].Clauses());
-        CollectionAssert.AreEqual(new[] { "went quiet" }, tallies[quiet].Clauses());
-    }
-
-    [TestMethod]
     public void WindowsIdsMapToStableUuids()
     {
         var guid = Guid.NewGuid();

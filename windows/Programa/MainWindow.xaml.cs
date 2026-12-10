@@ -161,14 +161,7 @@ public sealed partial class MainWindow : Window
             // The window title follows the selected workspace, as on macOS.
             Title = workspace is null ? "Programa" : WorkspaceTitle(workspace);
             _layoutElement = null;
-            if (GlobalChatShown())
-            {
-                var chat = GlobalChatContent();
-                content.Children.Add(chat);
-                Grid.SetRow(chat, 1);
-                Title = AppSettings.Load().GlobalChatIdentity.Name;
-            }
-            else if (workspace is not null)
+            if (workspace is not null)
             {
                 // A zoomed pane fills the workspace on its own (macOS Toggle Pane Zoom).
                 var zoomed = _zoomedPanes.GetValueOrDefault(workspace.Id) is { } zoomedId ? workspace.Panes.FirstOrDefault(pane => pane.Id == zoomedId) : null;
@@ -193,8 +186,7 @@ public sealed partial class MainWindow : Window
         {
             _settlingFocus = false;
             if (_dialogOpen || _footerFlyoutOpen) return;
-            if (_globalChatVisible) _globalChatView?.FocusComposer();
-            else ActiveTerminal()?.FocusTerminal();
+            ActiveTerminal()?.FocusTerminal();
         });
     }
 

@@ -91,7 +91,7 @@ Global chat settings from Settings > Agents > Global Chat. The paired iPhone use
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `persona` | string | `"overseer"` | Style for new Codex and Claude Code replies in Global. Choose `neutral` for a direct voice, `kawaii` for a cheerful voice with at most one kaomoji per reply, or `overseer` for an imperious machine voice with blunt verdicts and dry wit. Every style keeps results, numbers, errors, and check statuses exact and complete. |
-| `name` | string | `"Ultra"` | The Global chat's name in the sidebar, the chat header and the paired iPhone. The assistant also introduces itself by it. Up to 24 characters; empty uses the default. |
+| `name` | string | `"Ultra"` | The Global chat's name on the paired iPhone. The assistant also introduces itself by it. Up to 24 characters; empty uses the default. |
 | `autoApprove` | boolean | `false` | Let the Global chat answer a Codex approval prompt by itself when the command is low risk. Claude Code approvals always wait for you. Only plain commands from a short list qualify: reads such as `ls`, `rg` and `cat` inside the project, `git status`, `diff`, `log`, `add` and `commit`, and named build, test and lint commands. Anything with shell syntax, absolute paths or credential paths waits for you, and the signed-in Codex or Claude Code must also agree. Builds and tests run your project's own scripts. It only ever allows once, and posts a message in the chat each time. |
 | `emoji` | string | `""` | An emoji to use as the Global chat's avatar instead of its built-in machine-face icon. Only the first character is used; empty keeps the built-in icon. |
 
