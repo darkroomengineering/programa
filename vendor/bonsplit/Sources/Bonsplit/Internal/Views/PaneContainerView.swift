@@ -989,8 +989,8 @@ struct UnifiedPaneDropDelegate: DropDelegate {
 /// leaves behind. Uses AppKit `NSButton` controls inside a single `NSGlassEffectView` so
 /// `programa_sendEvent` titlebar-drag routing does not hijack clicks as window drags.
 private struct FloatingPaneCapsule: NSViewRepresentable {
-    static let capsuleHeight: CGFloat = 28
-    private static let buttonSize: CGFloat = 28
+    static let capsuleHeight: CGFloat = 24
+    private static let buttonSize: CGFloat = 24
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
 
@@ -1051,7 +1051,7 @@ private struct FloatingPaneCapsule: NSViewRepresentable {
 }
 
 private final class FloatingPaneCapsuleHostView: NSView {
-    private static let buttonSize: CGFloat = 28
+    private static let buttonSize: CGFloat = 24
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
     private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium, scale: .medium)
