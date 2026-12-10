@@ -53,6 +53,7 @@ internal static class WindowRegistry
         Current = Open.FirstOrDefault();
         _control = new ControlServer(HandleAsync);
         _control.Start();
+        DeepLinks.Listen(_dispatcher, OpenLink);
         // iPhone access stays on across launches, as on macOS.
         Companion.ResumeIfEnabled(_dispatcher);
         _autosave = _dispatcher.CreateTimer();
@@ -79,6 +80,18 @@ internal static class WindowRegistry
         Every(TimeSpan.FromSeconds(30), UsageWarnings.PollInterval, () => _ = UsageWarnings.PollAsync(
             () => Notifications.CanShowToasts,
             (title, body) => _dispatcher.TryEnqueue(() => Notifications.ShowAppToast(title, body))));
+    }
+
+    /// <summary>A programa:// link from Windows (DeepLinks): a settings link brings the last focused window
+    /// forward with Settings open at its section; any other link does nothing, as on macOS.</summary>
+    private static void OpenLink(string link)
+    {
+        if (!DeepLinks.TryParseSettings(link, DeepLinks.IsDevelopment, out var target))
+        {
+            LaunchLog.Write("links: ignored a link Programa does not open");
+            return;
+        }
+        (Current ?? Open.FirstOrDefault())?.ShowSettingsFromLink(target);
     }
 
     /// <summary>Runs <paramref name="tick"/> after <paramref name="first"/>, then every <paramref name="then"/>. The

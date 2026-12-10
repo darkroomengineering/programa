@@ -19,7 +19,7 @@ public static class Program
 #if !PROGRAMA_MSIX
         // Must run before anything else, --version included: Velopack's install, update and
         // uninstall hooks start the app with arguments that are handled and exit here.
-        VelopackApp.Build().Run();
+        VelopackApp.Build().OnBeforeUninstallFastCallback(_ => DeepLinks.Unregister()).Run();
 #endif
 
         if (args.FirstOrDefault() == CompanionDiscovery.LaunchArgument)
@@ -102,11 +102,16 @@ public static class Program
             var user = identity.User ?? throw new InvalidOperationException("Could not identify the current Windows user.");
             using var instance = new Mutex(false, $"Darkroom.Programa{BuildIdentity.DevSuffix}.{user}",
                 new NamedWaitHandleOptions { CurrentSessionOnly = false }, out var firstInstance);
+            var link = smoke ? null : DeepLinks.FromArguments(args, DeepLinks.IsDevelopment);
             if (!firstInstance)
             {
-                LaunchLog.Write("launch skipped: this Programa instance is already running");
+                // A programa:// link opened while Programa runs goes to the running instance.
+                if (link is not null && DeepLinks.Forward(link)) LaunchLog.Write("launch skipped: link handed to the running Programa");
+                else LaunchLog.Write("launch skipped: this Programa instance is already running");
                 return;
             }
+            DeepLinks.Pending = link;
+            DeepLinks.Register();
             LaunchLog.Write($"launch: starting (smoke={smoke}, conpty={(conptyLoaded ? "bundled" : "inbox")})");
             ComWrappersSupport.InitializeComWrappers();
             Application.Start(_1 =>
