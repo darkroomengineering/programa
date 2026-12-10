@@ -29,6 +29,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     private var unreadCancellable: AnyCancellable?
     private var shortcutObserver: NSObjectProtocol?
     private var showsUnreadImage: Bool?
+    private var isSidebarCollapsed = false
 
     deinit {
         if let shortcutObserver {
@@ -77,18 +78,13 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         }
     }
 
-    /// With the sidebar collapsed, remove the tracking separator so it does not reserve phantom
-    /// width while keeping the leading `[sidebar.left | bell | +]` group anchored after traffic lights.
+    /// Keeps `trackingID` permanently in `toolbar.items` so macOS 26 does not tear down and
+    /// rebuild the leading `[sidebar.left | bell | +]` glass pill mid-collapse; AppKit
+    /// automatically collapses `NSTrackingSeparatorToolbarItem` to zero width when the sidebar hides.
     static func setSidebarCollapsed(_ collapsed: Bool, in window: NSWindow) {
-        guard let toolbar = window.toolbar, toolbar.delegate is MainWindowToolbar else { return }
-        if collapsed {
-            for index in toolbar.items.indices.reversed()
-            where toolbar.items[index].itemIdentifier == trackingID {
-                toolbar.removeItem(at: index)
-            }
-        } else if !toolbar.items.contains(where: { $0.itemIdentifier == trackingID }) {
-            toolbar.insertItem(withItemIdentifier: trackingID, at: toolbar.items.count)
-        }
+        guard let toolbar = window.toolbar,
+              let delegate = toolbar.delegate as? MainWindowToolbar else { return }
+        delegate.isSidebarCollapsed = collapsed
         NotificationCenter.default.post(name: .programaMainWindowToolbarDidChange, object: window)
         DispatchQueue.main.async { [weak window] in
             guard let window else { return }
@@ -126,8 +122,9 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     /// reads the titlebar's buttons that target this delegate; nil when the sidebar is
     /// expanded or no button is laid out. Mid-animation the buttons report in-between frames.
     static func collapsedControlsTrailingEdge(in window: NSWindow) -> CGFloat? {
-        guard let toolbar = window.toolbar, toolbar.isVisible, toolbar.delegate is MainWindowToolbar,
-              !toolbar.items.contains(where: { $0.itemIdentifier == trackingID }),
+        guard let toolbar = window.toolbar, toolbar.isVisible,
+              let delegate = toolbar.delegate as? MainWindowToolbar,
+              delegate.isSidebarCollapsed,
               let titlebarView = window.standardWindowButton(.closeButton)?.superview else { return nil }
         let container = titlebarView.superview ?? titlebarView
         container.layoutSubtreeIfNeeded()
@@ -165,6 +162,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         window.titleVisibility = .hidden
         let delegate = MainWindowToolbar()
         delegate.window = window
+        delegate.isSidebarCollapsed = true
         let toolbar = NSToolbar(identifier: makeIdentifier())
         toolbar.delegate = delegate
         toolbar.allowsUserCustomization = false
@@ -172,10 +170,6 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
-        for index in toolbar.items.indices.reversed()
-        where toolbar.items[index].itemIdentifier == trackingID {
-            toolbar.removeItem(at: index)
-        }
         let edge = collapsedControlsTrailingEdge(in: window)
         window.toolbar = nil
         window.close()
