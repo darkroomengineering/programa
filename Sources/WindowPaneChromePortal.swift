@@ -627,13 +627,14 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         controls.availableWidth = max(0, bounds.width - 2 * edge)
         let controlsWidth = controls.preferredWidth
         let controlsHeight = PaneHeaderControlsView.buttonSize
+        let verticalInset = max(0, ((bounds.height - controlsHeight) / 2).rounded())
         controls.frame = NSRect(
             x: bounds.maxX - edge - controlsWidth,
-            y: ((bounds.height - controlsHeight) / 2).rounded(),
+            y: verticalInset,
             width: controlsWidth,
             height: controlsHeight
         )
-        var scrollFrame = bounds.insetBy(dx: edge, dy: edge)
+        var scrollFrame = bounds.insetBy(dx: edge, dy: verticalInset)
         let reserved = controlsWidth > 0 ? controlsWidth + edge : 0
         scrollFrame.size.width = max(0, scrollFrame.width - reserved)
         layoutStripAccessories(in: &scrollFrame)
@@ -1091,7 +1092,7 @@ private final class PaneHeaderControlButton: NSButton {
 
     func setSymbol(_ symbol: String, label: String) {
         self.label = label
-        let configuration = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        let configuration = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium, scale: .medium)
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image = base?.withSymbolConfiguration(configuration) ?? base
         setAccessibilityLabel(label)
