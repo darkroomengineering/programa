@@ -723,6 +723,7 @@ extension Workspace {
         let directory = turn.directory
         ReviewCheckpointStore.queue.async {
             turn.finish(at: endedAt)
+            guard !SessionMachineryGate.isUnitTesting else { return }
             let repoRootPath = ReviewDiffProber.repositoryRoot(directory: directory) ?? directory
             let repoURL = URL(fileURLWithPath: repoRootPath)
             let latest = ReviewCheckpointStore.list(in: repoURL, workspaceId: workspaceID, surfaceId: panelId).first

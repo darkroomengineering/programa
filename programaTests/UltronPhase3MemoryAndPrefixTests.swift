@@ -250,7 +250,7 @@ final class UltronPhase3MemoryAndPrefixTests: XCTestCase {
           "events": [],
           "seenThrough": 0,
           "imported": false,
-          "deliveries": {},
+          "deliveries": [],
           "dispatchVersion": 1
         }
         """

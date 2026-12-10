@@ -139,6 +139,7 @@ final class AgentReclamationController {
     }
 
     func start(tabManager: TabManager) {
+        guard !SessionMachineryGate.isUnitTesting else { return }
         registerTabManager(tabManager)
         guard !isStarted else { return }
         isStarted = true
