@@ -53,7 +53,17 @@ extension TerminalController {
                 "size_partial": items.contains { $0.sizePartial },
             ]
         }
+        let cacheItemPaths = Dictionary(
+            caches.map { ($0.id, $0.path.map(WorktreeStorage.resolvedPath)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let snapshotID = SnapshotPinStore.shared.pin(
+            worktreePaths: Set(entries.map { WorktreeStorage.resolvedPath($0.path) }),
+            cacheItemPaths: cacheItemPaths,
+            now: now
+        )
         return .ok([
+            "snapshot_id": snapshotID,
             "worktrees": payloads,
             "total_bytes": totalBytes,
             "reclaimable_bytes": reclaimableBytes,
@@ -77,6 +87,22 @@ extension TerminalController {
         let dryRun = v2Bool(params, "dry_run") ?? true
         let includeExternal = v2Bool(params, "include_external") ?? false
         let ignoreGracePeriod = v2Bool(params, "ignore_grace_period") ?? false
+        let pinnedSnapshot: PinnedStorageSnapshot?
+        if let rawSnapshotID = params["snapshot_id"] {
+            guard let snapshotID = rawSnapshotID as? String, !snapshotID.isEmpty else {
+                return v2InvalidParam("snapshot_id")
+            }
+            guard let resolved = SnapshotPinStore.shared.resolve(snapshotID) else {
+                return .err(
+                    code: "snapshot_expired",
+                    message: "Storage scan snapshot expired; re-run storage scan before cleaning.",
+                    data: nil
+                )
+            }
+            pinnedSnapshot = resolved
+        } else {
+            pinnedSnapshot = nil
+        }
         WorktreeStorage.passLock.lock()
         defer { WorktreeStorage.passLock.unlock() }
         let settings = StorageSettings.read()
@@ -89,7 +115,11 @@ extension TerminalController {
             openDirectories: v2MainSync { WorktreeStorage.openWorkspaceDirectories() },
             programaDirectory: settings.directory
         ).filter { entry in
-            paths.isEmpty || paths.contains { WorktreeStorage.isPath(WorktreeStorage.resolvedPath(entry.path), equalToOrInside: $0, caseInsensitive: false) }
+            let resolvedEntryPath = WorktreeStorage.resolvedPath(entry.path)
+            if let pinnedSnapshot, !pinnedSnapshot.worktreePaths.contains(resolvedEntryPath) {
+                return false
+            }
+            return paths.isEmpty || paths.contains { WorktreeStorage.isPath(resolvedEntryPath, equalToOrInside: $0, caseInsensitive: false) }
         }
         let outcome = WorktreeStorage.clean(
             entries: entries,
@@ -109,7 +139,11 @@ extension TerminalController {
         }
         let cacheCategories = categories.isEmpty && !itemIDs.isEmpty ? StorageCategoryID.allCases : categories
         let cacheItems = StorageCategories.scan(categories: cacheCategories, settings: settings).filter {
-            itemIDs.isEmpty || itemIDs.contains($0.id)
+            if let pinnedSnapshot,
+               !pinnedSnapshot.matchesCacheItem(id: $0.id, path: $0.path.map(WorktreeStorage.resolvedPath)) {
+                return false
+            }
+            return itemIDs.isEmpty || itemIDs.contains($0.id)
         }
         let cacheOutcome = StorageCategories.clean(items: cacheItems, automaticOnly: false, dryRun: dryRun, settings: settings)
         return .ok([
