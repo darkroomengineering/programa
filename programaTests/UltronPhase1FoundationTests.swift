@@ -1,5 +1,9 @@
 import XCTest
+#if canImport(Programa_DEV)
+@testable import Programa_DEV
+#else
 @testable import Programa
+#endif
 
 final class UltronPhase1FoundationTests: XCTestCase {
     func testDigestAndSnapshotBuildRollUpNeedsYouWorkingAndDone() throws {
