@@ -547,7 +547,7 @@ final class TabManagerPullRequestProbeTests: XCTestCase {
         let manager = TabManager()
         defer {
             manager.setGitMetadataTimerScheduleObserverForTesting(nil)
-            manager.stop()
+            manager.teardownForWindowClose(notifyOwner: false)
         }
 
         manager.startWorkspaceGitMetadataPollTimer()
