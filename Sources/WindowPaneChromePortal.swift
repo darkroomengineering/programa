@@ -1092,7 +1092,7 @@ private final class PaneHeaderControlButton: NSButton {
 
     func setSymbol(_ symbol: String, label: String) {
         self.label = label
-        let configuration = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium, scale: .medium)
+        let configuration = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium, scale: .medium)
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image = base?.withSymbolConfiguration(configuration) ?? base
         setAccessibilityLabel(label)
