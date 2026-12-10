@@ -90,10 +90,8 @@ public sealed partial class MainWindow
             _sidebarRows[workspace.Id] = row;
             UpdateSidebarRow(workspace.Id);
         }
-        // While the Global chat shows, no row is picked, so a click on any row, the selected one too, picks it.
-        if (!_globalChatVisible)
-            foreach (var item in list.Items.OfType<ListViewItem>())
-                if (_pickedWorkspaces.Contains((string)item.Tag)) list.SelectedItems.Add(item);
+        foreach (var item in list.Items.OfType<ListViewItem>())
+            if (_pickedWorkspaces.Contains((string)item.Tag)) list.SelectedItems.Add(item);
         list.SelectionChanged += (_, _) => OnSidebarSelectionChanged(list);
         list.DragItemsStarting += (_, args) =>
         {
@@ -131,23 +129,18 @@ public sealed partial class MainWindow
         // The sidebar runs up into the title bar row, as on macOS, and ends with a footer.
         var sidebar = new Grid();
         sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TitleBarHeight) });
-        sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sidebar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         sidebar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var footer = SidebarFooter();
-        // The Global chat's row sits above the workspaces, as on macOS.
-        var global = GlobalChatSidebarButton();
-        sidebar.Children.Add(global);
         sidebar.Children.Add(list);
         sidebar.Children.Add(footer);
         sidebar.Children.Add(resize);
-        Grid.SetRow(global, 1);
-        Grid.SetRow(list, 2);
-        Grid.SetRow(footer, 3);
+        Grid.SetRow(list, 1);
+        Grid.SetRow(footer, 2);
         Grid.SetColumn(resize, 1);
-        Grid.SetRowSpan(resize, 4);
+        Grid.SetRowSpan(resize, 3);
         return sidebar;
     }
 
@@ -170,10 +163,7 @@ public sealed partial class MainWindow
         _pickedWorkspaces.Clear();
         _pickedWorkspaces.UnionWith(picked);
         _pickedFor = target;
-        var leavingChat = _globalChatVisible;
-        _globalChatVisible = false;
         if (target != current) Apply(new { command = "select_workspace", workspace_id = target });
-        else if (leavingChat) DispatcherQueue.TryEnqueue(ProjectSnapshot);
     }
 
     /// <summary>What the row menu acts on: the picked rows, in list order, when this row is one of
