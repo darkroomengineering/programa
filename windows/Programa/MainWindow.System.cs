@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Microsoft.UI.Xaml;
 
 namespace Programa;
 
@@ -40,6 +41,24 @@ public sealed partial class MainWindow
         _ = ShowSettingsAsync(target);
         var category = SettingsCatalog.Id(opening.Category);
         return new { opened = true, category, target = target ?? category };
+    }
+
+    /// <summary>A programa://settings link: this window comes forward and Settings opens at <paramref name="target"/>.</summary>
+    internal void ShowSettingsFromLink(string? target)
+    {
+        Activate();
+        if (Root.XamlRoot is not null)
+        {
+            _ = ShowSettingsAsync(target);
+            return;
+        }
+        // A link that started Programa arrives before the window has laid out.
+        void Opened(object sender, RoutedEventArgs args)
+        {
+            Root.Loaded -= Opened;
+            _ = ShowSettingsAsync(target);
+        }
+        Root.Loaded += Opened;
     }
 
     private static object OpenFeedback()
