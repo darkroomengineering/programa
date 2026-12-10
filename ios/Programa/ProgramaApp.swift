@@ -814,8 +814,15 @@ private struct MissionControlView: View {
                     }
                 }
             } else {
-                ForEach(sortedWorkspaces) { workspace in
-                    workspaceCard(workspace)
+                if let digest = store.globalSnapshot?.digest {
+                    Section {
+                        liveDigestSummary(digest)
+                    }
+                }
+                Section {
+                    ForEach(sortedWorkspaces) { workspace in
+                        workspaceCard(workspace)
+                    }
                 }
             }
         }
@@ -867,6 +874,58 @@ private struct MissionControlView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func liveDigestSummary(_ digest: GlobalChatDigest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: digest.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    digestCountPill(
+                        count: digest.needsYou,
+                        label: String(localized: "mission.digest.needsYou", defaultValue: "Needs You"),
+                        tint: .orange
+                    )
+                    digestCountPill(
+                        count: digest.inProgress,
+                        label: String(localized: "mission.digest.working", defaultValue: "Working"),
+                        tint: .blue
+                    )
+                    digestCountPill(
+                        count: digest.done,
+                        label: String(localized: "mission.digest.ready", defaultValue: "Ready"),
+                        tint: .green
+                    )
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "mission.digest.label", defaultValue: "Live Digest"))
+    }
+
+    private func digestCountPill(count: Int, label: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(tint)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            Text(verbatim: "\(count)")
+                .font(.caption.weight(.bold).monospacedDigit())
+            Text(verbatim: label)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(tint.opacity(count > 0 ? 0.16 : 0.08), in: Capsule())
+        .opacity(count > 0 ? 1 : 0.65)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

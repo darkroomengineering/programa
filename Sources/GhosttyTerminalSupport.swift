@@ -815,6 +815,30 @@ final class GhosttyDefaultBackgroundNotificationDispatcher {
     }
 }
 
+private let blockedTerminalURLSchemes: Set<String> = ["javascript", "vbscript", "data"]
+
+func isBlockedTerminalURLScheme(_ rawValue: String) -> Bool {
+    // Strip ASCII control characters and surrounding whitespace before inspecting the scheme
+    // so obfuscated OSC 8 script URIs (e.g. "Java\tScript:...") are rejected before URL launch.
+    let cleaned = rawValue
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .filter { character in
+            guard let ascii = character.asciiValue else { return true }
+            return ascii >= 0x20 && ascii != 0x7F
+        }
+    if let parsedScheme = URL(string: cleaned)?.scheme?.lowercased(),
+       blockedTerminalURLSchemes.contains(parsedScheme) {
+        return true
+    }
+    if let colon = cleaned.firstIndex(of: ":") {
+        let prefix = cleaned[..<colon].lowercased()
+        if blockedTerminalURLSchemes.contains(prefix) {
+            return true
+        }
+    }
+    return false
+}
+
 func resolveTerminalOpenURLTarget(_ rawValue: String) -> TerminalOpenURLTarget? {
     let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
     #if DEBUG
@@ -834,8 +858,21 @@ func resolveTerminalOpenURLTarget(_ rawValue: String) -> TerminalOpenURLTarget? 
         return .external(URL(fileURLWithPath: trimmed))
     }
 
+    if isBlockedTerminalURLScheme(trimmed) {
+        #if DEBUG
+        dlog("link.resolve result=nil (blocked scheme)")
+        #endif
+        return nil
+    }
+
     if let parsed = URL(string: trimmed),
        let scheme = parsed.scheme?.lowercased() {
+        guard !blockedTerminalURLSchemes.contains(scheme) else {
+            #if DEBUG
+            dlog("link.resolve result=nil (blocked scheme=\(scheme))")
+            #endif
+            return nil
+        }
         #if DEBUG
         dlog("link.resolve result=external(scheme=\(scheme)) url=\(parsed)")
         #endif

@@ -216,6 +216,10 @@ extension Workspace {
             )
         }
 
+        if panels[panelId] is TerminalPanel {
+            _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: panelId, in: self)
+        }
+
         if trigger == .terminalFirstResponder,
            panels[panelId] is TerminalPanel {
             beginEventDrivenLayoutFollowUp(
@@ -359,6 +363,7 @@ extension Workspace {
         targetPanel.focus()
         if let terminalPanel = targetPanel as? TerminalPanel {
             terminalPanel.hostedView.ensureFocus(for: id, surfaceId: targetPanelId)
+            _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: targetPanelId, in: self)
         }
         if let dir = panelDirectories[targetPanelId] {
             currentDirectory = dir

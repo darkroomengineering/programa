@@ -674,4 +674,110 @@ extension Workspace {
         installModelPanelSubscription(modelPanel)
         return modelPanel
     }
+
+    @discardableResult
+    func newRaceSplit(
+        from panelId: UUID? = nil,
+        orientation: SplitOrientation = .horizontal,
+        insertFirst: Bool = false,
+        sessionID: UUID? = nil,
+        focus: Bool = true
+    ) -> RacePanel? {
+        let sourcePanelId = panelId ?? focusedPanelId ?? panels.keys.first
+        guard let sourcePanelId, let paneId = paneId(forPanelId: sourcePanelId) else { return nil }
+        guard canAddSplitPane else { return nil }
+
+        let racePanel = RacePanel(workspaceId: id, sessionID: sessionID)
+        panels[racePanel.id] = racePanel
+        panelTitles[racePanel.id] = racePanel.displayTitle
+
+        let newTab = Bonsplit.Tab(
+            title: racePanel.displayTitle,
+            icon: racePanel.displayIcon,
+            kind: SurfaceKind.race,
+            isDirty: racePanel.isDirty,
+            isLoading: false,
+            isPinned: false
+        )
+        surfaceIdToPanelId[newTab.id] = racePanel.id
+        let previousFocusedPanelId = focusedPanelId
+
+        isProgrammaticSplit = true
+        defer { isProgrammaticSplit = false }
+        guard bonsplitController.splitPane(paneId, orientation: orientation, withTab: newTab, insertFirst: insertFirst) != nil else {
+            surfaceIdToPanelId.removeValue(forKey: newTab.id)
+            panels.removeValue(forKey: racePanel.id)
+            panelTitles.removeValue(forKey: racePanel.id)
+            racePanel.close()
+            return nil
+        }
+
+        racePanel.refresh()
+
+        let previousHostedView = focusedTerminalPanel?.hostedView
+        if focus {
+            previousHostedView?.suppressReparentFocus()
+            focusPanel(racePanel.id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                previousHostedView?.clearSuppressReparentFocus()
+            }
+        } else {
+            preserveFocusAfterNonFocusSplit(
+                preferredPanelId: previousFocusedPanelId,
+                splitPanelId: racePanel.id,
+                previousHostedView: previousHostedView
+            )
+        }
+
+        installRacePanelSubscription(racePanel)
+        return racePanel
+    }
+
+    @discardableResult
+    func newRaceSurface(
+        inPane paneId: PaneID,
+        sessionID: UUID? = nil,
+        focus: Bool? = nil
+    ) -> RacePanel? {
+        let shouldFocusNewTab = focus ?? (bonsplitController.focusedPaneId == paneId)
+        let previousFocusedPanelId = focusedPanelId
+        let previousHostedView = focusedTerminalPanel?.hostedView
+
+        let racePanel = RacePanel(workspaceId: id, sessionID: sessionID)
+        panels[racePanel.id] = racePanel
+        panelTitles[racePanel.id] = racePanel.displayTitle
+
+        guard let newTabId = bonsplitController.createTab(
+            title: racePanel.displayTitle,
+            icon: racePanel.displayIcon,
+            kind: SurfaceKind.race,
+            isDirty: racePanel.isDirty,
+            isLoading: false,
+            isPinned: false,
+            inPane: paneId
+        ) else {
+            panels.removeValue(forKey: racePanel.id)
+            panelTitles.removeValue(forKey: racePanel.id)
+            racePanel.close()
+            return nil
+        }
+
+        surfaceIdToPanelId[newTabId] = racePanel.id
+        racePanel.refresh()
+
+        if shouldFocusNewTab {
+            bonsplitController.focusPane(paneId)
+            bonsplitController.selectTab(newTabId)
+            applyTabSelection(tabId: newTabId, inPane: paneId)
+        } else {
+            preserveFocusAfterNonFocusSplit(
+                preferredPanelId: previousFocusedPanelId,
+                splitPanelId: racePanel.id,
+                previousHostedView: previousHostedView
+            )
+        }
+
+        installRacePanelSubscription(racePanel)
+        return racePanel
+    }
 }

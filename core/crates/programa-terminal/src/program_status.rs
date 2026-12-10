@@ -13,6 +13,11 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use base64::Engine;
 use serde::Serialize;
 
+use crate::vt_modes::VtModes;
+
+/// Maximum number of numeric parameters kept for one private CSI sequence (VT500 limit).
+const MAX_CSI_PARAMS: usize = 16;
+
 /// The longest whole sequence, from `ESC ]` through a two-byte terminator.
 const MAX_SEQUENCE_BYTES: usize = 4096;
 const MAX_PAYLOAD_BYTES: usize = MAX_SEQUENCE_BYTES - 4;
@@ -585,6 +590,8 @@ pub(crate) enum Sequence<'a> {
     Osc(&'a [u8], Terminator),
     /// `ESC c`, a full terminal reset.
     Reset,
+    /// A `?`, `>`, or `!`-prefixed CSI sequence: `(prefix, params, final_byte)`.
+    Csi(u8, &'a [u16], u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -594,14 +601,25 @@ enum ScanState {
     Osc,
     /// Inside an OSC that is not 7501 or 133;A, or that outgrew the buffer.
     OscIgnore,
+    /// Just saw `ESC [`; inspect the first byte for `?`, `>`, or `!`.
+    CsiEntry,
+    /// Parsing parameters of a `?`, `>`, or `!`-prefixed CSI sequence.
+    CsiParam,
 }
 
-/// Finds OSC 7501, OSC 133;A and RIS in raw PTY output, across read boundaries. Follows the
-/// VT500 state machine that vte and Ghostty use: ESC ends an OSC wherever it appears, and
-/// CAN or SUB abort it.
+/// Finds OSC 7501, OSC 133;A, RIS, and tracked private CSI modes in raw PTY output, across read
+/// boundaries. Follows the VT500 state machine that vte and Ghostty use: ESC ends an OSC wherever
+/// it appears, and CAN or SUB abort it.
 pub(crate) struct Scanner {
     state: ScanState,
     payload: Vec<u8>,
+    csi_prefix: u8,
+    csi_params: [u16; MAX_CSI_PARAMS],
+    csi_params_len: usize,
+    csi_current_param: u16,
+    csi_has_digit: bool,
+    csi_seen_semi: bool,
+    csi_overflow: bool,
 }
 
 impl Default for Scanner {
@@ -609,6 +627,13 @@ impl Default for Scanner {
         Self {
             state: ScanState::Ground,
             payload: Vec::new(),
+            csi_prefix: 0,
+            csi_params: [0; MAX_CSI_PARAMS],
+            csi_params_len: 0,
+            csi_current_param: 0,
+            csi_has_digit: false,
+            csi_seen_semi: false,
+            csi_overflow: false,
         }
     }
 }
@@ -635,6 +660,7 @@ impl Scanner {
                             self.payload.clear();
                             ScanState::Osc
                         }
+                        b'[' => ScanState::CsiEntry,
                         b'c' => {
                             on_sequence(Sequence::Reset, index);
                             ScanState::Ground
@@ -642,6 +668,80 @@ impl Scanner {
                         0x1b => ScanState::Escape,
                         _ => ScanState::Ground,
                     };
+                }
+                ScanState::CsiEntry => {
+                    let byte = bytes[index];
+                    index += 1;
+                    self.state = match byte {
+                        b'?' | b'>' | b'!' => {
+                            self.csi_prefix = byte;
+                            self.csi_params_len = 0;
+                            self.csi_current_param = 0;
+                            self.csi_has_digit = false;
+                            self.csi_seen_semi = false;
+                            self.csi_overflow = false;
+                            ScanState::CsiParam
+                        }
+                        0x1b => ScanState::Escape,
+                        _ => ScanState::Ground,
+                    };
+                }
+                ScanState::CsiParam => {
+                    let byte = bytes[index];
+                    index += 1;
+                    match byte {
+                        b'0'..=b'9' => {
+                            self.csi_has_digit = true;
+                            self.csi_current_param = self
+                                .csi_current_param
+                                .saturating_mul(10)
+                                .saturating_add(u16::from(byte - b'0'));
+                        }
+                        b';' => {
+                            if self.csi_params_len < MAX_CSI_PARAMS {
+                                self.csi_params[self.csi_params_len] = if self.csi_has_digit {
+                                    self.csi_current_param
+                                } else {
+                                    0
+                                };
+                                self.csi_params_len += 1;
+                            } else {
+                                self.csi_overflow = true;
+                            }
+                            self.csi_current_param = 0;
+                            self.csi_has_digit = false;
+                            self.csi_seen_semi = true;
+                        }
+                        0x40..=0x7e => {
+                            if self.csi_has_digit || self.csi_seen_semi {
+                                if self.csi_params_len < MAX_CSI_PARAMS {
+                                    self.csi_params[self.csi_params_len] = if self.csi_has_digit {
+                                        self.csi_current_param
+                                    } else {
+                                        0
+                                    };
+                                    self.csi_params_len += 1;
+                                } else {
+                                    self.csi_overflow = true;
+                                }
+                            }
+                            if !self.csi_overflow {
+                                on_sequence(
+                                    Sequence::Csi(
+                                        self.csi_prefix,
+                                        &self.csi_params[..self.csi_params_len],
+                                        byte,
+                                    ),
+                                    index,
+                                );
+                            }
+                            self.state = ScanState::Ground;
+                        }
+                        0x1b => self.state = ScanState::Escape,
+                        0x18 | 0x1a => self.state = ScanState::Ground,
+                        0x00..=0x1f => {}
+                        _ => self.state = ScanState::Ground,
+                    }
                 }
                 ScanState::Osc => {
                     let byte = bytes[index];
@@ -712,6 +812,9 @@ pub(crate) struct FeedResult {
     pub finished: Vec<CommandFinished>,
     /// The last pointer shape this chunk asked for (OSC 22, or text again after `ESC c`).
     pub pointer_shape: Option<u32>,
+    /// Bitmask of tracked VT modes (`win32-input-mode`, `modifyOtherKeys` 2, `XTSHIFTESCAPE`)
+    /// after processing this chunk.
+    pub vt_modes: u32,
 }
 
 /// The scanner and the store for one terminal.
@@ -719,11 +822,16 @@ pub(crate) struct FeedResult {
 pub(crate) struct ProgramStatus {
     scanner: Scanner,
     pub store: Store,
+    pub vt_modes: VtModes,
     /// When the running command's output began (OSC 133;C), until its 133;D.
     command_started: Option<Instant>,
 }
 
 impl ProgramStatus {
+    pub(crate) fn reset_vt_modes(&mut self) {
+        self.vt_modes.reset();
+    }
+
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> FeedResult {
         self.feed_at(bytes, Instant::now())
     }
@@ -732,11 +840,16 @@ impl ProgramStatus {
     pub(crate) fn feed_at(&mut self, bytes: &[u8], now: Instant) -> FeedResult {
         let mut result = FeedResult::default();
         let store = &mut self.store;
+        let vt_modes = &mut self.vt_modes;
         let command_started = &mut self.command_started;
         self.scanner.feed(bytes, |sequence, end| match sequence {
             Sequence::Reset => {
                 result.changed |= store.reset_all();
                 result.pointer_shape = Some(pointer_shape::TEXT);
+                vt_modes.reset();
+            }
+            Sequence::Csi(prefix, params, final_byte) => {
+                vt_modes.apply_csi(prefix, params, final_byte);
             }
             Sequence::Osc(payload, terminator) => {
                 if let Some(body) = payload.strip_prefix(REPORT_PREFIX) {
@@ -775,6 +888,7 @@ impl ProgramStatus {
                 }
             }
         });
+        result.vt_modes = self.vt_modes.bits();
         result
     }
 }
@@ -1219,6 +1333,7 @@ mod tests {
                     found.push((payload.to_vec(), Some(terminator)))
                 }
                 Sequence::Reset => found.push((b"RIS".to_vec(), None)),
+                Sequence::Csi(..) => {}
             });
         }
         found

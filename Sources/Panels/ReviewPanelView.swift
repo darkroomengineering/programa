@@ -184,6 +184,8 @@ struct ReviewPanelView: View {
     @State private var commentAdmissionError: String?
     @State private var rowPlanner = ReviewPanelRowPlanner()
     @State private var isConfirmingCheckpointRevert = false
+    @State private var isShowingTurnTimeline = false
+    @State private var pendingTimelineRevertCheckpoint: ReviewCheckpoint?
     @FocusState private var isComposerFocused: Bool
     @AppStorage(ReviewDiffRendererSettings.rendererKey) private var diffRenderer = ReviewDiffRendererSettings.defaultRenderer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -206,6 +208,12 @@ struct ReviewPanelView: View {
                 mergeReadinessSection(readiness)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+            }
+            if isShowingTurnTimeline {
+                Divider()
+                turnTimelineSection
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
             }
             Divider()
             if diffRenderer == .pierre, let bundleDirectory = ReviewDiffWebView.bundleDirectory {
@@ -261,6 +269,27 @@ struct ReviewPanelView: View {
             }
         } message: { failure in
             Text(failure.message)
+        }
+        .alert(
+            String(localized: "review.timeline.confirm.title", defaultValue: "Revert to Selected Checkpoint?"),
+            isPresented: Binding(
+                get: { pendingTimelineRevertCheckpoint != nil },
+                set: { if !$0 { pendingTimelineRevertCheckpoint = nil } }
+            ),
+            presenting: pendingTimelineRevertCheckpoint
+        ) { checkpoint in
+            Button(String(localized: "review.checkpoint.confirm.revert", defaultValue: "Revert"), role: .destructive) {
+                panel.restoreCheckpoint(checkpoint)
+                pendingTimelineRevertCheckpoint = nil
+            }
+            Button(String(localized: "review.checkpoint.confirm.cancel", defaultValue: "Cancel"), role: .cancel) {
+                pendingTimelineRevertCheckpoint = nil
+            }
+        } message: { _ in
+            Text(String(
+                localized: "review.timeline.confirm.message",
+                defaultValue: "Reverses the file changes from this checkpoint. Your current files are saved first so you can undo the revert."
+            ))
         }
         .background(Color(nsColor: .textBackgroundColor))
         .background {
@@ -370,6 +399,7 @@ struct ReviewPanelView: View {
             if let checkpoint = panel.latestCheckpoint {
                 checkpointRevertButton(for: checkpoint)
             }
+            turnTimelineToggleButton
             Button {
                 panel.refresh()
                 panel.refreshMergeReadiness()
@@ -411,6 +441,245 @@ struct ReviewPanelView: View {
                     defaultValue: "Reverses the file changes from the agent’s last turn. Your current files are saved first so you can undo the revert."
                 ))
         }
+    }
+
+    // MARK: - Turn Timeline
+
+    private struct TimelineEntry: Identifiable {
+        let id: String
+        let timestamp: Date?
+        let checkpoint: ReviewCheckpoint?
+        let trace: UltronTurnTrace?
+    }
+
+    private var timelineEntries: [TimelineEntry] {
+        var traceByRef: [String: UltronTurnTrace] = [:]
+        for trace in panel.turnTraces {
+            if let ref = trace.checkpointRef, traceByRef[ref] == nil {
+                traceByRef[ref] = trace
+            }
+        }
+        var consumedTraceIDs: Set<UUID> = []
+        var entries: [TimelineEntry] = []
+        for checkpoint in panel.checkpoints {
+            let matched = traceByRef[checkpoint.ref]
+            if let matched { consumedTraceIDs.insert(matched.id) }
+            entries.append(TimelineEntry(
+                id: "cp:\(checkpoint.ref)",
+                timestamp: checkpoint.createdAt ?? matched?.endedAt,
+                checkpoint: checkpoint,
+                trace: matched
+            ))
+        }
+        for trace in panel.turnTraces where !consumedTraceIDs.contains(trace.id) {
+            entries.append(TimelineEntry(
+                id: "tr:\(trace.id.uuidString)",
+                timestamp: trace.endedAt,
+                checkpoint: nil,
+                trace: trace
+            ))
+        }
+        return entries.sorted { lhs, rhs in
+            (lhs.timestamp ?? .distantPast) > (rhs.timestamp ?? .distantPast)
+        }
+    }
+
+    private var turnTimelineToggleButton: some View {
+        let count = timelineEntries.count
+        return Button {
+            isShowingTurnTimeline.toggle()
+            if isShowingTurnTimeline {
+                panel.reloadTimeline()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "clock.arrow.circlepath")
+                Text(String(localized: "review.timeline.button", defaultValue: "Timeline"))
+                if count > 0 {
+                    Text(verbatim: "\(count)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(
+                            Capsule()
+                                .fill(isShowingTurnTimeline ? programaAccentColor().opacity(0.22) : Color.secondary.opacity(0.16))
+                        )
+                }
+            }
+            .font(.system(size: 11, weight: isShowingTurnTimeline ? .semibold : .regular))
+            .foregroundColor(isShowingTurnTimeline ? programaAccentColor() : .secondary)
+        }
+        .buttonStyle(.borderless)
+        .safeHelp(String(localized: "review.timeline.button.help", defaultValue: "Toggle turn checkpoint timeline"))
+        .accessibilityLabel(String(localized: "review.timeline.button.help", defaultValue: "Toggle turn checkpoint timeline"))
+    }
+
+    private var turnTimelineSection: some View {
+        let entries = timelineEntries
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundColor(.secondary)
+                    .accessibilityHidden(true)
+                Text(String(localized: "review.timeline.title", defaultValue: "Turn Timeline"))
+                    .font(.system(size: 11, weight: .semibold))
+                if !entries.isEmpty {
+                    Text(verbatim: "(\(entries.count))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button {
+                    isShowingTurnTimeline = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .safeHelp(String(localized: "review.timeline.close.help", defaultValue: "Hide turn timeline"))
+                .accessibilityLabel(String(localized: "review.timeline.close.help", defaultValue: "Hide turn timeline"))
+            }
+
+            if entries.isEmpty {
+                Text(String(
+                    localized: "review.timeline.empty",
+                    defaultValue: "No turn checkpoints or traces recorded for this surface yet."
+                ))
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(entries) { entry in
+                            turnTimelineRow(entry)
+                        }
+                    }
+                }
+                .frame(maxHeight: 200)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func turnTimelineRow(_ entry: TimelineEntry) -> some View {
+        let files = entry.checkpoint?.changedFiles ?? entry.trace?.changedFiles
+        let insertions = entry.checkpoint?.insertions ?? entry.trace?.insertions
+        let deletions = entry.checkpoint?.deletions ?? entry.trace?.deletions
+
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    timelineBadge(for: entry)
+                    if let trace = entry.trace, !trace.model.isEmpty {
+                        Text(verbatim: trace.model)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    if let timestamp = entry.timestamp {
+                        Text(timestamp, style: .relative)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                    }
+                    if let files, let insertions, let deletions {
+                        HStack(spacing: 4) {
+                            Text(files == 1
+                                ? String(localized: "review.timeline.oneFile", defaultValue: "1 file")
+                                : String(localized: "review.timeline.filesCount", defaultValue: "\(files) files"))
+                                .foregroundColor(.secondary)
+                            Text(verbatim: "+\(insertions)")
+                                .foregroundColor(.green)
+                            Text(verbatim: "-\(deletions)")
+                                .foregroundColor(.red)
+                        }
+                        .font(.system(size: 10, design: .monospaced))
+                    }
+                    if let trace = entry.trace {
+                        Text(verbatim: Self.formatTraceUsage(tokens: trace.totalTokens, durationMs: trace.durationMs))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                if let summary = entry.trace?.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if let checkpoint = entry.checkpoint, checkpoint.expectedCommit != nil {
+                Button(String(localized: "review.timeline.revertToHere", defaultValue: "Revert to here")) {
+                    pendingTimelineRevertCheckpoint = checkpoint
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(panel.isRestoringCheckpoint)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        )
+    }
+
+    @ViewBuilder
+    private func timelineBadge(for entry: TimelineEntry) -> some View {
+        let label: String = {
+            if let trace = entry.trace, !trace.provider.isEmpty {
+                return trace.provider
+            }
+            if let checkpoint = entry.checkpoint {
+                switch checkpoint.kind {
+                case .turnStart:
+                    return String(localized: "review.timeline.kind.turnStart", defaultValue: "Turn")
+                case .beforeRevert:
+                    return String(localized: "review.timeline.kind.beforeRevert", defaultValue: "Pre-Revert")
+                }
+            }
+            return String(localized: "review.timeline.kind.turnStart", defaultValue: "Turn")
+        }()
+        let tint: Color = {
+            if let status = entry.trace?.status {
+                switch status {
+                case "failed": return .red
+                case "blocked": return .orange
+                case "reverted": return .purple
+                default: break
+                }
+            }
+            if entry.checkpoint?.kind == .beforeRevert {
+                return .orange
+            }
+            return programaAccentColor()
+        }()
+        Text(label)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(tint.opacity(0.14)))
+    }
+
+    private static func formatTraceUsage(tokens: Int, durationMs: Int) -> String {
+        let tokText: String
+        if tokens >= 1_000_000 {
+            tokText = String(format: "%.1fM tok", Double(tokens) / 1_000_000.0)
+        } else if tokens >= 1_000 {
+            tokText = String(format: "%.1fk tok", Double(tokens) / 1_000.0)
+        } else {
+            tokText = "\(tokens) tok"
+        }
+        let sec = Double(durationMs) / 1000.0
+        let durText = sec >= 60
+            ? String(format: "%.1fm", sec / 60.0)
+            : String(format: "%.1fs", sec)
+        return "\(tokText) · \(durText)"
     }
 
     // MARK: - Merge readiness

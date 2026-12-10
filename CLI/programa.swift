@@ -1346,11 +1346,11 @@ struct ProgramaCLI {
     }
 
     /// Longest `worktreeSetup` timeout (1800s) plus slack for the copy and the workspace.
-    private static let worktreeSetupResponseTimeout: TimeInterval = 2_000
+    static let worktreeSetupResponseTimeout: TimeInterval = 2_000
 
     /// An agent is not started in a worktree whose setup script failed: it would hit the same
     /// missing dependencies the script was meant to install.
-    private static func requireSetupNotFailed(_ payload: [String: Any]) throws {
+    static func requireSetupNotFailed(_ payload: [String: Any]) throws {
         guard let provision = payload["provision"] as? [String: Any], provision["state"] as? String == "failed" else { return }
         let log = (provision["log_path"] as? String).map { " See \($0)." } ?? ""
         throw CLIError(message: "the worktree setup failed, so the agent was not started.\(log)")
@@ -1596,40 +1596,12 @@ struct ProgramaCLI {
     /// not necessarily its toplevel) if given, else the CLI process's own current directory --
     /// this is a shell-invoked CLI, so its cwd is the natural "caller's directory" default,
     /// distinct from any currently-selected workspace's cwd.
-    private func resolveWorktreeRepoRoot(explicit: String?) throws -> String {
+    func resolveWorktreeRepoRoot(explicit: String?) throws -> String {
         let directory = ((explicit ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath
         guard let root = gitTopLevelDirectory(at: directory) else {
             throw CLIError(message: "not_a_git_repo: '\(directory)' is not inside a git repository")
         }
         return root
-    }
-
-    /// Every branch name already present in `repo` that looks like `<prefix>/<number>`, as the
-    /// set of those trailing numbers. Used by `race` to pick a starting index that does not
-    /// collide, so racing twice in a row works instead of failing on every index.
-    ///
-    /// Returns an empty set when git fails for any reason -- a listing failure should degrade
-    /// to "start at 1 and let worktree.create report the real collision", not abort the run.
-    private func existingRaceIndexes(repo: String, prefix: String) -> Set<Int> {
-        let result = CLIProcessRunner.runProcess(
-            executablePath: "/usr/bin/env",
-            arguments: [
-                "git", "-C", repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/\(prefix)/"
-            ]
-        )
-        guard result.status == 0 else { return [] }
-
-        var indexes: Set<Int> = []
-        for line in result.stdout.split(separator: "\n") {
-            let name = line.trimmingCharacters(in: .whitespaces)
-            // Only `<prefix>/<number>` counts. `race/my-thing` or `race/1/nested` are somebody
-            // else's branches and must not shift our numbering.
-            guard name.hasPrefix("\(prefix)/") else { continue }
-            let tail = String(name.dropFirst(prefix.count + 1))
-            guard let value = Int(tail), value > 0 else { continue }
-            indexes.insert(value)
-        }
-        return indexes
     }
 
     private func gitTopLevelDirectory(at directory: String) -> String? {
@@ -1663,111 +1635,6 @@ struct ProgramaCLI {
     /// *, newlines, etc.) since nothing but a literal `'` is special inside single quotes.
     func shellSingleQuote(_ raw: String) -> String {
         "'" + raw.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    func runRaceCommand(
-        commandArgs: [String],
-        client: SocketClient,
-        jsonOutput: Bool,
-        idFormat: CLIIDFormat
-    ) throws {
-        let (nOpt, rem0) = parseOption(commandArgs, name: "--n")
-        let (agentOpt, rem1) = parseOption(rem0, name: "--agent")
-        let (baseOpt, rem2) = parseOption(rem1, name: "--base")
-        let (prefixOpt, rem3) = parseOption(rem2, name: "--prefix")
-        let (layoutOpt, rem4) = parseOption(rem3, name: "--layout")
-
-        var positional = rem4
-        if positional.first == "--" {
-            positional.removeFirst()
-        }
-        if let unknown = positional.first(where: { $0.hasPrefix("--") }) {
-            throw CLIError(message: "race: unknown flag '\(unknown)'")
-        }
-
-        let prompt = positional.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else {
-            throw CLIError(message: "race requires a <prompt>")
-        }
-
-        let n: Int
-        if let nOpt {
-            guard let parsed = Int(nOpt), parsed >= 1, parsed <= 8 else {
-                throw CLIError(message: "race: --n must be between 1 and 8")
-            }
-            n = parsed
-        } else {
-            n = 3
-        }
-
-        let agent = (agentOpt ?? "claude").lowercased()
-        guard Self.raceSupportedAgents.contains(agent) else {
-            throw CLIError(message: "race: --agent must be one of claude, opencode, codex")
-        }
-
-        let prefix = prefixOpt ?? "race"
-
-        // Fail immediately, before creating anything, if the cwd isn't inside a git repo.
-        let repo = try resolveWorktreeRepoRoot(explicit: nil)
-
-        // Start after whatever `<prefix>/<number>` branches already exist so repeated runs
-        // continue the numbering instead of colliding.
-        let taken = existingRaceIndexes(repo: repo, prefix: prefix)
-        let firstIndex = (taken.max() ?? 0) + 1
-        let indexes = Array(firstIndex..<(firstIndex + n))
-
-        var succeededCount = 0
-        var failedIndexes: [Int] = []
-
-        for index in indexes {
-            let branch = "\(prefix)/\(index)"
-            do {
-                var params: [String: Any] = ["repo": repo, "branch": branch]
-                if let baseOpt { params["base"] = baseOpt }
-                if let layoutOpt { params["layout"] = layoutOpt }
-                // Deliberately no "focus" key: worktree.create defaults focus to false, and
-                // `race` is not a focus-intent command per the socket focus policy in
-                // CLAUDE.md, so every worktree after the first (and the first) stays
-                // unfocused -- the user's current focus is never stolen.
-
-                params["wait_for_setup"] = true
-                let payload = try client.sendV2(
-                    method: V2MethodNames.worktreeCreate,
-                    params: params,
-                    minimumReceiveTimeout: Self.worktreeSetupResponseTimeout
-                )
-                guard let workspaceId = payload["workspace_id"] as? String else {
-                    throw CLIError(message: "worktree.create did not return a workspace_id")
-                }
-                let workspaceRef = formatHandle(payload, kind: "workspace", idFormat: idFormat) ?? workspaceId
-                try Self.requireSetupNotFailed(payload)
-
-                let launchCommand = raceAgentLaunchCommand(agent: agent, prompt: prompt)
-                _ = try client.sendV2(method: V2MethodNames.surfaceSendText, params: [
-                    "workspace_id": workspaceId,
-                    "text": launchCommand + "\n"
-                ])
-
-                succeededCount += 1
-                print("[\(index)] branch=\(branch) workspace=\(workspaceRef)")
-            } catch {
-                failedIndexes.append(index)
-                let message = (error as? CLIError)?.message ?? "\(error)"
-                print("[\(index)] branch=\(branch) FAILED: \(message)")
-            }
-        }
-
-        print("")
-        if failedIndexes.isEmpty {
-            let range = n == 1
-                ? "\(prefix)/\(firstIndex)"
-                : "\(prefix)/\(firstIndex)..\(prefix)/\(firstIndex + n - 1)"
-            print("race: started \(succeededCount)/\(n) agents on branches \(range). Watch with: programa list-workspaces (or check each workspace's status badge in the sidebar).")
-        } else {
-            let failedList = failedIndexes.map(String.init).joined(separator: ", ")
-            print("race: started \(succeededCount)/\(n) agents; failed indexes: \(failedList). Watch the succeeded ones with: programa list-workspaces")
-            throw CLIError(message: "race: \(failedIndexes.count) of \(n) agent(s) failed to start")
-        }
     }
 
     // MARK: - Layout commands (docs/plans/worktree-and-layouts.md)

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -514,6 +515,14 @@ sealed interface GlobalChatRequest {
         val prompt: String,
         val provider: GlobalChatProvider? = null
     ) : GlobalChatRequest
+
+    data class ArtifactDiff(
+        val workspaceID: String,
+        val surfaceID: String,
+        val slug: String,
+        val fromVersion: Int? = null,
+        val toVersion: Int? = null
+    ) : GlobalChatRequest
 }
 
 object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
@@ -701,6 +710,16 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     }
                 }
             )
+            is GlobalChatRequest.ArtifactDiff -> jsonEncoder.encodeSwiftEnum(
+                "artifactDiff",
+                buildJsonObject {
+                    put("workspaceID", value.workspaceID)
+                    put("surfaceID", value.surfaceID)
+                    put("slug", value.slug)
+                    value.fromVersion?.let { put("fromVersion", it) }
+                    value.toVersion?.let { put("toVersion", it) }
+                }
+            )
         }
     }
 
@@ -821,6 +840,13 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                 provider = body["provider"]?.let {
                     jsonDecoder.json.decodeFromJsonElement(GlobalChatProvider.serializer(), it)
                 }
+            )
+            "artifactDiff" -> GlobalChatRequest.ArtifactDiff(
+                workspaceID = body.requireString("workspaceID"),
+                surfaceID = body.requireString("surfaceID"),
+                slug = body.requireString("slug"),
+                fromVersion = body["fromVersion"]?.jsonPrimitive?.intOrNull,
+                toVersion = body["toVersion"]?.jsonPrimitive?.intOrNull
             )
             else -> throw SerializationException("Unknown GlobalChatRequest case '$key'")
         }
@@ -1060,7 +1086,9 @@ data class GlobalChatMessage(
     val date: Double,
     val provider: GlobalChatProvider? = null,
     val workspaceID: String? = null,
-    val surfaceID: String? = null
+    val surfaceID: String? = null,
+    val routedBy: String? = null,
+    val reroutedFromWorkspaceID: String? = null
 ) {
     @Serializable
     enum class Role {
@@ -1069,6 +1097,56 @@ data class GlobalChatMessage(
         @SerialName("activity") ACTIVITY
     }
 }
+
+@Serializable
+data class GlobalChatDigestEntry(
+    val id: String,
+    val workspaceID: String,
+    val surfaceID: String? = null,
+    val title: String,
+    val detail: String? = null,
+    val seatName: String? = null
+)
+
+@Serializable
+data class GlobalChatDigest(
+    val headline: String,
+    val needsYou: Int,
+    val inProgress: Int,
+    val done: Int,
+    val needsYouItems: List<String> = emptyList(),
+    val inProgressItems: List<String> = emptyList(),
+    val needsYouEntries: List<GlobalChatDigestEntry>? = null,
+    val inProgressEntries: List<GlobalChatDigestEntry>? = null,
+    val doneEntries: List<GlobalChatDigestEntry>? = null
+)
+
+@Serializable
+data class GlobalChatResolvedDecision(
+    val id: String,
+    val kind: String,
+    val workspaceID: String? = null,
+    val surfaceID: String? = null,
+    val workspaceTitle: String,
+    val surfaceTitle: String? = null,
+    val summary: String,
+    val outcome: String,
+    val resolvedBy: String,
+    val resolvedAt: Double
+)
+
+@Serializable
+data class GlobalChatArtifactSummary(
+    val workspaceID: String,
+    val surfaceID: String,
+    val workspaceTitle: String,
+    val slug: String,
+    val title: String,
+    val latestVersion: Int,
+    val versions: List<Int> = emptyList(),
+    val summary: String? = null,
+    val updatedAt: Double
+)
 
 @Serializable
 data class GlobalChatSnapshot(
@@ -1099,7 +1177,11 @@ data class GlobalChatSnapshot(
     val supportsLiveTerminal: Boolean? = null,
     val supportsDirectTaskLaunch: Boolean? = null,
     val allowsTerminalControl: Boolean? = null,
-    val clearedThrough: String? = null
+    val clearedThrough: String? = null,
+    val digest: GlobalChatDigest? = null,
+    val resolvedDecisions: List<GlobalChatResolvedDecision>? = null,
+    val supportsArtifacts: Boolean? = null,
+    val artifacts: List<GlobalChatArtifactSummary>? = null
 )
 
 @Serializable(with = GlobalChatCardStateSerializer::class)

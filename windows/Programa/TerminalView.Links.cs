@@ -14,18 +14,90 @@ public sealed partial class TerminalView
     /// <summary>The link Ctrl is hovering: its row, first and last column, and URI.</summary>
     private (int Row, int Start, int End, string Uri)? _hoverLink;
 
+    private static string TrimUrlMatch(string raw)
+    {
+        var value = raw.TrimEnd('.', ',', ';', ':', '!', '?', '\'', '"', ']', '}');
+        // A closing parenthesis belongs to the URL only when it opened one, as in Wikipedia links.
+        while (value.EndsWith(')') && value.Count(c => c == '(') < value.Count(c => c == ')'))
+            value = value[..^1].TrimEnd('.', ',', ';', ':', '!', '?');
+        return value;
+    }
+
     /// <summary>The URL in <paramref name="text"/> covering <paramref name="column"/>, without the
     /// punctuation that usually ends a sentence after it.</summary>
     internal static (int Start, int End, string Uri)? UrlAt(string text, int column)
     {
         foreach (Match match in UrlPattern.Matches(text))
         {
-            var value = match.Value.TrimEnd('.', ',', ';', ':', '!', '?', '\'', '"', ']', '}');
-            // A closing parenthesis belongs to the URL only when it opened one, as in Wikipedia links.
-            while (value.EndsWith(')') && value.Count(c => c == '(') < value.Count(c => c == ')')) value = value[..^1].TrimEnd('.', ',', ';', ':', '!', '?');
-            if (column >= match.Index && column < match.Index + value.Length) return (match.Index, match.Index + value.Length - 1, value);
+            var value = TrimUrlMatch(match.Value);
+            if (value.Length > 0 && column >= match.Index && column < match.Index + value.Length)
+                return (match.Index, match.Index + value.Length - 1, value);
         }
         return null;
+    }
+
+    /// <summary>The URL in <paramref name="text"/> covering terminal <paramref name="column"/>,
+    /// mapping each UTF-16 code unit back to its terminal cell's start and end columns so surrogate
+    /// pairs, combining marks, and wide grapheme clusters never shift URL hit-testing.</summary>
+    internal static (int Start, int End, string Uri)? UrlAt(
+        string text,
+        IReadOnlyList<int> charToStartColumn,
+        IReadOnlyList<int> charToEndColumn,
+        int column)
+    {
+        if (charToStartColumn.Count != text.Length || charToEndColumn.Count != text.Length) return null;
+        foreach (Match match in UrlPattern.Matches(text))
+        {
+            var value = TrimUrlMatch(match.Value);
+            if (value.Length == 0) continue;
+            var startColumn = charToStartColumn[match.Index];
+            var endColumn = charToEndColumn[match.Index + value.Length - 1];
+            if (column >= startColumn && column <= endColumn)
+                return (startColumn, endColumn, value);
+        }
+        return null;
+    }
+
+    /// <summary>Reconstructs one viewport row while preserving multi-codepoint grapheme clusters
+    /// and wide-character spans, then finds any plain URL covering <paramref name="column"/>.</summary>
+    internal static (int Start, int End, string Uri)? UrlInRow(
+        IReadOnlyList<TerminalCell> cells,
+        int row,
+        int columns,
+        int column)
+    {
+        if (columns <= 0 || column < 0 || column >= columns) return null;
+        var rowCells = new TerminalCell?[columns];
+        foreach (var cell in cells)
+            if (cell.Row == row && cell.Column >= 0 && cell.Column < columns)
+                rowCells[cell.Column] = cell;
+
+        var text = new StringBuilder(columns);
+        var charToStartColumn = new List<int>(columns);
+        var charToEndColumn = new List<int>(columns);
+        for (var col = 0; col < columns; col++)
+        {
+            var cell = rowCells[col];
+            // Wide-character spacer cells are covered by the preceding wide cell's column span.
+            if (cell is { Width: 0 }) continue;
+            if (cell is { Text.Length: > 0 })
+            {
+                var endColumn = Math.Min(columns - 1, col + Math.Max(cell.Width, 1) - 1);
+                text.Append(cell.Text);
+                for (var i = 0; i < cell.Text.Length; i++)
+                {
+                    charToStartColumn.Add(col);
+                    charToEndColumn.Add(endColumn);
+                }
+            }
+            else
+            {
+                text.Append(' ');
+                charToStartColumn.Add(col);
+                charToEndColumn.Add(col);
+            }
+        }
+        return UrlAt(text.ToString(), charToStartColumn, charToEndColumn, column);
     }
 
     /// <summary>The link at a visible cell: its OSC 8 hyperlink, else a URL in the row's text.</summary>
@@ -44,10 +116,9 @@ public sealed partial class TerminalView
             while (end + 1 < snapshot.Columns && NativeTerminal.LinkAt(session, (nuint)(end + 1), row) == uri) end++;
             return ((int)row, start, end, uri);
         }
-        var text = new StringBuilder(new string(' ', snapshot.Columns));
-        foreach (var cell in snapshot.Cells)
-            if (cell.Row == (int)row && cell.Column < snapshot.Columns && cell.Text.Length > 0) text[cell.Column] = cell.Text[0];
-        return UrlAt(text.ToString(), (int)column) is { } url ? ((int)row, url.Start, url.End, url.Uri) : null;
+        return UrlInRow(snapshot.Cells, (int)row, snapshot.Columns, (int)column) is { } url
+            ? ((int)row, url.Start, url.End, url.Uri)
+            : null;
     }
 
     /// <summary>Ctrl+left click on a link opens it; true when it did.</summary>

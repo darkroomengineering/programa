@@ -71,6 +71,9 @@ public sealed partial class TerminalView : UserControl, IDisposable
     private bool _disposed;
     private bool _selecting;
     private bool _exitRaised;
+    /// <summary>Codepoint already emitted by <see cref="InputKeyDown"/> in win32-input-mode, so a
+    /// matching RichEdit WM_CHAR echo in <see cref="CommitInput"/> is not written a second time.</summary>
+    private uint _win32PendingEchoCodepoint;
     private ulong _paintedGeneration;
     private ulong _programStatusGeneration;
     private DateTimeOffset _lastClick;
@@ -138,6 +141,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _input.TextCompositionChanged += InputCompositionChanged;
         _input.TextCompositionEnded += InputCompositionEnded;
         _input.KeyDown += InputKeyDown;
+        _input.KeyUp += InputKeyUp;
         _input.GotFocus += (_, _) => SetFocused(true);
         _input.LostFocus += (_, _) => SetFocused(false);
         _root.Children.Add(_input);
@@ -294,9 +298,22 @@ public sealed partial class TerminalView : UserControl, IDisposable
         EnsureStarted();
         if (_session is null) throw new ControlException("unavailable", "The terminal has not started.");
         var mode = NativeTerminal.Mode(_session);
-        var bytes = key.Character is { } character && !key.Ctrl && !key.Alt
+        if ((mode & NativeTerminal.ModeWin32Input) != 0)
+        {
+            var scanCode = KeyboardLayout.ScanCode(key.Key);
+            var uc = key.Character is { } ch && !key.Ctrl && !key.Alt
+                ? (uint)(key.Shift ? char.ToUpperInvariant(ch) : ch)
+                : KeyboardLayout.TranslateWin32Character(key.Key, scanCode, key.Ctrl, key.Alt, key.Shift, out _);
+            var enhanced = IsEnhancedKey(key.Key);
+            NativeTerminal.Write(_session, EncodeWin32InputKey(key.Key, scanCode, uc, keyDown: true, key.Ctrl, key.Alt, key.Shift, enhanced));
+            NativeTerminal.Write(_session, EncodeWin32InputKey(key.Key, scanCode, uc, keyDown: false, key.Ctrl, key.Alt, key.Shift, enhanced));
+            return true;
+        }
+        var kitty = (mode & NativeTerminal.ModeKittyDisambiguate) != 0;
+        var modifyOtherKeys2 = (mode & NativeTerminal.ModeModifyOtherKeys2) != 0;
+        var bytes = key.Character is { } character && !key.Ctrl && !key.Alt && !(character == ' ' && key.Shift && !kitty && modifyOtherKeys2)
             ? Encoding.UTF8.GetBytes((key.Shift ? char.ToUpperInvariant(character) : character).ToString())
-            : EncodeKey(key.Key, key.Ctrl, key.Alt, key.Shift, (mode & NativeTerminal.ModeAppCursor) != 0, (mode & NativeTerminal.ModeKittyDisambiguate) != 0);
+            : EncodeKey(key.Key, key.Ctrl, key.Alt, key.Shift, (mode & NativeTerminal.ModeAppCursor) != 0, kitty, modifyOtherKeys2);
         if (bytes is null) return false;
         NativeTerminal.Write(_session, bytes);
         return true;
@@ -392,6 +409,14 @@ public sealed partial class TerminalView : UserControl, IDisposable
         if (bytes is [13] or [3] or [21]) _draft = false;
         else if (bytes is [127] or [8]) { }
         else if (bytes.Length > 0 && bytes[0] != 27) _draft = true;
+    }
+
+    private void NoteWin32Key(VirtualKey key, bool ctrl, bool alt, uint unicodeChar)
+    {
+        _lastKeystroke = DateTimeOffset.Now;
+        if (key == VirtualKey.Enter || (ctrl && !alt && key is VirtualKey.C or VirtualKey.U)) _draft = false;
+        else if (key == VirtualKey.Back) { }
+        else if (!ctrl && !alt && unicodeChar >= 0x20) _draft = true;
     }
 
     /// <summary>A hook's report over the socket (surface.report_agent_state, agent.needs_input). It
@@ -650,6 +675,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _copyBadge.Visibility = Visibility.Collapsed;
         _paintedGeneration = 0;
         _exitRaised = false;
+        _win32PendingEchoCodepoint = 0;
         _programStatusGeneration = 0;
         _cwdGeneration = 0;
         _pointerShape = uint.MaxValue;
@@ -1076,29 +1102,44 @@ public sealed partial class TerminalView : UserControl, IDisposable
     private void InputCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
         _composing = false;
-        CommitInput();
+        CommitInput(fromComposition: true);
         HideCompositionProxy();
     }
 
-    private void CommitInput()
+    private void CommitInput(bool fromComposition = false)
     {
         if (_session is null || string.IsNullOrEmpty(_input.Text)) return;
-        if (InCopyMode)
-        {
-            // Typed keys are copy mode commands; none reaches the shell.
-            var keys = _input.Text;
-            _resettingInput = true;
-            _input.Text = string.Empty;
-            _resettingInput = false;
-            TypeInCopyMode(keys);
-            return;
-        }
-        var typed = Encoding.UTF8.GetBytes(_input.Text);
-        NoteKeyBytes(typed);
-        NativeTerminal.Write(_session, typed);
+        var text = _input.Text;
         _resettingInput = true;
         _input.Text = string.Empty;
         _resettingInput = false;
+        if (InCopyMode)
+        {
+            // Typed keys are copy mode commands; none reaches the shell.
+            TypeInCopyMode(text);
+            return;
+        }
+        if ((NativeTerminal.Mode(_session) & NativeTerminal.ModeWin32Input) != 0)
+        {
+            if (!fromComposition && _win32PendingEchoCodepoint != 0)
+            {
+                var expected = _win32PendingEchoCodepoint;
+                _win32PendingEchoCodepoint = 0;
+                if (Rune.TryGetRuneAt(text, 0, out var rune) && rune.Utf16SequenceLength == text.Length && (uint)rune.Value == expected)
+                    return;
+            }
+            else
+            {
+                _win32PendingEchoCodepoint = 0;
+            }
+            NoteKeyBytes(Encoding.UTF8.GetBytes(text));
+            NativeTerminal.Write(_session, EncodeWin32InputText(text));
+            return;
+        }
+        _win32PendingEchoCodepoint = 0;
+        var typed = Encoding.UTF8.GetBytes(text);
+        NoteKeyBytes(typed);
+        NativeTerminal.Write(_session, typed);
     }
 
     private void InputKeyDown(object sender, KeyRoutedEventArgs args)
@@ -1108,24 +1149,128 @@ public sealed partial class TerminalView : UserControl, IDisposable
         var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
         var mode = NativeTerminal.Mode(_session);
-        var bytes = EncodeKey(args.Key, ctrl, alt, shift, (mode & NativeTerminal.ModeAppCursor) != 0, (mode & NativeTerminal.ModeKittyDisambiguate) != 0);
         if (InCopyMode)
         {
+            var copyBytes = EncodeKey(args.Key, ctrl, alt, shift, (mode & NativeTerminal.ModeAppCursor) != 0, (mode & NativeTerminal.ModeKittyDisambiguate) != 0);
             // Printable keys (AltGr ones too) come through the text box; every other key is copy mode's.
-            if (CopyModeKeyDown(args.Key, ctrl, alt) || bytes is not null) args.Handled = true;
+            if (CopyModeKeyDown(args.Key, ctrl, alt) || copyBytes is not null) args.Handled = true;
             return;
         }
+        if ((mode & NativeTerminal.ModeWin32Input) != 0)
+        {
+            // AltGr (Ctrl+Alt) lets the text box deliver the composed layout character via CommitInput.
+            if (ctrl && alt) return;
+            var scanCode = args.KeyStatus.ScanCode != 0 ? (ushort)args.KeyStatus.ScanCode : KeyboardLayout.ScanCode(args.Key);
+            var uc = KeyboardLayout.TranslateWin32Character(args.Key, scanCode, ctrl, alt, shift, out var isDeadKey);
+            if (isDeadKey) return;
+            _win32PendingEchoCodepoint = !ctrl && !alt && uc >= 0x20 ? uc : 0;
+            var win32Bytes = EncodeWin32InputKey(
+                args.Key,
+                scanCode,
+                uc,
+                keyDown: true,
+                ctrl,
+                alt,
+                shift,
+                args.KeyStatus.IsExtendedKey,
+                Math.Max(1u, args.KeyStatus.RepeatCount));
+            NoteWin32Key(args.Key, ctrl, alt, uc);
+            NativeTerminal.Write(_session, win32Bytes);
+            args.Handled = true;
+            return;
+        }
+        var bytes = EncodeKey(
+            args.Key,
+            ctrl,
+            alt,
+            shift,
+            (mode & NativeTerminal.ModeAppCursor) != 0,
+            (mode & NativeTerminal.ModeKittyDisambiguate) != 0,
+            (mode & NativeTerminal.ModeModifyOtherKeys2) != 0);
         if (bytes is null) return;
         NoteKeyBytes(bytes);
         NativeTerminal.Write(_session, bytes);
         args.Handled = true;
     }
 
+    private void InputKeyUp(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Handled || _session is null || _composing || InCopyMode) return;
+        var mode = NativeTerminal.Mode(_session);
+        if ((mode & NativeTerminal.ModeWin32Input) == 0) return;
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
+        if (ctrl && alt) return;
+        var scanCode = args.KeyStatus.ScanCode != 0 ? (ushort)args.KeyStatus.ScanCode : KeyboardLayout.ScanCode(args.Key);
+        var uc = KeyboardLayout.TranslateWin32Character(args.Key, scanCode, ctrl, alt, shift, out var isDeadKey);
+        if (isDeadKey) uc = 0;
+        if (uc != 0 && uc == _win32PendingEchoCodepoint) _win32PendingEchoCodepoint = 0;
+        var win32Bytes = EncodeWin32InputKey(
+            args.Key,
+            scanCode,
+            uc,
+            keyDown: false,
+            ctrl,
+            alt,
+            shift,
+            args.KeyStatus.IsExtendedKey,
+            repeatCount: 1);
+        NativeTerminal.Write(_session, win32Bytes);
+        args.Handled = true;
+    }
+
+    internal const uint Win32LeftAltPressed = 0x0002;
+    internal const uint Win32LeftCtrlPressed = 0x0008;
+    internal const uint Win32ShiftPressed = 0x0010;
+    internal const uint Win32EnhancedKey = 0x0100;
+
+    /// <summary>Encodes a key event in ConPTY's <c>win32-input-mode</c> (DEC mode 9001):
+    /// <c>CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _</c>.</summary>
+    internal static byte[] EncodeWin32InputKey(
+        VirtualKey key,
+        ushort scanCode,
+        uint unicodeChar,
+        bool keyDown,
+        bool ctrl,
+        bool alt,
+        bool shift,
+        bool enhanced = false,
+        uint repeatCount = 1)
+    {
+        var controlState =
+            (alt ? Win32LeftAltPressed : 0u)
+            | (ctrl ? Win32LeftCtrlPressed : 0u)
+            | (shift ? Win32ShiftPressed : 0u)
+            | (enhanced ? Win32EnhancedKey : 0u);
+        var kd = keyDown ? 1 : 0;
+        var rc = Math.Max(1u, repeatCount);
+        return Encoding.ASCII.GetBytes($"\x1b[{(ushort)key};{scanCode};{unicodeChar};{kd};{controlState};{rc}_");
+    }
+
+    /// <summary>Encodes IME/composed Unicode text as win32-input-mode synthetic key-down/key-up pairs.</summary>
+    internal static byte[] EncodeWin32InputText(string text)
+    {
+        var sb = new StringBuilder(text.Length * 24);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var uc = (uint)rune.Value;
+            sb.Append("\x1b[0;0;").Append(uc).Append(";1;0;1_\x1b[0;0;").Append(uc).Append(";0;0;1_");
+        }
+        return Encoding.ASCII.GetBytes(sb.ToString());
+    }
+
+    private static bool IsEnhancedKey(VirtualKey key) => key is
+        VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down
+        or VirtualKey.Insert or VirtualKey.Delete or VirtualKey.Home or VirtualKey.End
+        or VirtualKey.PageUp or VirtualKey.PageDown
+        or VirtualKey.RightMenu or VirtualKey.RightControl or VirtualKey.Divide;
+
     /// <summary>
     /// Maps a non-text key to xterm bytes. Printable characters without Ctrl or Alt arrive through the
     /// text box instead. Ctrl+Alt is AltGr on many layouts and is left to the text box as well.
     /// </summary>
-    internal static byte[]? EncodeKey(VirtualKey key, bool ctrl, bool alt, bool shift, bool appCursor, bool kitty = false)
+    internal static byte[]? EncodeKey(VirtualKey key, bool ctrl, bool alt, bool shift, bool appCursor, bool kitty = false, bool modifyOtherKeys2 = false)
     {
         var modifier = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
         var modified = modifier > 1;
@@ -1133,14 +1278,19 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // Kitty keyboard flag 1 (disambiguate): keys whose legacy bytes are ambiguous are sent as
         // CSI code;modifier u. This is how Shift+Enter reaches agents as a newline, not a submit.
         static byte[] CsiU(int code, int modifier) => Ascii(modifier > 1 ? $"\x1b[{code};{modifier}u" : $"\x1b[{code}u");
+        // xterm modifyOtherKeys level 2 (CSI > 4 ; 2 m): encodes modified keys whose legacy bytes
+        // would drop or ambiguate modifiers as CSI 27 ; modifier ; codepoint ~.
+        static byte[] ModifyOtherKeys(int code, int modifier) => Ascii($"\x1b[27;{modifier};{code}~");
 
         switch (key)
         {
-            case VirtualKey.Enter: return kitty && modified ? CsiU(13, modifier) : [13];
-            case VirtualKey.Back: return kitty && modified ? CsiU(127, modifier) : alt ? [27, 127] : [127];
+            case VirtualKey.Enter: return kitty && modified ? CsiU(13, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(13, modifier) : [13];
+            case VirtualKey.Back: return kitty && modified ? CsiU(127, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(127, modifier) : alt ? [27, 127] : [127];
             case VirtualKey.Tab when kitty && modified: return CsiU(9, modifier);
+            case VirtualKey.Tab when modifyOtherKeys2 && modified: return ModifyOtherKeys(9, modifier);
             case VirtualKey.Tab when !ctrl && !alt: return shift ? [27, 91, 90] : [9];
-            case VirtualKey.Escape: return kitty ? CsiU(27, modifier) : [27];
+            case VirtualKey.Escape: return kitty ? CsiU(27, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(27, modifier) : [27];
+            case VirtualKey.Space when !kitty && modifyOtherKeys2 && shift && !ctrl && !alt: return ModifyOtherKeys(' ', modifier);
         }
 
         var cursor = key switch { VirtualKey.Up => 'A', VirtualKey.Down => 'B', VirtualKey.Right => 'C', VirtualKey.Left => 'D', VirtualKey.Home => 'H', VirtualKey.End => 'F', _ => '\0' };
@@ -1174,6 +1324,18 @@ public sealed partial class TerminalView : UserControl, IDisposable
                 _ => null,
             };
             return code is { } value ? CsiU(value, modifier) : null;
+        }
+        if (modifyOtherKeys2)
+        {
+            int? code = key switch
+            {
+                >= VirtualKey.A and <= VirtualKey.Z => (shift ? 'A' : 'a') + (int)key - (int)VirtualKey.A,
+                >= VirtualKey.Number0 and <= VirtualKey.Number9 => '0' + (int)key - (int)VirtualKey.Number0,
+                VirtualKey.Space => ' ',
+                _ when IsPunctuationKey(key) => KeyboardLayout.UnshiftedCharacter(key),
+                _ => null,
+            };
+            return code is { } value ? ModifyOtherKeys(value, modifier) : null;
         }
         int character;
         if (key is >= VirtualKey.A and <= VirtualKey.Z)
@@ -1212,8 +1374,10 @@ public sealed partial class TerminalView : UserControl, IDisposable
         if (button is null) return;
         var (col, row) = CellAt(point.Position);
         if (button == 0 && OpenLinkOnClick(args, col, row)) return;
-        // Shift bypasses mouse reporting so text stays selectable in mouse-driven TUIs, as in Ghostty.
-        if (!args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift))
+        // Shift bypasses mouse reporting so text stays selectable in mouse-driven TUIs, as in Ghostty,
+        // unless the program enabled XTSHIFTESCAPE (CSI > 1 s) to capture Shift+mouse.
+        var shiftCapture = (NativeTerminal.Mode(_session) & NativeTerminal.ModeMouseShiftCapture) != 0;
+        if (!args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift) || shiftCapture)
         {
             if (NativeTerminal.Mouse(_session, button.Value, NativeTerminal.MousePress, col, row, MouseModifiers(args.KeyModifiers)))
             {
@@ -1356,7 +1520,7 @@ internal static class NativeTerminal
     [DllImport(Dll, EntryPoint = "programa_terminal_generation")] internal static extern ulong Generation(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_program_status_generation")] internal static extern ulong ProgramStatusGeneration(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_program_status_json")] private static extern int ProgramStatusJson(SafeSessionHandle session, out Buffer buffer);
-    internal const uint ModeAppCursor = 1, ModeKittyDisambiguate = 8;
+    internal const uint ModeAppCursor = 1, ModeKittyDisambiguate = 8, ModeWin32Input = 32, ModeModifyOtherKeys2 = 64, ModeMouseShiftCapture = 128;
     internal const uint MousePress = 0, MouseRelease = 1, MouseMotion = 2;
     internal const uint MouseModShift = 1, MouseModAlt = 2, MouseModCtrl = 4;
     [DllImport(Dll, EntryPoint = "programa_terminal_mode")] internal static extern uint Mode(SafeSessionHandle session);
@@ -1466,10 +1630,29 @@ internal sealed record TerminalColor(byte R, byte G, byte B, byte A) { internal 
 
 internal static class KeyboardLayout
 {
+    private const uint MapVkToVsc = 0;
     private const uint MapVkToChar = 2;
+    /// <summary>Windows 10 1607+ flag: inspect dead keys without mutating OS keyboard state.</summary>
+    private const uint ToUnicodeNoStateChange = 4;
 
     [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
     private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    [DllImport("user32.dll", EntryPoint = "GetKeyboardState")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetKeyboardState(byte[] lpKeyState);
+
+    [DllImport("user32.dll", EntryPoint = "ToUnicode")]
+    private static extern int ToUnicode(
+        uint wVirtKey,
+        uint wScanCode,
+        byte[] lpKeyState,
+        [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pwszBuff,
+        int cchBuff,
+        uint wFlags);
+
+    /// <summary>The hardware scan code for <paramref name="key"/> on the active layout.</summary>
+    internal static ushort ScanCode(VirtualKey key) => (ushort)(MapVirtualKey((uint)key, MapVkToVsc) & 0xFF);
 
     /// <summary>The printable ASCII character a key types without modifiers on the active layout,
     /// or null for dead keys and anything outside ASCII.</summary>
@@ -1478,5 +1661,65 @@ internal static class KeyboardLayout
         var mapped = MapVirtualKey((uint)key, MapVkToChar);
         // The high bit marks a dead key.
         return mapped is >= 0x20 and < 0x7F ? (int)mapped : null;
+    }
+
+    /// <summary>Translates a key event to its Unicode scalar value for win32-input-mode without
+    /// mutating OS dead-key state. Sets <paramref name="isDeadKey"/> when the key begins a dead-key
+    /// sequence so the text box can compose it.</summary>
+    internal static uint TranslateWin32Character(VirtualKey key, ushort scanCode, bool ctrl, bool alt, bool shift, out bool isDeadKey)
+    {
+        isDeadKey = false;
+        switch (key)
+        {
+            case VirtualKey.Enter: return ctrl ? 10u : 13u;
+            case VirtualKey.Back: return ctrl ? 127u : 8u;
+            case VirtualKey.Tab: return 9u;
+            case VirtualKey.Escape: return 27u;
+            case VirtualKey.Space: return ctrl ? 0u : 32u;
+            case VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
+                or VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
+                or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
+                or VirtualKey.LeftWindows or VirtualKey.RightWindows
+                or VirtualKey.CapitalLock or VirtualKey.NumberKeyLock or VirtualKey.Scroll
+                or VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right
+                or VirtualKey.Home or VirtualKey.End or VirtualKey.Insert or VirtualKey.Delete
+                or VirtualKey.PageUp or VirtualKey.PageDown
+                or (>= VirtualKey.F1 and <= VirtualKey.F24):
+                return 0u;
+        }
+        if (ctrl && !alt)
+        {
+            if (key is >= VirtualKey.A and <= VirtualKey.Z) return (uint)((int)key - (int)VirtualKey.A + 1);
+            return (int)key switch { 219 => 27u, 220 => 28u, 221 => 29u, _ => 0u };
+        }
+        if (ctrl) return 0u;
+
+        var state = new byte[256];
+        if (!GetKeyboardState(state))
+        {
+            if (shift) state[(int)VirtualKey.Shift] = 0x80;
+        }
+        else
+        {
+            // Clear Ctrl/Alt bits so Alt+key still resolves its character on the active layout.
+            state[(int)VirtualKey.Control] = 0;
+            state[(int)VirtualKey.LeftControl] = 0;
+            state[(int)VirtualKey.RightControl] = 0;
+            state[(int)VirtualKey.Menu] = 0;
+            state[(int)VirtualKey.LeftMenu] = 0;
+            state[(int)VirtualKey.RightMenu] = 0;
+            state[(int)VirtualKey.Shift] = shift ? (byte)0x80 : (byte)0;
+        }
+
+        var buffer = new StringBuilder(4);
+        var count = ToUnicode((uint)key, scanCode, state, buffer, buffer.Capacity, ToUnicodeNoStateChange);
+        if (count < 0)
+        {
+            isDeadKey = true;
+            return 0u;
+        }
+        if (count >= 2 && char.IsHighSurrogate(buffer[0]) && char.IsLowSurrogate(buffer[1]))
+            return (uint)char.ConvertToUtf32(buffer[0], buffer[1]);
+        return count >= 1 ? buffer[0] : 0u;
     }
 }

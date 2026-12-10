@@ -205,12 +205,25 @@ enum ToolCatalog {
         ]
         + FocusTools.tools
 
-    static func register(on server: Server) async {
-        let toolsByName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
-        let socketMethodsByToolName = toolsByName.mapValues(\.socketMethod)
-        let mcpTools = all.map { tool in
+    static func register(on server: Server, tier: MCPCapabilityTier = .full) async {
+        let allByName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
+        let allowedTools = all.filter { tier.allows(toolName: $0.name, socketMethod: $0.socketMethod) }
+        let allowedByName = Dictionary(uniqueKeysWithValues: allowedTools.map { ($0.name, $0) })
+        let allowedSocketMethodsByToolName = allowedByName.mapValues(\.socketMethod)
+
+        let docsSearchName = DocsSearchTool.definition.name
+        let docsSearchAllowed = tier.allows(toolName: docsSearchName, socketMethod: nil)
+        let skillsSearchName = SkillsSearchTool.definition.name
+        let skillsSearchAllowed = tier.allows(toolName: skillsSearchName, socketMethod: nil)
+        let memoryRecallName = MemoryRecallTool.definition.name
+        let memoryRecallAllowed = tier.allows(toolName: memoryRecallName, socketMethod: nil)
+        var localTools: [Tool] = []
+        if docsSearchAllowed { localTools.append(DocsSearchTool.definition) }
+        if skillsSearchAllowed { localTools.append(SkillsSearchTool.definition) }
+        if memoryRecallAllowed { localTools.append(MemoryRecallTool.definition) }
+        let mcpTools = allowedTools.map { tool in
             Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema)
-        } + [DocsSearchTool.definition]
+        } + localTools
 
         await server.withMethodHandler(ListTools.self) { _ in
             ListTools.Result(tools: mcpTools)
@@ -218,9 +231,45 @@ enum ToolCatalog {
 
         await server.withMethodHandler(CallTool.self) { params in
             let arguments = params.arguments ?? [:]
-            if params.name == DocsSearchTool.definition.name {
+            if params.name == docsSearchName {
+                guard docsSearchAllowed else {
+                    let required = MCPCapabilityTier.minimumTier(forToolName: docsSearchName, socketMethod: nil)
+                    return Self.tierDeniedResult(toolName: docsSearchName, requiredTier: required, currentTier: tier)
+                }
                 do {
-                    return Self.successResult(try DocsSearchTool.search(arguments, socketMethodsByToolName: socketMethodsByToolName))
+                    return Self.successResult(try DocsSearchTool.search(arguments, socketMethodsByToolName: allowedSocketMethodsByToolName))
+                } catch MCPError.invalidParams(let detail) {
+                    let message = detail ?? MCPError.invalidParams(nil).localizedDescription
+                    return CallTool.Result(
+                        content: [.text(text: message, annotations: nil, _meta: nil)],
+                        structuredContent: .object(["code": .string("invalid_params"), "message": .string(message)]),
+                        isError: true
+                    )
+                }
+            }
+            if params.name == skillsSearchName {
+                guard skillsSearchAllowed else {
+                    let required = MCPCapabilityTier.minimumTier(forToolName: skillsSearchName, socketMethod: nil)
+                    return Self.tierDeniedResult(toolName: skillsSearchName, requiredTier: required, currentTier: tier)
+                }
+                do {
+                    return Self.successResult(try SkillsSearchTool.search(arguments))
+                } catch MCPError.invalidParams(let detail) {
+                    let message = detail ?? MCPError.invalidParams(nil).localizedDescription
+                    return CallTool.Result(
+                        content: [.text(text: message, annotations: nil, _meta: nil)],
+                        structuredContent: .object(["code": .string("invalid_params"), "message": .string(message)]),
+                        isError: true
+                    )
+                }
+            }
+            if params.name == memoryRecallName {
+                guard memoryRecallAllowed else {
+                    let required = MCPCapabilityTier.minimumTier(forToolName: memoryRecallName, socketMethod: nil)
+                    return Self.tierDeniedResult(toolName: memoryRecallName, requiredTier: required, currentTier: tier)
+                }
+                do {
+                    return Self.successResult(try MemoryRecallTool.search(arguments))
                 } catch MCPError.invalidParams(let detail) {
                     let message = detail ?? MCPError.invalidParams(nil).localizedDescription
                     return CallTool.Result(
@@ -231,7 +280,14 @@ enum ToolCatalog {
                 }
             }
 
-            guard let tool = toolsByName[params.name] else {
+            guard let tool = allowedByName[params.name] else {
+                if let disallowed = allByName[params.name] {
+                    let required = MCPCapabilityTier.minimumTier(
+                        forToolName: disallowed.name,
+                        socketMethod: disallowed.socketMethod
+                    )
+                    return Self.tierDeniedResult(toolName: disallowed.name, requiredTier: required, currentTier: tier)
+                }
                 return CallTool.Result(
                     content: [.text(text: "Unknown tool: \(params.name)", annotations: nil, _meta: nil)],
                     isError: true
@@ -247,6 +303,25 @@ enum ToolCatalog {
                 return MCPErrorMapping.toolResult(for: error)
             }
         }
+    }
+
+    private static func tierDeniedResult(
+        toolName: String,
+        requiredTier: MCPCapabilityTier,
+        currentTier: MCPCapabilityTier
+    ) -> CallTool.Result {
+        let message = "Tool '\(toolName)' requires MCP capability tier '\(requiredTier.rawValue)' (current tier: '\(currentTier.rawValue)')."
+        return CallTool.Result(
+            content: [.text(text: message, annotations: nil, _meta: nil)],
+            structuredContent: .object([
+                "code": .string("capability_tier_denied"),
+                "message": .string(message),
+                "tool": .string(toolName),
+                "required_tier": .string(requiredTier.rawValue),
+                "current_tier": .string(currentTier.rawValue),
+            ]),
+            isError: true
+        )
     }
 
     /// Builds a `CallTool.Result` for a successful call: a compact JSON text

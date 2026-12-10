@@ -102,6 +102,11 @@ extension Workspace {
                 clearPanelAgentState(panelId: panelId, source: .program, programClear: .shellPrompt)
             }
             closePromptGate(panelId: panelId, by: .agent)
+            if AgentReclamationController.shared.isReclaimed(panelId: panelId),
+               focusedPanelId == panelId,
+               owningTabManager?.selectedTabId == id {
+                _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: panelId, in: self)
+            }
         } else {
             panelsShellReturnedSincePromptArmed.remove(panelId)
         }
@@ -332,11 +337,16 @@ extension Workspace {
                 transcriptPath: transcriptPath
             )
         }
+        if state == .working || state == .blocked {
+            AgentReclamationController.shared.clearReclaimed(panelId: panelId)
+        }
         if source == .hooks, let sessionKey {
             if interruptedAgentPanels[panelId] != nil {
                 interruptedAgentPanels.removeValue(forKey: panelId)
             }
-            if let pid = sessionKey.pid, sessionKey.provider == "claude-code" || sessionKey.provider == "claude" {
+            if let pid = sessionKey.pid,
+               sessionKey.provider == "claude-code" || sessionKey.provider == "claude"
+                   || sessionKey.provider == "codex" || sessionKey.provider == "opencode" {
                 LeftoverProcessReaper.shared.trackAgent(pid: pid)
             }
         }
@@ -707,7 +717,39 @@ extension Workspace {
 
     private func finishTurnCheckpoint(panelId: UUID, at endedAt: Date) {
         guard let turn = reviewCheckpointTurns.removeValue(forKey: panelId) else { return }
-        ReviewCheckpointStore.queue.async { turn.finish(at: endedAt) }
+        let workspaceID = id
+        let provider = panelAgentPresence[panelId]?.sessionKey?.provider ?? "agent"
+        let startedAt = turn.startedAt
+        let directory = turn.directory
+        ReviewCheckpointStore.queue.async {
+            turn.finish(at: endedAt)
+            guard !SessionMachineryGate.isUnitTesting else { return }
+            let repoRootPath = ReviewDiffProber.repositoryRoot(directory: directory) ?? directory
+            let repoURL = URL(fileURLWithPath: repoRootPath)
+            let latest = ReviewCheckpointStore.list(in: repoURL, workspaceId: workspaceID, surfaceId: panelId).first
+            let stats = latest.flatMap { ReviewCheckpointStore.diffSummary(in: repoURL, checkpoint: $0) }
+            let durationMs = max(0, Int(endedAt.timeIntervalSince(startedAt) * 1000))
+            let trace = UltronTurnTrace(
+                id: UUID(),
+                workspaceID: workspaceID,
+                surfaceID: panelId,
+                provider: provider,
+                model: provider,
+                startedAt: startedAt,
+                endedAt: endedAt,
+                durationMs: durationMs,
+                inputTokens: 0,
+                outputTokens: 0,
+                cachedTokens: 0,
+                checkpointRef: latest?.ref,
+                changedFiles: stats?.files,
+                insertions: stats?.insertions,
+                deletions: stats?.deletions,
+                summary: nil,
+                status: "completed"
+            )
+            UltronTurnTraceStore.shared.record(trace)
+        }
     }
 
     private func beginTurnCheckpoint(panelId: UUID, at startedAt: Date) {
@@ -1193,8 +1235,8 @@ extension Workspace {
             return false
         }
         agentPIDs[key] = pid
-        // SessionStart reports Claude's pid here; per-surface presence only gets it on a tool call.
-        if key == "claude_code" {
+        // SessionStart reports agent pids here; per-surface presence only gets them on a tool call.
+        if key == "claude_code" || key == "claude" || key == "codex" || key == "opencode" {
             LeftoverProcessReaper.shared.trackAgent(pid: pid)
         }
         return true

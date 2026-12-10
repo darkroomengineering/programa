@@ -72,9 +72,12 @@ final class ReviewPanel: Panel, ObservableObject {
     var lastError: ReviewDiffError? { diffOperation.value?.error }
     var lastRefreshedAt: Date? { diffOperation.value?.generatedAt }
     @Published private(set) var displayTitle: String = ""
-    /// Newest file checkpoint of the reviewed surface in this repo (`ReviewCheckpointStore`).
-    @Published private var checkpointOperation: Operation<ReviewCheckpoint?> = .settled(generation: 0, value: nil)
-    var latestCheckpoint: ReviewCheckpoint? { checkpointOperation.value }
+    /// File checkpoints of the reviewed surface in this repo (`ReviewCheckpointStore`), newest first.
+    @Published private var checkpointOperation: Operation<[ReviewCheckpoint]> = .settled(generation: 0, value: [])
+    var checkpoints: [ReviewCheckpoint] { checkpointOperation.value }
+    var latestCheckpoint: ReviewCheckpoint? { checkpointOperation.value.first }
+    /// Recent per-turn agent traces recorded for the reviewed surface.
+    @Published private(set) var turnTraces: [UltronTurnTrace] = []
     struct CheckpointRestoreFailure {
         let checkpoint: ReviewCheckpoint
         let error: ReviewCheckpointError
@@ -283,6 +286,10 @@ final class ReviewPanel: Panel, ObservableObject {
         Workspace.workspaceOwning(surfaceId: sourceSurfaceId)?.id ?? workspaceId
     }
 
+    func reloadTimeline() {
+        reloadLatestCheckpoint()
+    }
+
     private func reloadLatestCheckpoint() {
         let generation = checkpointOperation.generation &+ 1
         checkpointOperation = .running(generation: generation, previous: checkpointOperation.value)
@@ -290,13 +297,33 @@ final class ReviewPanel: Panel, ObservableObject {
         let workspaceId = checkpointWorkspaceId
         let surfaceId = sourceSurfaceId
         ReviewCheckpointStore.queue.async { [weak self] in
-            let newest = ReviewCheckpointStore.list(directory: directory, workspaceId: workspaceId, surfaceId: surfaceId).first
+            var loaded = ReviewCheckpointStore.list(directory: directory, workspaceId: workspaceId, surfaceId: surfaceId)
+            if !loaded.isEmpty, let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) {
+                let repoURL = URL(fileURLWithPath: repoRoot)
+                for index in loaded.indices {
+                    if let summary = ReviewCheckpointStore.diffSummary(in: repoURL, checkpoint: loaded[index]) {
+                        loaded[index].changedFiles = summary.files
+                        loaded[index].insertions = summary.insertions
+                        loaded[index].deletions = summary.deletions
+                    }
+                }
+            }
+            let traces = UltronTurnTraceStore.shared.traces(
+                workspaceID: workspaceId,
+                surfaceID: surfaceId,
+                limit: 40
+            )
             DispatchQueue.main.async {
                 guard let self, self.checkpointOperation.isRunning,
                       self.checkpointOperation.generation == generation else { return }
-                self.checkpointOperation = .settled(generation: generation, value: newest)
+                self.checkpointOperation = .settled(generation: generation, value: loaded)
+                self.turnTraces = traces
             }
         }
+    }
+
+    func restoreCheckpoint(_ checkpoint: ReviewCheckpoint, confirmedConflictPaths: Set<String> = []) {
+        revertCheckpoint(checkpoint, confirmedConflictPaths: confirmedConflictPaths)
     }
 
     func revertCheckpoint(_ checkpoint: ReviewCheckpoint, confirmedConflictPaths: Set<String> = []) {

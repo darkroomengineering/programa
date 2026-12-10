@@ -24,7 +24,12 @@ use serde::{Deserialize, Serialize};
 
 pub mod host;
 mod program_status;
+mod vt_modes;
 use program_status::ProgramStatus;
+pub use vt_modes::{
+    encode_win32_input_key, sanitize_hyperlink_uri, MODE_MODIFY_OTHER_KEYS_2,
+    MODE_MOUSE_SHIFT_CAPTURE, MODE_WIN32_INPUT,
+};
 
 const STATUS_OK: i32 = 0;
 const STATUS_INVALID_ARGUMENT: i32 = 1;
@@ -174,6 +179,9 @@ struct SharedState {
     cwd_generation: AtomicU64,
     /// The pointer shape the program last asked for (`program_status::pointer_shape`).
     pointer_shape: AtomicU32,
+    /// Extra VT modes tracked from raw PTY output (`MODE_WIN32_INPUT`, `MODE_MODIFY_OTHER_KEYS_2`,
+    /// `MODE_MOUSE_SHIFT_CAPTURE`).
+    vt_modes: AtomicU32,
     colors: Mutex<Colors>,
     program_status: Mutex<ProgramStatus>,
     program_status_generation: AtomicU64,
@@ -275,6 +283,7 @@ impl EventListener for EventProxy {
             tap(bytes);
         }
         let result = lock(&self.0.program_status).feed(bytes);
+        self.0.vt_modes.store(result.vt_modes, Ordering::Release);
         prompts.extend_from_slice(&result.prompts);
         if result.changed {
             self.0
@@ -495,6 +504,7 @@ impl ProgramaTerminalSession {
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
             pointer_shape: AtomicU32::new(program_status::pointer_shape::TEXT),
+            vt_modes: AtomicU32::new(0),
             colors: Mutex::new(config.colors.resolve()),
             program_status: Mutex::new(ProgramStatus::default()),
             program_status_generation: AtomicU64::new(0),
@@ -1476,10 +1486,35 @@ pub unsafe extern "C" fn programa_terminal_program_status_json(
 pub unsafe extern "C" fn programa_terminal_mode(value: *mut ProgramaTerminalSession) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         session(value)
-            .map(|value| mode_bits(value.term.lock().mode()))
+            .map(|value| {
+                mode_bits(value.term.lock().mode()) | value.state.vt_modes.load(Ordering::Acquire)
+            })
             .unwrap_or(0)
     }))
     .unwrap_or(0)
+}
+
+/// Encodes a Windows keyboard event in `win32-input-mode` (`CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`).
+///
+/// # Safety
+///
+/// `out` is null or writable. The returned buffer must be released with
+/// `programa_terminal_buffer_free`.
+#[no_mangle]
+pub unsafe extern "C" fn programa_terminal_encode_win32_key(
+    vk: u16,
+    sc: u16,
+    uc: u32,
+    key_down: bool,
+    control_state: u32,
+    repeat_count: u16,
+    out: *mut ProgramaTerminalBuffer,
+) -> i32 {
+    ffi_status(|| {
+        clear_buffer(out)?;
+        let encoded = encode_win32_input_key(vk, sc, uc, key_down, control_state, repeat_count);
+        set_buffer(out, encoded.into_bytes())
+    })
 }
 
 /// # Safety
@@ -1818,16 +1853,17 @@ pub unsafe extern "C" fn programa_terminal_cwd(
     })
 }
 
-/// The OSC 8 hyperlink of the visible cell at (`column`, `row`), if it has one.
+/// The OSC 8 hyperlink of the visible cell at (`column`, `row`), if it has a safe URI scheme.
 fn link_at<T>(term: &Term<T>, column: usize, row: usize) -> Option<String> {
     let grid = term.grid();
     if row >= grid.screen_lines() || column >= grid.columns() {
         return None;
     }
     let line = Line(row as i32 - grid.display_offset() as i32);
-    grid[line][Column(column)]
-        .hyperlink()
-        .map(|link| link.uri().to_owned())
+    grid[line][Column(column)].hyperlink().and_then(|link| {
+        let safe = sanitize_hyperlink_uri(link.uri());
+        (safe != "#").then(|| safe.to_owned())
+    })
 }
 
 /// # Safety
@@ -1889,6 +1925,8 @@ pub unsafe extern "C" fn programa_terminal_reset(value: *mut ProgramaTerminalSes
         let value = session(value)?;
         // RIS, what Ghostty's reset binding does.
         alacritty_terminal::vte::ansi::Handler::reset_state(&mut *value.term.lock());
+        lock(&value.state.program_status).reset_vt_modes();
+        value.state.vt_modes.store(0, Ordering::Release);
         value.state.changed();
         Ok(())
     })
@@ -2282,6 +2320,7 @@ mod tests {
             cwd: Mutex::new(None),
             cwd_generation: AtomicU64::new(0),
             pointer_shape: AtomicU32::new(program_status::pointer_shape::TEXT),
+            vt_modes: AtomicU32::new(0),
             colors: Mutex::new(Colors::default()),
             program_status: Mutex::new(ProgramStatus::default()),
             program_status_generation: AtomicU64::new(0),
@@ -2355,6 +2394,109 @@ mod tests {
         assert_eq!(link_at(&term, 0, 0), None);
         assert_eq!(link_at(&term, 9, 0), None);
         assert_eq!(link_at(&term, 500, 0), None);
+    }
+
+    #[test]
+    fn osc8_links_reject_script_and_data_uris() {
+        let (mut term, _) = term_with_state();
+        feed(
+            &mut term,
+            b"\x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\ \
+              \x1b]8;;DATA:text/html,<svg>\x1b\\dt\x1b]8;;\x1b\\ \
+              \x1b]8;;mailto:a@b.c\x1b\\ok\x1b]8;;\x1b\\",
+        );
+        assert_eq!(link_at(&term, 0, 0), None);
+        assert_eq!(link_at(&term, 3, 0), None);
+        assert_eq!(link_at(&term, 6, 0).as_deref(), Some("mailto:a@b.c"));
+    }
+
+    #[test]
+    fn raw_pty_tap_tracks_win32_input_modify_other_keys_and_xtshiftescape_across_chunks() {
+        let (_term, state) = term_with_state();
+        let proxy = EventProxy(state.clone());
+        let mut prompts = Vec::new();
+
+        // Split CSI ? 9001 h, CSI > 4 ; 2 m, and CSI > 1 s across chunk boundaries.
+        proxy.pty_output(b"hi \x1b[?90", &mut prompts);
+        assert_eq!(state.vt_modes.load(Ordering::Acquire), 0);
+        proxy.pty_output(b"01h\x1b[>4;", &mut prompts);
+        assert_eq!(state.vt_modes.load(Ordering::Acquire), MODE_WIN32_INPUT);
+        proxy.pty_output(b"2m\x1b[>1s", &mut prompts);
+        assert_eq!(
+            state.vt_modes.load(Ordering::Acquire),
+            MODE_WIN32_INPUT | MODE_MODIFY_OTHER_KEYS_2 | MODE_MOUSE_SHIFT_CAPTURE
+        );
+
+        // DECRQM query CSI ? 9001 $ p must not alter mode 9001.
+        proxy.pty_output(b"\x1b[?9001$p", &mut prompts);
+        assert_eq!(
+            state.vt_modes.load(Ordering::Acquire),
+            MODE_WIN32_INPUT | MODE_MODIFY_OTHER_KEYS_2 | MODE_MOUSE_SHIFT_CAPTURE
+        );
+
+        // Disable individually.
+        proxy.pty_output(b"\x1b[?9001l\x1b[>4;0m\x1b[>0s", &mut prompts);
+        assert_eq!(state.vt_modes.load(Ordering::Acquire), 0);
+
+        // Enable all, then RIS (ESC c) resets all three.
+        proxy.pty_output(b"\x1b[?9001h\x1b[>4;2m\x1b[>1s", &mut prompts);
+        assert_eq!(
+            state.vt_modes.load(Ordering::Acquire),
+            MODE_WIN32_INPUT | MODE_MODIFY_OTHER_KEYS_2 | MODE_MOUSE_SHIFT_CAPTURE
+        );
+        proxy.pty_output(b"\x1bc", &mut prompts);
+        assert_eq!(state.vt_modes.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn ffi_encode_win32_key_writes_sequence_and_validates_out_pointer() {
+        assert_eq!(
+            unsafe { programa_terminal_encode_win32_key(65, 30, 97, true, 0, 1, ptr::null_mut()) },
+            STATUS_INVALID_ARGUMENT
+        );
+        let mut out = ProgramaTerminalBuffer::default();
+        assert_eq!(
+            unsafe { programa_terminal_encode_win32_key(65, 30, 97, true, 0x0010, 0, &mut out) },
+            STATUS_OK
+        );
+        assert_eq!(take_buffer(out), "\x1b[65;30;97;1;16;1_");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn public_abi_mode_tracks_vt_modes_and_reset_clears_them() {
+        let config = serde_json::to_vec(&serde_json::json!({
+            "shell": "/bin/sh",
+            "cols": 80,
+            "rows": 24
+        }))
+        .unwrap();
+        let mut error = ProgramaTerminalBuffer::default();
+        let raw = unsafe { programa_terminal_create(config.as_ptr(), config.len(), &mut error) };
+        let error_text = take_buffer(error);
+        assert!(!raw.is_null(), "PTY spawn failed: {error_text}");
+        let session = SessionGuard(raw);
+
+        let input = "printf '\\033[?9001h\\033[>4;2m\\033[>1s'\n";
+        assert_eq!(
+            unsafe { programa_terminal_write(session.0, input.as_ptr(), input.len()) },
+            STATUS_OK
+        );
+
+        let expected = MODE_WIN32_INPUT | MODE_MODIFY_OTHER_KEYS_2 | MODE_MOUSE_SHIFT_CAPTURE;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut mode = 0;
+        while Instant::now() < deadline {
+            mode = unsafe { programa_terminal_mode(session.0) };
+            if mode & expected == expected {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(mode & expected, expected, "observed mode bits: {mode:#x}");
+
+        assert_eq!(unsafe { programa_terminal_reset(session.0) }, STATUS_OK);
+        assert_eq!(unsafe { programa_terminal_mode(session.0) } & expected, 0);
     }
 
     #[test]

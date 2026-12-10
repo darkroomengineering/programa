@@ -23,6 +23,10 @@ app.
   "latest". Its notes are the CHANGELOG.md section for the current major.minor above the
   generated list of merged PRs, followed by an iPhone app section. The releases page shows
   exactly one entry, and `releases/latest/download/*` always resolves to the newest green build.
+- **Release note style.** Write `CHANGELOG.md` and Sparkle release notes in short,
+  conversational, plain-English user terms describing what changed for the person using
+  Programa. Never include class names, method names, file paths, or internal implementation
+  details.
 - **Candidates.** Each ship also seals a `rolling-candidate-<build>` **draft** release that
   holds the versioned DMG and EXE and the dSYMs. Drafts are invisible on the public releases
   page and to `releases/latest`, so they never add a second entry. After the candidate's

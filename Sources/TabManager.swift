@@ -348,6 +348,9 @@ class TabManager: ObservableObject {
                 guard let tabId = notification.userInfo?[GhosttyNotificationKey.tabId] as? UUID else { return }
                 guard let surfaceId = notification.userInfo?[GhosttyNotificationKey.surfaceId] as? UUID else { return }
                 dismissPanelNotificationOnFocusIfActive(tabId: tabId, panelId: surfaceId)
+                if let workspace = workspace(withId: tabId) {
+                    _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: surfaceId, in: workspace)
+                }
             }
         })
 
@@ -375,6 +378,7 @@ class TabManager: ObservableObject {
         startAgentPIDSweepTimer()
         startWorkspaceGitMetadataPollTimer()
         startSelectedWorkspaceGitMetadataPollTimer()
+        AgentReclamationController.shared.start(tabManager: self)
 #if DEBUG
         setupUITestFocusShortcutsIfNeeded()
         setupSplitCloseRightUITestIfNeeded()
@@ -2014,6 +2018,9 @@ class TabManager: ObservableObject {
         debugPrimeWorkspaceSwitchTrigger("select", to: workspace.id)
 #endif
         selectedTabId = workspace.id
+        if let focusedPanelId = workspace.focusedPanelId {
+            _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: focusedPanelId, in: workspace)
+        }
     }
 
     // Keep selectTab as convenience alias
@@ -2341,8 +2348,12 @@ class TabManager: ObservableObject {
         let resumable = AgentResumeStore.shared.target(panelId: surfaceId).map {
             AgentResumeCommand.canResume($0) && !AgentResumeCommand.claudeTranscriptIsMissing(for: $0)
         } == true
-        dilog("surface", "childExited panel=\(surfaceId.uuidString.prefix(8)) kept=\(keep && resumable) rootPid=\(rootPid) presence=\(tab.panelAgentPresence[surfaceId] != nil ? 1 : 0) resumable=\(resumable ? 1 : 0)")
-        if keep, resumable {
+        let wasReclaimed = AgentReclamationController.shared.consumeIntentionalExit(
+            panelId: surfaceId,
+            pid: rootPid > 0 ? pid_t(rootPid) : nil
+        )
+        dilog("surface", "childExited panel=\(surfaceId.uuidString.prefix(8)) kept=\(keep && resumable && !wasReclaimed) rootPid=\(rootPid) presence=\(tab.panelAgentPresence[surfaceId] != nil ? 1 : 0) resumable=\(resumable ? 1 : 0) reclaimed=\(wasReclaimed ? 1 : 0)")
+        if keep, resumable, !wasReclaimed {
             tab.interruptedAgentPanels[surfaceId] = .paneDead
             tab.clearPanelAgentState(panelId: surfaceId, force: true)
             return
@@ -2355,6 +2366,7 @@ class TabManager: ObservableObject {
     /// banner's Close and Resume actions for a pane whose processes are gone.
     func closePanelAfterChildExitedUnconditionally(tab: Workspace, surfaceId: UUID) {
         let tabId = tab.id
+        AgentReclamationController.shared.clearReclaimed(panelId: surfaceId)
         if tab.interruptedAgentPanels[surfaceId] != nil {
             tab.interruptedAgentPanels.removeValue(forKey: surfaceId)
         }

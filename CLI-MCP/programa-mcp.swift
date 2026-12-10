@@ -12,15 +12,29 @@ import MCP
 @main
 struct ProgramaMCPMain {
     static func main() async {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        let environment = ProcessInfo.processInfo.environment
+        let tier: MCPCapabilityTier
+        switch MCPCapabilityTier.resolve(arguments: arguments, environment: environment) {
+        case .success(let resolved):
+            tier = resolved
+        case .failure(let error):
+            FileHandle.standardError.write(Data(
+                "programa-mcp: \(error)\nUsage: programa-mcp [--tier observe|collaborate|full]\n".utf8
+            ))
+            exit(2)
+        }
+
         let server = Server(
             name: ProgramaMCPServerInfo.name,
             version: ProgramaMCPServerInfo.version,
             capabilities: ProgramaMCPCapabilities.make()
         )
 
-        logResolvedSocket()
+        logResolvedSocket(environment: environment)
+        logActiveTier(tier, arguments: arguments, environment: environment)
 
-        await ToolCatalog.register(on: server)
+        await ToolCatalog.register(on: server, tier: tier)
         await ResourceCatalog.register(on: server)
 
         do {
@@ -40,13 +54,23 @@ struct ProgramaMCPMain {
     /// of its choosing, and a substituted socket both observes every tool argument
     /// and chooses what the agent reads back. Naming the path at startup puts that
     /// redirection in the client's server log instead of leaving it invisible.
-    private static func logResolvedSocket() {
-        let environment = ProcessInfo.processInfo.environment
+    private static func logResolvedSocket(environment: [String: String]) {
         let overrideKey = ["PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET"].first { key in
             (environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines)).map { !$0.isEmpty } ?? false
         }
         let path = MCPSocketBridge.resolveSocketPath(environment: environment)
         let origin = overrideKey.map { "\($0) override" } ?? "discovery"
         FileHandle.standardError.write(Data("programa-mcp: control socket \(path) (via \(origin))\n".utf8))
+    }
+
+    /// Announces the active MCP capability tier so operators can verify which tool
+    /// surface is exposed in the client's server log.
+    private static func logActiveTier(
+        _ tier: MCPCapabilityTier,
+        arguments: [String],
+        environment: [String: String]
+    ) {
+        let origin = MCPCapabilityTier.resolveOrigin(arguments: arguments, environment: environment)
+        FileHandle.standardError.write(Data("programa-mcp: capability tier \(tier.rawValue) (via \(origin))\n".utf8))
     }
 }

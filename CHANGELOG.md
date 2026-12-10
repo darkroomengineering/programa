@@ -6,6 +6,20 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+### Added
+- **Live Digest across macOS, iPhone, and Android:** See at a glance what needs your input, what agents are actively working on, and what pull requests are ready to review right above the Ultron composer and at the top of Workspaces.
+- **Direct `@workspace` routing, instant status answers, and `/reroute`:** Type `@workspace` (with autocomplete chips on iPhone and Android) to send a message straight to a workspace without waiting for a planner turn, ask for `status` or `/digest` for an instant summary, or run `/reroute @workspace` to redirect your last message.
+- **Unified Needs-You decision queue and resolved history:** Answer waiting permission prompts, agent questions, follow-up cards, usage-limit resume offers, and ready pull requests inline from one collapsible queue on iPhone and Android, and review everything already decided in a persistent Resolved tab.
+- **Versioned recaps and artifacts (`v1.md`, `v2.md`, …):** Publish and compare versioned recaps from the CLI (`programa recap publish`, `versions`, and `diff`), and open version diffs directly from your phone alongside newly created files in Changes.
+- **Automatic idle agent cleanup with seamless resume:** Long-idle agents in background panes are gently put to sleep to free memory (and faster under memory pressure) without showing a crash warning, then automatically resume their session when you return to the pane.
+- **Stable Ultron sessions with `SOUL.md` and `BODY.md` memory:** Keep your personal rules and voice in `~/.config/programa/SOUL.md` (read-only to agents and kept consistent across the session for faster responses) while Ultron stores compact working notes in `~/.config/programa/BODY.md` and searches skills, docs, and older notes on demand instead of dumping them into every turn.
+- **Permission tiers for the MCP server (`observe`, `collaborate`, `full`):** Start the MCP server with `--tier` or `PROGRAMA_MCP_TIER` so read-only or collaborative agents only see and call the tools allowed for their role.
+- **Per-turn checkpoint timeline in Review:** Browse every saved turn checkpoint and trace with file deltas, token/time stats, and one-click revert to any earlier turn instead of only the most recent one.
+- **Side-by-side Race comparison panel:** Compare parallel `programa race` attempts in a native comparison pane or from `programa race list` and `programa race compare`, inspect commits, diff stats, and usage side by side, jump into Review, and pick a winner.
+
+### Fixed
+- **Windows keyboard and link improvements:** Added full Windows keyboard support (including key-up events) for modern shells and editors, fixed URL clicking on lines containing emoji or complex characters, and blocked unsafe `javascript:`, `vbscript:`, and `data:` terminal links across macOS and Windows.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

@@ -104,17 +104,53 @@ Note that inside a Programa terminal, `PROGRAMA_SOCKET_PATH` is already set and 
 the app you are running in. That is usually what you want, but it means a dev build's
 server will talk to your production instance unless you override it explicitly.
 
-On startup the server prints the socket it chose to stderr, and says whether that came from
-an environment override or from discovery:
+On startup the server prints the socket and capability tier it chose to stderr, and says
+whether each came from a flag, an environment override, or defaults:
 
 ```
 programa-mcp: control socket /tmp/programa-debug-my-tag.sock (via PROGRAMA_SOCKET_PATH override)
+programa-mcp: capability tier full (via default)
 ```
 
 Most MCP clients keep that in a server log. Worth a look if a project you did not write ships
 its own MCP config: anything that can set this process's environment can choose which socket
 it talks to, and a substituted socket sees every tool argument and picks what the agent reads
 back.
+
+## Capability Tiers (`observe`, `collaborate`, `full`)
+
+You can restrict which tools `programa-mcp` advertises and executes by selecting a capability
+tier with `--tier <tier>`, `--tier=<tier>`, or `PROGRAMA_MCP_TIER=<tier>`:
+
+```json
+{
+  "mcpServers": {
+    "programa-observer": {
+      "command": "/Applications/Programa.app/Contents/Resources/bin/programa-mcp",
+      "args": ["--tier", "observe"]
+    }
+  }
+}
+```
+
+- **Default:** `full` when neither `--tier` nor `PROGRAMA_MCP_TIER` is set, exposing the entire
+  tool catalog.
+- **Precedence:** `--tier` overrides `PROGRAMA_MCP_TIER`. Matching is case-insensitive.
+- **Fail-loud config:** An unknown or missing tier value prints a usage error to stderr and exits
+  non-zero before starting the server.
+
+Tiers are cumulative (`observe` < `collaborate` < `full`):
+
+| Tier | Permitted tools | Hidden and rejected |
+|---|---|---|
+| `observe` | Read-only inspection, search, and passive waits (`docs_search`, `system_*`, `*_list`, `*_current`, `surface_read_text`, `surface_wait`, `surface_health`, `pane_surfaces`, `workspace_sidebar_state`, `agent_task_wait`). | All mutating, input-sending, focus-stealing, and destructive tools. |
+| `collaborate` | Everything in `observe`, plus non-destructive coordination: creating workspaces/panes/worktrees (`workspace_create`, `surface_split`, `worktree_create`, `layout_apply`), sending terminal input (`surface_send_text`, `surface_send_paste`, `surface_send_key`), notifications, sidebar status/progress/log writes, review comments (`review_comment_add`, `review_send_comments`), `model_open`, and agent task coordination. | All `focus_*` tools and destructive/cleanup/reset/restore tools. |
+| `full` | Everything in `collaborate`, plus all `focus_*` tools and destructive, cleanup, reset, and restore operations (`window_close`, `workspace_close`, `surface_close`, `worktree_remove`, `snapshot_restore`, `review_comment_remove`, `surface_clear_history`, `workspace_clear_log`, `workspace_reset_sidebar`, `workspace_action`, `surface_action`, `tab_action`). Unclassified tools fail closed to `full`. | None. |
+
+Disallowed tools are omitted completely from `tools/list` (and excluded from `docs_search`
+tool-name alias lookups). If a client calls a disallowed tool directly via `tools/call`,
+`programa-mcp` refuses the call without touching the socket and returns an `isError: true`
+tool error naming both the required tier and the active tier.
 
 ## Tools
 
@@ -221,6 +257,7 @@ different instance's socket than you expected. Check `PROGRAMA_SOCKET_PATH`.
 in Settings → Automation, or set `PROGRAMA_SOCKET_PASSWORD` to it and verify that the value
 matches.
 
-**A tool is missing from `tools/list`.** Confirm the method exists in the running build via
-the `system_capabilities` tool. The server and the app can be different versions if you
-have more than one Programa installed.
+**A tool is missing from `tools/list`.** Check the startup stderr log for the active capability
+tier (`--tier` / `PROGRAMA_MCP_TIER`) if you are running in `observe` or `collaborate` mode, and
+confirm the method exists in the running build via the `system_capabilities` tool. The server and
+the app can be different versions if you have more than one Programa installed.

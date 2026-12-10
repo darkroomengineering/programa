@@ -8,6 +8,7 @@ public enum PanelType: String, Codable, Sendable {
     case markdown
     case review
     case model
+    case race
 }
 
 public enum TerminalPanelFocusIntent: Equatable {
