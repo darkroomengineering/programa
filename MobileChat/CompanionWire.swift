@@ -247,6 +247,9 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     /// Launches a real Programa workspace on a new worktree for a granted repository directly from the phone,
     /// without going through an Ultron LLM turn.
     case launchTask(id: UUID, repositoryID: UUID, title: String, prompt: String, provider: GlobalChatProvider? = nil)
+    /// Unified diff between versions of a published `.programa/recaps/<slug>` artifact. Sent only when the
+    /// snapshot's `supportsArtifacts` is set, so a Mac that cannot decode it is never asked.
+    case artifactDiff(workspaceID: UUID, surfaceID: UUID, slug: String, fromVersion: Int? = nil, toVersion: Int? = nil)
 }
 
 /// Where terminal output sits inside a message, in UTF-8 bytes, so the Mac can give it to the provider as
@@ -471,6 +474,20 @@ nonisolated struct GlobalChatResolvedDecision: Codable, Equatable, Identifiable,
     let resolvedAt: Date
 }
 
+/// Summary of a versioned published artifact under `.programa/recaps/` for mobile browsing and version diffs.
+nonisolated struct GlobalChatArtifactSummary: Codable, Equatable, Identifiable, Sendable {
+    var id: String { "\(workspaceID.uuidString):\(slug)" }
+    let workspaceID: UUID
+    let surfaceID: UUID
+    let workspaceTitle: String
+    let slug: String
+    let title: String
+    let latestVersion: Int
+    let versions: [Int]
+    let summary: String?
+    let updatedAt: Date
+}
+
 nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     let messages: [GlobalChatMessage]
     let hasEarlier: Bool
@@ -521,6 +538,10 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var digest: GlobalChatDigest? = nil
     /// Recent durable resolved decisions (prompts, cards, usage limits) for the Needs-You history view. Nil from older Macs.
     var resolvedDecisions: [GlobalChatResolvedDecision]? = nil
+    /// Whether this Mac accepts `.artifactDiff(workspaceID:surfaceID:slug:fromVersion:toVersion:)`. Nil from older Macs.
+    var supportsArtifacts: Bool? = nil
+    /// Recent versioned published artifacts (`.programa/recaps/`) across open workspaces. Nil from older Macs.
+    var artifacts: [GlobalChatArtifactSummary]? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to

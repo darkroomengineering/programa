@@ -282,6 +282,10 @@ struct SessionReviewPanelSnapshot: Codable, Sendable {
     var comments: [ReviewComment]? = nil
 }
 
+struct SessionRacePanelSnapshot: Codable, Sendable {
+    var sessionID: UUID?
+}
+
 struct SessionPanelSnapshot: Codable, Sendable {
     var id: UUID
     var type: PanelType
@@ -298,6 +302,7 @@ struct SessionPanelSnapshot: Codable, Sendable {
     var markdown: SessionMarkdownPanelSnapshot?
     var review: SessionReviewPanelSnapshot?
     var model: SessionModelPanelSnapshot? = nil
+    var race: SessionRacePanelSnapshot? = nil
     /// Terminal panels only: the agent session the panel last ran. Absent in older snapshots.
     var agentResume: AgentResumeTarget?
     /// Terminal panels only: whether an agent was live in the panel when the snapshot was taken.

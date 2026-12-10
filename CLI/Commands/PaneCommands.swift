@@ -798,20 +798,43 @@ extension ProgramaCLI {
 
             CommandDescriptor(
                 names: ["recap"],
-                helpLines: ["recap open <slug>|list             (open/list saved recaps in .programa/recaps/)"],
-                grammar: CLIArgumentGrammar(valueOptions: ["workspace", "window"], minPositionals: 1, maxPositionals: 2, validate: { _, parsed in
-                    let subcommand = parsed.positional[0].lowercased()
-                    guard ["open", "list"].contains(subcommand) else {
-                        throw CLIError(message: "recap: unknown subcommand \(parsed.positional[0])")
-                    }
-                    if subcommand == "open" {
-                        guard parsed.positional.count == 2 else {
-                            throw CLIError(message: "recap open requires <slug>")
+                helpLines: ["recap open|list|publish|versions|diff (manage versioned recaps in .programa/recaps/)"],
+                grammar: CLIArgumentGrammar(
+                    valueOptions: ["workspace", "window", "title", "file", "summary", "author"],
+                    booleanOptions: ["open", "json"],
+                    minPositionals: 1,
+                    maxPositionals: 4,
+                    validate: { _, parsed in
+                        let subcommand = parsed.positional[0].lowercased()
+                        guard ["open", "list", "publish", "versions", "diff"].contains(subcommand) else {
+                            throw CLIError(message: "recap: unknown subcommand \(parsed.positional[0])")
                         }
-                    } else if subcommand == "list", parsed.positional.count != 1 {
-                        throw CLIError(message: "recap list: unexpected argument \(parsed.positional[1])")
+                        switch subcommand {
+                        case "open":
+                            guard parsed.positional.count == 2 else {
+                                throw CLIError(message: "recap open requires <slug>")
+                            }
+                        case "list":
+                            guard parsed.positional.count == 1 else {
+                                throw CLIError(message: "recap list: unexpected argument \(parsed.positional[1])")
+                            }
+                        case "publish":
+                            guard parsed.positional.count == 2 else {
+                                throw CLIError(message: "recap publish requires <slug>")
+                            }
+                        case "versions":
+                            guard parsed.positional.count == 2 else {
+                                throw CLIError(message: "recap versions requires <slug>")
+                            }
+                        case "diff":
+                            guard (2...4).contains(parsed.positional.count) else {
+                                throw CLIError(message: "recap diff requires <slug> [from_version] [to_version]")
+                            }
+                        default:
+                            break
+                        }
                     }
-                }),
+                ),
                 execute: { ctx in
                     try self.runRecapCommand(commandArgs: ctx.commandArgs, client: ctx.client, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat)
                 }

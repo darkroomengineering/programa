@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,13 +78,16 @@ import com.darkroom.programa.store.CompanionUiState
 import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.ui.theme.ProgramaColors
 import com.darkroom.programa.wire.GlobalChatAction
+import com.darkroom.programa.wire.GlobalChatArtifactSummary
 import com.darkroom.programa.wire.GlobalChatCard
 import com.darkroom.programa.wire.GlobalChatCardState
+import com.darkroom.programa.wire.GlobalChatDiff
 import com.darkroom.programa.wire.GlobalChatIdentity
 import com.darkroom.programa.wire.GlobalChatMessage
 import com.darkroom.programa.wire.GlobalChatPersona
 import com.darkroom.programa.wire.GlobalChatPrompt
 import com.darkroom.programa.wire.GlobalChatRequest
+import com.darkroom.programa.wire.GlobalChatResponse
 import com.darkroom.programa.wire.GlobalChatSnapshot
 import com.darkroom.programa.wire.GlobalChatSurface
 import com.darkroom.programa.wire.GlobalChatTaskProposal
@@ -143,6 +149,9 @@ fun UltronScreen(
     var busyPromptIDs by remember { mutableStateOf(emptySet<String>()) }
     var selectedWorkspaceID by remember { mutableStateOf<String?>(null) }
     var mentionPickerOpen by remember { mutableStateOf(false) }
+    var selectedArtifact by remember { mutableStateOf<GlobalChatArtifactSummary?>(null) }
+    var selectedArtifactDiff by remember { mutableStateOf<GlobalChatDiff?>(null) }
+    var loadingArtifactDiff by remember { mutableStateOf(false) }
 
     LaunchedEffect(snapshot == null) {
         if (snapshot == null) {
@@ -200,6 +209,10 @@ fun UltronScreen(
             mentionPickerOpen -> workspaces
             else -> emptyList()
         }
+    }
+
+    val artifacts = remember(snapshot?.supportsArtifacts, snapshot?.artifacts) {
+        if (snapshot?.supportsArtifacts == true) snapshot.artifacts.orEmpty() else emptyList()
     }
 
     val showMentionBar = workspaces.isNotEmpty() && (trailingMention != null || mentionPickerOpen)
@@ -428,6 +441,47 @@ fun UltronScreen(
                             onSelect = { selectMentionWorkspace(it) }
                         )
                     } else {
+                        if (artifacts.isNotEmpty() && selectedWorkspaceID == null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                artifacts.forEach { artifact ->
+                                    AssistChip(
+                                        onClick = {
+                                            selectedArtifact = artifact
+                                            selectedArtifactDiff = null
+                                            loadingArtifactDiff = true
+                                            scope.launch {
+                                                val response = store.global(
+                                                    GlobalChatRequest.ArtifactDiff(
+                                                        workspaceID = artifact.workspaceID,
+                                                        surfaceID = artifact.surfaceID,
+                                                        slug = artifact.slug,
+                                                        fromVersion = if (artifact.latestVersion > 1) artifact.latestVersion - 1 else null,
+                                                        toVersion = artifact.latestVersion
+                                                    )
+                                                )
+                                                selectedArtifactDiff = (response as? GlobalChatResponse.Diff)?.diff
+                                                loadingArtifactDiff = false
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "${artifact.title} v${artifact.latestVersion}",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    )
+                                }
+                            }
+                        }
                         val activeWorkspace = selectedWorkspaceID?.let { workspacesById[it] }
                         if (activeWorkspace != null) {
                             Row(
@@ -524,6 +578,84 @@ fun UltronScreen(
                 }
             }
         }
+    }
+
+    val openArtifact = selectedArtifact
+    if (openArtifact != null) {
+        AlertDialog(
+            onDismissRequest = {
+                selectedArtifact = null
+                selectedArtifactDiff = null
+                loadingArtifactDiff = false
+            },
+            title = {
+                Text("${openArtifact.title} v${openArtifact.latestVersion}")
+            },
+            text = {
+                when {
+                    loadingArtifactDiff -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    selectedArtifactDiff == null -> {
+                        Text(
+                            text = "Could not load version diff for ${openArtifact.slug}.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    else -> {
+                        val diffLines = selectedArtifactDiff?.files
+                            ?.flatMap { file -> file.hunks.flatMap { it.lines } }
+                            .orEmpty()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (diffLines.isEmpty()) {
+                                Text(
+                                    text = "No line changes recorded.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else {
+                                diffLines.forEach { line ->
+                                    val tint = when {
+                                        line.startsWith("+") -> ProgramaColors.StatusPrReady
+                                        line.startsWith("-") -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = tint
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        selectedArtifact = null
+                        selectedArtifactDiff = null
+                        loadingArtifactDiff = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 

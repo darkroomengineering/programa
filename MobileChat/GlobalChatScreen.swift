@@ -201,12 +201,13 @@ struct GlobalChatScreen: View {
     }
 
     private enum Sheet: Identifiable {
-        case terminal(TerminalTarget), provider(GlobalChatProvider, revision: UUID)
+        case terminal(TerminalTarget), provider(GlobalChatProvider, revision: UUID), artifact(GlobalChatArtifactSummary)
 
         var id: String {
             switch self {
             case let .terminal(target): target.id.uuidString
             case let .provider(provider, _): provider.rawValue
+            case let .artifact(artifact): "artifact-\(artifact.id)"
             }
         }
     }
@@ -310,6 +311,7 @@ struct GlobalChatScreen: View {
                 } : nil
             )
             case let .provider(provider, revision): handoffView(provider, revision: revision)
+            case let .artifact(artifact): artifactDiffSheet(artifact)
             }
         }
         .confirmationDialog(
@@ -1708,6 +1710,78 @@ struct GlobalChatScreen: View {
         composerFocused = true
     }
 
+    private func artifactsStrip(_ artifacts: [GlobalChatArtifactSummary]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(artifacts) { artifact in
+                    Button {
+                        sheet = .artifact(artifact)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.text")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            Text(verbatim: "\(artifact.title) v\(artifact.latestVersion)")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        #if os(iOS)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                        #else
+                        .background(.fill.tertiary, in: Capsule())
+                        #endif
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "global.artifact.open", defaultValue: "View \(artifact.title) version \(artifact.latestVersion) diff"))
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private func artifactDiffSheet(_ artifact: GlobalChatArtifactSummary) -> some View {
+        #if os(iOS)
+        NavigationStack {
+            GlobalChatDiffView(
+                isVisible: isVisible && scenePhase == .active,
+                actions: false,
+                workspaceID: artifact.workspaceID,
+                surfaceID: artifact.surfaceID,
+                request: { req in
+                    if case .diff = req {
+                        return await request(.artifactDiff(
+                            workspaceID: artifact.workspaceID,
+                            surfaceID: artifact.surfaceID,
+                            slug: artifact.slug,
+                            fromVersion: artifact.latestVersion > 1 ? artifact.latestVersion - 1 : nil,
+                            toVersion: artifact.latestVersion
+                        ))
+                    }
+                    return await request(req)
+                }
+            )
+            .navigationTitle("\(artifact.title) v\(artifact.latestVersion)")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) {
+                        sheet = nil
+                    }
+                }
+            }
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+
     private func mentionAutocompleteBar(_ workspaces: [GlobalChatWorkspace]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -1756,7 +1830,11 @@ struct GlobalChatScreen: View {
         } else {
             []
         }
+        let artifacts = snapshot.supportsArtifacts == true ? (snapshot.artifacts ?? []) : []
         return VStack(spacing: 4) {
+            if !artifacts.isEmpty && mentionMatches.isEmpty {
+                artifactsStrip(artifacts)
+            }
             if !mentionMatches.isEmpty {
                 mentionAutocompleteBar(mentionMatches)
             }

@@ -23,7 +23,12 @@ enum GlobalChatDiffActions {
 
     /// The terminal's diff with the pending review comments, or `.unavailable` once sharing or privacy changed.
     static func diff(
-        workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess, isAuthorized: GlobalChatAuthorization
+        workspaceID: UUID,
+        surfaceID: UUID,
+        workspaces: GlobalWorkspaceAccess,
+        isAuthorized: GlobalChatAuthorization,
+        mode: ReviewDiffMode = .uncommitted,
+        baseBranch: String = ""
     ) async -> GlobalChatResponse {
         guard let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
@@ -33,7 +38,7 @@ enum GlobalChatDiffActions {
             GlobalChatDiffBuilder.build(
                 workspaceID: workspaceID, surfaceID: surfaceID,
                 snapshot: ReviewDiffProber.diffSnapshot(
-                    directory: directory, mode: .uncommitted, baseBranch: "", inspectUntracked: false
+                    directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
                 )
             )
         }.value
@@ -42,7 +47,7 @@ enum GlobalChatDiffActions {
             return .failure(.unavailable)
         }
         if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
-           let panel = reviewPanel(in: workspace, surfaceID: surfaceID) {
+           let panel = reviewPanel(in: workspace, surfaceID: surfaceID, mode: mode) {
             diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
                 .prefix(maximumComments).map {
                     .init(
@@ -52,6 +57,27 @@ enum GlobalChatDiffActions {
                 }
         }
         return .diff(diff)
+    }
+
+    /// Bridges a versioned `.programa/recaps/<slug>` artifact diff into the `GlobalChatDiff`
+    /// format rendered by iOS `GlobalChatDiffView` and Android `DiffScreen`.
+    nonisolated static func artifactDiff(
+        repoRoot: URL,
+        slug: String,
+        fromVersion: Int? = nil,
+        toVersion: Int? = nil,
+        workspaceID: UUID,
+        surfaceID: UUID
+    ) -> GlobalChatDiff? {
+        guard let diff = try? UltronArtifactStore.diff(
+            repoRoot: repoRoot,
+            slug: slug,
+            fromVersion: fromVersion,
+            toVersion: toVersion
+        ) else {
+            return nil
+        }
+        return diff.toGlobalChatDiff(workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
     static func perform(
@@ -108,10 +134,10 @@ enum GlobalChatDiffActions {
         return await diff(workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized)
     }
 
-    /// The uncommitted-changes Review panel of the terminal, the one whose diff the phone shows.
-    private static func reviewPanel(in workspace: Workspace, surfaceID: UUID) -> ReviewPanel? {
+    /// The matching-mode Review panel of the terminal, the one whose diff the phone shows.
+    private static func reviewPanel(in workspace: Workspace, surfaceID: UUID, mode: ReviewDiffMode = .uncommitted) -> ReviewPanel? {
         workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }
-            .first { $0.sourceSurfaceId == surfaceID && $0.mode == .uncommitted }
+            .first { $0.sourceSurfaceId == surfaceID && $0.mode == mode }
     }
 
     /// Whether the person has typed something in the terminal that was not sent. Sending would paste into it.

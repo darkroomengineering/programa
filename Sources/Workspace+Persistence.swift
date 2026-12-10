@@ -289,6 +289,7 @@ extension Workspace {
         let markdownSnapshot: SessionMarkdownPanelSnapshot?
         let reviewSnapshot: SessionReviewPanelSnapshot?
         let modelSnapshot: SessionModelPanelSnapshot?
+        let raceSnapshot: SessionRacePanelSnapshot?
         switch panel.panelType {
         case .terminal:
             guard let terminalPanel = panel as? TerminalPanel else { return nil }
@@ -315,12 +316,14 @@ extension Workspace {
             markdownSnapshot = nil
             reviewSnapshot = nil
             modelSnapshot = nil
+            raceSnapshot = nil
         case .markdown:
             guard let markdownPanel = panel as? MarkdownPanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = SessionMarkdownPanelSnapshot(filePath: markdownPanel.filePath)
             reviewSnapshot = nil
             modelSnapshot = nil
+            raceSnapshot = nil
         case .review:
             guard let reviewPanel = panel as? ReviewPanel else { return nil }
             terminalSnapshot = nil
@@ -332,12 +335,21 @@ extension Workspace {
                 comments: reviewPanel.comments
             )
             modelSnapshot = nil
+            raceSnapshot = nil
         case .model:
             guard let modelPanel = panel as? ModelPanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = nil
             reviewSnapshot = nil
             modelSnapshot = SessionModelPanelSnapshot(filePath: modelPanel.filePath)
+            raceSnapshot = nil
+        case .race:
+            guard let racePanel = panel as? RacePanel else { return nil }
+            terminalSnapshot = nil
+            markdownSnapshot = nil
+            reviewSnapshot = nil
+            modelSnapshot = nil
+            raceSnapshot = SessionRacePanelSnapshot(sessionID: racePanel.sessionID)
         }
 
         return SessionPanelSnapshot(
@@ -356,6 +368,7 @@ extension Workspace {
             markdown: markdownSnapshot,
             review: reviewSnapshot,
             model: modelSnapshot,
+            race: raceSnapshot,
             agentResume: panel.panelType == .terminal ? AgentResumeStore.shared.target(panelId: panelId) : nil,
             agentWasRunning: panel.panelType == .terminal ? panelAgentPresence[panelId] != nil : nil,
             reattachedShellIds: RestoredSessionIdAliases.shared.shellIds(forPanelId: panelId)
@@ -655,6 +668,16 @@ extension Workspace {
             pendingReviewPanelSourceFixups[reviewPanel.id] = reviewSnapshot.sourceSurfaceId
             applySessionPanelMetadata(snapshot, toPanelId: reviewPanel.id)
             return reviewPanel.id
+        case .race:
+            guard let racePanel = newRaceSurface(
+                inPane: paneId,
+                sessionID: snapshot.race?.sessionID,
+                focus: false
+            ) else {
+                return nil
+            }
+            applySessionPanelMetadata(snapshot, toPanelId: racePanel.id)
+            return racePanel.id
         }
     }
 

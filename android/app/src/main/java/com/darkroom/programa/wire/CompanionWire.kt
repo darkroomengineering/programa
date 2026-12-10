@@ -514,6 +514,14 @@ sealed interface GlobalChatRequest {
         val prompt: String,
         val provider: GlobalChatProvider? = null
     ) : GlobalChatRequest
+
+    data class ArtifactDiff(
+        val workspaceID: String,
+        val surfaceID: String,
+        val slug: String,
+        val fromVersion: Int? = null,
+        val toVersion: Int? = null
+    ) : GlobalChatRequest
 }
 
 object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
@@ -701,6 +709,16 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     }
                 }
             )
+            is GlobalChatRequest.ArtifactDiff -> jsonEncoder.encodeSwiftEnum(
+                "artifactDiff",
+                buildJsonObject {
+                    put("workspaceID", value.workspaceID)
+                    put("surfaceID", value.surfaceID)
+                    put("slug", value.slug)
+                    value.fromVersion?.let { put("fromVersion", it) }
+                    value.toVersion?.let { put("toVersion", it) }
+                }
+            )
         }
     }
 
@@ -821,6 +839,13 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                 provider = body["provider"]?.let {
                     jsonDecoder.json.decodeFromJsonElement(GlobalChatProvider.serializer(), it)
                 }
+            )
+            "artifactDiff" -> GlobalChatRequest.ArtifactDiff(
+                workspaceID = body.requireString("workspaceID"),
+                surfaceID = body.requireString("surfaceID"),
+                slug = body.requireString("slug"),
+                fromVersion = body["fromVersion"]?.jsonPrimitive?.intOrNull,
+                toVersion = body["toVersion"]?.jsonPrimitive?.intOrNull
             )
             else -> throw SerializationException("Unknown GlobalChatRequest case '$key'")
         }
@@ -1110,6 +1135,19 @@ data class GlobalChatResolvedDecision(
 )
 
 @Serializable
+data class GlobalChatArtifactSummary(
+    val workspaceID: String,
+    val surfaceID: String,
+    val workspaceTitle: String,
+    val slug: String,
+    val title: String,
+    val latestVersion: Int,
+    val versions: List<Int> = emptyList(),
+    val summary: String? = null,
+    val updatedAt: Double
+)
+
+@Serializable
 data class GlobalChatSnapshot(
     val messages: List<GlobalChatMessage>,
     val hasEarlier: Boolean,
@@ -1140,7 +1178,9 @@ data class GlobalChatSnapshot(
     val allowsTerminalControl: Boolean? = null,
     val clearedThrough: String? = null,
     val digest: GlobalChatDigest? = null,
-    val resolvedDecisions: List<GlobalChatResolvedDecision>? = null
+    val resolvedDecisions: List<GlobalChatResolvedDecision>? = null,
+    val supportsArtifacts: Boolean? = null,
+    val artifacts: List<GlobalChatArtifactSummary>? = null
 )
 
 @Serializable(with = GlobalChatCardStateSerializer::class)

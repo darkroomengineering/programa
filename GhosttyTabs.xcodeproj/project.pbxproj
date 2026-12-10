@@ -255,6 +255,13 @@
 		A5001403 /* TerminalPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001413 /* TerminalPanelView.swift */; };
 		A5001420 /* MarkdownPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001418 /* MarkdownPanel.swift */; };
 		MODL000001 /* ModelPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* ModelPanel.swift */; };
+		ULTR000031 /* AgentReclamation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000032 /* AgentReclamation.swift */; };
+		ULTR000033 /* UltronMemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000034 /* UltronMemoryStore.swift */; };
+		ULTR000035 /* UltronArtifactStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000036 /* UltronArtifactStore.swift */; };
+		ULTR000037 /* UltronTurnTraceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000038 /* UltronTurnTraceStore.swift */; };
+		ULTR000039 /* RaceSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000040 /* RaceSessionStore.swift */; };
+		ULTR000041 /* RacePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000042 /* RacePanel.swift */; };
+		ULTR000043 /* RacePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000044 /* RacePanelView.swift */; };
 		MODL000003 /* ModelPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000004 /* ModelPanelView.swift */; };
 		MODL000009 /* ModelMeshLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000010 /* ModelMeshLoader.swift */; };
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
@@ -273,6 +280,7 @@
 		RVPN0000000000000000000E /* TerminalController+Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000D /* TerminalController+Review.swift */; };
 		RVPN00000000000000000010 /* CLI+Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000F /* CLI+Review.swift */; };
 		RCAP000001 /* CLI+Recap.swift in Sources */ = {isa = PBXBuildFile; fileRef = RCAP000002 /* CLI+Recap.swift */; };
+		ULTR000045 /* CLI+Race.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000046 /* CLI+Race.swift */; };
 		FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000004 /* CLI+HookSettingsIO.swift */; };
 		FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000002 /* CLI+AgentDetection.swift */; };
 		A5001290 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = A5001291 /* MarkdownUI */; };
@@ -358,6 +366,8 @@
 		F6D8BDB710C64A444F3DE4F0 /* MCPSocketBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A8BC17CBD749D48C344001 /* MCPSocketBridgeTests.swift */; };
 		35911EB4D71E31E20BE3DACA /* MCPSocketBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED79E527F994DBDC0A46043A /* MCPSocketBridge.swift */; };
 		7B3E9C21A4F0D85E63C1470B /* MCPSocketBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED79E527F994DBDC0A46043A /* MCPSocketBridge.swift */; };
+		ULTR000047 /* MCPCapabilityTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000049 /* MCPCapabilityTier.swift */; };
+		ULTR000048 /* MCPCapabilityTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000049 /* MCPCapabilityTier.swift */; };
 		B0B0000000000000000000A1 /* BlockingStdioTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0B0000000000000000000A2 /* BlockingStdioTransport.swift */; };
 		2EFFCCB7C0F0B14D04B041AD /* MCPErrorMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53B518DFE87542AC5DC8FD4E /* MCPErrorMapping.swift */; };
 		A06CCD2517BF88BFE4F43D51 /* ToolCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C125931E1CB14CD4EAE4D83 /* ToolCatalog.swift */; };
@@ -491,6 +501,11 @@
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */; };
 					ULTR000021 /* UltronPhase1FoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000022 /* UltronPhase1FoundationTests.swift */; };
 					ULTR000027 /* UltronPhase2RoutingAndQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */; };
+					ULTR000054 /* UltronPhase3ReclamationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000055 /* UltronPhase3ReclamationTests.swift */; };
+					ULTR000056 /* UltronPhase3MemoryAndPrefixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000057 /* UltronPhase3MemoryAndPrefixTests.swift */; };
+					ULTR000058 /* UltronPhase4ArtifactsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000059 /* UltronPhase4ArtifactsTests.swift */; };
+					ULTR000060 /* UltronPhase5MCPTierTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000061 /* UltronPhase5MCPTierTests.swift */; };
+					ULTR000062 /* UltronPhase5TraceAndRaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000063 /* UltronPhase5TraceAndRaceTests.swift */; };
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */; };
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */; };
 				08F8EF4F188B4E255A7C813B /* AgentActivityStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */; };
@@ -539,6 +554,8 @@
 		1AC2242A0000000000000010 /* workspace-interface.md in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000010 /* workspace-interface.md */; };
 		1AC2242A0000000000000011 /* methods.json in Copy MCP Docs */ = {isa = PBXBuildFile; fileRef = 1AC2242B0000000000000011 /* methods.json */; };
 		1AC2242C0000000000000001 /* DocsSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC2242C0000000000000002 /* DocsSearchTool.swift */; };
+		ULTR000050 /* SkillsSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000051 /* SkillsSearchTool.swift */; };
+		ULTR000052 /* MemoryRecallTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000053 /* MemoryRecallTool.swift */; };
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
 /* End PBXBuildFile section */
@@ -879,6 +896,13 @@
 		A5001415 /* PanelContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/PanelContentView.swift; sourceTree = "<group>"; };
 		A5001418 /* MarkdownPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanel.swift; sourceTree = "<group>"; };
 		MODL000002 /* ModelPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanel.swift; sourceTree = "<group>"; };
+		ULTR000032 /* AgentReclamation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReclamation.swift; sourceTree = "<group>"; };
+		ULTR000034 /* UltronMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronMemoryStore.swift; sourceTree = "<group>"; };
+		ULTR000036 /* UltronArtifactStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronArtifactStore.swift; sourceTree = "<group>"; };
+		ULTR000038 /* UltronTurnTraceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronTurnTraceStore.swift; sourceTree = "<group>"; };
+		ULTR000040 /* RaceSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaceSessionStore.swift; sourceTree = "<group>"; };
+		ULTR000042 /* RacePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/RacePanel.swift; sourceTree = "<group>"; };
+		ULTR000044 /* RacePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/RacePanelView.swift; sourceTree = "<group>"; };
 		MODL000004 /* ModelPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanelView.swift; sourceTree = "<group>"; };
 		MODL000010 /* ModelMeshLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelMeshLoader.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000001 /* ReviewComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewComment.swift; sourceTree = "<group>"; };
@@ -892,6 +916,7 @@
 		RVPN0000000000000000000D /* TerminalController+Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Review.swift"; sourceTree = "<group>"; };
 		RVPN0000000000000000000F /* CLI+Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Review.swift"; sourceTree = "<group>"; };
 		RCAP000002 /* CLI+Recap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Recap.swift"; sourceTree = "<group>"; };
+		ULTR000046 /* CLI+Race.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Race.swift"; sourceTree = "<group>"; };
 		FADE00000000000000000004 /* CLI+HookSettingsIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+HookSettingsIO.swift"; sourceTree = "<group>"; };
 		FADE00000000000000000002 /* CLI+AgentDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AgentDetection.swift"; sourceTree = "<group>"; };
 		A5001419 /* MarkdownPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanelView.swift; sourceTree = "<group>"; };
@@ -982,6 +1007,7 @@
 		FE22E2E37BA6C8A7447AD12D /* SocketPathResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocketPathResolution.swift; sourceTree = "<group>"; };
 		A9A8BC17CBD749D48C344001 /* MCPSocketBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSocketBridgeTests.swift; sourceTree = "<group>"; };
 		ED79E527F994DBDC0A46043A /* MCPSocketBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSocketBridge.swift; sourceTree = "<group>"; };
+		ULTR000049 /* MCPCapabilityTier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCapabilityTier.swift; sourceTree = "<group>"; };
 		B0B0000000000000000000A2 /* BlockingStdioTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockingStdioTransport.swift; sourceTree = "<group>"; };
 		53B518DFE87542AC5DC8FD4E /* MCPErrorMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPErrorMapping.swift; sourceTree = "<group>"; };
 		8C125931E1CB14CD4EAE4D83 /* ToolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ToolCatalog.swift"; sourceTree = "<group>"; };
@@ -1104,6 +1130,11 @@
 				42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManagerUnitTests.swift; sourceTree = "<group>"; };
 				ULTR000022 /* UltronPhase1FoundationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase1FoundationTests.swift; sourceTree = "<group>"; };
 				ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase2RoutingAndQueueTests.swift; sourceTree = "<group>"; };
+				ULTR000055 /* UltronPhase3ReclamationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase3ReclamationTests.swift; sourceTree = "<group>"; };
+				ULTR000057 /* UltronPhase3MemoryAndPrefixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase3MemoryAndPrefixTests.swift; sourceTree = "<group>"; };
+				ULTR000059 /* UltronPhase4ArtifactsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase4ArtifactsTests.swift; sourceTree = "<group>"; };
+				ULTR000061 /* UltronPhase5MCPTierTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase5MCPTierTests.swift; sourceTree = "<group>"; };
+				ULTR000063 /* UltronPhase5TraceAndRaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase5TraceAndRaceTests.swift; sourceTree = "<group>"; };
 				A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDraftGateTests.swift; sourceTree = "<group>"; };
 				14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspacePullRequestSidebarTests.swift; sourceTree = "<group>"; };
 				8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActivityStateTests.swift; sourceTree = "<group>"; };
@@ -1150,6 +1181,8 @@
 		1AC2242B0000000000000010 /* workspace-interface.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "workspace-interface.md"; path = "docs/workspace-interface.md"; sourceTree = SOURCE_ROOT; };
 		1AC2242B0000000000000011 /* methods.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "methods.json"; path = "contracts/v2/methods.json"; sourceTree = SOURCE_ROOT; };
 		1AC2242C0000000000000002 /* DocsSearchTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocsSearchTool.swift; sourceTree = "<group>"; };
+		ULTR000051 /* SkillsSearchTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsSearchTool.swift; sourceTree = "<group>"; };
+		ULTR000053 /* MemoryRecallTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryRecallTool.swift; sourceTree = "<group>"; };
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -1545,6 +1578,13 @@
 				A5001413 /* TerminalPanelView.swift */,
 				A5001418 /* MarkdownPanel.swift */,
 				MODL000002 /* ModelPanel.swift */,
+				ULTR000032 /* AgentReclamation.swift */,
+				ULTR000034 /* UltronMemoryStore.swift */,
+				ULTR000036 /* UltronArtifactStore.swift */,
+				ULTR000038 /* UltronTurnTraceStore.swift */,
+				ULTR000040 /* RaceSessionStore.swift */,
+				ULTR000042 /* RacePanel.swift */,
+				ULTR000044 /* RacePanelView.swift */,
 				MODL000004 /* ModelPanelView.swift */,
 				MODL000010 /* ModelMeshLoader.swift */,
 				A5001419 /* MarkdownPanelView.swift */,
@@ -1644,6 +1684,7 @@
 				H1HK0001 /* HookInstallationCoordinator.swift */,
 				RVPN0000000000000000000F /* CLI+Review.swift */,
 				RCAP000002 /* CLI+Recap.swift */,
+				ULTR000046 /* CLI+Race.swift */,
 				FADE00000000000000000004 /* CLI+HookSettingsIO.swift */,
 				FADE00000000000000000002 /* CLI+AgentDetection.swift */,
 				FE22E2E37BA6C8A7447AD12D /* SocketPathResolution.swift */,
@@ -1659,6 +1700,7 @@
 				34A6F1F29768816E717790E5 /* programa-mcp.swift */,
 				5780162BC419AEE022390A45 /* MCPServer+Capabilities.swift */,
 				ED79E527F994DBDC0A46043A /* MCPSocketBridge.swift */,
+				ULTR000049 /* MCPCapabilityTier.swift */,
 				B0B0000000000000000000A2 /* BlockingStdioTransport.swift */,
 				53B518DFE87542AC5DC8FD4E /* MCPErrorMapping.swift */,
 				8C125931E1CB14CD4EAE4D83 /* ToolCatalog.swift */,
@@ -1674,6 +1716,8 @@
 			isa = PBXGroup;
 			children = (
 				1AC2242C0000000000000002 /* DocsSearchTool.swift */,
+				ULTR000051 /* SkillsSearchTool.swift */,
+				ULTR000053 /* MemoryRecallTool.swift */,
 				16FFC1494199D0718011E2EA /* SystemTools.swift */,
 				4637F3FDED9E2BE392AC4FF3 /* WindowTools.swift */,
 				D66969AE8B67C77B230B2E36 /* WorkspaceTools.swift */,
@@ -1802,6 +1846,11 @@
 					42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */,
 					ULTR000022 /* UltronPhase1FoundationTests.swift */,
 					ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */,
+					ULTR000055 /* UltronPhase3ReclamationTests.swift */,
+					ULTR000057 /* UltronPhase3MemoryAndPrefixTests.swift */,
+					ULTR000059 /* UltronPhase4ArtifactsTests.swift */,
+					ULTR000061 /* UltronPhase5MCPTierTests.swift */,
+					ULTR000063 /* UltronPhase5TraceAndRaceTests.swift */,
 					A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */,
 					14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */,
 					8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */,
@@ -2283,6 +2332,13 @@
 				A5001403 /* TerminalPanelView.swift in Sources */,
 				A5001420 /* MarkdownPanel.swift in Sources */,
 				MODL000001 /* ModelPanel.swift in Sources */,
+				ULTR000031 /* AgentReclamation.swift in Sources */,
+				ULTR000033 /* UltronMemoryStore.swift in Sources */,
+				ULTR000035 /* UltronArtifactStore.swift in Sources */,
+				ULTR000037 /* UltronTurnTraceStore.swift in Sources */,
+				ULTR000039 /* RaceSessionStore.swift in Sources */,
+				ULTR000041 /* RacePanel.swift in Sources */,
+				ULTR000043 /* RacePanelView.swift in Sources */,
 				MODL000003 /* ModelPanelView.swift in Sources */,
 				MODL000009 /* ModelMeshLoader.swift in Sources */,
 				RVPN00000000000000000002 /* ReviewComment.swift in Sources */,
@@ -2405,6 +2461,11 @@
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */,
 					ULTR000021 /* UltronPhase1FoundationTests.swift in Sources */,
 					ULTR000027 /* UltronPhase2RoutingAndQueueTests.swift in Sources */,
+					ULTR000054 /* UltronPhase3ReclamationTests.swift in Sources */,
+					ULTR000056 /* UltronPhase3MemoryAndPrefixTests.swift in Sources */,
+					ULTR000058 /* UltronPhase4ArtifactsTests.swift in Sources */,
+					ULTR000060 /* UltronPhase5MCPTierTests.swift in Sources */,
+					ULTR000062 /* UltronPhase5TraceAndRaceTests.swift in Sources */,
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */,
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */,
 					08F8EF4F188B4E255A7C813B /* AgentActivityStateTests.swift in Sources */,
@@ -2447,6 +2508,7 @@
 					5C0A7E44B93D2F6A18E4D057 /* SocketClient.swift in Sources */,
 					C0DE5A55000000000000F004 /* SocketPasswordResolver.swift in Sources */,
 					7B3E9C21A4F0D85E63C1470B /* MCPSocketBridge.swift in Sources */,
+					ULTR000048 /* MCPCapabilityTier.swift in Sources */,
 					E3A7C19D5B2F48D06C1E9A73 /* V2MethodNames.swift in Sources */,
 				);
 				runOnlyForDeploymentPostprocessing = 0;
@@ -2460,6 +2522,7 @@
 				MODL000005 /* CLI+Model.swift in Sources */,
 				RVPN00000000000000000010 /* CLI+Review.swift in Sources */,
 				RCAP000001 /* CLI+Recap.swift in Sources */,
+				ULTR000045 /* CLI+Race.swift in Sources */,
 				FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */,
 				FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */,
 				B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */,
@@ -2527,6 +2590,7 @@
 				5C0A7E43B93D2F6A18E4D057 /* SocketClient.swift in Sources */,
 				C0DE5A55000000000000F003 /* SocketPasswordResolver.swift in Sources */,
 				35911EB4D71E31E20BE3DACA /* MCPSocketBridge.swift in Sources */,
+				ULTR000047 /* MCPCapabilityTier.swift in Sources */,
 				B0B0000000000000000000A1 /* BlockingStdioTransport.swift in Sources */,
 				2EFFCCB7C0F0B14D04B041AD /* MCPErrorMapping.swift in Sources */,
 				A06CCD2517BF88BFE4F43D51 /* ToolCatalog.swift in Sources */,
@@ -2534,6 +2598,8 @@
 				6AAA6C1835BF8FFAE5ADBBAB /* TreeResource.swift in Sources */,
 				77F73D65F8F991F82E2FD476 /* SurfaceTextResource.swift in Sources */,
 				1AC2242C0000000000000001 /* DocsSearchTool.swift in Sources */,
+				ULTR000050 /* SkillsSearchTool.swift in Sources */,
+				ULTR000052 /* MemoryRecallTool.swift in Sources */,
 				95C04FB7086BF15295C81FCF /* SystemTools.swift in Sources */,
 				C822996ABCA4BC5A05F03FCA /* WindowTools.swift in Sources */,
 				AC75F9674FB2EF7517981F02 /* WorkspaceTools.swift in Sources */,

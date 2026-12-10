@@ -36,7 +36,7 @@ nonisolated enum GlobalChatProviderRunner {
     /// `readable` are the folders a read-only turn may read besides `directory`.
     static func run(
         provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL,
-        readable: [URL] = []
+        readable: [URL] = [], systemPrompt: String? = nil
     ) async throws -> GlobalProviderReply {
         let socketPath: String? = access == .operatorMode ? await resolveOperatorSocketPath() : nil
         let worker = Task.detached(priority: .utility) {
@@ -47,12 +47,12 @@ nonisolated enum GlobalChatProviderRunner {
             case .codex:
                 return try runCodex(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, socketPath: socketPath, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline
                 )
             case .claude:
                 return try runClaude(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, socketPath: socketPath, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline
                 )
             }
         }
@@ -109,7 +109,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runClaude(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        socketPath: String?, deadline: ContinuousClock.Instant
+        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
@@ -126,10 +126,17 @@ nonisolated enum GlobalChatProviderRunner {
         let effectiveAccess: GlobalProviderAccess = (access == .operatorMode && mcpExecutable == nil) ? .readOnly : access
         let extraEnvironment: [String: String] = (effectiveAccess == .operatorMode ? socketPath : nil)
             .map { ["PROGRAMA_SOCKET_PATH": $0] } ?? [:]
+        let systemPromptArguments: [String]
+        if let systemPrompt, !systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            systemPromptArguments = ["--append-system-prompt", systemPrompt]
+        } else {
+            systemPromptArguments = []
+        }
         let worker = try GlobalProviderProcess(
             executable: executable,
             arguments: ["--print", "--input-format", "text", "--output-format", "json"]
                 + claudePolicy(effectiveAccess, readable: readable, mcpExecutable: mcpExecutable)
+                + systemPromptArguments
                 + [sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased()],
             directory: directory,
             extraEnvironment: extraEnvironment,
@@ -269,7 +276,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runCodex(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        socketPath: String?, deadline: ContinuousClock.Instant
+        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID)
         let mcpExecutable = access == .operatorMode ? programaMCPExecutable() : nil
@@ -325,9 +332,12 @@ nonisolated enum GlobalChatProviderRunner {
             }
             guard thread.thread.id == requestedID else { throw GlobalProviderRunError.sessionUnavailable }
         } else {
+            let developerInstructions = systemPrompt.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+            }
             thread = try client.request(
                 "thread/start", id: 3,
-                params: CodexThreadStart(settings: settings)
+                params: CodexThreadStart(settings: settings, developerInstructions: developerInstructions)
             )
         }
         let threadID = thread.thread.id.uuidString.lowercased()
@@ -371,12 +381,14 @@ nonisolated enum GlobalChatProviderRunner {
         let sandbox: String
         let environments: [String]?
         let dynamicTools: [String] = []
+        let developerInstructions: String?
 
-        init(settings: CodexThreadSettings) {
+        init(settings: CodexThreadSettings, developerInstructions: String? = nil) {
             cwd = settings.cwd
             approvalPolicy = settings.approvalPolicy
             sandbox = settings.sandbox
             environments = settings.environments
+            self.developerInstructions = developerInstructions
         }
     }
 

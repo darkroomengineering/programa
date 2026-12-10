@@ -16,6 +16,10 @@ struct ReviewCheckpoint: Equatable, Sendable {
     let tree: String
     let kind: Kind
     let expectedCommit: String?
+    var createdAt: Date? = nil
+    var changedFiles: Int? = nil
+    var insertions: Int? = nil
+    var deletions: Int? = nil
 }
 
 enum ReviewCheckpointError: Error, Equatable, Sendable {
@@ -86,10 +90,10 @@ enum ReviewCheckpointStore {
     }
 
     final class Turn: @unchecked Sendable {
-        private let directory: String
+        let directory: String
         private let workspaceId: UUID
         private let surfaceId: UUID
-        private let startedAt: Date
+        let startedAt: Date
         private var start: (root: String, checkpoint: ReviewCheckpoint)?
 
         init(directory: String, workspaceId: UUID, surfaceId: UUID, startedAt: Date = Date()) {
@@ -156,6 +160,41 @@ enum ReviewCheckpointStore {
     static func list(directory: String, workspaceId: UUID, surfaceId: UUID) -> [ReviewCheckpoint] {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else { return [] }
         return list(repoRoot: repoRoot, prefix: refPrefix(workspaceId: workspaceId, surfaceId: surfaceId)) ?? []
+    }
+
+    /// Convenience overload accepting a repository root URL directly.
+    static func list(in repoRoot: URL, workspaceId: UUID, surfaceId: UUID) -> [ReviewCheckpoint] {
+        list(directory: repoRoot.path, workspaceId: workspaceId, surfaceId: surfaceId)
+    }
+
+    /// Computes a lightweight `(files, insertions, deletions)` diff summary between the checkpoint
+    /// start commit and its paired turn-end commit (or `HEAD` if unpaired).
+    static func diffSummary(
+        in repoRoot: URL,
+        checkpoint: ReviewCheckpoint
+    ) -> (files: Int, insertions: Int, deletions: Int)? {
+        let target = checkpoint.expectedCommit ?? "HEAD"
+        guard let raw = output(
+            repoRoot: repoRoot.path,
+            ["diff", "--numstat", "--no-ext-diff", checkpoint.commit, target]
+        ) else {
+            return nil
+        }
+        return parseNumstat(raw)
+    }
+
+    private static func parseNumstat(_ raw: String) -> (files: Int, insertions: Int, deletions: Int) {
+        var files = 0
+        var insertions = 0
+        var deletions = 0
+        for line in raw.split(whereSeparator: \.isNewline) where !line.isEmpty {
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3, !parts[2].isEmpty else { continue }
+            files += 1
+            if let ins = Int(parts[0]) { insertions += ins }
+            if let del = Int(parts[1]) { deletions += del }
+        }
+        return (files: files, insertions: insertions, deletions: deletions)
     }
 
     static func prune(directory: String, workspaceId: UUID, surfaceId: UUID, keep: Int = keepCount) {
@@ -325,7 +364,7 @@ enum ReviewCheckpointStore {
             prune(repoRoot: repoRoot, prefix: prefix, keep: keepCount)
             pruneStale(repoRoot: repoRoot, keepingWorkspace: workspaceId)
             return .success(ReviewCheckpoint(
-                ref: ref, commit: commit, tree: tree, kind: kind, expectedCommit: paired ? parent : nil
+                ref: ref, commit: commit, tree: tree, kind: kind, expectedCommit: paired ? parent : nil, createdAt: Date()
             ))
         }
     }
@@ -395,18 +434,26 @@ enum ReviewCheckpointStore {
     private static func list(repoRoot: String, prefix: String) -> [ReviewCheckpoint]? {
         guard let records = output(repoRoot: repoRoot, [
             "for-each-ref", "--sort=-refname",
-            "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents:subject)%00%(parent)",
+            "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents:subject)%00%(parent)%00%(committerdate:unix)",
             prefix,
         ]) else { return nil }
         return records.split(separator: "\n").compactMap { line in
             let fields = line.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 5, sequence(of: fields[0]) != nil else { return nil }
+            guard fields.count == 6, sequence(of: fields[0]) != nil else { return nil }
             let subject = fields[3]
             let paired = subject.hasSuffix(pairedSuffix)
             let kindName = paired ? String(subject.dropLast(pairedSuffix.count)) : subject
             let kind = ReviewCheckpoint.Kind(rawValue: String(kindName.dropFirst(subjectPrefix.count))) ?? .turnStart
             let expectedCommit = paired && !fields[4].isEmpty ? fields[4] : nil
-            return ReviewCheckpoint(ref: fields[0], commit: fields[1], tree: fields[2], kind: kind, expectedCommit: expectedCommit)
+            let createdAt = TimeInterval(fields[5]).map { Date(timeIntervalSince1970: $0) }
+            return ReviewCheckpoint(
+                ref: fields[0],
+                commit: fields[1],
+                tree: fields[2],
+                kind: kind,
+                expectedCommit: expectedCommit,
+                createdAt: createdAt
+            )
         }
     }
 

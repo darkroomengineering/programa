@@ -29,24 +29,29 @@ enum AgentInterruptionTracker {
         var matched = false
         for workspace in allWorkspaces() {
             var panelIds = workspace.panelAgentPresence.filter { $0.value.sessionKey?.pid == pid }.map(\.key)
-            // SessionEnd clears the workspace's Claude pid, so a pid still registered there
+            // SessionEnd clears the workspace's agent pid, so a pid still registered there
             // died without it. Presence only learns the pid on a tool call, so fall back to the
-            // one Claude panel that has no pid yet. Program-source presence (OSC 7501) carries
-            // no session key, so the panel's provider comes from its resume target.
-            if panelIds.isEmpty, workspace.agentPIDs["claude_code"] == pid {
-                workspace.agentPIDs.removeValue(forKey: "claude_code")
+            // single matching provider panel that has no pid yet. Program-source presence
+            // (OSC 7501) carries no session key, so the panel's provider comes from its resume target.
+            if panelIds.isEmpty,
+               let (pidKey, providers) = Self.workspaceFallbackProviders(for: pid, in: workspace) {
+                workspace.agentPIDs.removeValue(forKey: pidKey)
                 let candidates = workspace.panelAgentPresence.filter {
                     $0.value.sessionKey?.pid == nil
-                        && ["claude-code", "claude"].contains(AgentResumeStore.shared.target(panelId: $0.key)?.provider ?? "")
+                        && providers.contains(AgentResumeStore.shared.target(panelId: $0.key)?.provider ?? "")
                 }.map(\.key)
                 if candidates.count == 1 { panelIds = candidates }
             }
             for panelId in panelIds {
                 guard let presence = workspace.panelAgentPresence[panelId] else { continue }
                 matched = true
-                dilog("agent", "exit pid=\(pid) panel=\(panelId.uuidString.prefix(8)) clean=false")
-                if workspace.interruptedAgentPanels[panelId] == nil, workspace.agentResumeLine(panelId: panelId) != nil {
-                    workspace.interruptedAgentPanels[panelId] = .shellAlive
+                if AgentReclamationController.shared.consumeIntentionalExit(panelId: panelId, pid: pid) {
+                    dilog("agent", "exit pid=\(pid) panel=\(panelId.uuidString.prefix(8)) clean=reclaimed")
+                } else {
+                    dilog("agent", "exit pid=\(pid) panel=\(panelId.uuidString.prefix(8)) clean=false")
+                    if workspace.interruptedAgentPanels[panelId] == nil, workspace.agentResumeLine(panelId: panelId) != nil {
+                        workspace.interruptedAgentPanels[panelId] = .shellAlive
+                    }
                 }
                 workspace.clearPanelAgentState(panelId: panelId, force: true)
                 let sessionId = presence.sessionKey?.sessionId
@@ -56,8 +61,24 @@ enum AgentInterruptionTracker {
             }
         }
         if !matched {
-            dilog("agent", "exit pid=\(pid) panel=none clean=true")
+            let wasReclaimed = AgentReclamationController.shared.consumeIntentionalExit(panelId: UUID(), pid: pid)
+            dilog("agent", "exit pid=\(pid) panel=none clean=\(wasReclaimed ? "reclaimed" : "true")")
         }
+    }
+
+    private static func workspaceFallbackProviders(
+        for pid: pid_t,
+        in workspace: Workspace
+    ) -> (pidKey: String, providers: [String])? {
+        let mappings: [(String, [String])] = [
+            ("claude_code", ["claude-code", "claude"]),
+            ("codex", ["codex"]),
+            ("opencode", ["opencode"]),
+        ]
+        for (key, providers) in mappings where workspace.agentPIDs[key] == pid {
+            return (key, providers)
+        }
+        return nil
     }
 
     private static func allWorkspaces() -> [Workspace] {
