@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-const productionOrigin = "https://programa.darkroom.engineering";
+const productionOrigin = "https://programa.sh";
 const { PUBLIC_SITE_URL, PUBLIC_SITE_INDEXABLE } = process.env;
 const origin = new URL(PUBLIC_SITE_URL ?? productionOrigin);
 if (!["http:", "https:"].includes(origin.protocol) || origin.href !== `${origin.origin}/`) {

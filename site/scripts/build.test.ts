@@ -9,7 +9,7 @@ beforeAll(() => {
     cwd: root,
     env: {
       ...process.env,
-      PUBLIC_SITE_URL: "https://programa.darkroom.engineering",
+      PUBLIC_SITE_URL: "https://programa.sh",
       PUBLIC_SITE_INDEXABLE: "true",
     },
   });
@@ -31,7 +31,7 @@ test("preserves canonical URL, Markdown negotiation and the custom 404 status", 
   const sitemap = await Bun.file(`${output}/sitemap.xml`).text();
   const support = await Bun.file(`${output}/support.md`).text();
   const config = await Bun.file(`${root}/.vercel/output/config.json`).json();
-  expect(sitemap).toContain("<loc>https://programa.darkroom.engineering/privacy</loc>");
+  expect(sitemap).toContain("<loc>https://programa.sh/privacy</loc>");
   expect(support).toContain("[github.com/darkroomengineering/programa/issues](https://github.com/darkroomengineering/programa/issues)");
   expect(config.routes).toContainEqual({
     src: "^/(privacy|support)/?$",

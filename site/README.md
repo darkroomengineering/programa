@@ -12,7 +12,7 @@ production variants and URLs.
 
 Pushes to `main` deploy the `site` directory through Darkroom’s `programa-site`
 Vercel project. Vercel runs `bun run build` and serves the Build Output API
-artifact from `.vercel/output` at `https://programa.darkroom.engineering`.
+artifact from `.vercel/output` at `https://programa.sh`.
 
 The production environment sets `PUBLIC_SITE_URL` to that origin and
 `PUBLIC_SITE_INDEXABLE` to `true`. These values set the canonical URLs and
