@@ -170,15 +170,31 @@ False for a null session or invalid data.
 
 Bits for the input modes the program has enabled, 0 for a null session:
 
-    APP_CURSOR = 1          DECCKM: send ESC O A instead of ESC [ A for arrows
-    MOUSE_REPORTING = 2     the program tracks the mouse (1000/1002/1003)
-    FOCUS_EVENTS = 4        send ESC [ I / ESC [ O on focus gain and loss
-    KITTY_DISAMBIGUATE = 8  kitty keyboard flag 1: modified Enter, Tab,
-                            Backspace, Escape and Ctrl/Alt+key use CSI u
-    ALT_SCREEN = 16         the alternate screen is active
+    APP_CURSOR = 1            DECCKM: send ESC O A instead of ESC [ A for arrows
+    MOUSE_REPORTING = 2       the program tracks the mouse (1000/1002/1003)
+    FOCUS_EVENTS = 4          send ESC [ I / ESC [ O on focus gain and loss
+    KITTY_DISAMBIGUATE = 8    kitty keyboard flag 1: modified Enter, Tab,
+                              Backspace, Escape and Ctrl/Alt+key use CSI u
+    ALT_SCREEN = 16           the alternate screen is active
+    WIN32_INPUT = 32          DEC mode 9001 (`CSI ? 9001 h/l`): ConPTY
+                              win32-input-mode (`CSI Vk;Sc;Uc;Kd;Cs;Rc _`)
+    MODIFY_OTHER_KEYS_2 = 64  xterm modifyOtherKeys state 2 (`CSI > 4 ; 2 m`)
+    MOUSE_SHIFT_CAPTURE = 128 xterm XTSHIFTESCAPE (`CSI > 1 s`): forward
+                              Shift+mouse to the program instead of local bypass
 
 ConPTY passes these modes through when the program asks for them, and passes
 the resulting VT input to programs that read it raw (Node, Bun).
+
+    int32_t programa_terminal_encode_win32_key(uint16_t vk, uint16_t sc,
+                                               uint32_t uc, bool key_down,
+                                               uint32_t control_state,
+                                               uint16_t repeat_count,
+                                               ProgramaTerminalBuffer *out);
+
+Encodes one Windows key event as `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _` (`Kd` is 1
+on key down, 0 on key up; `repeat_count` is clamped to at least 1). Returns
+`INVALID_ARGUMENT` when `out` is null. Release `out` with
+`programa_terminal_buffer_free`.
 
     bool programa_terminal_mouse(session, uint32_t button, uint32_t action,
                                  size_t col, size_t row, uint32_t mods);
@@ -249,8 +265,10 @@ prompt.
     int32_t programa_terminal_link_at(session, size_t column, size_t row, ProgramaTerminalBuffer *out);
 
 The `OSC 8` hyperlink URI of the visible cell at (`column`, `row`), or an empty
-buffer when it has none or the position is off screen. The Windows app opens it
-on Ctrl+click; plain URLs in the text are found by the app itself.
+buffer when it has none, the position is off screen, or the URI does not use an
+allowed safe scheme (`http://`, `https://`, `mailto:`, `file://`, case-insensitive).
+The Windows app opens it on Ctrl+click; plain URLs in the text are found by the
+app itself.
 
     int32_t programa_terminal_take_notifications(session, ProgramaTerminalBuffer *out);
 
