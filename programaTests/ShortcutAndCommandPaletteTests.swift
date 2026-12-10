@@ -799,7 +799,8 @@ final class UpdateViewModelPresentationTests: XCTestCase {
         XCTAssertTrue(viewModel.showsPill)
         XCTAssertTrue(viewModel.showsDetectedBackgroundUpdate)
         XCTAssertEqual(viewModel.text, "Update Available: 9.9.9")
-        XCTAssertEqual(viewModel.iconName, "shippingbox.fill")
+        XCTAssertEqual(viewModel.chipLabel, "Update Available (9.9.9)")
+        XCTAssertEqual(viewModel.iconName, "arrow.down.circle.fill")
     }
 
     func testActiveUpdateStateTakesPrecedenceOverDetectedBackgroundVersion() {
