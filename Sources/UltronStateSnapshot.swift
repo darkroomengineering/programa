@@ -8,6 +8,8 @@ nonisolated struct UltronWorkspaceStateSummary: Codable, Equatable, Sendable {
     let state: String
     let planSummary: String?
     let activeSeat: String?
+    var proofVerdict: UltronProofVerdict? = nil
+    var proofReceipts: [UltronProofReceipt]? = nil
 }
 
 /// Single compact JSON snapshot of what Ultron and all workspaces are doing right now.
@@ -28,11 +30,18 @@ nonisolated enum UltronStateSnapshotBuilder {
     }()
 
     /// Computes a structured live digest (`{headline, needsYou, inProgress, done}`) rolled up
-    /// across all open workspaces.
-    static func digest(from workspaces: [GlobalChatWorkspace]) -> GlobalChatDigest {
+    /// across all open workspaces and optional recent turn traces.
+    static func digest(
+        from workspaces: [GlobalChatWorkspace],
+        turnTraces: [UltronTurnTrace] = []
+    ) -> GlobalChatDigest {
+        let latestTraceByWorkspace = latestTracesByWorkspace(from: turnTraces)
+
         var needsYouItems: [String] = []
         var inProgressItems: [String] = []
         var doneCount = 0
+        var unverifiedDoneCount = 0
+        var failedProofsCount = 0
         var needsYouEntries: [GlobalChatDigestEntry] = []
         var inProgressEntries: [GlobalChatDigestEntry] = []
         var doneEntries: [GlobalChatDigestEntry] = []
@@ -40,6 +49,8 @@ nonisolated enum UltronStateSnapshotBuilder {
         for workspace in workspaces {
             let waitingSurface = workspace.surfaces.first { $0.prompt != nil || $0.activity == .blocked }
             let workingSurface = workspace.surfaces.first { $0.activity == .working }
+            let latestTrace = latestTraceByWorkspace[workspace.id]
+
             if let waitingSurface {
                 needsYouItems.append(workspace.title)
                 if needsYouEntries.count < 8 {
@@ -67,19 +78,122 @@ nonisolated enum UltronStateSnapshotBuilder {
                     ))
                 }
             } else if let pr = workspace.readyPullRequest {
-                doneCount += 1
-                if doneEntries.count < 8 {
-                    let surface = pr.surfaceID.flatMap { surfaceID in
-                        workspace.surfaces.first { $0.id == surfaceID }
+                let combined = combinedPullRequestReceipts(
+                    workspaceID: workspace.id,
+                    pr: pr,
+                    latestTrace: latestTrace
+                )
+                let verdict = UltronProofReceipt.rollup(combined)
+                let surface = pr.surfaceID.flatMap { surfaceID in
+                    workspace.surfaces.first { $0.id == surfaceID }
+                }
+
+                switch verdict {
+                case .fail:
+                    needsYouItems.append(workspace.title)
+                    failedProofsCount += 1
+                    if needsYouEntries.count < 8 {
+                        let failDetail = combined.last(where: { $0.verdict == .fail })
+                            .flatMap { singleLineDetail($0.summary) }
+                            ?? "\(pr.label) #\(pr.number)"
+                        needsYouEntries.append(GlobalChatDigestEntry(
+                            id: "failed-proof:\(workspace.id.uuidString):pr-\(pr.number)",
+                            workspaceID: workspace.id,
+                            surfaceID: pr.surfaceID ?? latestTrace?.surfaceID,
+                            title: workspace.title,
+                            detail: failDetail,
+                            seatName: surface?.seatName,
+                            proofVerdict: .fail,
+                            proofReceipts: combined
+                        ))
                     }
-                    doneEntries.append(GlobalChatDigestEntry(
-                        id: "done:\(workspace.id.uuidString):pr-\(pr.number)",
-                        workspaceID: workspace.id,
-                        surfaceID: pr.surfaceID,
-                        title: workspace.title,
-                        detail: "\(pr.label) #\(pr.number)",
-                        seatName: surface?.seatName
-                    ))
+                case .cannotTell:
+                    unverifiedDoneCount += 1
+                    if doneEntries.count < 8 {
+                        doneEntries.append(GlobalChatDigestEntry(
+                            id: "unverified:\(workspace.id.uuidString):pr-\(pr.number)",
+                            workspaceID: workspace.id,
+                            surfaceID: pr.surfaceID ?? latestTrace?.surfaceID,
+                            title: workspace.title,
+                            detail: "\(pr.label) #\(pr.number) — unverified",
+                            seatName: surface?.seatName,
+                            proofVerdict: .cannotTell,
+                            proofReceipts: combined
+                        ))
+                    }
+                case .pass:
+                    doneCount += 1
+                    if doneEntries.count < 8 {
+                        doneEntries.append(GlobalChatDigestEntry(
+                            id: "done:\(workspace.id.uuidString):pr-\(pr.number)",
+                            workspaceID: workspace.id,
+                            surfaceID: pr.surfaceID,
+                            title: workspace.title,
+                            detail: "\(pr.label) #\(pr.number)",
+                            seatName: surface?.seatName,
+                            proofVerdict: .pass,
+                            proofReceipts: combined
+                        ))
+                    }
+                }
+            } else if let trace = latestTrace, trace.status == "completed" {
+                let verdict = trace.effectiveProofVerdict
+                let receipts = trace.proofReceipts ?? []
+                let surface = workspace.surfaces.first { $0.id == trace.surfaceID }
+
+                switch verdict {
+                case .pass:
+                    doneCount += 1
+                    if doneEntries.count < 8 {
+                        let detail = receipts.last(where: { $0.verdict == .pass })
+                            .flatMap { singleLineDetail($0.summary) }
+                            ?? trace.summary.flatMap(singleLineDetail)
+                        doneEntries.append(GlobalChatDigestEntry(
+                            id: "done:\(workspace.id.uuidString):trace-\(trace.id.uuidString)",
+                            workspaceID: workspace.id,
+                            surfaceID: trace.surfaceID,
+                            title: workspace.title,
+                            detail: detail,
+                            seatName: surface?.seatName,
+                            proofVerdict: .pass,
+                            proofReceipts: receipts
+                        ))
+                    }
+                case .cannotTell:
+                    unverifiedDoneCount += 1
+                    if doneEntries.count < 8 {
+                        let baseSummary = trace.summary.flatMap(singleLineDetail)
+                        let detail = baseSummary.map { "\($0) — unverified" } ?? "Unverified (cannot_tell)"
+                        doneEntries.append(GlobalChatDigestEntry(
+                            id: "unverified:\(workspace.id.uuidString):trace-\(trace.id.uuidString)",
+                            workspaceID: workspace.id,
+                            surfaceID: trace.surfaceID,
+                            title: workspace.title,
+                            detail: detail,
+                            seatName: surface?.seatName,
+                            proofVerdict: .cannotTell,
+                            proofReceipts: receipts
+                        ))
+                    }
+                case .fail:
+                    needsYouItems.append(workspace.title)
+                    failedProofsCount += 1
+                    if needsYouEntries.count < 8 {
+                        let failDetail = receipts.last(where: { $0.verdict == .fail })
+                            .flatMap { singleLineDetail($0.summary) }
+                            ?? trace.summary.flatMap(singleLineDetail)
+                            ?? "Proof failed"
+                        needsYouEntries.append(GlobalChatDigestEntry(
+                            id: "failed-proof:\(workspace.id.uuidString):trace-\(trace.id.uuidString)",
+                            workspaceID: workspace.id,
+                            surfaceID: trace.surfaceID,
+                            title: workspace.title,
+                            detail: failDetail,
+                            seatName: surface?.seatName,
+                            proofVerdict: .fail,
+                            proofReceipts: receipts
+                        ))
+                    }
                 }
             }
         }
@@ -88,6 +202,8 @@ nonisolated enum UltronStateSnapshotBuilder {
             needsYou: needsYouItems.count,
             inProgress: inProgressItems.count,
             done: doneCount,
+            unverifiedDone: unverifiedDoneCount,
+            failedProofs: failedProofsCount,
             totalWorkspaces: workspaces.count
         )
 
@@ -100,7 +216,9 @@ nonisolated enum UltronStateSnapshotBuilder {
             inProgressItems: Array(inProgressItems.prefix(6)),
             needsYouEntries: needsYouEntries,
             inProgressEntries: inProgressEntries,
-            doneEntries: doneEntries
+            doneEntries: doneEntries,
+            unverifiedDone: unverifiedDoneCount,
+            failedProofs: failedProofsCount
         )
     }
 
@@ -129,9 +247,18 @@ nonisolated enum UltronStateSnapshotBuilder {
         }
 
         if let entries = digest.doneEntries, !entries.isEmpty {
-            let header = String(localized: "global.digest.section.done", defaultValue: "Ready:")
-            let lines = entries.map(formatEntry)
-            sections.append(([header] + lines).joined(separator: "\n"))
+            let verifiedEntries = entries.filter { $0.proofVerdict != .cannotTell && $0.proofVerdict != .fail }
+            let unverifiedEntries = entries.filter { $0.proofVerdict == .cannotTell }
+            if !verifiedEntries.isEmpty {
+                let header = String(localized: "global.digest.section.readyPass", defaultValue: "Ready (pass):")
+                let lines = verifiedEntries.map(formatEntry)
+                sections.append(([header] + lines).joined(separator: "\n"))
+            }
+            if !unverifiedEntries.isEmpty {
+                let header = String(localized: "global.digest.section.unverified", defaultValue: "Unverified (cannot_tell):")
+                let lines = unverifiedEntries.map(formatEntry)
+                sections.append(([header] + lines).joined(separator: "\n"))
+            }
         }
 
         return sections.joined(separator: "\n\n")
@@ -142,10 +269,11 @@ nonisolated enum UltronStateSnapshotBuilder {
         if let seat = entry.seatName?.trimmingCharacters(in: .whitespacesAndNewlines), !seat.isEmpty {
             label += " (\(seat))"
         }
+        let verdictSuffix = entry.proofVerdict == .fail ? " [proof: fail]" : ""
         if let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
-            return "- \(label): \(detail)"
+            return "- \(label): \(detail)\(verdictSuffix)"
         }
-        return "- \(label)"
+        return "- \(label)\(verdictSuffix)"
     }
 
     private static func singleLineDetail(_ raw: String) -> String? {
@@ -158,52 +286,137 @@ nonisolated enum UltronStateSnapshotBuilder {
         return String(collapsed.prefix(159)) + "…"
     }
 
-    static func build(from workspaces: [GlobalChatWorkspace], now: Date = Date()) -> UltronStateSnapshot {
+    static func build(
+        from workspaces: [GlobalChatWorkspace],
+        turnTraces: [UltronTurnTrace] = [],
+        now: Date = Date()
+    ) -> UltronStateSnapshot {
+        let latestTraceByWorkspace = latestTracesByWorkspace(from: turnTraces)
+
         let summaries = workspaces.map { workspace -> UltronWorkspaceStateSummary in
             let waitingSurface = workspace.surfaces.first { $0.prompt != nil || $0.activity == .blocked }
             let workingSurface = workspace.surfaces.first { $0.activity == .working }
+            let latestTrace = latestTraceByWorkspace[workspace.id]
+
             let state: String
             let activeSeat: String?
             let planSummary: String?
+            let proofVerdict: UltronProofVerdict?
+            let proofReceipts: [UltronProofReceipt]?
+
             if let waitingSurface {
                 state = "waiting_for_human"
                 activeSeat = waitingSurface.seatName ?? waitingSurface.provider?.rawValue ?? waitingSurface.title
                 planSummary = waitingSurface.prompt?.text
+                proofVerdict = latestTrace?.effectiveProofVerdict
+                proofReceipts = latestTrace?.proofReceipts
             } else if let workingSurface {
                 state = "working"
                 activeSeat = workingSurface.provider?.rawValue ?? workingSurface.title
                 planSummary = workingSurface.title
+                proofVerdict = latestTrace?.effectiveProofVerdict
+                proofReceipts = latestTrace?.proofReceipts
             } else if let pr = workspace.readyPullRequest {
+                let combined = combinedPullRequestReceipts(
+                    workspaceID: workspace.id,
+                    pr: pr,
+                    latestTrace: latestTrace
+                )
                 state = "done"
                 activeSeat = nil
                 planSummary = "\(pr.label) #\(pr.number)"
+                proofVerdict = UltronProofReceipt.rollup(combined)
+                proofReceipts = combined
+            } else if let trace = latestTrace, trace.status == "completed" {
+                let verdict = trace.effectiveProofVerdict
+                let receipts = trace.proofReceipts ?? []
+                let surface = workspace.surfaces.first { $0.id == trace.surfaceID }
+                activeSeat = surface?.seatName ?? surface?.provider?.rawValue ?? trace.provider
+                proofVerdict = verdict
+                proofReceipts = receipts
+                switch verdict {
+                case .pass:
+                    state = "done"
+                    planSummary = receipts.last(where: { $0.verdict == .pass })?.summary ?? trace.summary
+                case .cannotTell:
+                    state = "unverified"
+                    planSummary = trace.summary ?? "Unverified (cannot_tell)"
+                case .fail:
+                    state = "failed_proof"
+                    planSummary = receipts.last(where: { $0.verdict == .fail })?.summary ?? trace.summary
+                }
             } else {
                 state = "idle"
                 activeSeat = workspace.surfaces.first?.provider?.rawValue
                 planSummary = nil
+                proofVerdict = latestTrace?.effectiveProofVerdict
+                proofReceipts = latestTrace?.proofReceipts
             }
+
             return UltronWorkspaceStateSummary(
                 id: workspace.id,
                 title: workspace.title,
                 state: state,
                 planSummary: planSummary,
-                activeSeat: activeSeat
+                activeSeat: activeSeat,
+                proofVerdict: proofVerdict,
+                proofReceipts: proofReceipts
             )
         }
 
         return UltronStateSnapshot(
             version: UltronStateSnapshot.currentVersion,
             updatedAt: timestampFormatter.string(from: now),
-            digest: digest(from: workspaces),
+            digest: digest(from: workspaces, turnTraces: turnTraces),
             workspaces: summaries
         )
     }
 
-    private static func headline(needsYou: Int, inProgress: Int, done: Int, totalWorkspaces: Int) -> String {
+    private static func latestTracesByWorkspace(from turnTraces: [UltronTurnTrace]) -> [UUID: UltronTurnTrace] {
+        var latestByWorkspace: [UUID: UltronTurnTrace] = [:]
+        for trace in turnTraces {
+            if let existing = latestByWorkspace[trace.workspaceID] {
+                if trace.endedAt > existing.endedAt {
+                    latestByWorkspace[trace.workspaceID] = trace
+                }
+            } else {
+                latestByWorkspace[trace.workspaceID] = trace
+            }
+        }
+        return latestByWorkspace
+    }
+
+    private static func combinedPullRequestReceipts(
+        workspaceID: UUID,
+        pr: GlobalChatPullRequest,
+        latestTrace: UltronTurnTrace?
+    ) -> [UltronProofReceipt] {
+        let ciReceipt = UltronProofReceipt(
+            id: "ci:\(workspaceID.uuidString):pr-\(pr.number)",
+            kind: .ci,
+            verdict: .pass,
+            summary: "\(pr.label) #\(pr.number) checks passed",
+            recordedAt: latestTrace?.endedAt ?? Date(timeIntervalSince1970: 0)
+        )
+        return [ciReceipt] + (latestTrace?.proofReceipts ?? [])
+    }
+
+    private static func headline(
+        needsYou: Int,
+        inProgress: Int,
+        done: Int,
+        unverifiedDone: Int = 0,
+        failedProofs: Int = 0,
+        totalWorkspaces: Int
+    ) -> String {
         var parts: [String] = []
         if needsYou > 0 { parts.append("\(needsYou) need you") }
         if inProgress > 0 { parts.append("\(inProgress) working") }
         if done > 0 { parts.append("\(done) ready") }
+        if unverifiedDone > 0 { parts.append("\(unverifiedDone) unverified") }
+        if failedProofs > 0 {
+            parts.append(failedProofs == 1 ? "1 failed proof" : "\(failedProofs) failed proofs")
+        }
         if !parts.isEmpty {
             return parts.joined(separator: " · ")
         }

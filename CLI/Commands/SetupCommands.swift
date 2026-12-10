@@ -21,6 +21,7 @@ private struct SetupReport: Encodable {
     let status: String
     let dryRun: Bool
     let hosts: [SetupActionResult]
+    let mcpRegistrations: [MCPHostHealthReport]
 }
 
 extension ProgramaCLI {
@@ -33,8 +34,9 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa setup [--yes] [--dry-run] [--json]
 
-                Detect installed coding-agent CLIs (Claude Code, Codex, OpenCode, Browsee)
-                and idempotently install or repair their Programa hook and MCP integrations.
+                Detect installed coding-agent CLIs (Claude Code, Codex CLI, Antigravity,
+                Cursor, Windsurf, OpenCode, Gemini CLI) and Browsee, then idempotently
+                install or repair their Programa hooks and MCP server registrations.
 
                 Flags:
                   --yes       Apply changes without interactive confirmation prompts
@@ -49,100 +51,87 @@ extension ProgramaCLI {
 
     /// Probes every supported host CLI on disk without mutating files or launching UI.
     func detectHostCLIIntegrations() -> [HostCLIIntegrationStatus] {
-        let env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let claudeDir = env["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? "\(home)/.claude"
-        let codexDir = env["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? "\(home)/.codex"
-        let xdgConfig = env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? "\(home)/.config"
+        let hostEnv = liveMCPHostEnvironment()
+        let claudeDir = MCPHostRegistry.claudeConfigDir(env: hostEnv)
+        let codexDir = MCPHostRegistry.codexHomeDir(env: hostEnv)
+        let openCodeDir = MCPHostRegistry.openCodeConfigDir(env: hostEnv)
+        let cliPath = resolvedExecutableURL()?.path
         var results: [HostCLIIntegrationStatus] = []
 
         // 1. Claude Code
-        let claudeBin = resolveHostBinary(named: "claude", extraPaths: [
-            "\(home)/.local/bin/claude",
-            "\(home)/.bun/bin/claude",
-            "/opt/homebrew/bin/claude",
-            "/usr/local/bin/claude",
-        ])
-        let claudeSettings = "\(claudeDir)/settings.json"
+        let claudeDetection = MCPHostRegistry.detectHost(.claude, env: hostEnv)
+        let claudeSettings = (claudeDir as NSString).appendingPathComponent("settings.json")
         let claudeInstalled = fileContains(claudeSettings, substring: "programa")
         results.append(HostCLIIntegrationStatus(
             id: "host.claude",
             displayName: "Claude Code",
-            executablePath: claudeBin,
-            detected: claudeBin != nil || FileManager.default.fileExists(atPath: claudeDir),
+            executablePath: claudeDetection.executablePath,
+            detected: claudeDetection.detected,
             installed: claudeInstalled,
             detail: claudeInstalled
                 ? "Programa hooks configured in \(claudeSettings)"
-                : (claudeBin != nil ? "Claude Code detected at \(claudeBin!) but Programa hooks are not installed" : "Claude Code not detected"),
-            fix: claudeInstalled ? "" : "Run: programa setup"
+                : (claudeDetection.detected ? "Claude Code detected but Programa hooks are not installed" : "Claude Code not detected"),
+            fix: claudeInstalled ? "" : "Run: programa setup --yes"
         ))
 
-        // 2. Codex (requires both hooks.json and config.toml trust/MCP entries)
-        let codexBin = resolveHostBinary(named: "codex", extraPaths: [
-            "\(home)/.local/bin/codex",
-            "\(home)/.bun/bin/codex",
-            "/opt/homebrew/bin/codex",
-            "/usr/local/bin/codex",
-            "/Applications/Codex.app/Contents/Resources/codex",
-        ])
-        let codexHooks = "\(codexDir)/hooks.json"
-        let codexConfig = "\(codexDir)/config.toml"
+        // 2. Codex (requires both hooks.json and config.toml trust entries)
+        let codexDetection = MCPHostRegistry.detectHost(.codex, env: hostEnv)
+        let codexHooks = (codexDir as NSString).appendingPathComponent("hooks.json")
+        let codexConfig = (codexDir as NSString).appendingPathComponent("config.toml")
         let codexInstalled = fileContains(codexHooks, substring: "programa")
             && fileContains(codexConfig, substring: "hooks.json")
         results.append(HostCLIIntegrationStatus(
             id: "host.codex",
             displayName: "Codex",
-            executablePath: codexBin,
-            detected: codexBin != nil || FileManager.default.fileExists(atPath: codexDir),
+            executablePath: codexDetection.executablePath,
+            detected: codexDetection.detected,
             installed: codexInstalled,
             detail: codexInstalled
                 ? "Programa hooks and trust entries configured in \(codexDir)"
-                : (codexBin != nil ? "Codex detected at \(codexBin!) but Programa hooks or trust entries are incomplete" : "Codex not detected"),
-            fix: codexInstalled ? "" : "Run: programa setup"
+                : (codexDetection.detected ? "Codex detected but Programa hooks or trust entries are incomplete" : "Codex not detected"),
+            fix: codexInstalled ? "" : "Run: programa setup --yes"
         ))
 
         // 3. OpenCode
-        let openCodeBin = resolveHostBinary(named: "opencode", extraPaths: [
-            "\(home)/.local/bin/opencode",
-            "\(home)/.bun/bin/opencode",
-            "/opt/homebrew/bin/opencode",
-            "/usr/local/bin/opencode",
-        ])
-        let openCodePlugin = "\(xdgConfig)/opencode/plugins/programa.js"
-        let openCodeLegacy = "\(xdgConfig)/opencode/plugin/programa.js"
-        let openCodeInstalled = FileManager.default.fileExists(atPath: openCodePlugin)
-            || FileManager.default.fileExists(atPath: openCodeLegacy)
+        let openCodeDetection = MCPHostRegistry.detectHost(.opencode, env: hostEnv)
+        let openCodePlugin = ((openCodeDir as NSString).appendingPathComponent("plugins") as NSString)
+            .appendingPathComponent("programa.js")
+        let openCodeLegacy = ((openCodeDir as NSString).appendingPathComponent("plugin") as NSString)
+            .appendingPathComponent("programa.js")
+        let openCodeInstalled = hostEnv.fileExists(openCodePlugin)
+            || hostEnv.fileExists(openCodeLegacy)
         results.append(HostCLIIntegrationStatus(
             id: "host.opencode",
             displayName: "OpenCode",
-            executablePath: openCodeBin,
-            detected: openCodeBin != nil || FileManager.default.fileExists(atPath: "\(xdgConfig)/opencode"),
+            executablePath: openCodeDetection.executablePath,
+            detected: openCodeDetection.detected,
             installed: openCodeInstalled,
             detail: openCodeInstalled
                 ? "Programa OpenCode plugin installed"
-                : (openCodeBin != nil ? "OpenCode detected at \(openCodeBin!) but Programa plugin is not installed" : "OpenCode not detected"),
-            fix: openCodeInstalled ? "" : "Run: programa setup"
+                : (openCodeDetection.detected ? "OpenCode detected but Programa plugin is not installed" : "OpenCode not detected"),
+            fix: openCodeInstalled ? "" : "Run: programa setup --yes"
         ))
 
-        // 4. Browsee
-        let browseeBin = resolveHostBinary(named: "browsee", extraPaths: [
-            "\(home)/.local/bin/browsee",
-            "/opt/homebrew/bin/browsee",
-            "/usr/local/bin/browsee",
-            "/Applications/Browsee.app/Contents/Resources/bin/browsee",
-        ])
-        let browseeInstalled = fileContains("\(home)/.claude.json", substring: "browsee")
-            || fileContains(codexConfig, substring: "browsee")
+        // 4. Browsee (detects ~/Applications/browsee.app, /Applications/{b,B}rowsee.app, browsee-mcp, runtime.json)
+        let browsee = MCPHostRegistry.detectBrowsee(programaCLIPath: cliPath, env: hostEnv)
+        let mcpHealth = evaluateMCPHostRegistrations()
+        let detectedMCPHosts = mcpHealth.filter(\.detected)
+        let browseeInstalled = browsee.detected
+            && !detectedMCPHosts.isEmpty
+            && detectedMCPHosts.allSatisfy { $0.browseeMcp.status == "registered" }
+        let browseeLocation = browsee.appPath ?? browsee.helperPath ?? browsee.runtimeConfigPath
         results.append(HostCLIIntegrationStatus(
             id: "host.browsee",
             displayName: "Browsee",
-            executablePath: browseeBin,
-            detected: browseeBin != nil || FileManager.default.fileExists(atPath: "/Applications/Browsee.app"),
+            executablePath: browsee.helperPath,
+            detected: browsee.detected,
             installed: browseeInstalled,
             detail: browseeInstalled
-                ? "Browsee MCP registration detected"
-                : (browseeBin != nil ? "Browsee detected at \(browseeBin!) but MCP integration is not registered" : "Browsee not detected"),
-            fix: browseeInstalled ? "" : "Run: programa setup"
+                ? "Browsee MCP registered across all detected coding CLIs"
+                : (browsee.detected
+                    ? "Browsee detected (\(browseeLocation ?? "installed")) but MCP registration is incomplete"
+                    : "Browsee not detected"),
+            fix: browseeInstalled ? "" : "Run: programa setup --yes"
         ))
 
         return results
@@ -151,12 +140,12 @@ extension ProgramaCLI {
     func runSetup(commandArgs: [String]) throws {
         let dryRun = hasFlag(commandArgs, name: "--dry-run")
         let emitJSON = hasFlag(commandArgs, name: "--json")
-        let assumeYes = hasFlag(commandArgs, name: "--yes")
         let statuses = detectHostCLIIntegrations()
         var outcomes: [SetupActionResult] = []
         var hadFailure = false
 
-        for host in statuses {
+        // 1. Run existing hook/plugin installers for detected Claude, Codex, and OpenCode.
+        for host in statuses where host.id != "host.browsee" {
             guard host.detected else {
                 outcomes.append(SetupActionResult(id: host.id, status: "skipped", detail: host.detail))
                 continue
@@ -179,10 +168,6 @@ extension ProgramaCLI {
                         try runCodexHooksMutation(install: true)
                     case "host.opencode":
                         try runOpenCodeInstallIntegration()
-                    case "host.browsee":
-                        var browseeArgs = ["install-mcp"]
-                        if assumeYes { browseeArgs.append("--yes") }
-                        try runBrowsee(arguments: browseeArgs)
                     default:
                         break
                     }
@@ -199,18 +184,62 @@ extension ProgramaCLI {
             }
         }
 
+        // 2. Idempotently auto-register programa-mcp (and browsee when present) across all 7 detected CLIs.
+        let mcpResult = applyMCPHostRegistrations(dryRun: dryRun)
+        for item in mcpResult.outcomes {
+            if item.status == "error" {
+                hadFailure = true
+            }
+            outcomes.append(SetupActionResult(
+                id: "mcp.\(item.host.rawValue)",
+                status: item.status,
+                detail: item.detail
+            ))
+        }
+
+        // 3. Summarize Browsee MCP registration status alongside host actions.
+        let browseeUpdatedHosts = mcpResult.outcomes.filter { $0.updatedServers.contains(MCPHostRegistry.browseeServerName) }
+        let detectedReports = mcpResult.reports.filter(\.detected)
+        if !mcpResult.browsee.detected {
+            outcomes.append(SetupActionResult(id: "host.browsee", status: "skipped", detail: "Browsee not detected"))
+        } else if !browseeUpdatedHosts.isEmpty {
+            let names = browseeUpdatedHosts.map(\.host.displayName).joined(separator: ", ")
+            outcomes.append(SetupActionResult(
+                id: "host.browsee",
+                status: dryRun ? "pending" : "installed",
+                detail: dryRun
+                    ? "Would register Browsee MCP for \(names)"
+                    : "Registered Browsee MCP for \(names)"
+            ))
+        } else if !detectedReports.isEmpty && detectedReports.allSatisfy({ $0.browseeMcp.status == "registered" }) {
+            outcomes.append(SetupActionResult(id: "host.browsee", status: "ok", detail: "Already installed"))
+        } else if detectedReports.isEmpty {
+            outcomes.append(SetupActionResult(id: "host.browsee", status: "skipped", detail: "Browsee detected, but no coding CLIs detected"))
+        } else {
+            outcomes.append(SetupActionResult(id: "host.browsee", status: "skipped", detail: "Browsee MCP registration was not applied to all detected CLIs"))
+        }
+
         let report = SetupReport(
             status: hadFailure ? "error" : "ok",
             dryRun: dryRun,
-            hosts: outcomes
+            hosts: outcomes,
+            mcpRegistrations: mcpResult.reports
         )
         if emitJSON {
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             print(String(decoding: try encoder.encode(report), as: UTF8.self))
         } else {
             for item in outcomes {
                 print("[\(item.status)] \(item.id): \(item.detail)")
+            }
+            let detectedMCP = mcpResult.reports.filter(\.detected)
+            if !detectedMCP.isEmpty {
+                print("")
+                print("MCP Registrations:")
+                for host in detectedMCP {
+                    print("  [\(host.status)] \(host.displayName): programa-mcp=\(host.programaMcp.status), browsee-mcp=\(host.browseeMcp.status) (\(host.configPath))")
+                }
             }
         }
         if hadFailure {
@@ -231,14 +260,6 @@ extension ProgramaCLI {
             close(savedStdout)
         }
         return try body()
-    }
-
-    private func resolveHostBinary(named name: String, extraPaths: [String]) -> String? {
-        let pathDirs = (ProcessInfo.processInfo.environment["PATH"] ?? "")
-            .split(separator: ":")
-            .map(String.init)
-        let candidates = pathDirs.map { "\($0)/\(name)" } + extraPaths
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     private func fileContains(_ path: String, substring: String) -> Bool {

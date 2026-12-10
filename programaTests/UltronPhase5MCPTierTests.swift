@@ -137,6 +137,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             ("snapshot_list", "snapshot.list"),
             ("agent_task_list", "agent.task.list"),
             ("agent_task_wait", "agent.task.wait"),
+            ("ultron_receipt_list", "ultron.receipt.list"),
         ]
 
         for (name, method) in observeTools {
@@ -170,6 +171,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             ("agent_spawn", "agent.spawn"),
             ("agent_ask", nil),
             ("ultron_nudge", nil),
+            ("ultron_receipt_record", "ultron.receipt.record"),
         ]
 
         for (name, method) in collaborateTools {
@@ -250,5 +252,23 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             MCPCapabilityTier.minimumTier(forToolName: "custom_set_status", socketMethod: nil),
             .full
         )
+    }
+
+    func testUltronReceiptToolsEnforceObserveAndCollaborateTiers() {
+        XCTAssertEqual(
+            MCPCapabilityTier.minimumTier(forToolName: "ultron_receipt_list", socketMethod: "ultron.receipt.list"),
+            .observe
+        )
+        XCTAssertTrue(MCPCapabilityTier.observe.allows(toolName: "ultron_receipt_list", socketMethod: "ultron.receipt.list"))
+        XCTAssertTrue(MCPCapabilityTier.collaborate.allows(toolName: "ultron_receipt_list", socketMethod: "ultron.receipt.list"))
+        XCTAssertTrue(MCPCapabilityTier.full.allows(toolName: "ultron_receipt_list", socketMethod: "ultron.receipt.list"))
+
+        XCTAssertEqual(
+            MCPCapabilityTier.minimumTier(forToolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"),
+            .collaborate
+        )
+        XCTAssertFalse(MCPCapabilityTier.observe.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
+        XCTAssertTrue(MCPCapabilityTier.collaborate.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
+        XCTAssertTrue(MCPCapabilityTier.full.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
     }
 }

@@ -6,6 +6,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -1098,6 +1100,80 @@ data class GlobalChatMessage(
     }
 }
 
+@Serializable(with = UltronProofVerdictSerializer::class)
+enum class UltronProofVerdict(val wireValue: String) {
+    @SerialName("pass") PASS("pass"),
+    @SerialName("fail") FAIL("fail"),
+    @SerialName("cannot_tell") CANNOT_TELL("cannot_tell");
+
+    companion object {
+        fun fromWireValue(value: String): UltronProofVerdict = when (value) {
+            "pass" -> PASS
+            "fail" -> FAIL
+            "cannot_tell" -> CANNOT_TELL
+            else -> CANNOT_TELL
+        }
+    }
+}
+
+object UltronProofVerdictSerializer : KSerializer<UltronProofVerdict> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("UltronProofVerdict", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: UltronProofVerdict) {
+        encoder.encodeString(value.wireValue)
+    }
+
+    override fun deserialize(decoder: Decoder): UltronProofVerdict =
+        UltronProofVerdict.fromWireValue(decoder.decodeString())
+}
+
+@Serializable(with = UltronProofKindSerializer::class)
+enum class UltronProofKind(val wireValue: String) {
+    @SerialName("build") BUILD("build"),
+    @SerialName("test") TEST("test"),
+    @SerialName("browsee") BROWSEE("browsee"),
+    @SerialName("ax") AX("ax"),
+    @SerialName("ci") CI("ci"),
+    @SerialName("command") COMMAND("command");
+
+    companion object {
+        fun fromWireValue(value: String): UltronProofKind = when (value) {
+            "build" -> BUILD
+            "test" -> TEST
+            "browsee" -> BROWSEE
+            "ax" -> AX
+            "ci" -> CI
+            "command" -> COMMAND
+            else -> COMMAND
+        }
+    }
+}
+
+object UltronProofKindSerializer : KSerializer<UltronProofKind> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("UltronProofKind", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: UltronProofKind) {
+        encoder.encodeString(value.wireValue)
+    }
+
+    override fun deserialize(decoder: Decoder): UltronProofKind =
+        UltronProofKind.fromWireValue(decoder.decodeString())
+}
+
+@Serializable
+data class UltronProofReceipt(
+    val id: String,
+    val kind: UltronProofKind,
+    val verdict: UltronProofVerdict,
+    val summary: String,
+    val command: String? = null,
+    val exitCode: Int? = null,
+    val artifactPath: String? = null,
+    val recordedAt: Double
+)
+
 @Serializable
 data class GlobalChatDigestEntry(
     val id: String,
@@ -1105,7 +1181,9 @@ data class GlobalChatDigestEntry(
     val surfaceID: String? = null,
     val title: String,
     val detail: String? = null,
-    val seatName: String? = null
+    val seatName: String? = null,
+    val proofVerdict: UltronProofVerdict? = null,
+    val proofReceipts: List<UltronProofReceipt>? = null
 )
 
 @Serializable
@@ -1118,7 +1196,9 @@ data class GlobalChatDigest(
     val inProgressItems: List<String> = emptyList(),
     val needsYouEntries: List<GlobalChatDigestEntry>? = null,
     val inProgressEntries: List<GlobalChatDigestEntry>? = null,
-    val doneEntries: List<GlobalChatDigestEntry>? = null
+    val doneEntries: List<GlobalChatDigestEntry>? = null,
+    val unverifiedDone: Int? = null,
+    val failedProofs: Int? = null
 )
 
 @Serializable

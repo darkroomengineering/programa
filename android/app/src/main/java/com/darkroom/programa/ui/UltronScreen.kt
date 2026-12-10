@@ -82,6 +82,7 @@ import com.darkroom.programa.wire.GlobalChatArtifactSummary
 import com.darkroom.programa.wire.GlobalChatCard
 import com.darkroom.programa.wire.GlobalChatCardState
 import com.darkroom.programa.wire.GlobalChatDiff
+import com.darkroom.programa.wire.GlobalChatDigestEntry
 import com.darkroom.programa.wire.GlobalChatIdentity
 import com.darkroom.programa.wire.GlobalChatMessage
 import com.darkroom.programa.wire.GlobalChatPersona
@@ -94,6 +95,7 @@ import com.darkroom.programa.wire.GlobalChatTaskProposal
 import com.darkroom.programa.wire.GlobalChatWorkspace
 import com.darkroom.programa.wire.MobileChatWire
 import com.darkroom.programa.wire.MobileChatWorkspace
+import com.darkroom.programa.wire.UltronProofVerdict
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -699,10 +701,23 @@ private fun LiveDigestDecisionCard(
     val needsYouCount = digest?.needsYou ?: fallbackNeedsYou
     val workingCount = digest?.inProgress ?: fallbackWorking
     val readyCount = digest?.done ?: fallbackDone
+    val unverifiedCount = digest?.unverifiedDone ?: 0
+    val failedCount = digest?.failedProofs ?: 0
     val headline = digest?.headline?.takeIf { it.isNotBlank() }
         ?: fallbackDigestHeadline(needsYouCount, workingCount, readyCount)
 
-    val needsYouQueueCount = waitingPrompts.size + pendingCards.size + usageLimits.size + readyPrWorkspaces.size
+    val readyPrWorkspaceIDs = remember(readyPrWorkspaces) {
+        readyPrWorkspaces.mapTo(mutableSetOf()) { it.id }
+    }
+    val proofAttentionEntries = remember(digest?.doneEntries, readyPrWorkspaceIDs) {
+        digest?.doneEntries.orEmpty().filter { entry ->
+            (entry.proofVerdict == UltronProofVerdict.CANNOT_TELL || entry.proofVerdict == UltronProofVerdict.FAIL) &&
+                !readyPrWorkspaceIDs.contains(entry.workspaceID)
+        }
+    }
+
+    val needsYouQueueCount = waitingPrompts.size + pendingCards.size + usageLimits.size +
+        readyPrWorkspaces.size + proofAttentionEntries.size
 
     Card(
         modifier = Modifier
@@ -760,6 +775,18 @@ private fun LiveDigestDecisionCard(
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                        if (unverifiedCount > 0) {
+                            DigestStatusPill(
+                                label = "$unverifiedCount Unverified",
+                                color = ProgramaColors.StatusNeedsYou
+                            )
+                        }
+                        if (failedCount > 0) {
+                            DigestStatusPill(
+                                label = "$failedCount Failed",
+                                color = ProgramaColors.DiffRemove
+                            )
+                        }
                     }
                 }
                 Icon(
@@ -839,6 +866,9 @@ private fun LiveDigestDecisionCard(
                                                 onQuickShip = { onQuickShipPr(workspace, pr.label) }
                                             )
                                         }
+                                    }
+                                    proofAttentionEntries.forEach { entry ->
+                                        ProofAttentionQueueCard(entry = entry)
                                     }
                                 }
                             }
@@ -1108,6 +1138,70 @@ private fun ReadyPullRequestQueueCard(
             ) {
                 Text("Ask Ultron to Ship")
             }
+        }
+    }
+}
+
+@Composable
+private fun ProofAttentionQueueCard(entry: GlobalChatDigestEntry) {
+    val verdict = entry.proofVerdict ?: UltronProofVerdict.CANNOT_TELL
+    val (verdictLabel, verdictColor) = when (verdict) {
+        UltronProofVerdict.PASS -> "Verified" to ProgramaColors.StatusPrReady
+        UltronProofVerdict.FAIL -> "Failed proof" to ProgramaColors.DiffRemove
+        UltronProofVerdict.CANNOT_TELL -> "Unverified (cannot_tell)" to ProgramaColors.StatusNeedsYou
+    }
+    val topReceipt = entry.proofReceipts.orEmpty().firstOrNull { it.verdict == verdict }
+        ?: entry.proofReceipts.orEmpty().firstOrNull()
+    val seat = entry.seatName?.trim()?.takeIf { it.isNotEmpty() }
+    val header = if (seat != null) "${entry.title} · @$seat" else entry.title
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = header,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                DigestStatusPill(label = verdictLabel, color = verdictColor)
+            }
+            val receiptSummary = topReceipt?.summary?.trim().orEmpty()
+            val exitCode = topReceipt?.exitCode
+            val detailLine = when {
+                receiptSummary.isNotEmpty() && exitCode != null -> "$receiptSummary · exit $exitCode"
+                receiptSummary.isNotEmpty() -> receiptSummary
+                !topReceipt?.command.isNullOrBlank() && exitCode != null -> "${topReceipt?.command} · exit $exitCode"
+                !topReceipt?.command.isNullOrBlank() -> topReceipt?.command.orEmpty()
+                exitCode != null -> "Exit code $exitCode"
+                !entry.detail.isNullOrBlank() -> entry.detail
+                else -> if (verdict == UltronProofVerdict.FAIL) {
+                    "Verification check failed — review before trusting completion."
+                } else {
+                    "No passing verification receipt recorded."
+                }
+            }
+            Text(
+                text = detailLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -334,6 +334,206 @@ class CompanionWireTest {
         assertNull(decodedLegacy.seatRole)
     }
 
+    @Test
+    fun globalChatDigest_decodesProofVerdictsAndReceiptsFromSwiftPayload() {
+        val swiftPayload = """
+            {
+              "global": {
+                "_0": {
+                  "snapshot": {
+                    "_0": {
+                      "messages": [],
+                      "hasEarlier": false,
+                      "workspaces": [],
+                      "events": [],
+                      "seenThrough": 12,
+                      "provider": "claude",
+                      "providerRevision": "REV-PROOF",
+                      "persona": "overseer",
+                      "busy": false,
+                      "digest": {
+                        "headline": "1 ready · 1 unverified · 1 failed",
+                        "needsYou": 0,
+                        "inProgress": 0,
+                        "done": 1,
+                        "needsYouItems": [],
+                        "inProgressItems": [],
+                        "unverifiedDone": 1,
+                        "failedProofs": 1,
+                        "doneEntries": [
+                          {
+                            "id": "D-PASS",
+                            "workspaceID": "W-1",
+                            "surfaceID": "S-1",
+                            "title": "checkout-fix",
+                            "detail": "PR #42",
+                            "seatName": "builder",
+                            "proofVerdict": "pass",
+                            "proofReceipts": [
+                              {
+                                "id": "R-BUILD",
+                                "kind": "build",
+                                "verdict": "pass",
+                                "summary": "xcodebuild succeeded",
+                                "command": "./scripts/reload.sh --tag checkout-fix",
+                                "exitCode": 0,
+                                "recordedAt": 760000001.5
+                              },
+                              {
+                                "id": "R-BROWSEE",
+                                "kind": "browsee",
+                                "verdict": "pass",
+                                "summary": "Verified checkout flow in Browsee",
+                                "artifactPath": "/tmp/proof-checkout.png",
+                                "recordedAt": 760000010.0
+                              }
+                            ]
+                          },
+                          {
+                            "id": "D-FAIL",
+                            "workspaceID": "W-2",
+                            "surfaceID": "S-2",
+                            "title": "billing-tests",
+                            "proofVerdict": "fail",
+                            "proofReceipts": [
+                              {
+                                "id": "R-TEST",
+                                "kind": "test",
+                                "verdict": "fail",
+                                "summary": "2 unit tests failed",
+                                "command": "./gradlew testDebugUnitTest",
+                                "exitCode": 1,
+                                "recordedAt": 760000020.0
+                              }
+                            ]
+                          },
+                          {
+                            "id": "D-UNVERIFIED",
+                            "workspaceID": "W-3",
+                            "title": "ax-audit",
+                            "proofVerdict": "cannot_tell",
+                            "proofReceipts": [
+                              {
+                                "id": "R-AX",
+                                "kind": "ax",
+                                "verdict": "cannot_tell",
+                                "summary": "Accessibility tree unavailable",
+                                "recordedAt": 760000030.0
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val decoded = MobileChatWire.json.decodeFromString(
+            MobileChatResponse.serializer(),
+            swiftPayload
+        )
+        val snapshot = ((decoded as MobileChatResponse.Global).response as GlobalChatResponse.Snapshot).snapshot
+        val digest = snapshot.digest
+        assertNotNull(digest)
+        assertEquals(1, digest!!.done)
+        assertEquals(1, digest.unverifiedDone)
+        assertEquals(1, digest.failedProofs)
+
+        val entries = digest.doneEntries
+        assertNotNull(entries)
+        assertEquals(3, entries!!.size)
+
+        val passEntry = entries[0]
+        assertEquals(UltronProofVerdict.PASS, passEntry.proofVerdict)
+        assertEquals(2, passEntry.proofReceipts!!.size)
+        val buildReceipt = passEntry.proofReceipts!![0]
+        assertEquals("R-BUILD", buildReceipt.id)
+        assertEquals(UltronProofKind.BUILD, buildReceipt.kind)
+        assertEquals(UltronProofVerdict.PASS, buildReceipt.verdict)
+        assertEquals("xcodebuild succeeded", buildReceipt.summary)
+        assertEquals("./scripts/reload.sh --tag checkout-fix", buildReceipt.command)
+        assertEquals(0, buildReceipt.exitCode)
+        assertNull(buildReceipt.artifactPath)
+        assertEquals(760000001.5, buildReceipt.recordedAt, 0.0001)
+
+        val browseeReceipt = passEntry.proofReceipts!![1]
+        assertEquals(UltronProofKind.BROWSEE, browseeReceipt.kind)
+        assertEquals("/tmp/proof-checkout.png", browseeReceipt.artifactPath)
+        assertNull(browseeReceipt.command)
+        assertNull(browseeReceipt.exitCode)
+
+        val failEntry = entries[1]
+        assertEquals(UltronProofVerdict.FAIL, failEntry.proofVerdict)
+        val testReceipt = failEntry.proofReceipts!!.single()
+        assertEquals(UltronProofKind.TEST, testReceipt.kind)
+        assertEquals(UltronProofVerdict.FAIL, testReceipt.verdict)
+        assertEquals(1, testReceipt.exitCode)
+        assertEquals("./gradlew testDebugUnitTest", testReceipt.command)
+
+        val unverifiedEntry = entries[2]
+        assertEquals(UltronProofVerdict.CANNOT_TELL, unverifiedEntry.proofVerdict)
+        val axReceipt = unverifiedEntry.proofReceipts!!.single()
+        assertEquals(UltronProofKind.AX, axReceipt.kind)
+        assertEquals(UltronProofVerdict.CANNOT_TELL, axReceipt.verdict)
+        assertEquals("Accessibility tree unavailable", axReceipt.summary)
+
+        // Round-trip wire string values match Swift JSON contract.
+        val encodedDigest = MobileChatWire.json.encodeToString(GlobalChatDigest.serializer(), digest)
+        assertTrue(encodedDigest.contains("\"proofVerdict\":\"cannot_tell\""))
+        assertTrue(encodedDigest.contains("\"kind\":\"browsee\""))
+        assertTrue(encodedDigest.contains("\"unverifiedDone\":1"))
+        assertTrue(encodedDigest.contains("\"failedProofs\":1"))
+    }
+
+    @Test
+    fun globalChatDigest_legacyPayloadWithoutProofFieldsAndUnknownFutureEnums() {
+        val legacyDigestJson = """
+            {
+              "headline": "1 ready",
+              "needsYou": 0,
+              "inProgress": 0,
+              "done": 1,
+              "doneEntries": [
+                {
+                  "id": "D-OLD",
+                  "workspaceID": "W-OLD",
+                  "title": "legacy-mac"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val legacyDigest = MobileChatWire.json.decodeFromString(
+            GlobalChatDigest.serializer(),
+            legacyDigestJson
+        )
+        assertNull(legacyDigest.unverifiedDone)
+        assertNull(legacyDigest.failedProofs)
+        val legacyEntry = legacyDigest.doneEntries!!.single()
+        assertNull(legacyEntry.proofVerdict)
+        assertNull(legacyEntry.proofReceipts)
+
+        // Unknown future proof enum values degrade safely instead of crashing snapshot decode.
+        val futureReceiptJson = """
+            {
+              "id": "R-FUTURE",
+              "kind": "quantum_verifier",
+              "verdict": "inconclusive_v2",
+              "summary": "Future check",
+              "recordedAt": 760000100.0
+            }
+        """.trimIndent()
+        val futureReceipt = MobileChatWire.json.decodeFromString(
+            UltronProofReceipt.serializer(),
+            futureReceiptJson
+        )
+        assertEquals(UltronProofKind.COMMAND, futureReceipt.kind)
+        assertEquals(UltronProofVerdict.CANNOT_TELL, futureReceipt.verdict)
+    }
+
     @Test(expected = CompanionIssue.Refused::class)
     fun streamFramer_rejectsOversizedRequest() {
         val oversized = MobileChatRequest.Start(

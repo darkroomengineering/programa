@@ -5032,6 +5032,111 @@
       },
       "threading": "off_main"
     },
+    "ultron.receipt.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "List recent Ultron turn traces with their recorded proof receipts and effective proof verdict.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronReceiptList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "ultron.receipt.record": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Attach a structured verification proof receipt (build, test, browsee, ax, ci, or command) to an Ultron turn trace.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2UltronReceiptRecord",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_path": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "build",
+              "test",
+              "browsee",
+              "ax",
+              "ci",
+              "command"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trace_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "cannot_tell"
+            ],
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "kind",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "ultron.seat.report": {
       "auth_required": true,
       "debug_only": false,

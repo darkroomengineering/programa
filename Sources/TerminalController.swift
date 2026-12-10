@@ -2134,6 +2134,10 @@ class TerminalController {
             return v2Result(id: id, self.v2UltronSeatReport(params: params))
         case "ultron.hook.activity":
             return v2Result(id: id, self.v2UltronHookActivity(params: params))
+        case "ultron.receipt.record":
+            return v2Result(id: id, self.v2UltronReceiptRecord(params: params))
+        case "ultron.receipt.list":
+            return v2Result(id: id, self.v2UltronReceiptList(params: params))
 
 #if DEBUG
         // Debug / test-only (Release answers method_not_found)
