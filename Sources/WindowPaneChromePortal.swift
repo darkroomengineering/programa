@@ -919,8 +919,8 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
 @available(macOS 26.0, *)
 private final class PaneHeaderControlsView: NSView {
     static let buttonSize: CGFloat = ChromeScale.minimumHitTarget
-    private static let spacing: CGFloat = 2
-    private static let horizontalPadding: CGFloat = 4
+    private static let spacing: CGFloat = 4
+    private static let horizontalPadding: CGFloat = 6
 
     private let glass = NSGlassEffectView(frame: .zero)
     private let contentContainer = NSView(frame: .zero)
@@ -1091,7 +1091,7 @@ private final class PaneHeaderControlButton: NSButton {
 
     func setSymbol(_ symbol: String, label: String) {
         self.label = label
-        let configuration = NSImage.SymbolConfiguration(pointSize: ChromeScale.toolbarIconSize, weight: .medium)
+        let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium, scale: .small)
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image = base?.withSymbolConfiguration(configuration) ?? base
         setAccessibilityLabel(label)
