@@ -59,6 +59,7 @@ import com.darkroom.programa.store.CompanionUiState
 import com.darkroom.programa.store.ConnectionState
 import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.ui.theme.ProgramaColors
+import com.darkroom.programa.wire.GlobalChatDigest
 import com.darkroom.programa.wire.GlobalChatPrompt
 import com.darkroom.programa.wire.GlobalChatRequest
 import com.darkroom.programa.wire.GlobalChatSurface
@@ -197,6 +198,13 @@ fun WorkspacesScreen(
                     }
                 }
 
+                val digest = uiState.globalSnapshot?.digest
+                if (digest != null) {
+                    item(key = "live-digest") {
+                        LiveDigestSummaryCard(digest = digest)
+                    }
+                }
+
                 if (sortedWorkspaces.isEmpty()) {
                     item(key = "empty-state") {
                         if (uiState.globalSnapshot == null) {
@@ -260,6 +268,58 @@ fun WorkspacesScreen(
                 }
 
                 item { Spacer(Modifier.height(72.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveDigestSummaryCard(digest: GlobalChatDigest) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = digest.headline,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusPill(
+                    label = "${digest.needsYou} Needs You",
+                    color = if (digest.needsYou > 0) {
+                        ProgramaColors.StatusNeedsYou
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                StatusPill(
+                    label = "${digest.inProgress} Working",
+                    color = if (digest.inProgress > 0) {
+                        ProgramaColors.StatusWorking
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                StatusPill(
+                    label = "${digest.done} Ready",
+                    color = if (digest.done > 0) {
+                        ProgramaColors.StatusPrReady
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
         }
     }

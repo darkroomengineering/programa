@@ -1060,7 +1060,9 @@ data class GlobalChatMessage(
     val date: Double,
     val provider: GlobalChatProvider? = null,
     val workspaceID: String? = null,
-    val surfaceID: String? = null
+    val surfaceID: String? = null,
+    val routedBy: String? = null,
+    val reroutedFromWorkspaceID: String? = null
 ) {
     @Serializable
     enum class Role {
@@ -1069,6 +1071,43 @@ data class GlobalChatMessage(
         @SerialName("activity") ACTIVITY
     }
 }
+
+@Serializable
+data class GlobalChatDigestEntry(
+    val id: String,
+    val workspaceID: String,
+    val surfaceID: String? = null,
+    val title: String,
+    val detail: String? = null,
+    val seatName: String? = null
+)
+
+@Serializable
+data class GlobalChatDigest(
+    val headline: String,
+    val needsYou: Int,
+    val inProgress: Int,
+    val done: Int,
+    val needsYouItems: List<String> = emptyList(),
+    val inProgressItems: List<String> = emptyList(),
+    val needsYouEntries: List<GlobalChatDigestEntry>? = null,
+    val inProgressEntries: List<GlobalChatDigestEntry>? = null,
+    val doneEntries: List<GlobalChatDigestEntry>? = null
+)
+
+@Serializable
+data class GlobalChatResolvedDecision(
+    val id: String,
+    val kind: String,
+    val workspaceID: String? = null,
+    val surfaceID: String? = null,
+    val workspaceTitle: String,
+    val surfaceTitle: String? = null,
+    val summary: String,
+    val outcome: String,
+    val resolvedBy: String,
+    val resolvedAt: Double
+)
 
 @Serializable
 data class GlobalChatSnapshot(
@@ -1099,7 +1138,9 @@ data class GlobalChatSnapshot(
     val supportsLiveTerminal: Boolean? = null,
     val supportsDirectTaskLaunch: Boolean? = null,
     val allowsTerminalControl: Boolean? = null,
-    val clearedThrough: String? = null
+    val clearedThrough: String? = null,
+    val digest: GlobalChatDigest? = null,
+    val resolvedDecisions: List<GlobalChatResolvedDecision>? = null
 )
 
 @Serializable(with = GlobalChatCardStateSerializer::class)

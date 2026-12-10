@@ -303,21 +303,93 @@ final class GlobalChatController {
                 isAuthorized: isAuthorized, allowsTyping: allowsTyping
             )
         case let .dismiss(actionID):
-            cards.settle(actionID, as: .dismissed)
+            let priorCard = cards.card(actionID)
+            let priorLimit = GlobalChatUsageLimits.shared.actions.first { $0.id == actionID }
+            let settledCard = cards.settle(actionID, as: .dismissed)
             GlobalChatUsageLimits.shared.dismiss(actionID)
+            if settledCard, let priorCard {
+                recordDismissedCardDecision(priorCard)
+            } else if let priorLimit {
+                recordDecision(
+                    id: actionID,
+                    kind: .usageLimit,
+                    workspaceID: priorLimit.workspaceID,
+                    surfaceID: priorLimit.surfaceID,
+                    workspaceTitle: priorLimit.workspaceTitle,
+                    surfaceTitle: priorLimit.surfaceTitle,
+                    summary: priorLimit.usageLimit?.notice ?? priorLimit.text,
+                    outcome: String(localized: "global.decision.dismissed", defaultValue: "Dismissed"),
+                    resolvedBy: .companion
+                )
+            }
         case let .answer(promptID, allow):
             let surface = workspaces.surface(promptID: promptID)
+            let context = promptContext(promptID: promptID)
             guard workspaces.answer(promptID: promptID, allow: allow) else { return .failure(.stale) }
             if let surface { relays.release(workspaceID: surface.workspaceID, surfaceID: surface.surfaceID) }
+            recordDecision(
+                id: promptID,
+                kind: .prompt,
+                workspaceID: context?.workspaceID ?? surface?.workspaceID,
+                surfaceID: context?.surfaceID ?? surface?.surfaceID,
+                workspaceTitle: context?.workspaceTitle ?? "",
+                surfaceTitle: context?.surfaceTitle,
+                summary: context?.summary ?? String(localized: "global.decision.promptFallback", defaultValue: "Permission prompt"),
+                outcome: allow
+                    ? String(localized: "global.decision.allowed", defaultValue: "Allowed")
+                    : String(localized: "global.decision.denied", defaultValue: "Denied"),
+                resolvedBy: .companion
+            )
         case let .pick(promptID, number):
             let surface = workspaces.surface(promptID: promptID)
+            let context = promptContext(promptID: promptID)
             guard workspaces.pick(promptID: promptID, number: number) else { return .failure(.stale) }
             if let surface { relays.release(workspaceID: surface.workspaceID, surfaceID: surface.surfaceID) }
+            let pickedLabel: String
+            if let labels = context?.optionLabels, number >= 1, number <= labels.count {
+                pickedLabel = labels[number - 1]
+            } else {
+                pickedLabel = String(localized: "global.decision.optionNumber", defaultValue: "Option \(number)")
+            }
+            recordDecision(
+                id: promptID,
+                kind: .prompt,
+                workspaceID: context?.workspaceID ?? surface?.workspaceID,
+                surfaceID: context?.surfaceID ?? surface?.surfaceID,
+                workspaceTitle: context?.workspaceTitle ?? "",
+                surfaceTitle: context?.surfaceTitle,
+                summary: context?.summary ?? String(localized: "global.decision.questionFallback", defaultValue: "Agent question"),
+                outcome: pickedLabel,
+                resolvedBy: .companion
+            )
         case let .input(workspaceID, surfaceID, text, key, promptID):
+            let context = surfaceContext(workspaceID: workspaceID, surfaceID: surfaceID)
             guard workspaces.sendReply(workspaceID: workspaceID, surfaceID: surfaceID, text: text, key: key, promptID: promptID) else {
                 return .failure(.stale)
             }
             relays.release(workspaceID: workspaceID, surfaceID: surfaceID)
+            let trimmedText = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let outcome: String
+            if let trimmedText, !trimmedText.isEmpty, let key, !key.isEmpty {
+                outcome = "\(trimmedText) (\(key))"
+            } else if let trimmedText, !trimmedText.isEmpty {
+                outcome = trimmedText
+            } else if let key, !key.isEmpty {
+                outcome = key
+            } else {
+                outcome = String(localized: "global.decision.replied", defaultValue: "Replied")
+            }
+            recordDecision(
+                id: promptID ?? UUID(),
+                kind: .prompt,
+                workspaceID: workspaceID,
+                surfaceID: surfaceID,
+                workspaceTitle: context?.workspaceTitle ?? "",
+                surfaceTitle: context?.surfaceTitle,
+                summary: context?.promptText ?? String(localized: "global.decision.inputFallback", defaultValue: "Prompt reply"),
+                outcome: outcome,
+                resolvedBy: .companion
+            )
         case let .stop(turnID):
             // A turn that already ended needs nothing, so a retried Stop still gets a snapshot.
             if case let .running(id, stop?) = turn, id == turnID {
@@ -327,9 +399,40 @@ final class GlobalChatController {
                 turn = .stopping(id, saved: store(updated))
             }
         case let .choose(cardID, option):
-            return respond(to: cards.choose(cardID, option: option, record: recordActivity, unrecord: unrecordActivity))
+            let priorCard = cards.card(cardID)
+            let choice = cards.choose(cardID, option: option, record: recordActivity, unrecord: unrecordActivity)
+            if case .sent = choice, case let .ask(ask) = priorCard?.content, ask.options.indices.contains(option) {
+                recordDecision(
+                    id: cardID,
+                    kind: .ask,
+                    workspaceID: ask.workspaceID,
+                    surfaceID: ask.surfaceID,
+                    workspaceTitle: ask.workspaceTitle,
+                    surfaceTitle: ask.surfaceTitle,
+                    summary: ask.question,
+                    outcome: ask.options[option],
+                    resolvedBy: .companion
+                )
+            }
+            return respond(to: choice)
         case let .deliver(actionID):
-            if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) { return scheduled ? .snapshot(snapshot()) : .failure(.stale) }
+            let limitAction = GlobalChatUsageLimits.shared.actions.first { $0.id == actionID }
+            if let scheduled = GlobalChatUsageLimits.shared.resume(actionID) {
+                if scheduled, let limitAction {
+                    recordDecision(
+                        id: actionID,
+                        kind: .usageLimit,
+                        workspaceID: limitAction.workspaceID,
+                        surfaceID: limitAction.surfaceID,
+                        workspaceTitle: limitAction.workspaceTitle,
+                        surfaceTitle: limitAction.surfaceTitle,
+                        summary: limitAction.usageLimit?.notice ?? limitAction.text,
+                        outcome: String(localized: "global.decision.resumeScheduled", defaultValue: "Resume scheduled"),
+                        resolvedBy: .companion
+                    )
+                }
+                return scheduled ? .snapshot(snapshot()) : .failure(.stale)
+            }
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
             }
@@ -339,11 +442,25 @@ final class GlobalChatController {
             case let .task(task):
                 guard case .granted = task.source else { return updateRequired(task) }
                 return start(task)
-            case .ship:
-                return respond(to: await cards.ship(
+            case let .ship(ship):
+                let result = await cards.ship(
                     actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping,
                     record: recordActivity, unrecord: unrecordActivity
-                ))
+                )
+                if case .sent = result {
+                    recordDecision(
+                        id: actionID,
+                        kind: .ship,
+                        workspaceID: ship.workspaceID,
+                        surfaceID: ship.surfaceID,
+                        workspaceTitle: ship.workspaceTitle,
+                        surfaceTitle: nil,
+                        summary: "\(ship.label) #\(ship.number)",
+                        outcome: String(localized: "global.decision.shipped", defaultValue: "Ship requested"),
+                        resolvedBy: .companion
+                    )
+                }
+                return respond(to: result)
             case let .followUp(action): return deliver(action)
             case .ask, .unsupported: return .failure(.stale)
             }
@@ -377,7 +494,19 @@ final class GlobalChatController {
         updated.deliveries[action.id] = delivered ? .sent : .stale
         guard delivered else { return .failure(store(updated) ? .stale : .storage) }
         updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID))
-        return store(updated) ? .snapshot(snapshot()) : .failure(.storage)
+        guard store(updated) else { return .failure(.storage) }
+        recordDecision(
+            id: action.id,
+            kind: .followUp,
+            workspaceID: action.workspaceID,
+            surfaceID: action.surfaceID,
+            workspaceTitle: action.workspaceTitle,
+            surfaceTitle: action.surfaceTitle,
+            summary: action.text,
+            outcome: String(localized: "global.decision.sent", defaultValue: "Sent"),
+            resolvedBy: .companion
+        )
+        return .snapshot(snapshot())
     }
 
     private func respond(to choice: GlobalChatCards.Choice) -> GlobalChatResponse {
@@ -455,7 +584,10 @@ final class GlobalChatController {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= MobileChatWire.maximumPromptBytes else { return .failure(.invalid) }
         if let previous = history.messages.first(where: { $0.id == id }) {
-            guard previous.role == .user, previous.text == text, previous.workspaceID == workspaceID else {
+            let workspaceMatches = previous.workspaceID == workspaceID
+                || previous.routedBy == .mention
+                || previous.routedBy == .reroute
+            guard previous.role == .user, previous.text == text, workspaceMatches else {
                 return .failure(.invalid)
             }
             return .snapshot(snapshot())
@@ -465,12 +597,89 @@ final class GlobalChatController {
         guard case .idle = turn else { return .failure(.busy) }
         let current = workspaces.snapshot()
         if let workspaceID, !current.contains(where: { $0.id == workspaceID }) { return .failure(.stale) }
+        let priorMessages = history.messages
         var updated = history
         updated.messages.append(GlobalChatMessage(id: id, role: .user, text: text, date: Date(), workspaceID: workspaceID))
         updated.interruptedTurn = id
         remember(id, in: &updated)
         guard store(updated) else { return .failure(.storage) }
         cards.supersedeProposals()
+
+        let routeDecision: GlobalChatRoutingClassifier.RouteDecision = parts == nil
+            ? GlobalChatRoutingClassifier.classify(
+                text: text,
+                selectedWorkspace: workspaceID,
+                catalog: current,
+                history: priorMessages
+            )
+            : .llmTurn(hintedTarget: nil)
+
+        var hintedTarget: GlobalChatRoutingClassifier.Target?
+        switch routeDecision {
+        case .digestQuery:
+            let stateSnapshot = UltronStateSnapshotBuilder.build(from: current)
+            UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
+            var resolved = history
+            if let index = resolved.messages.lastIndex(where: { $0.id == id }) {
+                resolved.messages[index].routedBy = .classifier
+            }
+            resolved.messages.append(GlobalChatMessage(
+                id: UUID(),
+                role: .assistant,
+                text: UltronStateSnapshotBuilder.formattedSummary(from: stateSnapshot.digest),
+                date: Date(),
+                provider: history.provider,
+                routedBy: .classifier
+            ))
+            resolved.interruptedTurn = nil
+            guard store(resolved) else { return .failure(.storage) }
+            return .snapshot(snapshot())
+
+        case let .mentionError(message), let .rerouteError(message):
+            var resolved = history
+            resolved.messages.append(GlobalChatMessage(
+                id: UUID(),
+                role: .assistant,
+                text: message,
+                date: Date(),
+                provider: history.provider,
+                routedBy: .classifier
+            ))
+            resolved.interruptedTurn = nil
+            guard store(resolved) else { return .failure(.storage) }
+            return .snapshot(snapshot())
+
+        case let .directMention(target, body):
+            return handleDirectRoute(
+                messageID: id,
+                target: target,
+                body: body,
+                source: .mention,
+                previousWorkspaceID: nil,
+                allowsTyping: allowsTyping
+            )
+
+        case let .reroute(target, body, previousWorkspaceID):
+            return handleDirectRoute(
+                messageID: id,
+                target: target,
+                body: body,
+                source: .reroute,
+                previousWorkspaceID: previousWorkspaceID,
+                allowsTyping: allowsTyping
+            )
+
+        case let .llmTurn(hinted):
+            hintedTarget = hinted
+            if hinted != nil {
+                var tagged = history
+                if let index = tagged.messages.lastIndex(where: { $0.id == id }) {
+                    tagged.messages[index].routedBy = .classifier
+                    _ = store(tagged)
+                }
+            }
+        }
+
         let repositories = MobileChatCompanionModel.shared.taskRepositories
         let provider = history.provider
         let canFallBack = Self.canFallBack(history)
@@ -480,7 +689,11 @@ final class GlobalChatController {
         let identity = GlobalChatIdentity.stored()
         let activity = agentActivity(current)
         let output = workspaceID.map { attachedOutput(current, workspaceID: $0) } ?? activeOutput(current)
-        let pinned = GlobalChatForward.pinnedTarget(ownerText: parts.map { "\($0.before)\n\($0.after)" } ?? text, selectedWorkspace: workspaceID, catalog: current)
+        let pinned = GlobalChatForward.pinnedTarget(
+            ownerText: parts.map { "\($0.before)\n\($0.after)" } ?? text,
+            selectedWorkspace: workspaceID,
+            catalog: current
+        ) ?? hintedTarget?.forwardTarget
         let readable = repositories.map(\.checkout)
         let access: GlobalProviderAccess = allowsTyping() ? .operatorMode : .readOnly
         let directory = self.directory.appendingPathComponent("Agent", isDirectory: true)
@@ -582,7 +795,22 @@ final class GlobalChatController {
             id: id, role: .assistant, text: "\(lead)\n\(command)\(why)", date: Date(),
             provider: provider, workspaceID: workspaceID, surfaceID: surfaceID
         ))
-        return store(updated) ? id : nil
+        guard store(updated) else { return nil }
+        let place = workspaces.agentTerminal(workspaceID: workspaceID, surfaceID: surfaceID)
+        recordDecision(
+            id: id,
+            kind: .prompt,
+            workspaceID: workspaceID,
+            surfaceID: surfaceID,
+            workspaceTitle: place?.workspaceTitle ?? "",
+            surfaceTitle: place?.surfaceTitle,
+            summary: command,
+            outcome: reason.isEmpty
+                ? String(localized: "global.decision.autopilotAllowed", defaultValue: "Allowed by autopilot")
+                : reason,
+            resolvedBy: .autopilot
+        )
+        return id
     }
 
     /// Records what became of a scheduled resume after a usage limit.
@@ -599,6 +827,206 @@ final class GlobalChatController {
         var updated = history
         updated.messages.removeAll { $0.id == id }
         _ = store(updated)
+        GlobalChatDecisionHistoryStore.shared.remove(id: id)
+    }
+
+    private func handleDirectRoute(
+        messageID: UUID,
+        target: GlobalChatMentionParser.Target,
+        body: String,
+        source: GlobalChatMessage.RoutingSource,
+        previousWorkspaceID: UUID?,
+        allowsTyping: @MainActor () -> Bool
+    ) -> GlobalChatResponse {
+        var updated = history
+        if let index = updated.messages.lastIndex(where: { $0.id == messageID }) {
+            updated.messages[index].workspaceID = target.workspaceID
+            updated.messages[index].surfaceID = target.surfaceID
+            updated.messages[index].routedBy = source
+            updated.messages[index].reroutedFromWorkspaceID = previousWorkspaceID
+        }
+        let names = target.displayLabel
+        let after = workspaces.lastEventID
+        if allowsTyping(),
+           GlobalWorkspaceAccess.acceptsFollowUp(body),
+           let action = workspaces.prepare(workspaceID: target.workspaceID, surfaceID: target.surfaceID, text: body),
+           let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
+           workspaces.deliver(action) {
+            let confirmation = source == .reroute
+                ? String(localized: "global.routing.rerouted", defaultValue: "Rerouted to \(names). I’ll post its reply here.")
+                : String(localized: "global.routing.sent", defaultValue: "Sent to \(names). I’ll post its reply here.")
+            updated.messages.append(GlobalChatMessage(
+                id: UUID(),
+                role: .assistant,
+                text: confirmation,
+                date: Date(),
+                provider: history.provider,
+                workspaceID: target.workspaceID,
+                surfaceID: target.surfaceID,
+                routedBy: source,
+                reroutedFromWorkspaceID: previousWorkspaceID
+            ))
+            updated.interruptedTurn = nil
+            guard store(updated) else { return .failure(.storage) }
+            relay(action, agent: agent, after: after)
+            return .snapshot(snapshot())
+        }
+
+        var cardAction: GlobalChatAction?
+        let note: String
+        if !GlobalWorkspaceAccess.acceptsFollowUp(body) {
+            note = String(
+                localized: "global.routing.unsendable",
+                defaultValue: "I didn’t send that to \(names): messages starting with / or ! or containing control characters can’t be typed directly."
+            )
+        } else if let action = workspaces.prepare(workspaceID: target.workspaceID, surfaceID: target.surfaceID, text: body) {
+            cardAction = action
+            note = allowsTyping()
+                ? String(localized: "global.routing.cardRetry", defaultValue: "I couldn’t send directly to \(names). Review and press Send It to send it.")
+                : String(localized: "global.routing.cardTypingDisabled", defaultValue: "Terminal typing is off, so I prepared this for \(names). Review and press Send It to send it.")
+        } else {
+            note = String(
+                localized: "global.routing.notReady",
+                defaultValue: "I didn’t send it: \(names) isn’t waiting at its prompt right now. Ask again once it’s idle."
+            )
+        }
+        updated.messages.append(GlobalChatMessage(
+            id: UUID(),
+            role: .assistant,
+            text: note,
+            date: Date(),
+            provider: history.provider,
+            workspaceID: target.workspaceID,
+            surfaceID: target.surfaceID,
+            routedBy: source,
+            reroutedFromWorkspaceID: previousWorkspaceID
+        ))
+        updated.interruptedTurn = nil
+        guard store(updated) else { return .failure(.storage) }
+        if let cardAction { cards.add(.followUp(cardAction), id: cardAction.id) }
+        return .snapshot(snapshot())
+    }
+
+    private func promptContext(promptID: UUID) -> (
+        workspaceID: UUID, surfaceID: UUID, workspaceTitle: String, surfaceTitle: String, summary: String?, optionLabels: [String]?
+    )? {
+        for workspace in workspaces.snapshot() {
+            for surface in workspace.surfaces where surface.prompt?.id == promptID {
+                let text = surface.prompt?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return (
+                    workspace.id,
+                    surface.id,
+                    workspace.title,
+                    surface.title,
+                    text?.isEmpty == false ? text : nil,
+                    surface.prompt?.optionLabels
+                )
+            }
+        }
+        return nil
+    }
+
+    private func surfaceContext(workspaceID: UUID, surfaceID: UUID) -> (
+        workspaceTitle: String, surfaceTitle: String, promptText: String?
+    )? {
+        for workspace in workspaces.snapshot() where workspace.id == workspaceID {
+            for surface in workspace.surfaces where surface.id == surfaceID {
+                let text = surface.prompt?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return (workspace.title, surface.title, text?.isEmpty == false ? text : nil)
+            }
+        }
+        return nil
+    }
+
+    private func recordDismissedCardDecision(_ card: GlobalChatCard) {
+        let outcome = String(localized: "global.decision.dismissed", defaultValue: "Dismissed")
+        switch card.content {
+        case let .followUp(action):
+            recordDecision(
+                id: card.id,
+                kind: .followUp,
+                workspaceID: action.workspaceID,
+                surfaceID: action.surfaceID,
+                workspaceTitle: action.workspaceTitle,
+                surfaceTitle: action.surfaceTitle,
+                summary: action.text,
+                outcome: outcome,
+                resolvedBy: .companion
+            )
+        case let .task(task):
+            recordDecision(
+                id: card.id,
+                kind: .task,
+                workspaceID: nil,
+                surfaceID: nil,
+                workspaceTitle: task.repositoryName,
+                surfaceTitle: nil,
+                summary: task.title,
+                outcome: outcome,
+                resolvedBy: .companion
+            )
+        case let .ship(ship):
+            recordDecision(
+                id: card.id,
+                kind: .ship,
+                workspaceID: ship.workspaceID,
+                surfaceID: ship.surfaceID,
+                workspaceTitle: ship.workspaceTitle,
+                surfaceTitle: nil,
+                summary: "\(ship.label) #\(ship.number)",
+                outcome: outcome,
+                resolvedBy: .companion
+            )
+        case let .ask(ask):
+            recordDecision(
+                id: card.id,
+                kind: .ask,
+                workspaceID: ask.workspaceID,
+                surfaceID: ask.surfaceID,
+                workspaceTitle: ask.workspaceTitle,
+                surfaceTitle: ask.surfaceTitle,
+                summary: ask.question,
+                outcome: outcome,
+                resolvedBy: .companion
+            )
+        case .unsupported:
+            break
+        }
+    }
+
+    private func recordDecision(
+        id: UUID,
+        kind: GlobalChatResolvedDecision.Kind,
+        workspaceID: UUID?,
+        surfaceID: UUID?,
+        workspaceTitle: String,
+        surfaceTitle: String?,
+        summary: String,
+        outcome: String,
+        resolvedBy: GlobalChatResolvedDecision.Resolver
+    ) {
+        let decision = GlobalChatResolvedDecision(
+            id: id,
+            kind: kind,
+            workspaceID: workspaceID,
+            surfaceID: surfaceID,
+            workspaceTitle: workspaceTitle,
+            surfaceTitle: surfaceTitle,
+            summary: Self.decisionSummary(summary),
+            outcome: Self.decisionSummary(outcome),
+            resolvedBy: resolvedBy,
+            resolvedAt: Date()
+        )
+        GlobalChatDecisionHistoryStore.shared.record(decision)
+    }
+
+    private nonisolated static func decisionSummary(_ raw: String) -> String {
+        let collapsed = raw
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if collapsed.count <= 200 { return collapsed }
+        return String(collapsed.prefix(199)) + "…"
     }
 
     private func isRunning(_ id: UUID) -> Bool {
@@ -739,6 +1167,8 @@ final class GlobalChatController {
     }
 
     private func noteEvent(_ event: GlobalChatEvent) {
+        let stateSnapshot = UltronStateSnapshotBuilder.build(from: workspaces.snapshot())
+        UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
         guard relays.isGuarded(workspaceID: event.workspaceID, surfaceID: event.surfaceID)
             || relays.pending.contains(where: { $0.workspaceID == event.workspaceID && $0.surfaceID == event.surfaceID })
         else { return }
@@ -869,6 +1299,17 @@ final class GlobalChatController {
         updated.deliveries[task.id] = .sent
         guard store(updated) else { return .failure(.storage) }
         cards.settle(task.id, as: .answered(choice: "start"))
+        recordDecision(
+            id: task.id,
+            kind: .task,
+            workspaceID: nil,
+            surfaceID: nil,
+            workspaceTitle: task.repositoryName,
+            surfaceTitle: nil,
+            summary: task.title,
+            outcome: String(localized: "global.decision.started", defaultValue: "Started"),
+            resolvedBy: .companion
+        )
         let github = cloneIdentities.removeValue(forKey: task.id)
         Task { await self.run(task, github: github) }
         return .snapshot(snapshot())
@@ -1313,7 +1754,8 @@ final class GlobalChatController {
             supportsPush: true, supportsLiveTerminal: true, supportsDirectTaskLaunch: true,
             allowsTerminalControl: MobileChatCompanionModel.shared.shareTerminalControl,
             clearedThrough: history.clearedThrough,
-            digest: stateSnapshot.digest
+            digest: stateSnapshot.digest,
+            resolvedDecisions: GlobalChatDecisionHistoryStore.shared.recent(limit: 30)
         )
     }
 

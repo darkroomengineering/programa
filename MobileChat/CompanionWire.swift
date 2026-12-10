@@ -413,6 +413,8 @@ nonisolated struct GlobalChatEvent: Codable, Identifiable, Sendable {
 
 nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
     enum Role: String, Codable, Sendable { case user, assistant, activity }
+    /// How this message was routed to a workspace or agent. Nil for unrouted messages or older Macs.
+    enum RoutingSource: String, Codable, Sendable { case mention, classifier, reroute, llm }
     let id: UUID
     let role: Role
     let text: String
@@ -420,6 +422,18 @@ nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
     var provider: GlobalChatProvider? = nil
     var workspaceID: UUID? = nil
     var surfaceID: UUID? = nil
+    var routedBy: RoutingSource? = nil
+    var reroutedFromWorkspaceID: UUID? = nil
+}
+
+/// Deep-linkable item inside a `GlobalChatDigest` bucket so companions can jump directly to a workspace or surface.
+nonisolated struct GlobalChatDigestEntry: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let workspaceID: UUID
+    let surfaceID: UUID?
+    let title: String
+    let detail: String?
+    let seatName: String?
 }
 
 /// Structured live digest rolled up across workspaces and pinned compactly above the
@@ -431,6 +445,30 @@ nonisolated struct GlobalChatDigest: Codable, Equatable, Sendable {
     let done: Int
     let needsYouItems: [String]
     let inProgressItems: [String]
+    var needsYouEntries: [GlobalChatDigestEntry]? = nil
+    var inProgressEntries: [GlobalChatDigestEntry]? = nil
+    var doneEntries: [GlobalChatDigestEntry]? = nil
+}
+
+/// Durable record of a resolved decision across prompts, cards, and usage limits for the Needs-You history view.
+nonisolated struct GlobalChatResolvedDecision: Codable, Equatable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case prompt, ask, followUp, task, ship, usageLimit
+    }
+    enum Resolver: String, Codable, Sendable {
+        case companion, terminal, autopilot, system
+    }
+
+    let id: UUID
+    let kind: Kind
+    let workspaceID: UUID?
+    let surfaceID: UUID?
+    let workspaceTitle: String
+    let surfaceTitle: String?
+    let summary: String
+    let outcome: String
+    let resolvedBy: Resolver
+    let resolvedAt: Date
 }
 
 nonisolated struct GlobalChatSnapshot: Codable, Sendable {
@@ -481,6 +519,8 @@ nonisolated struct GlobalChatSnapshot: Codable, Sendable {
     var clearedThrough: UUID? = nil
     /// Compact structured live digest (`{headline, needsYou, inProgress, done}`). Nil from older Macs.
     var digest: GlobalChatDigest? = nil
+    /// Recent durable resolved decisions (prompts, cards, usage limits) for the Needs-You history view. Nil from older Macs.
+    var resolvedDecisions: [GlobalChatResolvedDecision]? = nil
 }
 
 /// What became of a card. Only `GlobalChatCard.transition(to:)` moves a card from one state to

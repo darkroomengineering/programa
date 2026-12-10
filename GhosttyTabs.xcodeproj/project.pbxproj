@@ -192,6 +192,8 @@
 		ULTR000001 /* UltronEventEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000002 /* UltronEventEnvelope.swift */; };
 		ULTR000003 /* UltronTaskQueueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000004 /* UltronTaskQueueStore.swift */; };
 		ULTR000011 /* UltronStateSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000012 /* UltronStateSnapshot.swift */; };
+		ULTR000023 /* GlobalChatRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000024 /* GlobalChatRouting.swift */; };
+		ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000026 /* GlobalChatDecisionHistory.swift */; };
 		ULTR000013 /* UltronUsageLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000014 /* UltronUsageLedger.swift */; };
 		ULTR000015 /* SnapshotPinStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000016 /* SnapshotPinStore.swift */; };
 		ULTR000005 /* UltronSSEServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000006 /* UltronSSEServer.swift */; };
@@ -488,6 +490,7 @@
 			5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */; };
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */; };
 					ULTR000021 /* UltronPhase1FoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000022 /* UltronPhase1FoundationTests.swift */; };
+					ULTR000027 /* UltronPhase2RoutingAndQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */; };
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */; };
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */; };
 				08F8EF4F188B4E255A7C813B /* AgentActivityStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */; };
@@ -769,6 +772,8 @@
 			ULTR000002 /* UltronEventEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronEventEnvelope.swift; sourceTree = "<group>"; };
 			ULTR000004 /* UltronTaskQueueStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronTaskQueueStore.swift; sourceTree = "<group>"; };
 			ULTR000012 /* UltronStateSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronStateSnapshot.swift; sourceTree = "<group>"; };
+			ULTR000024 /* GlobalChatRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatRouting.swift; sourceTree = "<group>"; };
+			ULTR000026 /* GlobalChatDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDecisionHistory.swift; sourceTree = "<group>"; };
 			ULTR000014 /* UltronUsageLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronUsageLedger.swift; sourceTree = "<group>"; };
 			ULTR000016 /* SnapshotPinStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotPinStore.swift; sourceTree = "<group>"; };
 			ULTR000006 /* UltronSSEServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSSEServer.swift; sourceTree = "<group>"; };
@@ -1098,6 +1103,7 @@
 		5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterServiceTests.swift; sourceTree = "<group>"; };
 				42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManagerUnitTests.swift; sourceTree = "<group>"; };
 				ULTR000022 /* UltronPhase1FoundationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase1FoundationTests.swift; sourceTree = "<group>"; };
+				ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronPhase2RoutingAndQueueTests.swift; sourceTree = "<group>"; };
 				A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDraftGateTests.swift; sourceTree = "<group>"; };
 				14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspacePullRequestSidebarTests.swift; sourceTree = "<group>"; };
 				8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActivityStateTests.swift; sourceTree = "<group>"; };
@@ -1402,6 +1408,8 @@
 					ULTR000002 /* UltronEventEnvelope.swift */,
 					ULTR000004 /* UltronTaskQueueStore.swift */,
 					ULTR000012 /* UltronStateSnapshot.swift */,
+					ULTR000024 /* GlobalChatRouting.swift */,
+					ULTR000026 /* GlobalChatDecisionHistory.swift */,
 					ULTR000014 /* UltronUsageLedger.swift */,
 					ULTR000016 /* SnapshotPinStore.swift */,
 					ULTR000006 /* UltronSSEServer.swift */,
@@ -1793,6 +1801,7 @@
 					5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */,
 					42092CDB2109E250F7F2A76E /* TabManagerUnitTests.swift */,
 					ULTR000022 /* UltronPhase1FoundationTests.swift */,
+					ULTR000028 /* UltronPhase2RoutingAndQueueTests.swift */,
 					A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */,
 					14A7DC53B9CA33BE2A421711 /* WorkspacePullRequestSidebarTests.swift */,
 					8B7B486518E6CD0E6F36894B /* AgentActivityStateTests.swift */,
@@ -2137,6 +2146,8 @@
 					ULTR000001 /* UltronEventEnvelope.swift in Sources */,
 					ULTR000003 /* UltronTaskQueueStore.swift in Sources */,
 					ULTR000011 /* UltronStateSnapshot.swift in Sources */,
+					ULTR000023 /* GlobalChatRouting.swift in Sources */,
+					ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */,
 					ULTR000013 /* UltronUsageLedger.swift in Sources */,
 					ULTR000015 /* SnapshotPinStore.swift in Sources */,
 					ULTR000005 /* UltronSSEServer.swift in Sources */,
@@ -2393,6 +2404,7 @@
 					5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */,
 					B6BF3DC98DB1495E57900199 /* TabManagerUnitTests.swift in Sources */,
 					ULTR000021 /* UltronPhase1FoundationTests.swift in Sources */,
+					ULTR000027 /* UltronPhase2RoutingAndQueueTests.swift in Sources */,
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */,
 					DCC935C5F55C1DCB33E25521 /* WorkspacePullRequestSidebarTests.swift in Sources */,
 					08F8EF4F188B4E255A7C813B /* AgentActivityStateTests.swift in Sources */,

@@ -33,16 +33,54 @@ nonisolated enum UltronStateSnapshotBuilder {
         var needsYouItems: [String] = []
         var inProgressItems: [String] = []
         var doneCount = 0
+        var needsYouEntries: [GlobalChatDigestEntry] = []
+        var inProgressEntries: [GlobalChatDigestEntry] = []
+        var doneEntries: [GlobalChatDigestEntry] = []
 
         for workspace in workspaces {
-            let hasNeedsYou = workspace.surfaces.contains { $0.prompt != nil || $0.activity == .blocked }
-            let hasWorking = workspace.surfaces.contains { $0.activity == .working }
-            if hasNeedsYou {
+            let waitingSurface = workspace.surfaces.first { $0.prompt != nil || $0.activity == .blocked }
+            let workingSurface = workspace.surfaces.first { $0.activity == .working }
+            if let waitingSurface {
                 needsYouItems.append(workspace.title)
-            } else if hasWorking {
+                if needsYouEntries.count < 8 {
+                    let promptDetail = waitingSurface.prompt.flatMap { singleLineDetail($0.text) }
+                    let fallbackDetail = singleLineDetail(waitingSurface.title)
+                    needsYouEntries.append(GlobalChatDigestEntry(
+                        id: "needs-you:\(workspace.id.uuidString):\(waitingSurface.id.uuidString)",
+                        workspaceID: workspace.id,
+                        surfaceID: waitingSurface.id,
+                        title: workspace.title,
+                        detail: promptDetail ?? fallbackDetail,
+                        seatName: waitingSurface.seatName
+                    ))
+                }
+            } else if let workingSurface {
                 inProgressItems.append(workspace.title)
-            } else if workspace.readyPullRequest != nil {
+                if inProgressEntries.count < 8 {
+                    inProgressEntries.append(GlobalChatDigestEntry(
+                        id: "in-progress:\(workspace.id.uuidString):\(workingSurface.id.uuidString)",
+                        workspaceID: workspace.id,
+                        surfaceID: workingSurface.id,
+                        title: workspace.title,
+                        detail: singleLineDetail(workingSurface.title),
+                        seatName: workingSurface.seatName
+                    ))
+                }
+            } else if let pr = workspace.readyPullRequest {
                 doneCount += 1
+                if doneEntries.count < 8 {
+                    let surface = pr.surfaceID.flatMap { surfaceID in
+                        workspace.surfaces.first { $0.id == surfaceID }
+                    }
+                    doneEntries.append(GlobalChatDigestEntry(
+                        id: "done:\(workspace.id.uuidString):pr-\(pr.number)",
+                        workspaceID: workspace.id,
+                        surfaceID: pr.surfaceID,
+                        title: workspace.title,
+                        detail: "\(pr.label) #\(pr.number)",
+                        seatName: surface?.seatName
+                    ))
+                }
             }
         }
 
@@ -59,8 +97,65 @@ nonisolated enum UltronStateSnapshotBuilder {
             inProgress: inProgressItems.count,
             done: doneCount,
             needsYouItems: Array(needsYouItems.prefix(6)),
-            inProgressItems: Array(inProgressItems.prefix(6))
+            inProgressItems: Array(inProgressItems.prefix(6)),
+            needsYouEntries: needsYouEntries,
+            inProgressEntries: inProgressEntries,
+            doneEntries: doneEntries
         )
+    }
+
+    /// Renders a concise human-readable digest reply for fast-path `/digest` and `/status` queries.
+    static func formattedSummary(from digest: GlobalChatDigest) -> String {
+        var sections: [String] = [digest.headline]
+
+        if let entries = digest.needsYouEntries, !entries.isEmpty {
+            let header = String(localized: "global.digest.section.needsYou", defaultValue: "Needs you:")
+            let lines = entries.map(formatEntry)
+            sections.append(([header] + lines).joined(separator: "\n"))
+        } else if !digest.needsYouItems.isEmpty {
+            let header = String(localized: "global.digest.section.needsYou", defaultValue: "Needs you:")
+            let lines = digest.needsYouItems.map { "- \($0)" }
+            sections.append(([header] + lines).joined(separator: "\n"))
+        }
+
+        if let entries = digest.inProgressEntries, !entries.isEmpty {
+            let header = String(localized: "global.digest.section.inProgress", defaultValue: "In progress:")
+            let lines = entries.map(formatEntry)
+            sections.append(([header] + lines).joined(separator: "\n"))
+        } else if !digest.inProgressItems.isEmpty {
+            let header = String(localized: "global.digest.section.inProgress", defaultValue: "In progress:")
+            let lines = digest.inProgressItems.map { "- \($0)" }
+            sections.append(([header] + lines).joined(separator: "\n"))
+        }
+
+        if let entries = digest.doneEntries, !entries.isEmpty {
+            let header = String(localized: "global.digest.section.done", defaultValue: "Ready:")
+            let lines = entries.map(formatEntry)
+            sections.append(([header] + lines).joined(separator: "\n"))
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+
+    private static func formatEntry(_ entry: GlobalChatDigestEntry) -> String {
+        var label = entry.title
+        if let seat = entry.seatName?.trimmingCharacters(in: .whitespacesAndNewlines), !seat.isEmpty {
+            label += " (\(seat))"
+        }
+        if let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+            return "- \(label): \(detail)"
+        }
+        return "- \(label)"
+    }
+
+    private static func singleLineDetail(_ raw: String) -> String? {
+        let collapsed = raw
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !collapsed.isEmpty else { return nil }
+        if collapsed.count <= 160 { return collapsed }
+        return String(collapsed.prefix(159)) + "…"
     }
 
     static func build(from workspaces: [GlobalChatWorkspace], now: Date = Date()) -> UltronStateSnapshot {

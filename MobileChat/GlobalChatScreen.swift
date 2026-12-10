@@ -65,6 +65,7 @@ struct GlobalChatScreen: View {
     @State private var droppedPush = false
     @State private var draft = ""
     @State private var workspaceID: UUID?
+    @State private var showingWorkspacePicker = false
     /// Terminal output added to the draft, sent with it as untrusted data.
     @State private var draftExcerpt: String?
     @State private var sheet: Sheet?
@@ -328,9 +329,13 @@ struct GlobalChatScreen: View {
         // A draft cleared for an in-flight send, or put back after it failed, keeps its receipt so a
         // retry reuses the id and the Mac does not store the message twice.
         .onChange(of: draft) { _, draft in
-            workspaceID = Self.keptWorkspace(
-                workspaceID, afterDraftChangedTo: draft, excerpt: draftExcerpt, sending: outgoing != nil
-            )
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && outgoing == nil {
+                workspaceID = nil
+            } else {
+                workspaceID = Self.keptWorkspace(
+                    workspaceID, afterDraftChangedTo: draft, excerpt: draftExcerpt, sending: outgoing != nil
+                )
+            }
             if draft.isEmpty || (outgoing == nil && draftExcerpt.map({ GlobalChatExcerpt(locating: $0, in: draft) == nil }) == true) {
                 draftExcerpt = nil
             }
@@ -1171,9 +1176,10 @@ struct GlobalChatScreen: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                         .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
-                        #if os(iOS)
                         .contextMenu { messageMenu(message, snapshot: snapshot) }
-                        #endif
+                    if message.routedBy != nil {
+                        routingProvenanceTag(message, snapshot: snapshot)
+                    }
                     #if os(macOS)
                     if endsRun { messageWorkspace(message, snapshot: snapshot) }
                     #endif
@@ -1195,30 +1201,97 @@ struct GlobalChatScreen: View {
             fromUltra(snapshot, endsRun: endsRun) {
                 Text(verbatim: message.text)
             } replies: {
-                EmptyView()
+                routingProvenanceTag(message, snapshot: snapshot)
             }
             .contextMenu { messageMenu(message, snapshot: snapshot) }
             #else
             fromUltra(snapshot, endsRun: endsRun) {
                 Text(verbatim: message.text)
             } replies: {
+                routingProvenanceTag(message, snapshot: snapshot)
                 if let id = message.workspaceID, snapshot.workspaces.contains(where: { $0.id == id }) {
                     terminalReply(workspaceID: id, surfaceID: message.surfaceID)
                 }
             }
+            .contextMenu { messageMenu(message, snapshot: snapshot) }
             #endif
         }
     }
 
-    #if os(iOS)
-    /// Long-press actions on a bubble: copy it, or open the terminal it is about.
+    @ViewBuilder
+    private func routingProvenanceTag(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
+        if let routedBy = message.routedBy {
+            let workspaceTitle = message.workspaceID.flatMap { id in
+                snapshot.workspaces.first(where: { $0.id == id })?.title
+            }
+            let fromTitle = message.reroutedFromWorkspaceID.flatMap { id in
+                snapshot.workspaces.first(where: { $0.id == id })?.title
+            }
+            let tag = Self.routingLabel(routedBy, workspaceTitle: workspaceTitle, fromTitle: fromTitle)
+            Label(tag.text, systemImage: tag.symbol)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .lineLimit(1)
+        }
+    }
+
+    private static func routingLabel(
+        _ source: GlobalChatMessage.RoutingSource,
+        workspaceTitle: String?,
+        fromTitle: String?
+    ) -> (text: String, symbol: String) {
+        switch source {
+        case .mention:
+            if let workspaceTitle {
+                return ("@\(workspaceTitle)", "at")
+            }
+            return (String(localized: "global.routing.badge.mention", defaultValue: "Mentioned"), "at")
+        case .reroute:
+            if let fromTitle, let workspaceTitle {
+                return (
+                    String(localized: "global.routing.badge.reroutedFromTo", defaultValue: "Rerouted \(fromTitle) → \(workspaceTitle)"),
+                    "arrow.triangle.branch"
+                )
+            }
+            if let workspaceTitle {
+                return (
+                    String(localized: "global.routing.badge.reroutedTo", defaultValue: "Rerouted to \(workspaceTitle)"),
+                    "arrow.triangle.branch"
+                )
+            }
+            return (String(localized: "global.routing.badge.rerouted", defaultValue: "Rerouted"), "arrow.triangle.branch")
+        case .classifier:
+            if let workspaceTitle {
+                return (
+                    String(localized: "global.routing.badge.routedTo", defaultValue: "Routed to \(workspaceTitle)"),
+                    "arrow.turn.down.right"
+                )
+            }
+            return (String(localized: "global.routing.badge.classified", defaultValue: "Auto-routed"), "arrow.turn.down.right")
+        case .llm:
+            if let workspaceTitle {
+                return (
+                    String(localized: "global.routing.badge.routedTo", defaultValue: "Routed to \(workspaceTitle)"),
+                    "sparkles"
+                )
+            }
+            return (String(localized: "global.routing.badge.llm", defaultValue: "Routed"), "sparkles")
+        }
+    }
+
+    /// Context menu actions on a bubble: copy it, open the terminal it is about, or start a quick `/reroute`.
     @ViewBuilder
     private func messageMenu(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
+        #if os(iOS)
         Button {
             UIPasteboard.general.string = message.text
         } label: {
             Label(String(localized: "global.copy", defaultValue: "Copy"), systemImage: "doc.on.doc")
         }
+        #endif
         if let id = message.workspaceID, let surfaceID = message.surfaceID,
            let workspace = snapshot.workspaces.first(where: { $0.id == id }) {
             Button {
@@ -1227,8 +1300,22 @@ struct GlobalChatScreen: View {
                 Label(String(localized: "global.showTerminal", defaultValue: "Show Terminal in \(workspace.title)"), systemImage: "terminal")
             }
         }
+        if !snapshot.workspaces.isEmpty,
+           message.role == .user || message.routedBy != nil || message.workspaceID != nil {
+            Button {
+                startReroute()
+            } label: {
+                Label(String(localized: "global.reroute", defaultValue: "Reroute…"), systemImage: "arrow.triangle.branch")
+            }
+        }
     }
-    #endif
+
+    private func startReroute() {
+        workspaceID = nil
+        draft = "/reroute @"
+        showingWorkspacePicker = true
+        composerFocused = true
+    }
 
     @ViewBuilder
     private func messageWorkspace(_ message: GlobalChatMessage, snapshot: GlobalChatSnapshot) -> some View {
@@ -1503,10 +1590,41 @@ struct GlobalChatScreen: View {
     }
 
     private func needsYou(_ snapshot: GlobalChatSnapshot) -> some View {
-        GlobalChatNeedsYou(workspaces: snapshot.workspaces) { item in
-            // A waiting prompt is answered from its card in the transcript; a blocked terminal
-            // with no prompt to show opens its preview, where the screen says what it wants.
-            if item.kind == .waiting, let promptID = item.promptID {
+        GlobalChatNeedsYou(
+            workspaces: snapshot.workspaces,
+            digest: snapshot.digest,
+            cards: Self.cards(snapshot),
+            usageLimits: snapshot.usageLimits ?? [],
+            resolvedDecisions: snapshot.resolvedDecisions ?? [],
+            onAnswerPrompt: { promptID, allow in
+                Task { await mutate(.answer(promptID: promptID, allow: allow)) }
+            },
+            onPickPrompt: supportsPick ? { promptID, number in
+                Task { await mutate(.pick(promptID: promptID, number: number)) }
+            } : nil,
+            onDeliverCard: { actionID in
+                Task { await mutate(.deliver(actionID: actionID)) }
+            },
+            onDismissCard: { actionID in
+                Task { await mutate(.dismiss(actionID: actionID)) }
+            },
+            onChooseAsk: { cardID, option in
+                Task { await mutate(.choose(cardID: cardID, option: option)) }
+            },
+            onStartTask: { actionID, source in
+                let command: GlobalChatRequest = if case .granted = source {
+                    .deliver(actionID: actionID)
+                } else {
+                    .startTask(actionID: actionID, source: source)
+                }
+                Task { await mutate(command) }
+            }
+        ) { item in
+            // A pending card or waiting prompt jumps to its card in the transcript; a blocked
+            // terminal with no prompt to show opens its preview, where the screen says what it wants.
+            if let cardID = item.cardID {
+                jumpTarget = .card(cardID)
+            } else if item.kind == .waiting, let promptID = item.promptID {
                 jumpTarget = .prompt(promptID)
             } else if item.kind == .waiting, let surfaceID = item.surfaceID {
                 sheet = .terminal(.init(workspaceID: item.workspaceID, id: surfaceID))
@@ -1518,56 +1636,193 @@ struct GlobalChatScreen: View {
         }
     }
 
+    private struct ActiveMention {
+        let range: Range<String.Index>
+        let query: String
+    }
+
+    /// Detects an unfinished `@query` or `@"query` token at the end of the draft.
+    private static func activeMention(in text: String) -> ActiveMention? {
+        guard let atIndex = text.lastIndex(of: "@") else { return nil }
+        if atIndex != text.startIndex {
+            let before = text[text.index(before: atIndex)]
+            guard before.isWhitespace else { return nil }
+        }
+        let afterAt = text[text.index(after: atIndex)...]
+        guard !afterAt.contains(where: \.isNewline) else { return nil }
+        if afterAt.hasPrefix("\"") {
+            let inner = afterAt.dropFirst()
+            guard !inner.contains("\"") else { return nil }
+            return ActiveMention(range: atIndex..<text.endIndex, query: String(inner))
+        }
+        guard !afterAt.contains(where: \.isWhitespace) else { return nil }
+        return ActiveMention(range: atIndex..<text.endIndex, query: String(afterAt))
+    }
+
+    private static func matchingWorkspaces(for query: String, in workspaces: [GlobalChatWorkspace]) -> [GlobalChatWorkspace] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return workspaces }
+        let lower = trimmed.lowercased()
+        let filtered = workspaces.filter { workspace in
+            workspace.title.localizedCaseInsensitiveContains(trimmed)
+                || workspace.surfaces.contains { $0.seatName?.localizedCaseInsensitiveContains(trimmed) == true }
+        }
+        return filtered.sorted { lhs, rhs in
+            let lPrefix = lhs.title.lowercased().hasPrefix(lower)
+            let rPrefix = rhs.title.lowercased().hasPrefix(lower)
+            if lPrefix != rPrefix { return lPrefix }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    private static func workspaceActivityColor(_ workspace: GlobalChatWorkspace) -> Color {
+        if workspace.surfaces.contains(where: { $0.prompt != nil || $0.activity == .blocked }) {
+            return .orange
+        }
+        if workspace.surfaces.contains(where: { $0.activity == .working }) {
+            return .blue
+        }
+        if workspace.readyPullRequest != nil {
+            return .green
+        }
+        return .secondary
+    }
+
+    private func insertWorkspaceMention(_ workspace: GlobalChatWorkspace) {
+        let token = workspace.title.contains(where: \.isWhitespace)
+            ? "@\"\(workspace.title)\" "
+            : "@\(workspace.title) "
+        if let mention = Self.activeMention(in: draft) {
+            draft.replaceSubrange(mention.range, with: token)
+        } else if draft.isEmpty || draft.last?.isWhitespace == true {
+            draft += token
+        } else {
+            draft += " " + token
+        }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("/reroute") {
+            workspaceID = workspace.id
+        } else {
+            workspaceID = nil
+        }
+        showingWorkspacePicker = false
+        composerFocused = true
+    }
+
+    private func mentionAutocompleteBar(_ workspaces: [GlobalChatWorkspace]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(workspaces) { workspace in
+                    let dotColor = Self.workspaceActivityColor(workspace)
+                    Button {
+                        insertWorkspaceMention(workspace)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(dotColor)
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                            Text(verbatim: "@\(workspace.title)")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        #if os(iOS)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                        #else
+                        .background(.fill.tertiary, in: Capsule())
+                        #endif
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "global.mention.workspace", defaultValue: "Mention \(workspace.title)"))
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .transition(.opacity)
+    }
+
     private func composer(_ snapshot: GlobalChatSnapshot) -> some View {
         let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let canSend = !snapshot.busy && !requestState.isMutating
             && hasText && draft.utf8.count <= MobileChatWire.maximumPromptBytes
         let name = identity(snapshot).name
-        return HStack(alignment: .bottom, spacing: 6) {
-            TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
-                .lineLimit(1...6)
-                .accessibilityIdentifier("GlobalChatComposer")
-                .focused($composerFocused)
-                #if os(macOS)
-                // The tab's first snapshot can arrive after it opens, so the composer takes focus when it appears too.
-                .onAppear { if isVisible { composerFocused = true } }
+        let activeMention = Self.activeMention(in: draft)
+        let mentionMatches: [GlobalChatWorkspace] = if !snapshot.workspaces.isEmpty, activeMention != nil || showingWorkspacePicker {
+            Self.matchingWorkspaces(for: activeMention?.query ?? "", in: snapshot.workspaces)
+        } else {
+            []
+        }
+        return VStack(spacing: 4) {
+            if !mentionMatches.isEmpty {
+                mentionAutocompleteBar(mentionMatches)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                if !snapshot.workspaces.isEmpty {
+                    let pickerActive = showingWorkspacePicker || activeMention != nil
+                    Button {
+                        showingWorkspacePicker.toggle()
+                        if showingWorkspacePicker { composerFocused = true }
+                    } label: {
+                        Image(systemName: "at")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(pickerActive ? Color.accentColor : Color.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "global.mention.pick", defaultValue: "Mention Workspace"))
+                    .help(String(localized: "global.mention.pick", defaultValue: "Mention Workspace"))
+                }
+                TextField((snapshot.persona ?? .neutral).composerPlaceholder(name: name), text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel(String(localized: "global.message.named", defaultValue: "Message \(name)"))
+                    .lineLimit(1...6)
+                    .accessibilityIdentifier("GlobalChatComposer")
+                    .focused($composerFocused)
+                    #if os(macOS)
+                    // The tab's first snapshot can arrive after it opens, so the composer takes focus when it appears too.
+                    .onAppear { if isVisible { composerFocused = true } }
+                    #endif
+                    .padding(.leading, snapshot.workspaces.isEmpty ? 16 : 2)
+                    .padding(.vertical, 10)
+                    // One line is as tall as the send button, so the placeholder and the button
+                    // share a centre line; longer drafts grow upward with the button at the bottom.
+                    .frame(minHeight: 44)
+                    #if os(macOS)
+                    .onSubmit { send(using: snapshot.providerRevision) }
+                    #endif
+                #if os(iOS)
+                // As in Messages, the send arrow appears once there is something to send.
+                if let turnID = snapshot.runningTurn {
+                    stopButton(turnID)
+                } else if hasText {
+                    sendButton(canSend: canSend, revision: snapshot.providerRevision)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                }
+                #else
+                if let turnID = snapshot.runningTurn {
+                    stopButton(turnID)
+                } else {
+                    sendButton(canSend: canSend, revision: snapshot.providerRevision)
+                }
                 #endif
-                .padding(.leading, 16)
-                .padding(.vertical, 10)
-                // One line is as tall as the send button, so the placeholder and the button
-                // share a centre line; longer drafts grow upward with the button at the bottom.
-                .frame(minHeight: 44)
-                #if os(macOS)
-                .onSubmit { send(using: snapshot.providerRevision) }
-                #endif
+            }
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: hasText)
             #if os(iOS)
-            // As in Messages, the send arrow appears once there is something to send.
-            if let turnID = snapshot.runningTurn {
-                stopButton(turnID)
-            } else if hasText {
-                sendButton(canSend: canSend, revision: snapshot.providerRevision)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-            }
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24, style: .continuous))
             #else
-            if let turnID = snapshot.runningTurn {
-                stopButton(turnID)
-            } else {
-                sendButton(canSend: canSend, revision: snapshot.providerRevision)
-            }
+            .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
             #endif
         }
-        .padding(.trailing, 4)
-        .padding(.vertical, 2)
-        .animation(.spring(duration: 0.3, bounce: 0.3), value: hasText)
-        #if os(iOS)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24, style: .continuous))
-        #else
-        .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-        #endif
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy, value: !mentionMatches.isEmpty)
         .frame(maxWidth: 720)
         .padding(.horizontal)
         .padding(.top, 4)
@@ -1632,6 +1887,7 @@ struct GlobalChatScreen: View {
             sendReceipt = receipt
         }
         // Like Messages: the bubble leaves the composer at once instead of after the Mac answers.
+        showingWorkspacePicker = false
         withAnimation(bubbleSpring) { outgoing = receipt }
         if fromDraft { draft = "" }
         Task {
@@ -1867,6 +2123,7 @@ struct GlobalChatScreen: View {
         requestState = .ready(UUID())
         issue = nil
         workspaceID = nil
+        showingWorkspacePicker = false
         sheet = nil
         draft = ""
         handoff = ""
