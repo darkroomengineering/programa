@@ -6,8 +6,8 @@ extension Notification.Name {
     static let programaMainWindowToolbarDidChange = Notification.Name("programa.mainWindowToolbarDidChange")
 }
 
-/// The main window's stock `NSToolbar`: native `[sidebar.left | bell | +]` group plus
-/// `NSTrackingSeparatorToolbarItem` pinned to the system sidebar split divider.
+/// The main window's stock `NSToolbar`: standalone leading `sidebar.left` toggle,
+/// native `[bell | +]` group, and `NSTrackingSeparatorToolbarItem` pinned to the system sidebar split divider.
 @MainActor
 final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     static let groupID = NSToolbarItem.Identifier("titlebarControl.group")
@@ -195,7 +195,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.groupID, Self.trackingID]
+        [Self.toggleID, Self.groupID, Self.trackingID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -211,13 +211,14 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         case Self.trackingID:
             guard let splitView else { return nil }
             return NSTrackingSeparatorToolbarItem(identifier: itemIdentifier, splitView: splitView, dividerIndex: 0)
-        case Self.groupID:
-            let toggle = makeItem(
+        case Self.toggleID:
+            return makeItem(
                 Self.toggleID,
                 symbol: "sidebar.left",
                 label: String(localized: "titlebar.sidebar.accessibilityLabel", defaultValue: "Toggle Sidebar"),
                 action: #selector(toggleSidebar(_:))
             )
+        case Self.groupID:
             let notifications = makeItem(
                 Self.notificationsID,
                 symbol: "bell",
@@ -231,7 +232,7 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
                 action: #selector(newTab(_:))
             )
             let group = NSToolbarItemGroup(itemIdentifier: itemIdentifier)
-            group.subitems = [toggle, notifications, newTab]
+            group.subitems = [notifications, newTab]
             notificationsItem = notifications
             observeUnreadNotifications()
             return group

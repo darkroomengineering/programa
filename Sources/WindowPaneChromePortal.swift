@@ -627,14 +627,15 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         controls.availableWidth = max(0, bounds.width - 2 * edge)
         let controlsWidth = controls.preferredWidth
         let controlsHeight = PaneHeaderControlsView.buttonSize
-        let verticalInset = max(0, ((bounds.height - controlsHeight) / 2).rounded())
+        let controlsVerticalInset = max(0, ((bounds.height - controlsHeight) / 2).rounded())
         controls.frame = NSRect(
             x: bounds.maxX - edge - controlsWidth,
-            y: verticalInset,
+            y: controlsVerticalInset,
             width: controlsWidth,
             height: controlsHeight
         )
-        var scrollFrame = bounds.insetBy(dx: edge, dy: verticalInset)
+        let scrollVerticalInset = max(0, ((bounds.height - ChromeScale.minimumHitTarget) / 2).rounded())
+        var scrollFrame = bounds.insetBy(dx: edge, dy: scrollVerticalInset)
         let reserved = controlsWidth > 0 ? controlsWidth + edge : 0
         scrollFrame.size.width = max(0, scrollFrame.width - reserved)
         layoutStripAccessories(in: &scrollFrame)
@@ -919,7 +920,7 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
 @MainActor
 @available(macOS 26.0, *)
 private final class PaneHeaderControlsView: NSView {
-    static let buttonSize: CGFloat = ChromeScale.minimumHitTarget
+    static let buttonSize: CGFloat = 24
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
 
@@ -1077,7 +1078,7 @@ private final class PaneHeaderControlButton: NSButton {
         imagePosition = .imageOnly
         contentTintColor = .labelColor
         wantsLayer = true
-        layer?.cornerRadius = ChromeScale.minimumHitTarget / 2
+        layer?.cornerRadius = PaneHeaderControlsView.buttonSize / 2
         target = self
         action = #selector(pressed)
         addTrackingArea(NSTrackingArea(
