@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import MCP
 
@@ -35,25 +36,25 @@ enum SkillsSearchTool {
                 "default": .int(defaultLimit),
                 "description": .string("Maximum number of ranked skill matches to return (1-\(maximumLimit), default \(defaultLimit))."),
             ],
-            "cwd": ProgramaToolSchema.string("Optional working directory whose .agents/skills folder is also searched."),
         ], required: ["query"])
     )
 
     static let definition = mcpTool
 
-    /// Default search roots: `~/.claude/skills`, `~/.agents/skills`,
-    /// `~/.gemini/config/plugins/darkroom/skills`, and optional `<cwd>/.agents/skills`.
-    static func defaultSearchRoots(cwd: String? = nil) -> [URL] {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    /// Trusted built-in search roots: `~/.claude/skills`, `~/.agents/skills`,
+    /// `~/.gemini/config/plugins/darkroom/skills`, and `<process cwd>/.agents/skills`.
+    static func defaultSearchRoots() -> [URL] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        let processCwd = fm.currentDirectoryPath
         var candidates: [URL] = [
             home.appendingPathComponent(".claude/skills", isDirectory: true),
             home.appendingPathComponent(".agents/skills", isDirectory: true),
             home.appendingPathComponent(".gemini/config/plugins/darkroom/skills", isDirectory: true),
         ]
-        if let rawCwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !rawCwd.isEmpty {
-            let expanded = NSString(string: rawCwd).expandingTildeInPath
+        if !processCwd.isEmpty {
             candidates.append(
-                URL(fileURLWithPath: expanded, isDirectory: true)
+                URL(fileURLWithPath: processCwd, isDirectory: true)
                     .appendingPathComponent(".agents/skills", isDirectory: true)
             )
         }
@@ -81,8 +82,8 @@ enum SkillsSearchTool {
             throw MCPError.invalidParams("The limit must be an integer between 1 and \(maximumLimit).")
         }
 
-        let cwd = arguments["cwd"]?.stringValue
-        let roots = defaultSearchRoots(cwd: cwd)
+        // Never accept caller-supplied filesystem roots from an observe-tier MCP client.
+        let roots = defaultSearchRoots()
         let hits = search(query: query, limit: limit, searchRoots: roots)
         return [
             "results": hits.map { hit in
@@ -111,9 +112,13 @@ enum SkillsSearchTool {
         let skillFiles = discoverSkillFiles(under: roots)
 
         var hits: [SkillSearchHit] = []
-        for fileURL in skillFiles {
-            guard let text = readBoundedUTF8(at: fileURL, maxBytes: maximumSkillFileBytes) else { continue }
-            guard let hit = scoreSkillFile(url: fileURL, text: text, queryTerms: queryTerms) else { continue }
+        for candidate in skillFiles {
+            guard let text = readBoundedUTF8(
+                at: candidate.fileURL,
+                inside: candidate.root,
+                maxBytes: maximumSkillFileBytes
+            ) else { continue }
+            guard let hit = scoreSkillFile(url: candidate.fileURL, text: text, queryTerms: queryTerms) else { continue }
             hits.append(hit)
         }
 
@@ -126,61 +131,145 @@ enum SkillsSearchTool {
 
     // MARK: - Discovery & Parsing
 
-    private static func discoverSkillFiles(under roots: [URL]) -> [URL] {
+    private static func discoverSkillFiles(under roots: [URL]) -> [(fileURL: URL, root: URL)] {
         let fm = FileManager.default
-        var results: [URL] = []
+        var results: [(fileURL: URL, root: URL)] = []
         var seenCanonicalFiles: Set<String> = []
         var visitedDirs: Set<String> = []
 
-        func walk(_ directory: URL, depth: Int) {
-            guard depth <= maximumWalkDepth else { return }
-            let canonicalDir = directory.resolvingSymlinksInPath().standardizedFileURL.path
-            guard visitedDirs.insert(canonicalDir).inserted else { return }
-
-            guard let children = try? fm.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
-                options: []
-            ) else {
-                return
-            }
-
-            for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                let name = child.lastPathComponent
-                if name == ".git" || name == "node_modules" || name == ".DS_Store" { continue }
-
-                if name == "SKILL.md" {
-                    let resolved = child.resolvingSymlinksInPath().standardizedFileURL
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: resolved.path, isDirectory: &isDir), !isDir.boolValue,
-                       seenCanonicalFiles.insert(resolved.path).inserted {
-                        results.append(child.standardizedFileURL)
-                    }
-                    continue
-                }
-
-                var isDir: ObjCBool = false
-                if fm.fileExists(atPath: child.path, isDirectory: &isDir), isDir.boolValue {
-                    walk(child, depth: depth + 1)
-                }
-            }
-        }
-
         for root in roots {
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { continue }
-            walk(root, depth: 0)
+            let standardizedRoot = root.standardizedFileURL
+            var rootStat = stat()
+            guard lstat(standardizedRoot.path, &rootStat) == 0,
+                  (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+                continue
+            }
+            let canonicalRoot = standardizedRoot.resolvingSymlinksInPath().standardizedFileURL.path
+            let canonicalRootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+
+            func walk(_ directory: URL, depth: Int) {
+                guard depth <= maximumWalkDepth else { return }
+                var dirStat = stat()
+                guard lstat(directory.path, &dirStat) == 0,
+                      (dirStat.st_mode & S_IFMT) == S_IFDIR else {
+                    return
+                }
+                let canonicalDir = directory.resolvingSymlinksInPath().standardizedFileURL.path
+                guard canonicalDir == canonicalRoot || canonicalDir.hasPrefix(canonicalRootPrefix) else {
+                    return
+                }
+                guard visitedDirs.insert(canonicalDir).inserted else { return }
+
+                guard let children = try? fm.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
+                    options: []
+                ) else {
+                    return
+                }
+
+                for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                    let name = child.lastPathComponent
+                    if name == ".git" || name == "node_modules" || name == ".DS_Store" { continue }
+
+                    let values = try? child.resourceValues(forKeys: [.isSymbolicLinkKey])
+                    if values?.isSymbolicLink == true { continue }
+
+                    var childStat = stat()
+                    guard lstat(child.path, &childStat) == 0 else { continue }
+                    let fileType = childStat.st_mode & S_IFMT
+                    if fileType == S_IFLNK { continue }
+
+                    if name == "SKILL.md" {
+                        guard fileType == S_IFREG else { continue }
+                        let canonicalChild = child.resolvingSymlinksInPath().standardizedFileURL.path
+                        guard canonicalChild.hasPrefix(canonicalRootPrefix) else { continue }
+                        if seenCanonicalFiles.insert(canonicalChild).inserted {
+                            results.append((fileURL: child.standardizedFileURL, root: standardizedRoot))
+                        }
+                        continue
+                    }
+
+                    if fileType == S_IFDIR {
+                        walk(child.standardizedFileURL, depth: depth + 1)
+                    }
+                }
+            }
+
+            walk(standardizedRoot, depth: 0)
         }
         return results
     }
 
-    private static func readBoundedUTF8(at url: URL, maxBytes: Int) -> String? {
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
-              (values.fileSize ?? 0) <= maxBytes,
-              let data = try? Data(contentsOf: url),
-              data.count <= maxBytes else {
+    private static func readBoundedUTF8(at url: URL, inside rootDir: URL, maxBytes: Int) -> String? {
+        guard maxBytes >= 0 else { return nil }
+        let rootURL = rootDir.standardizedFileURL
+        let targetURL = url.standardizedFileURL
+        let rootPath = rootURL.path
+        let targetPath = targetURL.path
+        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard targetPath.hasPrefix(rootPrefix) else { return nil }
+
+        let relativePath = String(targetPath.dropFirst(rootPrefix.count))
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !components.isEmpty,
+              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
             return nil
         }
+
+        var rootStat = stat()
+        guard lstat(rootPath, &rootStat) == 0,
+              (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            return nil
+        }
+
+        var dirFD = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else { return nil }
+
+        for component in components.dropLast() {
+            let nextFD = Darwin.openat(dirFD, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            Darwin.close(dirFD)
+            guard nextFD >= 0 else { return nil }
+            dirFD = nextFD
+        }
+
+        let fileName = components[components.count - 1]
+        let fileFD = Darwin.openat(dirFD, fileName, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        Darwin.close(dirFD)
+        guard fileFD >= 0 else { return nil }
+        defer { Darwin.close(fileFD) }
+
+        var fileStat = stat()
+        guard fstat(fileFD, &fileStat) == 0,
+              (fileStat.st_mode & S_IFMT) == S_IFREG,
+              fileStat.st_size >= 0,
+              fileStat.st_size <= off_t(maxBytes) else {
+            return nil
+        }
+
+        let canonicalRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalTarget = targetURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+        guard canonicalTarget.hasPrefix(canonicalPrefix) else { return nil }
+
+        var data = Data()
+        data.reserveCapacity(min(Int(fileStat.st_size), maxBytes))
+        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        while true {
+            let remainingPlusOne = (maxBytes - data.count) + 1
+            let toRead = min(buffer.count, remainingPlusOne)
+            let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer in
+                Darwin.read(fileFD, rawBuffer.baseAddress, toRead)
+            }
+            if bytesRead < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if bytesRead == 0 { break }
+            if data.count + bytesRead > maxBytes { return nil }
+            data.append(buffer, count: bytesRead)
+        }
+
         return String(data: data, encoding: .utf8)
     }
 

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 extension ProgramaCLI {
@@ -44,7 +45,7 @@ extension ProgramaCLI {
             let recapsDir = try recapsDirectory(repoRoot: repoRoot)
             let latestPath = recapsDir.appendingPathComponent("\(slug).md")
             let targetPath: URL
-            if FileManager.default.fileExists(atPath: latestPath.path) {
+            if (try? RecapArtifactStore.readRegularFileConfined(at: latestPath, inside: recapsDir)) != nil {
                 targetPath = latestPath
             } else if let resolved = try? RecapArtifactStore.read(repoRoot: repoRoot, slug: slug, version: nil) {
                 targetPath = resolved.fileURL
@@ -339,24 +340,32 @@ extension ProgramaCLI {
     }
 
     private func recapSlugs(in directory: URL) -> [String] {
+        var dirStat = stat()
+        guard lstat(directory.path, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR else {
+            return []
+        }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles]
         ) else {
             return []
         }
         var slugs = Set<String>()
         for entry in entries {
-            let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            if isDir {
+            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values?.isSymbolicLink != true else { continue }
+            if values?.isDirectory == true {
                 let manifestFile = entry.appendingPathComponent("manifest.json")
-                if fm.fileExists(atPath: manifestFile.path) {
+                if (try? RecapArtifactStore.readRegularFileConfined(at: manifestFile, inside: directory)) != nil {
                     slugs.insert(entry.lastPathComponent)
                 }
             } else if entry.pathExtension == "md" {
-                slugs.insert(entry.deletingPathExtension().lastPathComponent)
+                if (try? RecapArtifactStore.readRegularFileConfined(at: entry, inside: directory)) != nil {
+                    slugs.insert(entry.deletingPathExtension().lastPathComponent)
+                }
             }
         }
         return slugs.sorted()
@@ -556,84 +565,56 @@ private enum RecapArtifactStore {
         let programaDir = repoRoot.appendingPathComponent(".programa", isDirectory: true)
         let recapsDir = programaDir.appendingPathComponent("recaps", isDirectory: true)
         let artifactDir = recapsDir.appendingPathComponent(slug, isDirectory: true)
+        if try verifyConfinedDirectoryIfPresent(programaDir) {
+            if try verifyConfinedDirectoryIfPresent(recapsDir) {
+                _ = try verifyConfinedDirectoryIfPresent(artifactDir)
+            }
+        }
         try fm.createDirectory(at: artifactDir, withIntermediateDirectories: true)
+        guard try verifyConfinedDirectoryIfPresent(programaDir),
+              try verifyConfinedDirectoryIfPresent(recapsDir),
+              try verifyConfinedDirectoryIfPresent(artifactDir) else {
+            throw CLIError(message: "recap publish: unsafe or non-directory path at '\(artifactDir.path)'")
+        }
         try ensureGitIgnore(in: programaDir)
 
-        let manifestFile = artifactDir.appendingPathComponent("manifest.json")
-        let latestFile = recapsDir.appendingPathComponent("\(slug).md")
+        return try withPublishLock(in: artifactDir) {
+            let manifestFile = artifactDir.appendingPathComponent("manifest.json")
+            let latestFile = recapsDir.appendingPathComponent("\(slug).md")
 
-        let contentData = Data(content.utf8)
-        let contentHash = sha256Hex(of: content)
-        let cleanedTitle = normalizedOptional(title)
-        let cleanedAuthor = normalizedOptional(author)
-        let cleanedSummary = normalizedOptional(summary)
+            let contentData = Data(content.utf8)
+            let contentHash = sha256Hex(of: content)
+            let cleanedTitle = normalizedOptional(title)
+            let cleanedAuthor = normalizedOptional(author)
+            let cleanedSummary = normalizedOptional(summary)
 
-        if fm.fileExists(atPath: manifestFile.path) {
-            var manifest = try decodeManifest(at: manifestFile)
-            if let latest = manifest.versions.first(where: { $0.version == manifest.latestVersion }) ?? manifest.versions.last,
-               latest.sha256 == contentHash {
-                if !fm.fileExists(atPath: latestFile.path) {
-                    try contentData.write(to: latestFile, options: .atomic)
+            var manifestStat = stat()
+            if lstat(manifestFile.path, &manifestStat) == 0 {
+                var manifest = try decodeManifest(at: manifestFile, inside: recapsDir)
+                if let latest = manifest.versions.first(where: { $0.version == manifest.latestVersion }) ?? manifest.versions.last,
+                   latest.sha256 == contentHash {
+                    try repairMirrorIfNeeded(
+                        at: latestFile,
+                        expectedData: contentData,
+                        expectedHash: contentHash,
+                        inside: recapsDir
+                    )
+                    return PublishResult(
+                        manifest: manifest,
+                        version: latest,
+                        latestPath: latestFile,
+                        versionPath: artifactDir.appendingPathComponent("v\(latest.version).md"),
+                        manifestPath: manifestFile,
+                        deduplicated: true
+                    )
                 }
-                return PublishResult(
-                    manifest: manifest,
-                    version: latest,
-                    latestPath: latestFile,
-                    versionPath: artifactDir.appendingPathComponent(latest.filename),
-                    manifestPath: manifestFile,
-                    deduplicated: true
-                )
-            }
 
-            let nextNumber = max(manifest.latestVersion, manifest.versions.map(\.version).max() ?? 0) + 1
-            let filename = "v\(nextNumber).md"
-            let versionPath = artifactDir.appendingPathComponent(filename)
-            let nextVersion = RecapArtifactVersion(
-                version: nextNumber,
-                filename: filename,
-                sha256: contentHash,
-                byteCount: contentData.count,
-                author: cleanedAuthor,
-                seatName: nil,
-                summary: cleanedSummary,
-                publishedAt: timestamp
-            )
-            try contentData.write(to: versionPath, options: .atomic)
-            manifest.versions.append(nextVersion)
-            manifest.latestVersion = nextNumber
-            manifest.updatedAt = timestamp
-            if let cleanedTitle { manifest.title = cleanedTitle }
-            try writeManifest(manifest, to: manifestFile)
-            try contentData.write(to: latestFile, options: .atomic)
-            return PublishResult(
-                manifest: manifest,
-                version: nextVersion,
-                latestPath: latestFile,
-                versionPath: versionPath,
-                manifestPath: manifestFile,
-                deduplicated: false
-            )
-        }
-
-        if fm.fileExists(atPath: latestFile.path),
-           let legacyData = try? Data(contentsOf: latestFile),
-           let legacyContent = String(data: legacyData, encoding: .utf8) {
-            let legacyHash = sha256Hex(of: legacyContent)
-            let legacyDate = wholeSecondDate(fileModificationDate(at: latestFile) ?? timestamp)
-            if legacyHash != contentHash {
-                let v1 = RecapArtifactVersion(
-                    version: 1,
-                    filename: "v1.md",
-                    sha256: legacyHash,
-                    byteCount: legacyData.count,
-                    author: nil,
-                    seatName: nil,
-                    summary: "Imported legacy recap",
-                    publishedAt: legacyDate
-                )
-                let v2 = RecapArtifactVersion(
-                    version: 2,
-                    filename: "v2.md",
+                let nextNumber = max(manifest.latestVersion, manifest.versions.map(\.version).max() ?? 0) + 1
+                let filename = "v\(nextNumber).md"
+                let versionPath = artifactDir.appendingPathComponent(filename)
+                let nextVersion = RecapArtifactVersion(
+                    version: nextNumber,
+                    filename: filename,
                     sha256: contentHash,
                     byteCount: contentData.count,
                     author: cleanedAuthor,
@@ -641,29 +622,104 @@ private enum RecapArtifactStore {
                     summary: cleanedSummary,
                     publishedAt: timestamp
                 )
-                let v2Path = artifactDir.appendingPathComponent("v2.md")
-                try legacyData.write(to: artifactDir.appendingPathComponent("v1.md"), options: .atomic)
-                try contentData.write(to: v2Path, options: .atomic)
-                let resolvedTitle = cleanedTitle
-                    ?? firstMarkdownHeading(in: content)
-                    ?? firstMarkdownHeading(in: legacyContent)
-                    ?? slug
+                try safeAtomicWrite(contentData, to: versionPath)
+                manifest.versions.append(nextVersion)
+                manifest.latestVersion = nextNumber
+                manifest.updatedAt = timestamp
+                if let cleanedTitle { manifest.title = cleanedTitle }
+                try writeManifest(manifest, to: manifestFile)
+                try safeAtomicWrite(contentData, to: latestFile)
+                return PublishResult(
+                    manifest: manifest,
+                    version: nextVersion,
+                    latestPath: latestFile,
+                    versionPath: versionPath,
+                    manifestPath: manifestFile,
+                    deduplicated: false
+                )
+            }
+
+            var legacyStat = stat()
+            if lstat(latestFile.path, &legacyStat) == 0 {
+                let legacyContent = try readRegularFileConfined(at: latestFile, inside: recapsDir)
+                let legacyData = Data(legacyContent.utf8)
+                let legacyHash = sha256Hex(of: legacyContent)
+                let legacyDate = wholeSecondDate(fileModificationDate(at: latestFile) ?? timestamp)
+                if legacyHash != contentHash {
+                    let v1 = RecapArtifactVersion(
+                        version: 1,
+                        filename: "v1.md",
+                        sha256: legacyHash,
+                        byteCount: legacyData.count,
+                        author: nil,
+                        seatName: nil,
+                        summary: "Imported legacy recap",
+                        publishedAt: legacyDate
+                    )
+                    let v2 = RecapArtifactVersion(
+                        version: 2,
+                        filename: "v2.md",
+                        sha256: contentHash,
+                        byteCount: contentData.count,
+                        author: cleanedAuthor,
+                        seatName: nil,
+                        summary: cleanedSummary,
+                        publishedAt: timestamp
+                    )
+                    let v2Path = artifactDir.appendingPathComponent("v2.md")
+                    try safeAtomicWrite(legacyData, to: artifactDir.appendingPathComponent("v1.md"))
+                    try safeAtomicWrite(contentData, to: v2Path)
+                    let resolvedTitle = cleanedTitle
+                        ?? firstMarkdownHeading(in: content)
+                        ?? firstMarkdownHeading(in: legacyContent)
+                        ?? slug
+                    let manifest = RecapArtifactManifest(
+                        slug: slug,
+                        title: resolvedTitle,
+                        latestVersion: 2,
+                        updatedAt: timestamp,
+                        versions: [v1, v2]
+                    )
+                    try writeManifest(manifest, to: manifestFile)
+                    try safeAtomicWrite(contentData, to: latestFile)
+                    return PublishResult(
+                        manifest: manifest,
+                        version: v2,
+                        latestPath: latestFile,
+                        versionPath: v2Path,
+                        manifestPath: manifestFile,
+                        deduplicated: false
+                    )
+                }
+
+                let v1Path = artifactDir.appendingPathComponent("v1.md")
+                let v1 = RecapArtifactVersion(
+                    version: 1,
+                    filename: "v1.md",
+                    sha256: contentHash,
+                    byteCount: contentData.count,
+                    author: cleanedAuthor,
+                    seatName: nil,
+                    summary: cleanedSummary,
+                    publishedAt: timestamp
+                )
+                try safeAtomicWrite(contentData, to: v1Path)
+                let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
                 let manifest = RecapArtifactManifest(
                     slug: slug,
                     title: resolvedTitle,
-                    latestVersion: 2,
+                    latestVersion: 1,
                     updatedAt: timestamp,
-                    versions: [v1, v2]
+                    versions: [v1]
                 )
                 try writeManifest(manifest, to: manifestFile)
-                try contentData.write(to: latestFile, options: .atomic)
                 return PublishResult(
                     manifest: manifest,
-                    version: v2,
+                    version: v1,
                     latestPath: latestFile,
-                    versionPath: v2Path,
+                    versionPath: v1Path,
                     manifestPath: manifestFile,
-                    deduplicated: false
+                    deduplicated: true
                 )
             }
 
@@ -678,7 +734,7 @@ private enum RecapArtifactStore {
                 summary: cleanedSummary,
                 publishedAt: timestamp
             )
-            try contentData.write(to: v1Path, options: .atomic)
+            try safeAtomicWrite(contentData, to: v1Path)
             let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
             let manifest = RecapArtifactManifest(
                 slug: slug,
@@ -688,46 +744,16 @@ private enum RecapArtifactStore {
                 versions: [v1]
             )
             try writeManifest(manifest, to: manifestFile)
+            try safeAtomicWrite(contentData, to: latestFile)
             return PublishResult(
                 manifest: manifest,
                 version: v1,
                 latestPath: latestFile,
                 versionPath: v1Path,
                 manifestPath: manifestFile,
-                deduplicated: true
+                deduplicated: false
             )
         }
-
-        let v1Path = artifactDir.appendingPathComponent("v1.md")
-        let v1 = RecapArtifactVersion(
-            version: 1,
-            filename: "v1.md",
-            sha256: contentHash,
-            byteCount: contentData.count,
-            author: cleanedAuthor,
-            seatName: nil,
-            summary: cleanedSummary,
-            publishedAt: timestamp
-        )
-        try contentData.write(to: v1Path, options: .atomic)
-        let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
-        let manifest = RecapArtifactManifest(
-            slug: slug,
-            title: resolvedTitle,
-            latestVersion: 1,
-            updatedAt: timestamp,
-            versions: [v1]
-        )
-        try writeManifest(manifest, to: manifestFile)
-        try contentData.write(to: latestFile, options: .atomic)
-        return PublishResult(
-            manifest: manifest,
-            version: v1,
-            latestPath: latestFile,
-            versionPath: v1Path,
-            manifestPath: manifestFile,
-            deduplicated: false
-        )
     }
 
     static func read(
@@ -736,36 +762,59 @@ private enum RecapArtifactStore {
         version: Int?
     ) throws -> (manifest: RecapArtifactManifest, version: RecapArtifactVersion, content: String, fileURL: URL) {
         let slug = try validateSlug(rawSlug)
-        let fm = FileManager.default
-        let recapsDir = repoRoot.appendingPathComponent(".programa", isDirectory: true).appendingPathComponent("recaps", isDirectory: true)
+        let programaDir = repoRoot.appendingPathComponent(".programa", isDirectory: true)
+        let recapsDir = programaDir.appendingPathComponent("recaps", isDirectory: true)
+        guard try verifyConfinedDirectoryIfPresent(programaDir),
+              try verifyConfinedDirectoryIfPresent(recapsDir) else {
+            let legacyFile = recapsDir.appendingPathComponent("\(slug).md")
+            throw CLIError(message: "recap: no recap found for '\(slug)' (looked at \(legacyFile.path)). Run 'programa recap list' to see available recaps.")
+        }
+
         let artifactDir = recapsDir.appendingPathComponent(slug, isDirectory: true)
         let manifestFile = artifactDir.appendingPathComponent("manifest.json")
 
-        if fm.fileExists(atPath: manifestFile.path) {
-            let manifest = try decodeManifest(at: manifestFile)
-            let targetVersion = version ?? manifest.latestVersion
-            guard let entry = manifest.versions.first(where: { $0.version == targetVersion }) else {
-                throw CLIError(message: "recap: no version v\(targetVersion) found for '\(slug)'")
+        var artifactStat = stat()
+        if lstat(artifactDir.path, &artifactStat) == 0 {
+            guard (artifactStat.st_mode & S_IFMT) == S_IFDIR else {
+                throw CLIError(message: "recap: unsafe artifact directory '\(artifactDir.path)'")
             }
-            let fileURL = artifactDir.appendingPathComponent(entry.filename)
-            guard let data = try? Data(contentsOf: fileURL),
-                  let content = String(data: data, encoding: .utf8) else {
-                throw CLIError(message: "recap: could not read '\(fileURL.path)'")
+            var manifestStat = stat()
+            if lstat(manifestFile.path, &manifestStat) == 0 {
+                let manifest = try decodeManifest(at: manifestFile, inside: recapsDir)
+                let targetVersion = version ?? manifest.latestVersion
+                guard targetVersion >= 1 else {
+                    throw CLIError(message: "recap: invalid version v\(targetVersion) for '\(slug)'")
+                }
+                guard let entry = manifest.versions.first(where: { $0.version == targetVersion }) else {
+                    throw CLIError(message: "recap: no version v\(targetVersion) found for '\(slug)'")
+                }
+                let expectedFilename = "v\(targetVersion).md"
+                guard entry.filename == expectedFilename else {
+                    throw CLIError(message: "recap: manifest entry filename mismatch for '\(slug)' v\(targetVersion)")
+                }
+                let fileURL = artifactDir.appendingPathComponent(expectedFilename)
+                var fileStat = stat()
+                if lstat(fileURL.path, &fileStat) != 0, errno == ENOENT {
+                    throw CLIError(message: "recap: no version v\(targetVersion) found for '\(slug)'")
+                }
+                let content = try readRegularFileConfined(at: fileURL, inside: recapsDir)
+                return (manifest, entry, content, fileURL)
             }
-            return (manifest, entry, content, fileURL)
         }
 
         let legacyFile = recapsDir.appendingPathComponent("\(slug).md")
-        guard fm.fileExists(atPath: legacyFile.path) else {
-            throw CLIError(message: "recap: no recap found for '\(slug)' (looked at \(legacyFile.path)). Run 'programa recap list' to see available recaps.")
+        var legacyStat = stat()
+        if lstat(legacyFile.path, &legacyStat) != 0 {
+            if errno == ENOENT {
+                throw CLIError(message: "recap: no recap found for '\(slug)' (looked at \(legacyFile.path)). Run 'programa recap list' to see available recaps.")
+            }
+            throw CLIError(message: "recap: could not read '\(legacyFile.path)'")
         }
         if let version, version != 1 {
             throw CLIError(message: "recap: no version v\(version) found for '\(slug)'")
         }
-        guard let data = try? Data(contentsOf: legacyFile),
-              let content = String(data: data, encoding: .utf8) else {
-            throw CLIError(message: "recap: could not read '\(legacyFile.path)'")
-        }
+        let content = try readRegularFileConfined(at: legacyFile, inside: recapsDir)
+        let data = Data(content.utf8)
         let modDate = wholeSecondDate(fileModificationDate(at: legacyFile) ?? Date(timeIntervalSince1970: 0))
         let v1 = RecapArtifactVersion(
             version: 1,
@@ -797,11 +846,22 @@ private enum RecapArtifactStore {
         let latest = try read(repoRoot: repoRoot, slug: slug, version: nil)
         let manifest = latest.manifest
 
+        guard manifest.latestVersion >= 1 else {
+            throw CLIError(message: "recap diff: invalid latest version v\(manifest.latestVersion) for '\(slug)'")
+        }
+
         let resolvedTo = toVersion ?? manifest.latestVersion
-        let resolvedFrom = fromVersion ?? max(0, resolvedTo - 1)
+        guard resolvedTo >= 1, resolvedTo <= manifest.latestVersion else {
+            throw CLIError(message: "recap diff: invalid target version v\(resolvedTo) for '\(slug)' (expected 1...\(manifest.latestVersion))")
+        }
+
+        let resolvedFrom = fromVersion ?? (resolvedTo - 1)
+        guard resolvedFrom >= 0, resolvedFrom <= manifest.latestVersion else {
+            throw CLIError(message: "recap diff: invalid source version v\(resolvedFrom) for '\(slug)' (expected 0...\(manifest.latestVersion))")
+        }
 
         let oldContent = resolvedFrom == 0 ? "" : try read(repoRoot: repoRoot, slug: slug, version: resolvedFrom).content
-        let newContent = resolvedTo == 0 ? "" : try read(repoRoot: repoRoot, slug: slug, version: resolvedTo).content
+        let newContent = try read(repoRoot: repoRoot, slug: slug, version: resolvedTo).content
 
         let diffLines = computeDiffLines(oldLines: splitLines(oldContent), newLines: splitLines(newContent))
         var added = 0
@@ -824,6 +884,146 @@ private enum RecapArtifactStore {
         )
     }
 
+    static func readRegularFileConfined(
+        at url: URL,
+        inside rootDir: URL,
+        maxBytes: Int = 2 * 1024 * 1024
+    ) throws -> String {
+        guard maxBytes >= 0 else {
+            throw CLIError(message: "recap: could not read '\(url.path)'")
+        }
+        let rootURL = rootDir.standardizedFileURL
+        let targetURL = url.standardizedFileURL
+        let rootPath = rootURL.path
+        let targetPath = targetURL.path
+        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard targetPath.hasPrefix(rootPrefix) else {
+            throw CLIError(message: "recap: path '\(url.path)' escapes '\(rootDir.path)'")
+        }
+
+        let relativePath = String(targetPath.dropFirst(rootPrefix.count))
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !components.isEmpty,
+              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+            throw CLIError(message: "recap: invalid relative path '\(url.path)'")
+        }
+
+        var rootStat = stat()
+        guard lstat(rootPath, &rootStat) == 0,
+              (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            throw CLIError(message: "recap: unsafe root directory '\(rootDir.path)'")
+        }
+
+        var dirFD = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else {
+            throw CLIError(message: "recap: could not open '\(rootDir.path)'")
+        }
+
+        for component in components.dropLast() {
+            let nextFD = Darwin.openat(dirFD, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            Darwin.close(dirFD)
+            guard nextFD >= 0 else {
+                throw CLIError(message: "recap: refusing to traverse unsafe path '\(url.path)'")
+            }
+            dirFD = nextFD
+        }
+
+        let fileName = components[components.count - 1]
+        let fileFD = Darwin.openat(dirFD, fileName, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        Darwin.close(dirFD)
+        guard fileFD >= 0 else {
+            throw CLIError(message: "recap: could not open regular file '\(url.path)'")
+        }
+        defer { Darwin.close(fileFD) }
+
+        var fileStat = stat()
+        guard fstat(fileFD, &fileStat) == 0,
+              (fileStat.st_mode & S_IFMT) == S_IFREG,
+              fileStat.st_size >= 0,
+              fileStat.st_size <= off_t(maxBytes) else {
+            throw CLIError(message: "recap: refusing to read non-regular or oversized file '\(url.path)'")
+        }
+
+        let canonicalRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalTarget = targetURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+        guard canonicalTarget.hasPrefix(canonicalPrefix) else {
+            throw CLIError(message: "recap: path '\(url.path)' escapes '\(rootDir.path)'")
+        }
+
+        var data = Data()
+        data.reserveCapacity(min(Int(fileStat.st_size), maxBytes))
+        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        while true {
+            let remainingPlusOne = (maxBytes - data.count) + 1
+            let toRead = min(buffer.count, remainingPlusOne)
+            let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer in
+                Darwin.read(fileFD, rawBuffer.baseAddress, toRead)
+            }
+            if bytesRead < 0 {
+                if errno == EINTR { continue }
+                throw CLIError(message: "recap: failed reading '\(url.path)'")
+            }
+            if bytesRead == 0 { break }
+            if data.count + bytesRead > maxBytes {
+                throw CLIError(message: "recap: file '\(url.path)' exceeds \(maxBytes) byte limit")
+            }
+            data.append(buffer, count: bytesRead)
+        }
+
+        guard let content = String(data: data, encoding: .utf8) else {
+            throw CLIError(message: "recap: '\(url.path)' is not valid UTF-8")
+        }
+        return content
+    }
+
+    private static func verifyConfinedDirectoryIfPresent(_ url: URL) throws -> Bool {
+        var st = stat()
+        if lstat(url.path, &st) != 0 {
+            if errno == ENOENT { return false }
+            throw CLIError(message: "recap: could not inspect '\(url.path)'")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else {
+            throw CLIError(message: "recap: unsafe non-directory or symlink at '\(url.path)'")
+        }
+        return true
+    }
+
+    private static func withPublishLock<T>(in artifactDir: URL, _ body: () throws -> T) throws -> T {
+        let lockURL = artifactDir.appendingPathComponent(".publish.lock")
+        let lockFD = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard lockFD >= 0 else {
+            throw CLIError(message: "recap publish: could not open lock file '\(lockURL.path)'")
+        }
+        defer { Darwin.close(lockFD) }
+        while flock(lockFD, LOCK_EX) != 0 {
+            if errno == EINTR { continue }
+            throw CLIError(message: "recap publish: could not acquire lock '\(lockURL.path)'")
+        }
+        defer { _ = flock(lockFD, LOCK_UN) }
+        return try body()
+    }
+
+    private static func safeAtomicWrite(_ data: Data, to url: URL) throws {
+        var st = stat()
+        if lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+            _ = Darwin.unlink(url.path)
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    private static func repairMirrorIfNeeded(
+        at latestFile: URL,
+        expectedData: Data,
+        expectedHash: String,
+        inside recapsDir: URL
+    ) throws {
+        let existing = try? readRegularFileConfined(at: latestFile, inside: recapsDir)
+        if existing.map(sha256Hex(of:)) != expectedHash {
+            try safeAtomicWrite(expectedData, to: latestFile)
+        }
+    }
+
     static func encodeJSON<T: Encodable>(_ value: T) throws -> String {
         let data = try makeEncoder().encode(value)
         return String(data: data, encoding: .utf8) ?? "{}"
@@ -836,31 +1036,40 @@ private enum RecapArtifactStore {
         return encoder
     }
 
-    private static func decodeManifest(at url: URL) throws -> RecapArtifactManifest {
-        let data = try Data(contentsOf: url)
+    private static func decodeManifest(at url: URL, inside recapsDir: URL) throws -> RecapArtifactManifest {
+        let text = try readRegularFileConfined(at: url, inside: recapsDir)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(RecapArtifactManifest.self, from: data)
+        let manifest = try decoder.decode(RecapArtifactManifest.self, from: Data(text.utf8))
+        guard manifest.latestVersion >= 1, !manifest.versions.isEmpty else {
+            throw CLIError(message: "recap: invalid manifest at '\(url.path)'")
+        }
+        for entry in manifest.versions {
+            guard entry.version >= 1, entry.filename == "v\(entry.version).md" else {
+                throw CLIError(message: "recap: invalid manifest version entry in '\(url.path)'")
+            }
+        }
+        return manifest
     }
 
     private static func writeManifest(_ manifest: RecapArtifactManifest, to url: URL) throws {
         let data = try makeEncoder().encode(manifest)
-        try data.write(to: url, options: .atomic)
+        try safeAtomicWrite(data, to: url)
     }
 
     private static func ensureGitIgnore(in programaDir: URL) throws {
         let ignoreURL = programaDir.appendingPathComponent(".gitignore")
         let fm = FileManager.default
         if !fm.fileExists(atPath: ignoreURL.path) {
-            try Data("*\n".utf8).write(to: ignoreURL, options: .atomic)
+            try safeAtomicWrite(Data("*\n".utf8), to: ignoreURL)
             return
         }
-        guard let existing = try? String(contentsOf: ignoreURL, encoding: .utf8) else { return }
+        guard let existing = try? readRegularFileConfined(at: ignoreURL, inside: programaDir) else { return }
         let lines = existing.split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         if !lines.contains("*") {
             let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
-            try Data((existing + separator + "*\n").utf8).write(to: ignoreURL, options: .atomic)
+            try safeAtomicWrite(Data((existing + separator + "*\n").utf8), to: ignoreURL)
         }
     }
 

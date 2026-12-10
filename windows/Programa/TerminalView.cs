@@ -309,9 +309,11 @@ public sealed partial class TerminalView : UserControl, IDisposable
             NativeTerminal.Write(_session, EncodeWin32InputKey(key.Key, scanCode, uc, keyDown: false, key.Ctrl, key.Alt, key.Shift, enhanced));
             return true;
         }
-        var bytes = key.Character is { } character && !key.Ctrl && !key.Alt
+        var kitty = (mode & NativeTerminal.ModeKittyDisambiguate) != 0;
+        var modifyOtherKeys2 = (mode & NativeTerminal.ModeModifyOtherKeys2) != 0;
+        var bytes = key.Character is { } character && !key.Ctrl && !key.Alt && !(character == ' ' && key.Shift && !kitty && modifyOtherKeys2)
             ? Encoding.UTF8.GetBytes((key.Shift ? char.ToUpperInvariant(character) : character).ToString())
-            : EncodeKey(key.Key, key.Ctrl, key.Alt, key.Shift, (mode & NativeTerminal.ModeAppCursor) != 0, (mode & NativeTerminal.ModeKittyDisambiguate) != 0);
+            : EncodeKey(key.Key, key.Ctrl, key.Alt, key.Shift, (mode & NativeTerminal.ModeAppCursor) != 0, kitty, modifyOtherKeys2);
         if (bytes is null) return false;
         NativeTerminal.Write(_session, bytes);
         return true;
@@ -1177,7 +1179,14 @@ public sealed partial class TerminalView : UserControl, IDisposable
             args.Handled = true;
             return;
         }
-        var bytes = EncodeKey(args.Key, ctrl, alt, shift, (mode & NativeTerminal.ModeAppCursor) != 0, (mode & NativeTerminal.ModeKittyDisambiguate) != 0);
+        var bytes = EncodeKey(
+            args.Key,
+            ctrl,
+            alt,
+            shift,
+            (mode & NativeTerminal.ModeAppCursor) != 0,
+            (mode & NativeTerminal.ModeKittyDisambiguate) != 0,
+            (mode & NativeTerminal.ModeModifyOtherKeys2) != 0);
         if (bytes is null) return;
         NoteKeyBytes(bytes);
         NativeTerminal.Write(_session, bytes);
@@ -1261,7 +1270,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// Maps a non-text key to xterm bytes. Printable characters without Ctrl or Alt arrive through the
     /// text box instead. Ctrl+Alt is AltGr on many layouts and is left to the text box as well.
     /// </summary>
-    internal static byte[]? EncodeKey(VirtualKey key, bool ctrl, bool alt, bool shift, bool appCursor, bool kitty = false)
+    internal static byte[]? EncodeKey(VirtualKey key, bool ctrl, bool alt, bool shift, bool appCursor, bool kitty = false, bool modifyOtherKeys2 = false)
     {
         var modifier = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
         var modified = modifier > 1;
@@ -1269,14 +1278,19 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // Kitty keyboard flag 1 (disambiguate): keys whose legacy bytes are ambiguous are sent as
         // CSI code;modifier u. This is how Shift+Enter reaches agents as a newline, not a submit.
         static byte[] CsiU(int code, int modifier) => Ascii(modifier > 1 ? $"\x1b[{code};{modifier}u" : $"\x1b[{code}u");
+        // xterm modifyOtherKeys level 2 (CSI > 4 ; 2 m): encodes modified keys whose legacy bytes
+        // would drop or ambiguate modifiers as CSI 27 ; modifier ; codepoint ~.
+        static byte[] ModifyOtherKeys(int code, int modifier) => Ascii($"\x1b[27;{modifier};{code}~");
 
         switch (key)
         {
-            case VirtualKey.Enter: return kitty && modified ? CsiU(13, modifier) : [13];
-            case VirtualKey.Back: return kitty && modified ? CsiU(127, modifier) : alt ? [27, 127] : [127];
+            case VirtualKey.Enter: return kitty && modified ? CsiU(13, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(13, modifier) : [13];
+            case VirtualKey.Back: return kitty && modified ? CsiU(127, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(127, modifier) : alt ? [27, 127] : [127];
             case VirtualKey.Tab when kitty && modified: return CsiU(9, modifier);
+            case VirtualKey.Tab when modifyOtherKeys2 && modified: return ModifyOtherKeys(9, modifier);
             case VirtualKey.Tab when !ctrl && !alt: return shift ? [27, 91, 90] : [9];
-            case VirtualKey.Escape: return kitty ? CsiU(27, modifier) : [27];
+            case VirtualKey.Escape: return kitty ? CsiU(27, modifier) : modifyOtherKeys2 && modified ? ModifyOtherKeys(27, modifier) : [27];
+            case VirtualKey.Space when !kitty && modifyOtherKeys2 && shift && !ctrl && !alt: return ModifyOtherKeys(' ', modifier);
         }
 
         var cursor = key switch { VirtualKey.Up => 'A', VirtualKey.Down => 'B', VirtualKey.Right => 'C', VirtualKey.Left => 'D', VirtualKey.Home => 'H', VirtualKey.End => 'F', _ => '\0' };
@@ -1310,6 +1324,18 @@ public sealed partial class TerminalView : UserControl, IDisposable
                 _ => null,
             };
             return code is { } value ? CsiU(value, modifier) : null;
+        }
+        if (modifyOtherKeys2)
+        {
+            int? code = key switch
+            {
+                >= VirtualKey.A and <= VirtualKey.Z => (shift ? 'A' : 'a') + (int)key - (int)VirtualKey.A,
+                >= VirtualKey.Number0 and <= VirtualKey.Number9 => '0' + (int)key - (int)VirtualKey.Number0,
+                VirtualKey.Space => ' ',
+                _ when IsPunctuationKey(key) => KeyboardLayout.UnshiftedCharacter(key),
+                _ => null,
+            };
+            return code is { } value ? ModifyOtherKeys(value, modifier) : null;
         }
         int character;
         if (key is >= VirtualKey.A and <= VirtualKey.Z)

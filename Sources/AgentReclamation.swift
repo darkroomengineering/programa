@@ -273,14 +273,27 @@ final class AgentReclamationController {
             return false
         }
 
-        // Never signal the pane's root shell process: reclamation must leave the shell alive
-        // so returning to the pane can transparently type the resume command.
-        if let terminalPanel = workspace.terminalPanel(for: candidate.panelId),
-           let surfaceHandle = terminalPanel.surface.surface {
-            let rootPid = ghostty_surface_child_pid(surfaceHandle)
-            if rootPid > 0, rootPid == candidate.pid {
-                return false
-            }
+        // Never signal the pane's root shell process, and fail closed unless live process identity
+        // confirms the target PID is still an expected agent/runtime descendant of this pane.
+        guard let terminalPanel = workspace.terminalPanel(for: candidate.panelId),
+              let surfaceHandle = terminalPanel.surface.surface else {
+            dilog(
+                "reclamation",
+                "skipped panel=\(candidate.panelId.uuidString.prefix(8)) pid=\(candidate.pid) reason=missing_surface"
+            )
+            return false
+        }
+        let rawRootPid = ghostty_surface_child_pid(surfaceHandle)
+        let rootPid: pid_t = rawRootPid > 0 && rawRootPid <= Int64(pid_t.max) ? pid_t(rawRootPid) : -1
+        let effectiveProvider = candidate.provider.isEmpty ? target.provider : candidate.provider
+        guard rootPid > 0,
+              rootPid != candidate.pid,
+              Self.verifyLiveAgentProcess(pid: candidate.pid, rootPid: rootPid, provider: effectiveProvider) else {
+            dilog(
+                "reclamation",
+                "skipped panel=\(candidate.panelId.uuidString.prefix(8)) pid=\(candidate.pid) rootPid=\(rootPid) provider=\(effectiveProvider) reason=pid_identity_mismatch"
+            )
+            return false
         }
 
         // Mark intentional exit BEFORE signaling so AgentInterruptionTracker suppresses the
@@ -486,6 +499,95 @@ final class AgentReclamationController {
         case "codex": return "codex"
         case "opencode": return "opencode"
         default: return nil
+        }
+    }
+
+    nonisolated static func verifyLiveAgentProcess(pid: pid_t, rootPid: pid_t, provider: String) -> Bool {
+        guard pid > 0, rootPid > 0, pid != rootPid else { return false }
+        guard let targetInfo = bsdProcessInfo(pid: pid), targetInfo.pbi_uid == getuid() else {
+            return false
+        }
+
+        // 1. Walk up to 16 parent hops to confirm `pid` is a descendant of `rootPid`.
+        var isDescendant = false
+        var currentPid = pid_t(targetInfo.pbi_ppid)
+        for _ in 0..<16 {
+            if currentPid == rootPid {
+                isDescendant = true
+                break
+            }
+            guard currentPid > 1 else { break }
+            guard let parentInfo = bsdProcessInfo(pid: currentPid) else { break }
+            let nextParent = pid_t(parentInfo.pbi_ppid)
+            guard nextParent > 0, nextParent != currentPid else { break }
+            currentPid = nextParent
+        }
+        guard isDescendant else { return false }
+
+        // 2. Verify live process name (`pbi_name` / `pbi_comm`) matches an expected agent/runtime executable.
+        let expectedTokens = expectedExecutableTokens(forProvider: provider)
+        guard !expectedTokens.isEmpty else { return false }
+
+        let names = processNames(from: targetInfo)
+        let candidates = [names.name.lowercased(), names.comm.lowercased()].filter { !$0.isEmpty }
+        if candidates.contains(where: { candidateName in
+            expectedTokens.contains { token in
+                candidateName.hasPrefix(token) || candidateName.contains(token)
+            }
+        }) {
+            return true
+        }
+
+        // Native Claude installs may execute a versioned binary under `.../claude/versions/<semver>`.
+        let normalizedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalizedProvider == "claude" || normalizedProvider == "claude-code",
+           let executablePath = processExecutablePath(pid: pid)?.lowercased(),
+           executablePath.contains("/claude/versions/") {
+            return true
+        }
+
+        return false
+    }
+
+    private nonisolated static func bsdProcessInfo(pid: pid_t) -> proc_bsdinfo? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else {
+            return nil
+        }
+        return info
+    }
+
+    private nonisolated static func processNames(from info: proc_bsdinfo) -> (name: String, comm: String) {
+        let name: String = withUnsafeBytes(of: info.pbi_name) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        let comm: String = withUnsafeBytes(of: info.pbi_comm) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return (name, comm)
+    }
+
+    private nonisolated static func processExecutablePath(pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let count = buffer.withUnsafeMutableBytes {
+            proc_pidpath(pid, $0.baseAddress, UInt32($0.count))
+        }
+        guard count > 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+
+    private nonisolated static func expectedExecutableTokens(forProvider provider: String) -> [String] {
+        switch provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "claude-code", "claude":
+            return ["claude", "node", "bun", "deno"]
+        case "codex":
+            return ["codex", "node", "bun", "deno"]
+        case "opencode":
+            return ["opencode", "node", "bun", "deno"]
+        default:
+            return []
         }
     }
 }

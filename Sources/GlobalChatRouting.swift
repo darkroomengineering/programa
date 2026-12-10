@@ -481,7 +481,7 @@ nonisolated enum GlobalChatRerouteParser {
     }
 
     private static func previousUserBody(in history: [GlobalChatMessage]) -> (body: String, workspaceID: UUID?)? {
-        for message in history.reversed() where message.role == .user {
+        for message in history.reversed() where message.role == .user && message.hasAttachedOutput != true {
             let stripped = GlobalChatMentionParser.stripLeadingRoutingPrefix(from: message.text)
             if !stripped.isEmpty {
                 return (stripped, message.workspaceID)

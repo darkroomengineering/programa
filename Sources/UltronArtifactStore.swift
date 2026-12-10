@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// One published version of a recap/artifact stored under `.programa/recaps/<slug>/vN.md`.
@@ -339,35 +340,182 @@ nonisolated enum UltronArtifactStore {
         let programaDir = programaDirectory(repoRoot: repoRoot)
         let recapsDir = recapsDirectory(repoRoot: repoRoot)
         let artifactDir = artifactDirectory(repoRoot: repoRoot, slug: slug)
+        if try verifyConfinedDirectoryIfPresent(programaDir) {
+            if try verifyConfinedDirectoryIfPresent(recapsDir) {
+                _ = try verifyConfinedDirectoryIfPresent(artifactDir)
+            }
+        }
         try fm.createDirectory(at: artifactDir, withIntermediateDirectories: true)
+        guard try verifyConfinedDirectoryIfPresent(programaDir),
+              try verifyConfinedDirectoryIfPresent(recapsDir),
+              try verifyConfinedDirectoryIfPresent(artifactDir) else {
+            throw UltronArtifactStoreError.unreadableContent(path: artifactDir.path)
+        }
         try ensureGitIgnore(in: programaDir)
 
-        let manifestFile = manifestURL(repoRoot: repoRoot, slug: slug)
-        let latestFile = latestRecapURL(repoRoot: repoRoot, slug: slug)
+        return try withPublishLock(in: artifactDir) {
+            let manifestFile = manifestURL(repoRoot: repoRoot, slug: slug)
+            let latestFile = latestRecapURL(repoRoot: repoRoot, slug: slug)
 
-        let contentData = Data(content.utf8)
-        let contentHash = sha256Hex(of: content)
-        let cleanedTitle = normalizedOptional(title)
-        let cleanedAuthor = normalizedOptional(author)
-        let cleanedSeat = normalizedOptional(seatName)
-        let cleanedSummary = normalizedOptional(summary)
+            let contentData = Data(content.utf8)
+            let contentHash = sha256Hex(of: content)
+            let cleanedTitle = normalizedOptional(title)
+            let cleanedAuthor = normalizedOptional(author)
+            let cleanedSeat = normalizedOptional(seatName)
+            let cleanedSummary = normalizedOptional(summary)
 
-        if fm.fileExists(atPath: manifestFile.path) {
-            var manifest = try decodeManifest(at: manifestFile)
-            if !allowDuplicate,
-               let latest = manifest.versions.first(where: { $0.version == manifest.latestVersion }) ?? manifest.versions.last,
-               latest.sha256 == contentHash {
-                if !fm.fileExists(atPath: latestFile.path) {
-                    try contentData.write(to: latestFile, options: .atomic)
+            var manifestStat = stat()
+            if lstat(manifestFile.path, &manifestStat) == 0 {
+                var manifest = try decodeManifest(at: manifestFile, inside: recapsDir)
+                if !allowDuplicate,
+                   let latest = manifest.versions.first(where: { $0.version == manifest.latestVersion }) ?? manifest.versions.last,
+                   latest.sha256 == contentHash {
+                    try repairMirrorIfNeeded(
+                        at: latestFile,
+                        expectedData: contentData,
+                        expectedHash: contentHash,
+                        inside: recapsDir
+                    )
+                    return latest
                 }
-                return latest
+
+                let nextNumber = max(manifest.latestVersion, manifest.versions.map(\.version).max() ?? 0) + 1
+                let filename = "v\(nextNumber).md"
+                let nextVersion = UltronArtifactVersion(
+                    version: nextNumber,
+                    filename: filename,
+                    sha256: contentHash,
+                    byteCount: contentData.count,
+                    author: cleanedAuthor,
+                    seatName: cleanedSeat,
+                    summary: cleanedSummary,
+                    publishedAt: timestamp
+                )
+
+                try safeAtomicWrite(contentData, to: artifactDir.appendingPathComponent(filename))
+                manifest.versions.append(nextVersion)
+                manifest.latestVersion = nextNumber
+                manifest.updatedAt = timestamp
+                if let cleanedTitle {
+                    manifest.title = cleanedTitle
+                }
+                try writeManifest(manifest, to: manifestFile)
+                try safeAtomicWrite(contentData, to: latestFile)
+                return nextVersion
             }
 
-            let nextNumber = max(manifest.latestVersion, manifest.versions.map(\.version).max() ?? 0) + 1
-            let filename = "v\(nextNumber).md"
-            let nextVersion = UltronArtifactVersion(
-                version: nextNumber,
-                filename: filename,
+            // No manifest yet: check for an unversioned legacy `<slug>.md` to preserve history.
+            var legacyStat = stat()
+            if lstat(latestFile.path, &legacyStat) == 0 {
+                let legacyContent = try readRegularFileConfined(at: latestFile, inside: recapsDir)
+                let legacyData = Data(legacyContent.utf8)
+                let legacyHash = sha256Hex(of: legacyContent)
+                let legacyDate = wholeSecondDate(fileModificationDate(at: latestFile) ?? timestamp)
+
+                if legacyHash != contentHash {
+                    let v1 = UltronArtifactVersion(
+                        version: 1,
+                        filename: "v1.md",
+                        sha256: legacyHash,
+                        byteCount: legacyData.count,
+                        author: nil,
+                        seatName: nil,
+                        summary: "Imported legacy recap",
+                        publishedAt: legacyDate
+                    )
+                    let v2 = UltronArtifactVersion(
+                        version: 2,
+                        filename: "v2.md",
+                        sha256: contentHash,
+                        byteCount: contentData.count,
+                        author: cleanedAuthor,
+                        seatName: cleanedSeat,
+                        summary: cleanedSummary,
+                        publishedAt: timestamp
+                    )
+                    try safeAtomicWrite(legacyData, to: artifactDir.appendingPathComponent("v1.md"))
+                    try safeAtomicWrite(contentData, to: artifactDir.appendingPathComponent("v2.md"))
+
+                    let resolvedTitle = cleanedTitle
+                        ?? firstMarkdownHeading(in: content)
+                        ?? firstMarkdownHeading(in: legacyContent)
+                        ?? slug
+                    let manifest = UltronArtifactManifest(
+                        slug: slug,
+                        title: resolvedTitle,
+                        latestVersion: 2,
+                        updatedAt: timestamp,
+                        versions: [v1, v2]
+                    )
+                    try writeManifest(manifest, to: manifestFile)
+                    try safeAtomicWrite(contentData, to: latestFile)
+                    return v2
+                }
+
+                // Legacy content matches the new content.
+                if !allowDuplicate {
+                    let v1 = UltronArtifactVersion(
+                        version: 1,
+                        filename: "v1.md",
+                        sha256: contentHash,
+                        byteCount: contentData.count,
+                        author: cleanedAuthor,
+                        seatName: cleanedSeat,
+                        summary: cleanedSummary,
+                        publishedAt: timestamp
+                    )
+                    try safeAtomicWrite(contentData, to: artifactDir.appendingPathComponent("v1.md"))
+                    let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
+                    let manifest = UltronArtifactManifest(
+                        slug: slug,
+                        title: resolvedTitle,
+                        latestVersion: 1,
+                        updatedAt: timestamp,
+                        versions: [v1]
+                    )
+                    try writeManifest(manifest, to: manifestFile)
+                    return v1
+                } else {
+                    let v1 = UltronArtifactVersion(
+                        version: 1,
+                        filename: "v1.md",
+                        sha256: legacyHash,
+                        byteCount: legacyData.count,
+                        author: nil,
+                        seatName: nil,
+                        summary: "Imported legacy recap",
+                        publishedAt: legacyDate
+                    )
+                    let v2 = UltronArtifactVersion(
+                        version: 2,
+                        filename: "v2.md",
+                        sha256: contentHash,
+                        byteCount: contentData.count,
+                        author: cleanedAuthor,
+                        seatName: cleanedSeat,
+                        summary: cleanedSummary,
+                        publishedAt: timestamp
+                    )
+                    try safeAtomicWrite(legacyData, to: artifactDir.appendingPathComponent("v1.md"))
+                    try safeAtomicWrite(contentData, to: artifactDir.appendingPathComponent("v2.md"))
+                    let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
+                    let manifest = UltronArtifactManifest(
+                        slug: slug,
+                        title: resolvedTitle,
+                        latestVersion: 2,
+                        updatedAt: timestamp,
+                        versions: [v1, v2]
+                    )
+                    try writeManifest(manifest, to: manifestFile)
+                    try safeAtomicWrite(contentData, to: latestFile)
+                    return v2
+                }
+            }
+
+            // Fresh publish -> v1.md
+            let v1 = UltronArtifactVersion(
+                version: 1,
+                filename: "v1.md",
                 sha256: contentHash,
                 byteCount: contentData.count,
                 author: cleanedAuthor,
@@ -375,160 +523,34 @@ nonisolated enum UltronArtifactStore {
                 summary: cleanedSummary,
                 publishedAt: timestamp
             )
-
-            try contentData.write(to: artifactDir.appendingPathComponent(filename), options: .atomic)
-            manifest.versions.append(nextVersion)
-            manifest.latestVersion = nextNumber
-            manifest.updatedAt = timestamp
-            if let cleanedTitle {
-                manifest.title = cleanedTitle
-            }
+            try safeAtomicWrite(contentData, to: artifactDir.appendingPathComponent("v1.md"))
+            let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
+            let manifest = UltronArtifactManifest(
+                slug: slug,
+                title: resolvedTitle,
+                latestVersion: 1,
+                updatedAt: timestamp,
+                versions: [v1]
+            )
             try writeManifest(manifest, to: manifestFile)
-            try contentData.write(to: latestFile, options: .atomic)
-            return nextVersion
+            try safeAtomicWrite(contentData, to: latestFile)
+            return v1
         }
-
-        // No manifest yet: check for an unversioned legacy `<slug>.md` to preserve history.
-        if fm.fileExists(atPath: latestFile.path),
-           let legacyData = try? Data(contentsOf: latestFile),
-           let legacyContent = String(data: legacyData, encoding: .utf8) {
-            let legacyHash = sha256Hex(of: legacyContent)
-            let legacyDate = wholeSecondDate(fileModificationDate(at: latestFile) ?? timestamp)
-
-            if legacyHash != contentHash {
-                let v1 = UltronArtifactVersion(
-                    version: 1,
-                    filename: "v1.md",
-                    sha256: legacyHash,
-                    byteCount: legacyData.count,
-                    author: nil,
-                    seatName: nil,
-                    summary: "Imported legacy recap",
-                    publishedAt: legacyDate
-                )
-                let v2 = UltronArtifactVersion(
-                    version: 2,
-                    filename: "v2.md",
-                    sha256: contentHash,
-                    byteCount: contentData.count,
-                    author: cleanedAuthor,
-                    seatName: cleanedSeat,
-                    summary: cleanedSummary,
-                    publishedAt: timestamp
-                )
-                try legacyData.write(to: artifactDir.appendingPathComponent("v1.md"), options: .atomic)
-                try contentData.write(to: artifactDir.appendingPathComponent("v2.md"), options: .atomic)
-
-                let resolvedTitle = cleanedTitle
-                    ?? firstMarkdownHeading(in: content)
-                    ?? firstMarkdownHeading(in: legacyContent)
-                    ?? slug
-                let manifest = UltronArtifactManifest(
-                    slug: slug,
-                    title: resolvedTitle,
-                    latestVersion: 2,
-                    updatedAt: timestamp,
-                    versions: [v1, v2]
-                )
-                try writeManifest(manifest, to: manifestFile)
-                try contentData.write(to: latestFile, options: .atomic)
-                return v2
-            }
-
-            // Legacy content matches the new content.
-            if !allowDuplicate {
-                let v1 = UltronArtifactVersion(
-                    version: 1,
-                    filename: "v1.md",
-                    sha256: contentHash,
-                    byteCount: contentData.count,
-                    author: cleanedAuthor,
-                    seatName: cleanedSeat,
-                    summary: cleanedSummary,
-                    publishedAt: timestamp
-                )
-                try contentData.write(to: artifactDir.appendingPathComponent("v1.md"), options: .atomic)
-                let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
-                let manifest = UltronArtifactManifest(
-                    slug: slug,
-                    title: resolvedTitle,
-                    latestVersion: 1,
-                    updatedAt: timestamp,
-                    versions: [v1]
-                )
-                try writeManifest(manifest, to: manifestFile)
-                return v1
-            } else {
-                let v1 = UltronArtifactVersion(
-                    version: 1,
-                    filename: "v1.md",
-                    sha256: legacyHash,
-                    byteCount: legacyData.count,
-                    author: nil,
-                    seatName: nil,
-                    summary: "Imported legacy recap",
-                    publishedAt: legacyDate
-                )
-                let v2 = UltronArtifactVersion(
-                    version: 2,
-                    filename: "v2.md",
-                    sha256: contentHash,
-                    byteCount: contentData.count,
-                    author: cleanedAuthor,
-                    seatName: cleanedSeat,
-                    summary: cleanedSummary,
-                    publishedAt: timestamp
-                )
-                try legacyData.write(to: artifactDir.appendingPathComponent("v1.md"), options: .atomic)
-                try contentData.write(to: artifactDir.appendingPathComponent("v2.md"), options: .atomic)
-                let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
-                let manifest = UltronArtifactManifest(
-                    slug: slug,
-                    title: resolvedTitle,
-                    latestVersion: 2,
-                    updatedAt: timestamp,
-                    versions: [v1, v2]
-                )
-                try writeManifest(manifest, to: manifestFile)
-                try contentData.write(to: latestFile, options: .atomic)
-                return v2
-            }
-        }
-
-        // Fresh publish -> v1.md
-        let v1 = UltronArtifactVersion(
-            version: 1,
-            filename: "v1.md",
-            sha256: contentHash,
-            byteCount: contentData.count,
-            author: cleanedAuthor,
-            seatName: cleanedSeat,
-            summary: cleanedSummary,
-            publishedAt: timestamp
-        )
-        try contentData.write(to: artifactDir.appendingPathComponent("v1.md"), options: .atomic)
-        let resolvedTitle = cleanedTitle ?? firstMarkdownHeading(in: content) ?? slug
-        let manifest = UltronArtifactManifest(
-            slug: slug,
-            title: resolvedTitle,
-            latestVersion: 1,
-            updatedAt: timestamp,
-            versions: [v1]
-        )
-        try writeManifest(manifest, to: manifestFile)
-        try contentData.write(to: latestFile, options: .atomic)
-        _ = recapsDir
-        return v1
     }
 
     /// Lists both versioned `<slug>/manifest.json` artifacts and legacy unversioned `<slug>.md`
     /// files (synthesizing a v1 manifest view), sorted deterministically by slug.
     static func list(repoRoot: URL) -> [UltronArtifactManifest] {
+        let programaDir = programaDirectory(repoRoot: repoRoot)
         let recapsDir = recapsDirectory(repoRoot: repoRoot)
+        guard (try? verifyConfinedDirectoryIfPresent(programaDir)) == true,
+              (try? verifyConfinedDirectoryIfPresent(recapsDir)) == true else {
+            return []
+        }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: recapsDir,
-            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey],
             options: [.skipsHiddenFiles]
         ) else {
             return []
@@ -538,24 +560,23 @@ nonisolated enum UltronArtifactStore {
 
         // First pass: versioned `<slug>/manifest.json` directories.
         for entry in entries {
-            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey])
-            guard values?.isDirectory == true else { continue }
+            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values?.isSymbolicLink != true, values?.isDirectory == true else { continue }
             let slug = entry.lastPathComponent
             guard (try? validateSlug(slug)) != nil else { continue }
             let manifestFile = entry.appendingPathComponent("manifest.json")
-            guard fm.fileExists(atPath: manifestFile.path),
-                  let manifest = try? decodeManifest(at: manifestFile) else { continue }
+            guard let manifest = try? decodeManifest(at: manifestFile, inside: recapsDir) else { continue }
             manifestsBySlug[slug] = manifest
         }
 
         // Second pass: legacy unversioned `<slug>.md` files without a versioned manifest.
         for entry in entries where entry.pathExtension == "md" {
-            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey])
-            guard values?.isDirectory != true else { continue }
+            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values?.isSymbolicLink != true, values?.isDirectory != true else { continue }
             let slug = entry.deletingPathExtension().lastPathComponent
             guard manifestsBySlug[slug] == nil,
                   (try? validateSlug(slug)) != nil,
-                  let synthesized = synthesizeLegacyManifest(slug: slug, fileURL: entry) else {
+                  let synthesized = synthesizeLegacyManifest(slug: slug, fileURL: entry, inside: recapsDir) else {
                 continue
             }
             manifestsBySlug[slug] = synthesized.manifest
@@ -572,38 +593,62 @@ nonisolated enum UltronArtifactStore {
         version: Int? = nil
     ) throws -> (manifest: UltronArtifactManifest, version: UltronArtifactVersion, content: String) {
         let slug = try validateSlug(rawSlug)
-        let fm = FileManager.default
+        let programaDir = programaDirectory(repoRoot: repoRoot)
+        let recapsDir = recapsDirectory(repoRoot: repoRoot)
+        guard try verifyConfinedDirectoryIfPresent(programaDir),
+              try verifyConfinedDirectoryIfPresent(recapsDir) else {
+            throw UltronArtifactStoreError.notFound(slug: slug, version: version)
+        }
+
+        let artifactDir = artifactDirectory(repoRoot: repoRoot, slug: slug)
         let manifestFile = manifestURL(repoRoot: repoRoot, slug: slug)
 
-        if fm.fileExists(atPath: manifestFile.path) {
-            let manifest = try decodeManifest(at: manifestFile)
-            let targetVersion = version ?? manifest.latestVersion
-            guard let entry = manifest.versions.first(where: { $0.version == targetVersion }) else {
-                throw UltronArtifactStoreError.notFound(slug: slug, version: targetVersion)
+        var artifactStat = stat()
+        if lstat(artifactDir.path, &artifactStat) == 0 {
+            guard (artifactStat.st_mode & S_IFMT) == S_IFDIR else {
+                throw UltronArtifactStoreError.unreadableContent(path: artifactDir.path)
             }
-            let fileURL = artifactDirectory(repoRoot: repoRoot, slug: slug).appendingPathComponent(entry.filename)
-            guard fm.fileExists(atPath: fileURL.path) else {
-                throw UltronArtifactStoreError.notFound(slug: slug, version: targetVersion)
+            var manifestStat = stat()
+            if lstat(manifestFile.path, &manifestStat) == 0 {
+                let manifest = try decodeManifest(at: manifestFile, inside: recapsDir)
+                let targetVersion = version ?? manifest.latestVersion
+                guard targetVersion >= 1 else {
+                    throw UltronArtifactStoreError.notFound(slug: slug, version: targetVersion)
+                }
+                guard let entry = manifest.versions.first(where: { $0.version == targetVersion }) else {
+                    throw UltronArtifactStoreError.notFound(slug: slug, version: targetVersion)
+                }
+                let expectedFilename = "v\(targetVersion).md"
+                guard entry.filename == expectedFilename else {
+                    throw UltronArtifactStoreError.unreadableContent(path: manifestFile.path)
+                }
+                let fileURL = artifactDir.appendingPathComponent(expectedFilename)
+                var fileStat = stat()
+                if lstat(fileURL.path, &fileStat) != 0, errno == ENOENT {
+                    throw UltronArtifactStoreError.notFound(slug: slug, version: targetVersion)
+                }
+                let content = try readRegularFileConfined(at: fileURL, inside: recapsDir)
+                return (manifest, entry, content)
             }
-            guard let data = try? Data(contentsOf: fileURL),
-                  let content = String(data: data, encoding: .utf8) else {
-                throw UltronArtifactStoreError.unreadableContent(path: fileURL.path)
-            }
-            return (manifest, entry, content)
         }
 
         let legacyFile = latestRecapURL(repoRoot: repoRoot, slug: slug)
-        guard fm.fileExists(atPath: legacyFile.path) else {
-            throw UltronArtifactStoreError.notFound(slug: slug, version: version)
+        var legacyStat = stat()
+        if lstat(legacyFile.path, &legacyStat) != 0 {
+            if errno == ENOENT {
+                throw UltronArtifactStoreError.notFound(slug: slug, version: version)
+            }
+            throw UltronArtifactStoreError.unreadableContent(path: legacyFile.path)
         }
         if let version, version != 1 {
             throw UltronArtifactStoreError.notFound(slug: slug, version: version)
         }
-        guard let legacy = synthesizeLegacyManifest(slug: slug, fileURL: legacyFile),
-              let v1 = legacy.manifest.versions.first else {
+        let content = try readRegularFileConfined(at: legacyFile, inside: recapsDir)
+        let legacy = buildLegacyManifest(slug: slug, fileURL: legacyFile, content: content)
+        guard let v1 = legacy.versions.first else {
             throw UltronArtifactStoreError.unreadableContent(path: legacyFile.path)
         }
-        return (legacy.manifest, v1, legacy.content)
+        return (legacy, v1, content)
     }
 
     /// Computes a unified line diff between `fromVersion` (default `max(0, toVersion - 1)`)
@@ -618,10 +663,23 @@ nonisolated enum UltronArtifactStore {
         let latest = try read(repoRoot: repoRoot, slug: slug, version: nil)
         let manifest = latest.manifest
 
-        let resolvedTo = toVersion ?? manifest.latestVersion
-        let resolvedFrom = fromVersion ?? max(0, resolvedTo - 1)
+        guard manifest.latestVersion >= 1 else {
+            throw UltronArtifactStoreError.invalidVersionRange(
+                from: fromVersion ?? 0,
+                to: toVersion ?? manifest.latestVersion
+            )
+        }
 
-        guard resolvedFrom >= 0, resolvedTo >= 0 else {
+        let resolvedTo = toVersion ?? manifest.latestVersion
+        guard resolvedTo >= 1, resolvedTo <= manifest.latestVersion else {
+            throw UltronArtifactStoreError.invalidVersionRange(
+                from: fromVersion ?? 0,
+                to: resolvedTo
+            )
+        }
+
+        let resolvedFrom = fromVersion ?? (resolvedTo - 1)
+        guard resolvedFrom >= 0, resolvedFrom <= manifest.latestVersion else {
             throw UltronArtifactStoreError.invalidVersionRange(from: resolvedFrom, to: resolvedTo)
         }
 
@@ -632,12 +690,7 @@ nonisolated enum UltronArtifactStore {
             oldContent = try read(repoRoot: repoRoot, slug: slug, version: resolvedFrom).content
         }
 
-        let newContent: String
-        if resolvedTo == 0 {
-            newContent = ""
-        } else {
-            newContent = try read(repoRoot: repoRoot, slug: slug, version: resolvedTo).content
-        }
+        let newContent = try read(repoRoot: repoRoot, slug: slug, version: resolvedTo).content
 
         let oldLines = splitLines(oldContent)
         let newLines = splitLines(newContent)
@@ -866,6 +919,152 @@ nonisolated enum UltronArtifactStore {
         return reversed.reversed()
     }
 
+    // MARK: - Confined File I/O & Locking
+
+    /// Reads a UTF-8 regular file strictly confined inside `rootDir`, verifying that no path
+    /// component from `rootDir` down to `url` is a symlink (`O_NOFOLLOW` / `lstat`), that the
+    /// canonical path remains inside `rootDir.resolvingSymlinksInPath()`, that the target is a
+    /// regular file (`S_IFREG`), and that its size does not exceed `maxBytes`.
+    static func readRegularFileConfined(
+        at url: URL,
+        inside rootDir: URL,
+        maxBytes: Int = 2 * 1024 * 1024
+    ) throws -> String {
+        guard maxBytes >= 0 else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        let rootURL = rootDir.standardizedFileURL
+        let targetURL = url.standardizedFileURL
+        let rootPath = rootURL.path
+        let targetPath = targetURL.path
+        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard targetPath.hasPrefix(rootPrefix) else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        let relativePath = String(targetPath.dropFirst(rootPrefix.count))
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !components.isEmpty,
+              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        var rootStat = stat()
+        guard lstat(rootPath, &rootStat) == 0,
+              (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        var dirFD = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        for component in components.dropLast() {
+            let nextFD = Darwin.openat(dirFD, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            Darwin.close(dirFD)
+            guard nextFD >= 0 else {
+                throw UltronArtifactStoreError.unreadableContent(path: url.path)
+            }
+            dirFD = nextFD
+        }
+
+        let fileName = components[components.count - 1]
+        let fileFD = Darwin.openat(dirFD, fileName, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        Darwin.close(dirFD)
+        guard fileFD >= 0 else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        defer { Darwin.close(fileFD) }
+
+        var fileStat = stat()
+        guard fstat(fileFD, &fileStat) == 0,
+              (fileStat.st_mode & S_IFMT) == S_IFREG,
+              fileStat.st_size >= 0,
+              fileStat.st_size <= off_t(maxBytes) else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        let canonicalRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalTarget = targetURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+        guard canonicalTarget.hasPrefix(canonicalPrefix) else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+
+        var data = Data()
+        data.reserveCapacity(min(Int(fileStat.st_size), maxBytes))
+        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        while true {
+            let remainingPlusOne = (maxBytes - data.count) + 1
+            let toRead = min(buffer.count, remainingPlusOne)
+            let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer in
+                Darwin.read(fileFD, rawBuffer.baseAddress, toRead)
+            }
+            if bytesRead < 0 {
+                if errno == EINTR { continue }
+                throw UltronArtifactStoreError.unreadableContent(path: url.path)
+            }
+            if bytesRead == 0 { break }
+            if data.count + bytesRead > maxBytes {
+                throw UltronArtifactStoreError.unreadableContent(path: url.path)
+            }
+            data.append(buffer, count: bytesRead)
+        }
+
+        guard let content = String(data: data, encoding: .utf8) else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        return content
+    }
+
+    private static func verifyConfinedDirectoryIfPresent(_ url: URL) throws -> Bool {
+        var st = stat()
+        if lstat(url.path, &st) != 0 {
+            if errno == ENOENT { return false }
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        return true
+    }
+
+    private static func withPublishLock<T>(in artifactDir: URL, _ body: () throws -> T) throws -> T {
+        let lockURL = artifactDir.appendingPathComponent(".publish.lock")
+        let lockFD = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard lockFD >= 0 else {
+            throw UltronArtifactStoreError.unreadableContent(path: lockURL.path)
+        }
+        defer { Darwin.close(lockFD) }
+        while flock(lockFD, LOCK_EX) != 0 {
+            if errno == EINTR { continue }
+            throw UltronArtifactStoreError.unreadableContent(path: lockURL.path)
+        }
+        defer { _ = flock(lockFD, LOCK_UN) }
+        return try body()
+    }
+
+    private static func safeAtomicWrite(_ data: Data, to url: URL) throws {
+        var st = stat()
+        if lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+            _ = Darwin.unlink(url.path)
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    private static func repairMirrorIfNeeded(
+        at latestFile: URL,
+        expectedData: Data,
+        expectedHash: String,
+        inside recapsDir: URL
+    ) throws {
+        let existing = try? readRegularFileConfined(at: latestFile, inside: recapsDir)
+        if existing.map(sha256Hex(of:)) != expectedHash {
+            try safeAtomicWrite(expectedData, to: latestFile)
+        }
+    }
+
     // MARK: - Private I/O Helpers
 
     private static func makeEncoder() -> JSONEncoder {
@@ -881,41 +1080,48 @@ nonisolated enum UltronArtifactStore {
         return decoder
     }
 
-    private static func decodeManifest(at url: URL) throws -> UltronArtifactManifest {
-        let data = try Data(contentsOf: url)
-        return try makeDecoder().decode(UltronArtifactManifest.self, from: data)
+    private static func decodeManifest(at url: URL, inside recapsDir: URL) throws -> UltronArtifactManifest {
+        let text = try readRegularFileConfined(at: url, inside: recapsDir)
+        let manifest = try makeDecoder().decode(UltronArtifactManifest.self, from: Data(text.utf8))
+        guard manifest.latestVersion >= 1, !manifest.versions.isEmpty else {
+            throw UltronArtifactStoreError.unreadableContent(path: url.path)
+        }
+        for entry in manifest.versions {
+            guard entry.version >= 1, entry.filename == "v\(entry.version).md" else {
+                throw UltronArtifactStoreError.unreadableContent(path: url.path)
+            }
+        }
+        return manifest
     }
 
     private static func writeManifest(_ manifest: UltronArtifactManifest, to url: URL) throws {
         let data = try makeEncoder().encode(manifest)
-        try data.write(to: url, options: .atomic)
+        try safeAtomicWrite(data, to: url)
     }
 
     private static func ensureGitIgnore(in programaDir: URL) throws {
         let ignoreURL = programaDir.appendingPathComponent(".gitignore")
         let fm = FileManager.default
         if !fm.fileExists(atPath: ignoreURL.path) {
-            try Data("*\n".utf8).write(to: ignoreURL, options: .atomic)
+            try safeAtomicWrite(Data("*\n".utf8), to: ignoreURL)
             return
         }
-        guard let existing = try? String(contentsOf: ignoreURL, encoding: .utf8) else { return }
+        guard let existing = try? readRegularFileConfined(at: ignoreURL, inside: programaDir) else { return }
         let lines = existing.split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         if !lines.contains("*") {
             let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
             let updated = existing + separator + "*\n"
-            try Data(updated.utf8).write(to: ignoreURL, options: .atomic)
+            try safeAtomicWrite(Data(updated.utf8), to: ignoreURL)
         }
     }
 
-    private static func synthesizeLegacyManifest(
+    private static func buildLegacyManifest(
         slug: String,
-        fileURL: URL
-    ) -> (manifest: UltronArtifactManifest, content: String)? {
-        guard let data = try? Data(contentsOf: fileURL),
-              let content = String(data: data, encoding: .utf8) else {
-            return nil
-        }
+        fileURL: URL,
+        content: String
+    ) -> UltronArtifactManifest {
+        let data = Data(content.utf8)
         let modDate = wholeSecondDate(fileModificationDate(at: fileURL) ?? Date(timeIntervalSince1970: 0))
         let v1 = UltronArtifactVersion(
             version: 1,
@@ -928,14 +1134,24 @@ nonisolated enum UltronArtifactStore {
             publishedAt: modDate
         )
         let title = firstMarkdownHeading(in: content) ?? slug
-        let manifest = UltronArtifactManifest(
+        return UltronArtifactManifest(
             slug: slug,
             title: title,
             latestVersion: 1,
             updatedAt: modDate,
             versions: [v1]
         )
-        return (manifest, content)
+    }
+
+    private static func synthesizeLegacyManifest(
+        slug: String,
+        fileURL: URL,
+        inside recapsDir: URL
+    ) -> (manifest: UltronArtifactManifest, content: String)? {
+        guard let content = try? readRegularFileConfined(at: fileURL, inside: recapsDir) else {
+            return nil
+        }
+        return (buildLegacyManifest(slug: slug, fileURL: fileURL, content: content), content)
     }
 
     private static func firstMarkdownHeading(in content: String) -> String? {

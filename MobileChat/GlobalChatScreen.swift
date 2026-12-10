@@ -1303,7 +1303,8 @@ struct GlobalChatScreen: View {
             }
         }
         if !snapshot.workspaces.isEmpty,
-           message.role == .user || message.routedBy != nil || message.workspaceID != nil {
+           message.role == .user,
+           snapshot.messages.last(where: { $0.role == .user })?.id == message.id {
             Button {
                 startReroute()
             } label: {

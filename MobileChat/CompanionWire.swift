@@ -427,6 +427,8 @@ nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
     var surfaceID: UUID? = nil
     var routedBy: RoutingSource? = nil
     var reroutedFromWorkspaceID: UUID? = nil
+    /// True when the user message carried attached terminal output (untrusted excerpt); nil otherwise or from older Macs.
+    var hasAttachedOutput: Bool? = nil
 }
 
 /// Deep-linkable item inside a `GlobalChatDigest` bucket so companions can jump directly to a workspace or surface.

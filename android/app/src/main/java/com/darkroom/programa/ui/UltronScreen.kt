@@ -160,6 +160,9 @@ fun UltronScreen(
     }
 
     val messages = snapshot?.messages.orEmpty()
+    val latestUserMessageId = remember(messages) {
+        messages.lastOrNull { it.role == GlobalChatMessage.Role.USER }?.id
+    }
     val workspaces = snapshot?.workspaces.orEmpty()
     val workspacesById = remember(workspaces) { workspaces.associateBy { it.id } }
 
@@ -411,6 +414,7 @@ fun UltronScreen(
                                 ChatMessageBubble(
                                     message = message,
                                     workspacesById = workspacesById,
+                                    canReroute = workspaces.isNotEmpty() && message.id == latestUserMessageId,
                                     onReroute = {
                                         draft = "/reroute @"
                                         selectedWorkspaceID = null
@@ -903,15 +907,24 @@ private fun WaitingPromptQueueCard(
                     color = ProgramaColors.StatusNeedsYou
                 )
             }
+            val canAllowInline = item.prompt.kind == GlobalChatPrompt.Kind.PERMISSION &&
+                item.prompt.reportsWholeCommand
             Text(
                 text = item.prompt.text.trim().ifEmpty { "Waiting for your reply" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
+                maxLines = if (canAllowInline) Int.MAX_VALUE else 4,
+                overflow = if (canAllowInline) TextOverflow.Clip else TextOverflow.Ellipsis
             )
             when (item.prompt.kind) {
                 GlobalChatPrompt.Kind.PERMISSION -> {
+                    if (!canAllowInline) {
+                        Text(
+                            text = "Open workspace terminal to review full command before allowing",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onAnswer(false) },
@@ -921,13 +934,15 @@ private fun WaitingPromptQueueCard(
                         ) {
                             Text("Deny")
                         }
-                        Button(
-                            onClick = { onAnswer(true) },
-                            enabled = !isBusy,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text("Allow")
+                        if (canAllowInline) {
+                            Button(
+                                onClick = { onAnswer(true) },
+                                enabled = !isBusy,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Allow")
+                            }
                         }
                     }
                 }
@@ -1219,6 +1234,7 @@ private fun DigestStatusPill(label: String, color: Color) {
 private fun ChatMessageBubble(
     message: GlobalChatMessage,
     workspacesById: Map<String, GlobalChatWorkspace>,
+    canReroute: Boolean,
     onReroute: () -> Unit
 ) {
     val routingLabel = routingBadgeLabel(message, workspacesById)
@@ -1241,33 +1257,37 @@ private fun ChatMessageBubble(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (routingLabel != null) {
-                        DigestStatusPill(
-                            label = routingLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                if (routingLabel != null || canReroute) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (routingLabel != null) {
+                            DigestStatusPill(
+                                label = routingLabel,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (canReroute) {
+                            AssistChip(
+                                onClick = onReroute,
+                                label = {
+                                    Text(
+                                        text = "Reroute",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapHoriz,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            )
+                        }
                     }
-                    AssistChip(
-                        onClick = onReroute,
-                        label = {
-                            Text(
-                                text = "Reroute",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    )
                 }
             }
         }

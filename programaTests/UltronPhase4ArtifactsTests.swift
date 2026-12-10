@@ -236,4 +236,131 @@ final class UltronPhase4ArtifactsTests: XCTestCase {
         )
         XCTAssertEqual(bridged, mobileDiff)
     }
+
+    func testDiffRejectsIntMinAndOutOfRangeVersionsWithoutTrapping() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        try UltronArtifactStore.publish(
+            repoRoot: repo,
+            slug: "bounds-check",
+            content: "# Bounds\n\nVersion 1.\n",
+            now: Date(timeIntervalSince1970: 1_700_004_000)
+        )
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "bounds-check", fromVersion: nil, toVersion: Int.min)
+        ) { error in
+            XCTAssertEqual(error as? UltronArtifactStoreError, .invalidVersionRange(from: 0, to: Int.min))
+        }
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "bounds-check", fromVersion: Int.min, toVersion: 1)
+        ) { error in
+            XCTAssertEqual(error as? UltronArtifactStoreError, .invalidVersionRange(from: Int.min, to: 1))
+        }
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "bounds-check", fromVersion: nil, toVersion: 0)
+        ) { error in
+            XCTAssertEqual(error as? UltronArtifactStoreError, .invalidVersionRange(from: 0, to: 0))
+        }
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "bounds-check", fromVersion: 1, toVersion: 99)
+        ) { error in
+            XCTAssertEqual(error as? UltronArtifactStoreError, .invalidVersionRange(from: 1, to: 99))
+        }
+    }
+
+    func testSymlinkedVersionAndSpoofedManifestFilenameAreRejected() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        let outsideDir = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: outsideDir) }
+        let secretFile = outsideDir.appendingPathComponent("secret.txt")
+        try Data("OUTSIDE_SECRET_TOKEN\n".utf8).write(to: secretFile)
+
+        let fm = FileManager.default
+
+        // 1. Symlinked v1.md pointing outside `.programa/recaps` must be rejected.
+        try UltronArtifactStore.publish(
+            repoRoot: repo,
+            slug: "symlink-slug",
+            content: "# Clean\n\nOriginal body.\n",
+            now: Date(timeIntervalSince1970: 1_700_005_000)
+        )
+        let v1URL = UltronArtifactStore.versionURL(repoRoot: repo, slug: "symlink-slug", version: 1)
+        try fm.removeItem(at: v1URL)
+        try fm.createSymbolicLink(at: v1URL, withDestinationURL: secretFile)
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.read(repoRoot: repo, slug: "symlink-slug", version: 1),
+            "Symlinked v1.md must be rejected"
+        ) { error in
+            if case .unreadableContent = error as? UltronArtifactStoreError {
+                // Expected.
+            } else {
+                XCTFail("Expected .unreadableContent for symlinked v1.md, got \(error)")
+            }
+        }
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "symlink-slug", fromVersion: 0, toVersion: 1)
+        )
+
+        // 2. Spoofed `manifest.json` filename pointing outside `.programa/recaps` must be rejected.
+        try UltronArtifactStore.publish(
+            repoRoot: repo,
+            slug: "spoof-slug",
+            content: "# Spoof\n\nSafe body.\n",
+            now: Date(timeIntervalSince1970: 1_700_005_100)
+        )
+        let manifestURL = UltronArtifactStore.manifestURL(repoRoot: repo, slug: "spoof-slug")
+        let manifestText = try String(contentsOf: manifestURL, encoding: .utf8)
+        let spoofedText = manifestText.replacingOccurrences(
+            of: "\"v1.md\"",
+            with: "\"../../../../\(outsideDir.lastPathComponent)/secret.txt\""
+        )
+        XCTAssertNotEqual(spoofedText, manifestText, "Sanity check that manifest.json was mutated")
+        try Data(spoofedText.utf8).write(to: manifestURL, options: .atomic)
+
+        XCTAssertThrowsError(
+            try UltronArtifactStore.read(repoRoot: repo, slug: "spoof-slug", version: 1),
+            "Spoofed manifest.json filename must be rejected"
+        ) { error in
+            if case .unreadableContent = error as? UltronArtifactStoreError {
+                // Expected.
+            } else {
+                XCTFail("Expected .unreadableContent for spoofed manifest filename, got \(error)")
+            }
+        }
+        XCTAssertThrowsError(
+            try UltronArtifactStore.diff(repoRoot: repo, slug: "spoof-slug", fromVersion: 0, toVersion: 1)
+        )
+    }
+
+    func testDuplicatePublishRepairsStaleOrMissingLatestMirror() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        let body = "# Mirror\n\nAuthoritative content.\n"
+        let t1 = Date(timeIntervalSince1970: 1_700_006_000)
+        let t2 = Date(timeIntervalSince1970: 1_700_006_100)
+
+        let first = try UltronArtifactStore.publish(repoRoot: repo, slug: "mirror-check", content: body, now: t1)
+        let mirrorURL = UltronArtifactStore.latestRecapURL(repoRoot: repo, slug: "mirror-check")
+
+        // Corrupt/stale mirror content; duplicate publish must keep v1 and repair `<slug>.md`.
+        try Data("# Stale\n\nOutdated mirror.\n".utf8).write(to: mirrorURL, options: .atomic)
+        let afterStale = try UltronArtifactStore.publish(repoRoot: repo, slug: "mirror-check", content: body, now: t2)
+        XCTAssertEqual(afterStale, first)
+        XCTAssertEqual(try String(contentsOf: mirrorURL, encoding: .utf8), body)
+
+        // Missing mirror; duplicate publish must also recreate `<slug>.md`.
+        try FileManager.default.removeItem(at: mirrorURL)
+        let afterMissing = try UltronArtifactStore.publish(repoRoot: repo, slug: "mirror-check", content: body, now: t2)
+        XCTAssertEqual(afterMissing, first)
+        XCTAssertEqual(try String(contentsOf: mirrorURL, encoding: .utf8), body)
+    }
 }

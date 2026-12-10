@@ -626,7 +626,14 @@ final class GlobalChatController {
         if let workspaceID, !current.contains(where: { $0.id == workspaceID }) { return .failure(.stale) }
         let priorMessages = history.messages
         var updated = history
-        updated.messages.append(GlobalChatMessage(id: id, role: .user, text: text, date: Date(), workspaceID: workspaceID))
+        updated.messages.append(GlobalChatMessage(
+            id: id,
+            role: .user,
+            text: text,
+            date: Date(),
+            workspaceID: workspaceID,
+            hasAttachedOutput: parts != nil ? true : nil
+        ))
         updated.interruptedTurn = id
         remember(id, in: &updated)
         guard store(updated) else { return .failure(.storage) }
@@ -1843,12 +1850,14 @@ final class GlobalChatController {
                   let directory = workspaces.diffDirectory(workspaceID: workspace.id, surfaceID: surface.id) else {
                 continue
             }
-            guard seenRoots.insert(directory).inserted else { continue }
-            let recapsDir = URL(fileURLWithPath: directory, isDirectory: true)
+            let repoRootPath = ReviewDiffProber.repositoryRoot(directory: directory) ?? directory
+            guard seenRoots.insert(repoRootPath).inserted else { continue }
+            let repoRootURL = URL(fileURLWithPath: repoRootPath, isDirectory: true)
+            let recapsDir = repoRootURL
                 .appendingPathComponent(".programa", isDirectory: true)
                 .appendingPathComponent("recaps", isDirectory: true)
             guard fm.fileExists(atPath: recapsDir.path) else { continue }
-            let manifests = UltronArtifactStore.list(repoRoot: URL(fileURLWithPath: directory, isDirectory: true))
+            let manifests = UltronArtifactStore.list(repoRoot: repoRootURL)
             for manifest in manifests {
                 results.append(GlobalChatArtifactSummary(
                     workspaceID: workspace.id,
