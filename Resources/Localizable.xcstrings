@@ -13605,13 +13605,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check for Updates"
+            "value": "Check for Updates…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アップデートを確認"
+            "value": "アップデートを確認…"
           }
         }
       }
@@ -16427,13 +16427,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Background Debug…"
+            "value": "Background Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "背景デバッグ…"
+            "value": "背景デバッグ"
           }
         }
       }
@@ -16444,13 +16444,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Menu Bar Extra Debug…"
+            "value": "Menu Bar Extra Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メニューバー追加項目デバッグ…"
+            "value": "メニューバー追加項目デバッグ"
           }
         }
       }
@@ -16461,13 +16461,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Overlay Glass Debug…"
+            "value": "Overlay Glass Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オーバーレイガラスデバッグ…"
+            "value": "オーバーレイガラスデバッグ"
           }
         }
       }
@@ -16563,13 +16563,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings/About Titlebar Debug…"
+            "value": "Settings/About Titlebar Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定／情報タイトルバーデバッグ…"
+            "value": "設定／情報タイトルバーデバッグ"
           }
         }
       }
@@ -16580,13 +16580,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Density Debug…"
+            "value": "Density Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "密度デバッグ…"
+            "value": "密度デバッグ"
           }
         }
       }
@@ -16597,13 +16597,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sidebar Debug…"
+            "value": "Sidebar Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "サイドバーデバッグ…"
+            "value": "サイドバーデバッグ"
           }
         }
       }
@@ -16614,13 +16614,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Split Button Layout Debug…"
+            "value": "Split Button Layout Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "分割ボタンレイアウトデバッグ…"
+            "value": "分割ボタンレイアウトデバッグ"
           }
         }
       }
@@ -16665,13 +16665,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tab Bar Glass Debug…"
+            "value": "Tab Bar Glass Debug"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タブバーガラスデバッグ…"
+            "value": "タブバーガラスデバッグ"
           }
         }
       }
@@ -16767,13 +16767,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Debug Window Controls…"
+            "value": "Debug Window Controls"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "デバッグウインドウコントロール…"
+            "value": "デバッグウインドウコントロール"
           }
         }
       }
@@ -18144,13 +18144,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghostty Settings…"
+            "value": "Ghostty Settings"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghosttyの設定…"
+            "value": "Ghosttyの設定"
           }
         }
       }
@@ -22071,13 +22071,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send Feedback"
+            "value": "Send Feedback…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フィードバックを送信"
+            "value": "フィードバックを送信…"
           }
         }
       }

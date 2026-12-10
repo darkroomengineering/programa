@@ -1054,7 +1054,7 @@ private final class FloatingPaneCapsuleHostView: NSView {
     private static let buttonSize: CGFloat = 28
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
-    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium, scale: .medium)
+    private static let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium, scale: .medium)
 
     private let contentContainer = NSView(frame: .zero)
     private let openReviewButton: NSButton

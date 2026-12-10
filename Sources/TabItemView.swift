@@ -2469,7 +2469,7 @@ private struct SidebarRowFill: View {
                 .shadow(color: .black.opacity(isDark ? 0.35 : 0.10), radius: 3, x: 0, y: 1)
         } else if isRaised {
             shape.fill(Color(nsColor: .quaternaryLabelColor))
-        } else if isHovered {
+        } else if isHovered && controlActiveState != .inactive {
             shape.fill(Color.primary.opacity(0.05))
         } else {
             shape.fill(baseColor)

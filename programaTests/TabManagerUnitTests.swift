@@ -543,6 +543,73 @@ final class TabManagerPullRequestProbeTests: XCTestCase {
         )
     }
 
+    func testPausePeriodicTimersForInactiveAppUpdatesScheduleStateSoResumeRearmsWithoutOcclusion() {
+        let manager = TabManager()
+        defer {
+            manager.setGitMetadataTimerScheduleObserverForTesting(nil)
+            manager.teardownForWindowClose(notifyOwner: false)
+        }
+
+        manager.startWorkspaceGitMetadataPollTimer()
+        manager.startSelectedWorkspaceGitMetadataPollTimer()
+
+        var scheduledEvents: [(String, Bool)] = []
+        manager.setGitMetadataTimerScheduleObserverForTesting { kind, isEligible in
+            scheduledEvents.append((kind, isEligible))
+        }
+
+        XCTAssertTrue(
+            manager.applyPeriodicTimerScheduleState(
+                isAsleep: false,
+                isActiveAndUnhidden: true,
+                canPollGit: true
+            ),
+            "Initial active visible state should arm periodic timers"
+        )
+        XCTAssertEqual(manager.lastGitPollingScheduleCanPollForTesting, true)
+        XCTAssertEqual(scheduledEvents.map(\.0), ["workspace", "selected"])
+        XCTAssertEqual(scheduledEvents.map(\.1), [true, true])
+
+        scheduledEvents.removeAll()
+
+        // Simulates clicking a window on a second monitor: resign active without occlusion change.
+        manager.pausePeriodicTimersForInactiveApp()
+        XCTAssertEqual(
+            manager.lastGitPollingScheduleCanPollForTesting,
+            false,
+            "Pausing for inactive app must record canPollGit=false so becomeActive does not early-return"
+        )
+        XCTAssertEqual(scheduledEvents.map(\.0), ["workspace", "selected"])
+        XCTAssertEqual(scheduledEvents.map(\.1), [false, false])
+
+        scheduledEvents.removeAll()
+
+        // Clicking back on Programa without any occlusion change must transition and re-arm both git timers.
+        XCTAssertTrue(
+            manager.applyPeriodicTimerScheduleState(
+                isAsleep: false,
+                isActiveAndUnhidden: true,
+                canPollGit: true
+            ),
+            "Returning to active state without occlusion must re-arm periodic git polling"
+        )
+        XCTAssertEqual(manager.lastGitPollingScheduleCanPollForTesting, true)
+        XCTAssertEqual(scheduledEvents.map(\.0), ["workspace", "selected"])
+        XCTAssertEqual(scheduledEvents.map(\.1), [true, true])
+
+        scheduledEvents.removeAll()
+
+        // Redundant sync with unchanged state remains a no-op and does not reschedule timers.
+        XCTAssertFalse(
+            manager.applyPeriodicTimerScheduleState(
+                isAsleep: false,
+                isActiveAndUnhidden: true,
+                canPollGit: true
+            )
+        )
+        XCTAssertTrue(scheduledEvents.isEmpty)
+    }
+
     func testTrackedWorkspaceGitMetadataPollCandidatesIncludeMainAndMasterPanels() throws {
         let manager = TabManager()
         guard let workspace = manager.selectedWorkspace,

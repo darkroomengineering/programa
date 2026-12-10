@@ -232,12 +232,21 @@ struct SettingsForm<Content: View>: View {
         }
 
         if #available(macOS 15.0, *) {
-            baseForm.onScrollGeometryChange(for: Bool.self) { geometry in
+            let tracked = baseForm.onScrollGeometryChange(for: Bool.self) { geometry in
                 (geometry.contentOffset.y + geometry.contentInsets.top) > 68
             } action: { _, scrolledPastHeader in
                 guard showToolbarTitle != scrolledPastHeader else { return }
                 showToolbarTitle = scrolledPastHeader
             }
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                tracked.scrollEdgeEffectStyle(.soft, for: .top)
+            } else {
+                tracked
+            }
+            #else
+            tracked
+            #endif
         } else {
             baseForm
         }

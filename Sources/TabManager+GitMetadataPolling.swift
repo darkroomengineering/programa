@@ -23,6 +23,7 @@ private final class GitMetadataPollingLifecycleMonitor {
 
     private(set) var isSystemAsleep = false
     var lastScheduleState: [ObjectIdentifier: GitMetadataPollingScheduleState] = [:]
+    var timerScheduleObserverForTesting: [ObjectIdentifier: (String, Bool) -> Void] = [:]
     private var managers: [WeakTabManager] = []
     private var notificationObservers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -33,6 +34,7 @@ private final class GitMetadataPollingLifecycleMonitor {
         managers.removeAll { $0.value == nil }
         let liveIds = Set(managers.compactMap { $0.value.map(ObjectIdentifier.init) })
         lastScheduleState = lastScheduleState.filter { liveIds.contains($0.key) }
+        timerScheduleObserverForTesting = timerScheduleObserverForTesting.filter { liveIds.contains($0.key) }
         if !managers.contains(where: { $0.value === manager }) {
             managers.append(WeakTabManager(value: manager))
         }
@@ -198,16 +200,13 @@ extension TabManager {
     }
 
     func pausePeriodicTimersForInactiveApp() {
+        guard !isStopped else { return }
         let isAsleep = GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep
-        if let timer = agentPIDSweepTimer {
-            scheduleAgentPIDSweepTimer(timer, isActive: false, isAsleep: isAsleep)
-        }
-        if let timer = workspaceGitMetadataPollTimer {
-            scheduleWorkspaceGitMetadataPollTimer(timer, isEligible: false)
-        }
-        if let timer = selectedWorkspaceGitMetadataPollTimer {
-            scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isEligible: false)
-        }
+        applyPeriodicTimerScheduleState(
+            isAsleep: isAsleep,
+            isActiveAndUnhidden: false,
+            canPollGit: false
+        )
     }
 
     func resumePeriodicTimersForActiveApp() {
@@ -219,6 +218,20 @@ extension TabManager {
         let isAsleep = GitMetadataPollingLifecycleMonitor.shared.isSystemAsleep
         let isActiveAndUnhidden = !isAsleep && (NSApp?.isActive ?? false) && !(NSApp?.isHidden ?? false)
         let canPollGit = isEligibleForGitMetadataPolling
+        applyPeriodicTimerScheduleState(
+            isAsleep: isAsleep,
+            isActiveAndUnhidden: isActiveAndUnhidden,
+            canPollGit: canPollGit
+        )
+    }
+
+    @discardableResult
+    func applyPeriodicTimerScheduleState(
+        isAsleep: Bool,
+        isActiveAndUnhidden: Bool,
+        canPollGit: Bool
+    ) -> Bool {
+        guard !isStopped else { return false }
         let key = ObjectIdentifier(self)
         let previous = GitMetadataPollingLifecycleMonitor.shared.lastScheduleState[key]
         let current = GitMetadataPollingScheduleState(
@@ -226,7 +239,7 @@ extension TabManager {
             isActiveAndUnhidden: isActiveAndUnhidden,
             canPollGit: canPollGit
         )
-        guard previous != current else { return }
+        guard previous != current else { return false }
         GitMetadataPollingLifecycleMonitor.shared.lastScheduleState[key] = current
 
         if let timer = agentPIDSweepTimer,
@@ -240,6 +253,20 @@ extension TabManager {
             if let timer = selectedWorkspaceGitMetadataPollTimer {
                 scheduleSelectedWorkspaceGitMetadataPollTimer(timer, isEligible: canPollGit)
             }
+        }
+        return true
+    }
+
+    var lastGitPollingScheduleCanPollForTesting: Bool? {
+        GitMetadataPollingLifecycleMonitor.shared.lastScheduleState[ObjectIdentifier(self)]?.canPollGit
+    }
+
+    func setGitMetadataTimerScheduleObserverForTesting(_ observer: ((String, Bool) -> Void)?) {
+        let key = ObjectIdentifier(self)
+        if let observer {
+            GitMetadataPollingLifecycleMonitor.shared.timerScheduleObserverForTesting[key] = observer
+        } else {
+            GitMetadataPollingLifecycleMonitor.shared.timerScheduleObserverForTesting.removeValue(forKey: key)
         }
     }
 
@@ -255,6 +282,7 @@ extension TabManager {
     }
 
     private func scheduleWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isEligible: Bool) {
+        GitMetadataPollingLifecycleMonitor.shared.timerScheduleObserverForTesting[ObjectIdentifier(self)]?("workspace", isEligible)
         if isEligible {
             let interval = Self.workspaceGitMetadataPollInterval
             timer.schedule(deadline: .now() + interval, repeating: interval, leeway: Self.timerLeeway(for: interval))
@@ -264,6 +292,7 @@ extension TabManager {
     }
 
     private func scheduleSelectedWorkspaceGitMetadataPollTimer(_ timer: DispatchSourceTimer, isEligible: Bool) {
+        GitMetadataPollingLifecycleMonitor.shared.timerScheduleObserverForTesting[ObjectIdentifier(self)]?("selected", isEligible)
         if isEligible {
             let interval = Self.selectedWorkspaceGitMetadataPollInterval
             timer.schedule(deadline: .now() + interval, repeating: interval, leeway: Self.timerLeeway(for: interval))
