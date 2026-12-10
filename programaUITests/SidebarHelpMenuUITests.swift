@@ -114,9 +114,9 @@ final class SidebarHelpMenuUITests: XCTestCase {
         )
         checkForUpdatesItem.click()
 
-        let updatePill = app.buttons["Update Available: 9.9.9"]
+        let updatePill = app.buttons["Update Available (9.9.9)"]
         XCTAssertTrue(updatePill.waitForExistence(timeout: 6.0))
-        XCTAssertEqual(updatePill.label, "Update Available: 9.9.9")
+        XCTAssertEqual(updatePill.label, "Update Available (9.9.9)")
     }
 
     private func waitForWindowCount(atLeast count: Int, app: XCUIApplication, timeout: TimeInterval) -> Bool {

@@ -60,6 +60,7 @@ extension UpdateDriver: SPUUpdaterDelegate {
             viewModel?.clearDetectedUpdate()
             viewModel?.state = .installing(.init(
                 isAutoUpdate: true,
+                appcastItem: item,
                 retryTerminatingApplication: immediateInstallHandler,
                 dismiss: { [weak viewModel] in
                     viewModel?.state = .idle
