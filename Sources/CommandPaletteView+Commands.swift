@@ -259,7 +259,7 @@ extension CommandPaletteView {
         contributions.append(
             CommandPaletteCommandContribution(
                 commandId: "palette.checkForUpdates",
-                title: constant(String(localized: "command.checkForUpdates.title", defaultValue: "Check for Updates")),
+                title: constant(String(localized: "command.checkForUpdates.title", defaultValue: "Check for Updates…")),
                 subtitle: constant(String(localized: "command.checkForUpdates.subtitle", defaultValue: "Global")),
                 keywords: ["update", "upgrade", "release"]
             )
