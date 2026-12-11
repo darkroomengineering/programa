@@ -174,6 +174,7 @@ enum ToolCatalog {
         + PaneTools.tools
         + NotificationTools.tools
         + ReviewTools.tools
+        + UltronReceiptTools.tools
         + [
             ProgramaTool(
                 name: "model_open",

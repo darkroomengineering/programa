@@ -901,6 +901,20 @@ private struct MissionControlView: View {
                         label: String(localized: "mission.digest.ready", defaultValue: "Ready"),
                         tint: .green
                     )
+                    if let unverified = digest.unverifiedDone, unverified > 0 {
+                        digestCountPill(
+                            count: unverified,
+                            label: String(localized: "mission.digest.unverified", defaultValue: "Unverified"),
+                            tint: .orange
+                        )
+                    }
+                    if let failed = digest.failedProofs, failed > 0 {
+                        digestCountPill(
+                            count: failed,
+                            label: String(localized: "mission.digest.failed", defaultValue: "Failed"),
+                            tint: .red
+                        )
+                    }
                 }
             }
         }

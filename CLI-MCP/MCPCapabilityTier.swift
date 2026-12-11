@@ -331,6 +331,10 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
         "review_open": .collaborate,
         "review_comment_remove": .full,
 
+        // UltronReceiptTools
+        "ultron_receipt_list": .observe,
+        "ultron_receipt_record": .collaborate,
+
         // Inline / viewer tools
         "model_open": .collaborate,
         "markdown_open": .collaborate,

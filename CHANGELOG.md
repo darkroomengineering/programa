@@ -7,6 +7,8 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ## [Unreleased]
 
 ### Added
+- **Proof receipts for agent turns and digests:** Attach build, test, Browsee, or accessibility check results (`pass`, `fail`, or `cannot_tell`) to agent turn checkpoints and live digests on macOS, iPhone, and Android, so unverified "done" claims show up clearly as unverified instead of silently green and failed checks surface right away.
+- **Automatic MCP setup and health checks across coding CLIs:** `programa setup` now registers Programa's MCP server (and Browsee's MCP server when installed) across Claude Code, Codex CLI (keeping your existing approval and sandbox settings intact), Antigravity, Cursor, Windsurf, OpenCode, and Gemini CLI, and `programa doctor --json` reports registration health for every detected tool.
 - **Live Digest across macOS, iPhone, and Android:** See at a glance what needs your input, what agents are actively working on, and what pull requests are ready to review right above the Ultron composer and at the top of Workspaces.
 - **Direct `@workspace` routing, instant status answers, and `/reroute`:** Type `@workspace` (with autocomplete chips on iPhone and Android) to send a message straight to a workspace without waiting for a planner turn, ask for `status` or `/digest` for an instant summary, or run `/reroute @workspace` to redirect your last message.
 - **Unified Needs-You decision queue and resolved history:** Answer waiting permission prompts, agent questions, follow-up cards, usage-limit resume offers, and ready pull requests inline from one collapsible queue on iPhone and Android, and review everything already decided in a persistent Resolved tab.

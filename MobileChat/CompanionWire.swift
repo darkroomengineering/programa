@@ -431,6 +431,92 @@ nonisolated struct GlobalChatMessage: Codable, Identifiable, Sendable {
     var hasAttachedOutput: Bool? = nil
 }
 
+nonisolated enum UltronProofVerdict: String, Codable, Equatable, Sendable {
+    case pass
+    case fail
+    case cannotTell = "cannot_tell"
+}
+
+nonisolated enum UltronProofKind: String, Codable, Equatable, Sendable {
+    case build
+    case test
+    case browsee
+    case ax
+    case ci
+    case command
+}
+
+nonisolated struct UltronProofReceipt: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let kind: UltronProofKind
+    let verdict: UltronProofVerdict
+    let summary: String
+    var command: String? = nil
+    var exitCode: Int? = nil
+    var artifactPath: String? = nil
+    let recordedAt: Date
+
+    init(
+        id: String = UUID().uuidString,
+        kind: UltronProofKind,
+        verdict: UltronProofVerdict,
+        summary: String,
+        command: String? = nil,
+        exitCode: Int? = nil,
+        artifactPath: String? = nil,
+        recordedAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.verdict = verdict
+        self.summary = summary
+        self.command = command
+        self.exitCode = exitCode
+        self.artifactPath = artifactPath
+        self.recordedAt = recordedAt
+    }
+
+    static func fromExitCode(
+        _ exitCode: Int?,
+        kind: UltronProofKind,
+        command: String? = nil,
+        summary: String,
+        artifactPath: String? = nil,
+        recordedAt: Date = Date()
+    ) -> UltronProofReceipt {
+        let verdict: UltronProofVerdict = switch exitCode {
+        case .some(0): .pass
+        case .some: .fail
+        case .none: .cannotTell
+        }
+        return UltronProofReceipt(
+            kind: kind,
+            verdict: verdict,
+            summary: summary,
+            command: command,
+            exitCode: exitCode,
+            artifactPath: artifactPath,
+            recordedAt: recordedAt
+        )
+    }
+
+    /// Deterministic fail-closed rollup:
+    /// - empty -> .cannotTell
+    /// - any .fail -> .fail
+    /// - any .cannotTell -> .cannotTell
+    /// - all .pass -> .pass
+    static func rollup(_ receipts: [UltronProofReceipt]) -> UltronProofVerdict {
+        guard !receipts.isEmpty else { return .cannotTell }
+        if receipts.contains(where: { $0.verdict == .fail }) {
+            return .fail
+        }
+        if receipts.contains(where: { $0.verdict == .cannotTell }) {
+            return .cannotTell
+        }
+        return .pass
+    }
+}
+
 /// Deep-linkable item inside a `GlobalChatDigest` bucket so companions can jump directly to a workspace or surface.
 nonisolated struct GlobalChatDigestEntry: Codable, Equatable, Identifiable, Sendable {
     let id: String
@@ -439,6 +525,8 @@ nonisolated struct GlobalChatDigestEntry: Codable, Equatable, Identifiable, Send
     let title: String
     let detail: String?
     let seatName: String?
+    var proofVerdict: UltronProofVerdict? = nil
+    var proofReceipts: [UltronProofReceipt]? = nil
 }
 
 /// Structured live digest rolled up across workspaces and pinned compactly above the
@@ -453,6 +541,8 @@ nonisolated struct GlobalChatDigest: Codable, Equatable, Sendable {
     var needsYouEntries: [GlobalChatDigestEntry]? = nil
     var inProgressEntries: [GlobalChatDigestEntry]? = nil
     var doneEntries: [GlobalChatDigestEntry]? = nil
+    var unverifiedDone: Int? = nil
+    var failedProofs: Int? = nil
 }
 
 /// Durable record of a resolved decision across prompts, cards, and usage limits for the Needs-You history view.

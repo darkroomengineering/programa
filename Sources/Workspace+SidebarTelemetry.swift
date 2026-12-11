@@ -746,9 +746,11 @@ extension Workspace {
                 insertions: stats?.insertions,
                 deletions: stats?.deletions,
                 summary: nil,
-                status: "completed"
+                status: "completed",
+                proofReceipts: nil,
+                proofVerdict: .cannotTell
             )
-            UltronTurnTraceStore.shared.record(trace)
+            UltronTurnTraceStore.shared.finishActiveTurnAndRecord(trace)
         }
     }
 
@@ -758,6 +760,13 @@ extension Workspace {
             return
         }
         reviewCheckpointDirectories.insert(directory)
+        if !SessionMachineryGate.isUnitTesting {
+            UltronTurnTraceStore.shared.beginActiveTurn(
+                workspaceID: id,
+                surfaceID: panelId,
+                startedAt: startedAt
+            )
+        }
         let turn = ReviewCheckpointStore.Turn(directory: directory, workspaceId: id, surfaceId: panelId, startedAt: startedAt)
         reviewCheckpointTurns[panelId] = turn
         ReviewCheckpointStore.queue.async { turn.begin() }

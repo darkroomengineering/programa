@@ -110,6 +110,8 @@ enum V2CommandCatalog {
         "tab.action",
         "ultron.dispatch",
         "ultron.hook.activity",
+        "ultron.receipt.list",
+        "ultron.receipt.record",
         "ultron.seat.report",
         "ultron.seats.list",
         "ultron.tasks.create",

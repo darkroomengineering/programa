@@ -63,6 +63,7 @@ private struct DoctorReport: Encodable {
     let status: String
     let checks: [DoctorCheckResult]
     let runtime: DoctorRuntimeInfo
+    let mcpRegistrations: [MCPHostHealthReport]
 }
 
 private struct UltronSSEDiscovery {
@@ -130,7 +131,8 @@ extension ProgramaCLI {
                 Usage: programa doctor [--json]
 
                 Run diagnostic checks on Programa's socket, app identity, Ultron task queue,
-                local SSE endpoint, agent hook integrations, and worktrees root.
+                local SSE endpoint, agent hook integrations, multi-CLI MCP registrations,
+                and worktrees root.
 
                 Works even when the Programa app or socket is unavailable. Exits with status 1
                 if any check reports an error.
@@ -364,6 +366,19 @@ extension ProgramaCLI {
             ))
         }
 
+        // 6c. Per-detected-CLI MCP registration health across all 7 supported CLIs
+        let mcpRegistrations = evaluateMCPHostRegistrations()
+        for host in mcpRegistrations where host.detected {
+            let detail = "\(host.displayName): programa-mcp=\(host.programaMcp.status), browsee-mcp=\(host.browseeMcp.status) (\(host.configPath))"
+            let fix = host.status == "ok" ? "" : (host.fix.isEmpty ? "Run: programa setup --yes" : host.fix)
+            checks.append(DoctorCheckResult(
+                id: "mcp.\(host.id)",
+                status: host.status,
+                detail: detail,
+                fix: fix
+            ))
+        }
+
         // 7. worktrees.root
         checks.append(Self.checkWorktreesRoot())
 
@@ -395,7 +410,8 @@ extension ProgramaCLI {
                     workspaceId: workspaceId,
                     surfaceId: surfaceId
                 )
-            )
+            ),
+            mcpRegistrations: mcpRegistrations
         )
 
         if emitJSON {

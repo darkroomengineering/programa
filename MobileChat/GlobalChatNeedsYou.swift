@@ -125,6 +125,17 @@ struct GlobalChatNeedsYou: View {
         let seatName: String?
     }
 
+    private struct ProofDoneEntry: Identifiable {
+        let id: String
+        let workspaceID: UUID
+        let surfaceID: UUID?
+        let title: String
+        let detail: String?
+        let seatName: String?
+        let verdict: UltronProofVerdict
+        let topReceipt: UltronProofReceipt?
+    }
+
     private enum OutcomeTone {
         case positive, neutral, negative
     }
@@ -178,12 +189,18 @@ struct GlobalChatNeedsYou: View {
         let waitingEntries = buildWaitingEntries()
         let cardEntries = buildPendingCardEntries()
         let limitEntries = buildUsageLimitEntries()
-        let readyItems = Self.groups(workspaces).first(where: { $0.kind == .ready })?.items ?? []
+        let proofAttentionEntries = buildProofAttentionEntries()
+        let proofAttentionWorkspaceIDs = Set(proofAttentionEntries.map(\.workspaceID))
+        let readyItems = (Self.groups(workspaces).first(where: { $0.kind == .ready })?.items ?? [])
+            .filter { !proofAttentionWorkspaceIDs.contains($0.workspaceID) }
         let inProgressEntries = buildInProgressEntries()
         let resolvedEntries = buildResolvedEntries()
 
-        let pendingCount = waitingEntries.count + cardEntries.count + limitEntries.count + readyItems.count
-        let hasDigestActivity = digest.map { $0.needsYou > 0 || $0.inProgress > 0 || $0.done > 0 } ?? false
+        let pendingCount = waitingEntries.count + cardEntries.count + limitEntries.count + readyItems.count + proofAttentionEntries.count
+        let hasDigestActivity = digest.map {
+            $0.needsYou > 0 || $0.inProgress > 0 || $0.done > 0
+                || ($0.unverifiedDone ?? 0) > 0 || ($0.failedProofs ?? 0) > 0
+        } ?? false
         let shouldShow = pendingCount > 0 || hasDigestActivity || !resolvedEntries.isEmpty
 
         let singleWaitingHasInlineActions = waitingEntries.count == 1
@@ -193,6 +210,7 @@ struct GlobalChatNeedsYou: View {
             && resolvedEntries.isEmpty
             && cardEntries.isEmpty
             && limitEntries.isEmpty
+            && proofAttentionEntries.isEmpty
             && !singleWaitingHasInlineActions
             && (waitingEntries.count + readyItems.count) == 1
 
@@ -202,11 +220,14 @@ struct GlobalChatNeedsYou: View {
             cardEntries.count,
             limitEntries.count,
             readyItems.count,
+            proofAttentionEntries.count,
             inProgressEntries.count,
             resolvedEntries.count,
             digest?.needsYou ?? -1,
             digest?.inProgress ?? -1,
             digest?.done ?? -1,
+            digest?.unverifiedDone ?? -1,
+            digest?.failedProofs ?? -1,
         ]
 
         if shouldShow {
@@ -221,6 +242,7 @@ struct GlobalChatNeedsYou: View {
                         cardCount: cardEntries.count,
                         limitCount: limitEntries.count,
                         readyCount: readyItems.count,
+                        proofAttentionCount: proofAttentionEntries.count,
                         inProgressCount: inProgressEntries.count,
                         resolvedCount: resolvedEntries.count
                     )
@@ -231,6 +253,7 @@ struct GlobalChatNeedsYou: View {
                             cardEntries: cardEntries,
                             limitEntries: limitEntries,
                             readyItems: readyItems,
+                            proofAttentionEntries: proofAttentionEntries,
                             inProgressEntries: inProgressEntries,
                             resolvedEntries: resolvedEntries
                         )
@@ -272,11 +295,12 @@ struct GlobalChatNeedsYou: View {
         cardCount: Int,
         limitCount: Int,
         readyCount: Int,
+        proofAttentionCount: Int,
         inProgressCount: Int,
         resolvedCount: Int
     ) -> some View {
         let pendingNeedsCount = waitingCount + cardCount + limitCount
-        let totalPendingCount = pendingNeedsCount + readyCount
+        let totalPendingCount = pendingNeedsCount + readyCount + proofAttentionCount
         Button {
             if !isExpanded, totalPendingCount == 0, inProgressCount == 0, resolvedCount > 0 {
                 selectedTab = .resolved
@@ -325,7 +349,9 @@ struct GlobalChatNeedsYou: View {
         let needsCount = max(digest.needsYou, pendingNeedsCount)
         let workingCount = digest.inProgress
         let doneCount = max(digest.done, readyCount)
-        let indicatorColor: Color = needsCount > 0 ? .orange : (workingCount > 0 ? .blue : (doneCount > 0 ? .green : .secondary))
+        let unverifiedCount = digest.unverifiedDone ?? 0
+        let failedCount = digest.failedProofs ?? 0
+        let indicatorColor: Color = failedCount > 0 ? .red : (needsCount > 0 || unverifiedCount > 0 ? .orange : (workingCount > 0 ? .blue : (doneCount > 0 ? .green : .secondary)))
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Circle()
@@ -368,7 +394,23 @@ struct GlobalChatNeedsYou: View {
                         tint: .green
                     )
                 }
-                if needsCount == 0 && workingCount == 0 && doneCount == 0 && resolvedCount > 0 {
+                if unverifiedCount > 0 {
+                    compactCountPill(
+                        count: unverifiedCount,
+                        text: String(localized: "global.needsYou.digest.unverifiedCount", defaultValue: "\(unverifiedCount) unverified"),
+                        symbol: "questionmark.circle.fill",
+                        tint: .orange
+                    )
+                }
+                if failedCount > 0 {
+                    compactCountPill(
+                        count: failedCount,
+                        text: String(localized: "global.needsYou.digest.failedCount", defaultValue: "\(failedCount) failed"),
+                        symbol: "xmark.octagon.fill",
+                        tint: .red
+                    )
+                }
+                if needsCount == 0 && workingCount == 0 && doneCount == 0 && unverifiedCount == 0 && failedCount == 0 && resolvedCount > 0 {
                     compactCountPill(
                         count: resolvedCount,
                         text: String(localized: "global.needsYou.resolvedCount", defaultValue: "\(resolvedCount) resolved"),
@@ -461,7 +503,14 @@ struct GlobalChatNeedsYou: View {
         resolvedCount: Int
     ) -> String {
         if let digest {
-            return digest.headline
+            var parts = [digest.headline]
+            if let unverified = digest.unverifiedDone, unverified > 0 {
+                parts.append(String(localized: "global.needsYou.digest.unverifiedCount", defaultValue: "\(unverified) unverified"))
+            }
+            if let failed = digest.failedProofs, failed > 0 {
+                parts.append(String(localized: "global.needsYou.digest.failedCount", defaultValue: "\(failed) failed"))
+            }
+            return parts.joined(separator: ", ")
         }
         var parts: [String] = []
         if waitingCount > 0 { parts.append(Self.count(.waiting, waitingCount)) }
@@ -480,10 +529,11 @@ struct GlobalChatNeedsYou: View {
         cardEntries: [CardEntry],
         limitEntries: [LimitEntry],
         readyItems: [Item],
+        proofAttentionEntries: [ProofDoneEntry],
         inProgressEntries: [InProgressEntry],
         resolvedEntries: [ResolvedEntry]
     ) -> some View {
-        let pendingCount = waitingEntries.count + cardEntries.count + limitEntries.count + readyItems.count
+        let pendingCount = waitingEntries.count + cardEntries.count + limitEntries.count + readyItems.count + proofAttentionEntries.count
         return VStack(alignment: .leading, spacing: 0) {
             Picker(
                 String(localized: "global.needsYou.tab.label", defaultValue: "Queue View"),
@@ -514,6 +564,7 @@ struct GlobalChatNeedsYou: View {
                             cardEntries: cardEntries,
                             limitEntries: limitEntries,
                             readyItems: readyItems,
+                            proofAttentionEntries: proofAttentionEntries,
                             inProgressEntries: inProgressEntries
                         )
                     case .resolved:
@@ -538,10 +589,11 @@ struct GlobalChatNeedsYou: View {
         cardEntries: [CardEntry],
         limitEntries: [LimitEntry],
         readyItems: [Item],
+        proofAttentionEntries: [ProofDoneEntry],
         inProgressEntries: [InProgressEntry]
     ) -> some View {
         let isEmpty = waitingEntries.isEmpty && cardEntries.isEmpty && limitEntries.isEmpty
-            && readyItems.isEmpty && inProgressEntries.isEmpty
+            && readyItems.isEmpty && proofAttentionEntries.isEmpty && inProgressEntries.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
             if isEmpty {
                 Text(String(localized: "global.needsYou.allClear", defaultValue: "All clear — nothing needs your input right now."))
@@ -572,6 +624,17 @@ struct GlobalChatNeedsYou: View {
                     sectionHeader(Self.heading(.ready), symbol: Self.symbol(.ready), tint: Self.tint(.ready))
                     ForEach(readyItems) { item in
                         row(item)
+                    }
+                }
+                if !proofAttentionEntries.isEmpty {
+                    let hasFailed = proofAttentionEntries.contains { $0.verdict == .fail }
+                    sectionHeader(
+                        String(localized: "global.needsYou.unverifiedDone", defaultValue: "Needs Verification"),
+                        symbol: hasFailed ? "xmark.octagon.fill" : "questionmark.circle.fill",
+                        tint: hasFailed ? .red : .orange
+                    )
+                    ForEach(proofAttentionEntries) { entry in
+                        proofDoneRow(entry)
                     }
                 }
                 if !inProgressEntries.isEmpty {
@@ -931,6 +994,75 @@ struct GlobalChatNeedsYou: View {
         }
     }
 
+    private func proofDoneRow(_ entry: ProofDoneEntry) -> some View {
+        let style = Self.proofVerdictStyle(entry.verdict)
+        let summaryText: String? = {
+            if let receipt = entry.topReceipt {
+                let trimmed = receipt.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                let base = trimmed.isEmpty ? (receipt.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : trimmed
+                if let exitCode = receipt.exitCode {
+                    return base.isEmpty ? "exit \(exitCode)" : "\(base) · exit \(exitCode)"
+                }
+                return base.isEmpty ? nil : base
+            }
+            let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (detail?.isEmpty == false) ? detail : nil
+        }()
+        return Button {
+            isExpanded = false
+            open(Item(
+                id: "proof/\(entry.id)",
+                kind: .ready,
+                workspaceID: entry.workspaceID,
+                surfaceID: entry.surfaceID,
+                title: entry.title,
+                detail: entry.detail
+            ))
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Image(systemName: style.symbol)
+                        .foregroundStyle(style.tint)
+                        .accessibilityHidden(true)
+                    Text(verbatim: entry.title)
+                        .foregroundStyle(.primary)
+                        .fontWeight(.medium)
+                    if let seatName = entry.seatName, !seatName.isEmpty {
+                        Text(verbatim: "@\(seatName)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
+                    Spacer(minLength: 4)
+                    Text(verbatim: style.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(style.tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(style.tint.opacity(0.14), in: Capsule())
+                        .lineLimit(1)
+                }
+                if let summaryText {
+                    Text(verbatim: summaryText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, 24)
+                }
+            }
+            .font(.callout)
+            .lineLimit(1)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
     private func inProgressRow(_ entry: InProgressEntry) -> some View {
         Button {
             guard let workspaceID = entry.workspaceID else { return }
@@ -1224,6 +1356,61 @@ struct GlobalChatNeedsYou: View {
                 detail: limit.provider.title
             )
             return LimitEntry(action: action, limit: limit, item: item)
+        }
+    }
+
+    private func buildProofAttentionEntries() -> [ProofDoneEntry] {
+        guard let digest else { return [] }
+        var seenIDs = Set<String>()
+        var result: [ProofDoneEntry] = []
+
+        func appendEntry(_ entry: GlobalChatDigestEntry, verdict: UltronProofVerdict) {
+            guard seenIDs.insert(entry.id).inserted else { return }
+            let topReceipt = entry.proofReceipts?.first(where: { $0.verdict == verdict }) ?? entry.proofReceipts?.first
+            result.append(ProofDoneEntry(
+                id: entry.id,
+                workspaceID: entry.workspaceID,
+                surfaceID: entry.surfaceID,
+                title: entry.title,
+                detail: entry.detail,
+                seatName: entry.seatName,
+                verdict: verdict,
+                topReceipt: topReceipt
+            ))
+        }
+
+        for entry in digest.needsYouEntries ?? [] where entry.proofVerdict == .fail {
+            appendEntry(entry, verdict: .fail)
+        }
+        for entry in digest.doneEntries ?? [] {
+            guard let verdict = entry.proofVerdict, verdict == .cannotTell || verdict == .fail else {
+                continue
+            }
+            appendEntry(entry, verdict: verdict)
+        }
+        return result
+    }
+
+    private static func proofVerdictStyle(_ verdict: UltronProofVerdict) -> (label: String, symbol: String, tint: Color) {
+        switch verdict {
+        case .pass:
+            (
+                String(localized: "global.proof.verdict.verified", defaultValue: "Verified"),
+                "checkmark.seal.fill",
+                .green
+            )
+        case .fail:
+            (
+                String(localized: "global.proof.verdict.failed", defaultValue: "Failed proof"),
+                "xmark.octagon.fill",
+                .red
+            )
+        case .cannotTell:
+            (
+                String(localized: "global.proof.verdict.unverified", defaultValue: "Unverified (cannot_tell)"),
+                "questionmark.circle.fill",
+                .orange
+            )
         }
     }
 

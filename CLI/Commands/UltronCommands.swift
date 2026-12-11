@@ -8,6 +8,19 @@ extension ProgramaCLI {
         "done",
         "failed",
     ]
+    private static let ultronReceiptValidKinds: Set<String> = [
+        "build",
+        "test",
+        "browsee",
+        "ax",
+        "ci",
+        "command",
+    ]
+    private static let ultronReceiptValidVerdicts: Set<String> = [
+        "pass",
+        "fail",
+        "cannot_tell",
+    ]
 
     private static let ultronDispatchMethod = "ultron.dispatch"
     private static let ultronTasksListMethod = "ultron.tasks.list"
@@ -19,6 +32,8 @@ extension ProgramaCLI {
             "title", "body", "source", "slack", "linear", "link",
             "repo", "seat", "provider", "payload", "id",
             "state", "limit", "detail",
+            "workspace", "surface", "trace", "kind", "verdict",
+            "exit-code", "command", "artifact", "summary",
         ]
         let booleanOptions: Set<String> = [
             "stdin", "json", "include-terminal",
@@ -27,7 +42,7 @@ extension ProgramaCLI {
             CommandDescriptor(
                 names: ["ultron"],
                 helpLines: [
-                    "ultron <enqueue|dispatch|list|update|seats> [flags]",
+                    "ultron <enqueue|dispatch|list|update|seats|receipt> [flags]",
                 ],
                 connectionPolicy: .socket,
                 argumentContract: .registered,
@@ -61,12 +76,25 @@ extension ProgramaCLI {
                   seats [--include-terminal] [--json]
                       List Ultron seats and their explicit states.
 
+                  receipt record [--workspace <uuid>] [--surface <uuid>] [--trace <uuid>]
+                                 --kind <build|test|browsee|ax|ci|command>
+                                 [--verdict <pass|fail|cannot_tell>] [--exit-code <int>]
+                                 [--command <str>] [--artifact <path>] --summary <text> [--json]
+                      Attach a verification proof receipt to an Ultron turn trace.
+                      Defaults --workspace from $PROGRAMA_WORKSPACE_ID and --surface
+                      from $PROGRAMA_SURFACE_ID when run inside a Programa surface.
+
+                  receipt list [--workspace <uuid>] [--surface <uuid>] [--limit <n>] [--json]
+                      List recent Ultron turn traces with their proof verdicts and receipts.
+
                 Examples:
                   programa ultron enqueue --title "Fix CI" --repo programa --linear https://linear.app/...
                   echo '{"title":"Triage thread","source":"mesinyer","links":{"slack":"https://..."}}' | programa ultron dispatch --stdin --json
                   programa ultron list --state working --limit 20
                   programa ultron update <task_id> --state done --detail "Merged PR"
                   programa ultron seats --include-terminal
+                  programa ultron receipt record --kind test --exit-code 0 --command "cargo test" --summary "42 tests passed"
+                  programa ultron receipt list --limit 10
                 """,
                 grammar: CLIArgumentGrammar(
                     valueOptions: valueOptions,
@@ -97,7 +125,12 @@ extension ProgramaCLI {
         options: [String: String]
     ) throws {
         guard let subcommand = positionals.first else {
-            throw CLIError(message: "ultron requires a subcommand (enqueue, dispatch, list, update, seats)")
+            throw CLIError(message: "ultron requires a subcommand (enqueue, dispatch, list, update, seats, receipt)")
+        }
+
+        if subcommand == "receipt" {
+            try validateUltronReceiptArguments(positionals: positionals, options: options)
+            return
         }
 
         let allowedOptions: Set<String>
@@ -114,7 +147,7 @@ extension ProgramaCLI {
         case "seats":
             allowedOptions = ["include-terminal", "json"]
         default:
-            throw CLIError(message: "ultron: unknown subcommand '\(subcommand)' (expected enqueue, dispatch, list, update, seats)")
+            throw CLIError(message: "ultron: unknown subcommand '\(subcommand)' (expected enqueue, dispatch, list, update, seats, receipt)")
         }
 
         if let invalid = options.keys.sorted().first(where: { !allowedOptions.contains($0) }) {
@@ -226,6 +259,25 @@ extension ProgramaCLI {
                 client: ctx.client,
                 emitJSON: emitJSON
             )
+
+        case "receipt":
+            let action = parsed.positional[1]
+            switch action {
+            case "record":
+                try runUltronReceiptRecord(
+                    options: parsed.options,
+                    client: ctx.client,
+                    emitJSON: emitJSON
+                )
+            case "list":
+                try runUltronReceiptList(
+                    options: parsed.options,
+                    client: ctx.client,
+                    emitJSON: emitJSON
+                )
+            default:
+                throw CLIError(message: "ultron receipt: unknown action '\(action)' (expected record, list)")
+            }
 
         default:
             throw CLIError(message: "ultron: unknown subcommand '\(subcommand)'")
@@ -430,6 +482,238 @@ extension ProgramaCLI {
             let suffix = extras.isEmpty ? "" : " (\(extras.joined(separator: ", ")))"
             print("\(seatName) [\(state)]\(suffix)")
         }
+    }
+
+    private func validateUltronReceiptArguments(
+        positionals: [String],
+        options: [String: String]
+    ) throws {
+        guard positionals.count >= 2 else {
+            throw CLIError(message: "ultron receipt requires an action (record, list)")
+        }
+        guard positionals.count == 2 else {
+            throw CLIError(message: "ultron receipt \(positionals[1]) takes no extra positional arguments")
+        }
+
+        let action = positionals[1]
+        let allowedOptions: Set<String>
+        switch action {
+        case "record":
+            allowedOptions = [
+                "workspace", "surface", "trace", "kind", "verdict",
+                "exit-code", "command", "artifact", "summary", "json",
+            ]
+        case "list":
+            allowedOptions = ["workspace", "surface", "limit", "json"]
+        default:
+            throw CLIError(message: "ultron receipt: unknown action '\(action)' (expected record, list)")
+        }
+
+        if let invalid = options.keys.sorted().first(where: { !allowedOptions.contains($0) }) {
+            throw CLIError(message: "ultron receipt \(action): unexpected option --\(invalid)")
+        }
+
+        switch action {
+        case "record":
+            let env = ProcessInfo.processInfo.environment
+            let workspace = Self.nonEmptyTrimmed(options["workspace"])
+                ?? Self.nonEmptyTrimmed(env["PROGRAMA_WORKSPACE_ID"])
+            guard workspace != nil else {
+                throw CLIError(
+                    message: "ultron receipt record: --workspace is required outside a Programa surface (or set PROGRAMA_WORKSPACE_ID)"
+                )
+            }
+            guard let rawKind = Self.nonEmptyTrimmed(options["kind"]) else {
+                throw CLIError(message: "ultron receipt record: --kind is required (build, test, browsee, ax, ci, command)")
+            }
+            guard Self.ultronReceiptValidKinds.contains(rawKind.lowercased()) else {
+                throw CLIError(
+                    message: "ultron receipt record: invalid --kind '\(rawKind)' (expected: build, test, browsee, ax, ci, command)"
+                )
+            }
+            guard let summary = Self.nonEmptyTrimmed(options["summary"]) else {
+                throw CLIError(message: "ultron receipt record: --summary is required")
+            }
+            if summary.count > 2000 {
+                throw CLIError(message: "ultron receipt record: --summary must be at most 2000 characters")
+            }
+            if let rawVerdict = options["verdict"] {
+                let normalized = rawVerdict.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard Self.ultronReceiptValidVerdicts.contains(normalized) else {
+                    throw CLIError(
+                        message: "ultron receipt record: invalid --verdict '\(rawVerdict)' (expected: pass, fail, cannot_tell)"
+                    )
+                }
+            }
+            if let rawExitCode = options["exit-code"] {
+                guard Int(rawExitCode.trimmingCharacters(in: .whitespacesAndNewlines)) != nil else {
+                    throw CLIError(message: "ultron receipt record: --exit-code must be an integer")
+                }
+            }
+            if let rawTrace = options["trace"] {
+                guard let trimmed = Self.nonEmptyTrimmed(rawTrace), UUID(uuidString: trimmed) != nil else {
+                    throw CLIError(message: "ultron receipt record: --trace must be a valid UUID")
+                }
+            }
+            if let command = Self.nonEmptyTrimmed(options["command"]), command.count > 1000 {
+                throw CLIError(message: "ultron receipt record: --command must be at most 1000 characters")
+            }
+            if let artifact = Self.nonEmptyTrimmed(options["artifact"]), artifact.count > 1024 {
+                throw CLIError(message: "ultron receipt record: --artifact must be at most 1024 characters")
+            }
+
+        case "list":
+            if let rawLimit = options["limit"] {
+                guard let limit = Int(rawLimit.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      (1...100).contains(limit) else {
+                    throw CLIError(message: "ultron receipt list: --limit must be an integer from 1 to 100")
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    private func runUltronReceiptRecord(
+        options: [String: String],
+        client: SocketClient,
+        emitJSON: Bool
+    ) throws {
+        let env = ProcessInfo.processInfo.environment
+        let explicitWorkspace = Self.nonEmptyTrimmed(options["workspace"])
+        let envWorkspace = Self.nonEmptyTrimmed(env["PROGRAMA_WORKSPACE_ID"])
+        guard let workspaceId = explicitWorkspace ?? envWorkspace else {
+            throw CLIError(
+                message: "ultron receipt record: --workspace is required outside a Programa surface (or set PROGRAMA_WORKSPACE_ID)"
+            )
+        }
+
+        let surfaceId: String?
+        if let explicitSurface = Self.nonEmptyTrimmed(options["surface"]) {
+            surfaceId = explicitSurface
+        } else if explicitWorkspace == nil || explicitWorkspace?.caseInsensitiveCompare(envWorkspace ?? "") == .orderedSame {
+            surfaceId = Self.nonEmptyTrimmed(env["PROGRAMA_SURFACE_ID"])
+        } else {
+            surfaceId = nil
+        }
+
+        guard let kind = Self.nonEmptyTrimmed(options["kind"])?.lowercased() else {
+            throw CLIError(message: "ultron receipt record: --kind is required")
+        }
+        guard let summary = Self.nonEmptyTrimmed(options["summary"]) else {
+            throw CLIError(message: "ultron receipt record: --summary is required")
+        }
+
+        var params: [String: Any] = [
+            "workspace_id": workspaceId,
+            "kind": kind,
+            "summary": summary,
+        ]
+        if let surfaceId { params["surface_id"] = surfaceId }
+        if let traceId = Self.nonEmptyTrimmed(options["trace"]) { params["trace_id"] = traceId }
+        if let verdict = Self.nonEmptyTrimmed(options["verdict"])?.lowercased() { params["verdict"] = verdict }
+        let exitCode: Int?
+        if let rawExitCode = Self.nonEmptyTrimmed(options["exit-code"]), let parsed = Int(rawExitCode) {
+            params["exit_code"] = parsed
+            exitCode = parsed
+        } else {
+            exitCode = nil
+        }
+        let command = Self.nonEmptyTrimmed(options["command"])
+        if let command { params["command"] = command }
+        let artifactPath = Self.nonEmptyTrimmed(options["artifact"])
+        if let artifactPath { params["artifact_path"] = artifactPath }
+
+        let response = try client.sendV2(method: V2MethodNames.ultronReceiptRecord, params: params)
+        if emitJSON {
+            print(jsonString(response))
+            return
+        }
+
+        let traceId = (response["trace_id"] as? String) ?? ""
+        let effectiveVerdict = (response["proof_verdict"] as? String) ?? ""
+        let receipt = response["receipt"] as? [String: Any]
+        let receiptVerdict = (receipt?["verdict"] as? String) ?? effectiveVerdict
+        let receiptCount = (response["receipt_count"] as? Int) ?? 0
+        print("Recorded \(kind) receipt [\(receiptVerdict)] on trace \(traceId) (proof_verdict=\(effectiveVerdict), receipts=\(receiptCount))")
+        print("  summary: \(summary)")
+        if let command { print("  command: \(command)") }
+        if let exitCode { print("  exit_code: \(exitCode)") }
+        if let artifactPath { print("  artifact: \(artifactPath)") }
+    }
+
+    private func runUltronReceiptList(
+        options: [String: String],
+        client: SocketClient,
+        emitJSON: Bool
+    ) throws {
+        var params: [String: Any] = [:]
+        if let workspaceId = Self.nonEmptyTrimmed(options["workspace"]) {
+            params["workspace_id"] = workspaceId
+        }
+        if let surfaceId = Self.nonEmptyTrimmed(options["surface"]) {
+            params["surface_id"] = surfaceId
+        }
+        if let rawLimit = Self.nonEmptyTrimmed(options["limit"]), let limit = Int(rawLimit) {
+            params["limit"] = limit
+        }
+
+        let response = try client.sendV2(method: V2MethodNames.ultronReceiptList, params: params)
+        if emitJSON {
+            print(jsonString(response))
+            return
+        }
+
+        let traces = response["traces"] as? [[String: Any]] ?? []
+        if traces.isEmpty {
+            print("No Ultron turn traces found.")
+            return
+        }
+
+        let header = Self.padColumn("TRACE_ID", width: 36)
+            + "  " + Self.padColumn("STATUS", width: 10)
+            + "  " + Self.padColumn("VERDICT", width: 11)
+            + "  " + Self.padColumn("RECEIPTS", width: 8)
+            + "  LATEST"
+        print(header)
+        for trace in traces {
+            let traceId = (trace["trace_id"] as? String) ?? ""
+            let status = (trace["status"] as? String) ?? ""
+            let verdict = (trace["proof_verdict"] as? String) ?? "cannot_tell"
+            let receipts = trace["receipts"] as? [[String: Any]] ?? []
+            let latest: String
+            if let last = receipts.last {
+                let kind = (last["kind"] as? String) ?? ""
+                let receiptVerdict = (last["verdict"] as? String) ?? ""
+                let summary = Self.singleLineSummary((last["summary"] as? String) ?? "", maxChars: 72)
+                latest = "[\(kind)/\(receiptVerdict)] \(summary)"
+            } else if let summary = Self.nonEmptyTrimmed(trace["summary"] as? String) {
+                latest = Self.singleLineSummary(summary, maxChars: 72)
+            } else {
+                latest = "-"
+            }
+            let row = Self.padColumn(traceId, width: 36)
+                + "  " + Self.padColumn(status, width: 10)
+                + "  " + Self.padColumn(verdict, width: 11)
+                + "  " + Self.padColumn("\(receipts.count)", width: 8)
+                + "  " + latest
+            print(row)
+        }
+    }
+
+    private static func padColumn(_ value: String, width: Int) -> String {
+        if value.count >= width { return value }
+        return value + String(repeating: " ", count: width - value.count)
+    }
+
+    private static func singleLineSummary(_ raw: String, maxChars: Int) -> String {
+        let collapsed = raw
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard collapsed.count > maxChars else { return collapsed }
+        return String(collapsed.prefix(max(1, maxChars - 1))) + "…"
     }
 
     private static func validateUltronState(_ state: String, subcommand: String) throws {

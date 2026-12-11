@@ -494,6 +494,40 @@ nonisolated enum UltronSessionPromptBuilder {
         if !digest.inProgressItems.isEmpty {
             parts.append("inProgress=[\(digest.inProgressItems.joined(separator: ", "))]")
         }
+        let verifiedEntries = (digest.doneEntries ?? []).filter {
+            $0.proofVerdict != .cannotTell && $0.proofVerdict != .fail
+        }
+        if !verifiedEntries.isEmpty {
+            parts.append("verifiedReady(pass)=[\(verifiedEntries.map(\.title).joined(separator: ", "))]")
+        } else if digest.done > 0 {
+            parts.append("verifiedReady(pass)=\(digest.done)")
+        }
+        let unverifiedEntries = (digest.doneEntries ?? []).filter { $0.proofVerdict == .cannotTell }
+        let unverifiedCount = max(digest.unverifiedDone ?? 0, unverifiedEntries.count)
+        if !unverifiedEntries.isEmpty {
+            let items = unverifiedEntries.map { entry in
+                if let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                    return "\(entry.title) (\(detail))"
+                }
+                return entry.title
+            }
+            parts.append("unverified(cannot_tell)=[\(items.joined(separator: ", "))]")
+        } else if unverifiedCount > 0 {
+            parts.append("unverified(cannot_tell)=\(unverifiedCount)")
+        }
+        let failedEntries = (digest.needsYouEntries ?? []).filter { $0.proofVerdict == .fail }
+        let failedCount = max(digest.failedProofs ?? 0, failedEntries.count)
+        if !failedEntries.isEmpty {
+            let items = failedEntries.map { entry in
+                if let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                    return "\(entry.title) (\(detail))"
+                }
+                return entry.title
+            }
+            parts.append("failedProofs(fail)=[\(items.joined(separator: ", "))]")
+        } else if failedCount > 0 {
+            parts.append("failedProofs(fail)=\(failedCount)")
+        }
         return parts.joined(separator: " | ")
     }
 

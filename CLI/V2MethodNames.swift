@@ -147,6 +147,8 @@ enum V2MethodNames {
     static let tabAction = "tab.action"
     static let ultronDispatch = "ultron.dispatch"
     static let ultronHookActivity = "ultron.hook.activity"
+    static let ultronReceiptList = "ultron.receipt.list"
+    static let ultronReceiptRecord = "ultron.receipt.record"
     static let ultronSeatReport = "ultron.seat.report"
     static let ultronSeatsList = "ultron.seats.list"
     static let ultronTasksCreate = "ultron.tasks.create"

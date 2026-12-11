@@ -571,6 +571,9 @@ struct ReviewPanelView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     timelineBadge(for: entry)
+                    if let trace = entry.trace {
+                        proofVerdictPill(for: trace.effectiveProofVerdict)
+                    }
                     if let trace = entry.trace, !trace.model.isEmpty {
                         Text(verbatim: trace.model)
                             .font(.system(size: 10, design: .monospaced))
@@ -607,6 +610,14 @@ struct ReviewPanelView: View {
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                 }
+                if let receipts = entry.trace?.proofReceipts, !receipts.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(receipts) { receipt in
+                            proofReceiptRow(receipt)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
             }
 
             Spacer(minLength: 8)
@@ -626,6 +637,75 @@ struct ReviewPanelView: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color(nsColor: .controlBackgroundColor).opacity(0.6))
         )
+    }
+
+    @ViewBuilder
+    private func proofVerdictPill(for verdict: UltronProofVerdict) -> some View {
+        let (label, icon, tint): (String, String, Color) = {
+            switch verdict {
+            case .pass:
+                return (
+                    String(localized: "review.timeline.proof.verified", defaultValue: "Verified"),
+                    "checkmark.circle.fill",
+                    .green
+                )
+            case .fail:
+                return (
+                    String(localized: "review.timeline.proof.failed", defaultValue: "Failed"),
+                    "xmark.circle.fill",
+                    .red
+                )
+            case .cannotTell:
+                return (
+                    String(localized: "review.timeline.proof.unverified", defaultValue: "Unverified"),
+                    "questionmark.circle",
+                    .orange
+                )
+            }
+        }()
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundColor(tint)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(tint.opacity(0.14)))
+    }
+
+    @ViewBuilder
+    private func proofReceiptRow(_ receipt: UltronProofReceipt) -> some View {
+        let tint: Color = {
+            switch receipt.verdict {
+            case .pass: return .green
+            case .fail: return .red
+            case .cannotTell: return .orange
+            }
+        }()
+        HStack(spacing: 5) {
+            Circle()
+                .fill(tint)
+                .frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+            Text(verbatim: receipt.kind.rawValue)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundColor(tint)
+            Text(receipt.summary)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            if let exitCode = receipt.exitCode {
+                Text(String(
+                    localized: "review.timeline.proof.exitCode",
+                    defaultValue: "exit \(exitCode)"
+                ))
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(exitCode == 0 ? .secondary : .red)
+            }
+        }
     }
 
     @ViewBuilder

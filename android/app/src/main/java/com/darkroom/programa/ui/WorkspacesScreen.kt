@@ -275,6 +275,8 @@ fun WorkspacesScreen(
 
 @Composable
 private fun LiveDigestSummaryCard(digest: GlobalChatDigest) {
+    val unverified = digest.unverifiedDone ?: 0
+    val failed = digest.failedProofs ?: 0
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -320,6 +322,18 @@ private fun LiveDigestSummaryCard(digest: GlobalChatDigest) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 )
+                if (unverified > 0) {
+                    StatusPill(
+                        label = "$unverified Unverified",
+                        color = ProgramaColors.StatusNeedsYou
+                    )
+                }
+                if (failed > 0) {
+                    StatusPill(
+                        label = "$failed Failed",
+                        color = ProgramaColors.DiffRemove
+                    )
+                }
             }
         }
     }

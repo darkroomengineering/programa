@@ -651,7 +651,7 @@ final class GlobalChatController {
         var hintedTarget: GlobalChatRoutingClassifier.Target?
         switch routeDecision {
         case .digestQuery:
-            let stateSnapshot = UltronStateSnapshotBuilder.build(from: current)
+            let stateSnapshot = UltronStateSnapshotBuilder.build(from: current, turnTraces: Self.recentTurnTraces())
             UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
             var resolved = history
             if let index = resolved.messages.lastIndex(where: { $0.id == id }) {
@@ -757,7 +757,7 @@ final class GlobalChatController {
                         soulMarkdown: soulMarkdown
                     )
                 }
-                let digest = UltronStateSnapshotBuilder.digest(from: current)
+                let digest = UltronStateSnapshotBuilder.digest(from: current, turnTraces: Self.recentTurnTraces())
                 let bodyPrefix = UltronMemoryStore.shared.readBodyPrefix()
                 let browseeSummary = access == .operatorMode ? BrowseeRuntimeBridge.shared.operatorPromptSummary() : nil
                 let activityJSON = (try? JSONEncoder().encode(activity)).map { String(decoding: $0, as: UTF8.self) }
@@ -1245,7 +1245,7 @@ final class GlobalChatController {
     }
 
     private func noteEvent(_ event: GlobalChatEvent) {
-        let stateSnapshot = UltronStateSnapshotBuilder.build(from: workspaces.snapshot())
+        let stateSnapshot = UltronStateSnapshotBuilder.build(from: workspaces.snapshot(), turnTraces: Self.recentTurnTraces())
         UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
         guard relays.isGuarded(workspaceID: event.workspaceID, surfaceID: event.surfaceID)
             || relays.pending.contains(where: { $0.workspaceID == event.workspaceID && $0.surfaceID == event.surfaceID })
@@ -1816,7 +1816,7 @@ final class GlobalChatController {
         case .stopping: busy = true; issue = storage.issue; runningTurn = nil
         }
         let current = workspaces.snapshot()
-        let stateSnapshot = UltronStateSnapshotBuilder.build(from: current)
+        let stateSnapshot = UltronStateSnapshotBuilder.build(from: current, turnTraces: Self.recentTurnTraces())
         UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
         cards.reconcile(current)
         let transcript = Self.transcript(Self.mergingReplies(storage.pendingReplies, into: history).messages, after: history.clearedThrough)
@@ -1837,6 +1837,11 @@ final class GlobalChatController {
             supportsArtifacts: true,
             artifacts: publishedArtifacts(for: current)
         )
+    }
+
+    private static func recentTurnTraces() -> [UltronTurnTrace] {
+        guard !SessionMachineryGate.isUnitTesting else { return [] }
+        return UltronTurnTraceStore.shared.recent(limit: 50)
     }
 
     /// Scans `.programa/recaps/` across open workspace directories for versioned published artifacts.
