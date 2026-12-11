@@ -185,7 +185,7 @@ enum GhosttyPasteboardHelper {
         if mime == "text/plain" {
             return .string
         }
-        if let utType = UTType(mimeType: mime) {
+        if let utType = UTType(mimeType: mime), !utType.isDynamic {
             return NSPasteboard.PasteboardType(utType.identifier)
         }
         return NSPasteboard.PasteboardType(mime)

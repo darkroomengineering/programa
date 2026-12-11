@@ -460,26 +460,35 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
 
     private actor ProcessExitWaiter {
         private var exited = false
-        private var waiters: [CheckedContinuation<Void, Never>] = []
+        private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
         func markExited() {
             guard !exited else { return }
             exited = true
-            let pending = waiters
+            let pending = Array(waiters.values)
             waiters.removeAll()
             for continuation in pending {
                 continuation.resume()
             }
         }
 
+        private func cancelWaiter(_ id: UUID) {
+            waiters.removeValue(forKey: id)?.resume()
+        }
+
         func wait() async {
-            if exited { return }
-            await withCheckedContinuation { continuation in
-                if exited {
-                    continuation.resume()
-                } else {
-                    waiters.append(continuation)
+            if exited || Task.isCancelled { return }
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if exited || Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        waiters[id] = continuation
+                    }
                 }
+            } onCancel: {
+                Task { await self.cancelWaiter(id) }
             }
         }
     }
@@ -565,7 +574,11 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
         _ = await awaitUntilDeadline(deadline: deadline) {
-            await reader.value
+            await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
             return true
         }
         var snapshot = await capture.snapshot()
