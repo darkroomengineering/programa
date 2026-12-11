@@ -51,6 +51,22 @@ final class MainSidebarSplitView: NSSplitView, MainSidebarSplitViewMarker {
     }
 }
 
+/// Detail-column container hosting `DetailTitlebarBackdropView` directly behind
+/// `contentHost` while forwarding pointer hit-testing strictly to `contentHost`.
+private final class DetailColumnContainerView: NSView {
+    weak var contentHost: NSView?
+
+    override var isOpaque: Bool { false }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let contentHost else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        return contentHost.hitTest(local)
+    }
+}
+
 /// Hosts the main window's sidebar and content columns as system split view items.
 /// `SidebarState` stays the model: visibility and width flow into the split items, and
 /// only user-driven changes (divider drags, the divider collapse) flow back.
@@ -58,6 +74,9 @@ final class MainSidebarSplitViewController: NSSplitViewController {
     let sidebarHost: MainWindowHostingView<AnyView>
     let contentHost: MainWindowHostingView<AnyView>
     let sidebarItem: NSSplitViewItem
+    let contentItem: NSSplitViewItem
+    let detailTitlebarBackdropView: DetailTitlebarBackdropView
+    private let detailTitlebarBackdropHeightConstraint: NSLayoutConstraint
     private weak var sidebarState: SidebarState?
     private var cancellables: Set<AnyCancellable> = []
     private var collapseObservation: NSKeyValueObservation?
@@ -87,8 +106,32 @@ final class MainSidebarSplitViewController: NSSplitViewController {
         contentHost.sizingOptions = []
         let sidebarController = NSViewController()
         sidebarController.view = sidebarHost
+        let detailBackdrop = DetailTitlebarBackdropView(frame: .zero)
+        detailBackdrop.translatesAutoresizingMaskIntoConstraints = false
+        detailTitlebarBackdropView = detailBackdrop
+        let contentContainer = DetailColumnContainerView(frame: .zero)
+        contentContainer.contentHost = contentHost
+        contentContainer.wantsLayer = true
+        contentContainer.layer?.backgroundColor = NSColor.clear.cgColor
+        contentHost.translatesAutoresizingMaskIntoConstraints = false
+        contentContainer.addSubview(detailBackdrop)
+        contentContainer.addSubview(contentHost, positioned: .above, relativeTo: detailBackdrop)
+        let backdropHeightConstraint = detailBackdrop.heightAnchor.constraint(
+            equalToConstant: DetailTitlebarBackdropView.defaultHeaderHeight
+        )
+        detailTitlebarBackdropHeightConstraint = backdropHeightConstraint
+        NSLayoutConstraint.activate([
+            detailBackdrop.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            detailBackdrop.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            detailBackdrop.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            backdropHeightConstraint,
+            contentHost.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            contentHost.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            contentHost.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            contentHost.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
+        ])
         let contentController = NSViewController()
-        contentController.view = contentHost
+        contentController.view = contentContainer
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarController)
         sidebarItem.canCollapse = true
         // Only the user hides the sidebar; a narrow window keeps it at the minimum width.
@@ -96,8 +139,10 @@ final class MainSidebarSplitViewController: NSSplitViewController {
         sidebarItem.minimumThickness = SidebarWidthPolicy.minimum
         sidebarItem.maximumThickness = CGFloat(SessionPersistencePolicy.maximumSidebarWidth)
         sidebarItem.allowsFullHeightLayout = true
-        let contentItem = NSSplitViewItem(viewController: contentController)
+        sidebarItem.titlebarSeparatorStyle = .none
+        contentItem = NSSplitViewItem(viewController: contentController)
         contentItem.allowsFullHeightLayout = true
+        contentItem.titlebarSeparatorStyle = .none
         super.init(nibName: nil, bundle: nil)
 
         let split = MainSidebarSplitView()
@@ -111,6 +156,7 @@ final class MainSidebarSplitViewController: NSSplitViewController {
             DispatchQueue.main.async {
                 guard let self, self.view.window === window else { return }
                 MainWindowToolbar.installIfNeeded(on: window)
+                self.syncDetailTitlebarBackdropHeight()
             }
         }
         split.onFrameSizeWillChange = { [weak self] size in
@@ -131,12 +177,19 @@ final class MainSidebarSplitViewController: NSSplitViewController {
             name: NSView.frameDidChangeNotification,
             object: sidebarHost
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(mainWindowToolbarDidChange(_:)),
+            name: .programaMainWindowToolbarDidChange,
+            object: nil
+        )
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         let pending = pendingAnimations
         guard pending > 0 else { return }
         Task { @MainActor in
@@ -176,6 +229,7 @@ final class MainSidebarSplitViewController: NSSplitViewController {
     /// one that grows back restores it here.
     override func viewDidLayout() {
         super.viewDidLayout()
+        syncDetailTitlebarBackdropHeight()
         guard let state = sidebarState, view.window != nil, view.bounds.width > 0 else { return }
         scheduleSidebarTopInsetMeasurement()
         if !didApplyInitialWidth {
@@ -199,6 +253,25 @@ final class MainSidebarSplitViewController: NSSplitViewController {
     /// the column's own frame change when it catches up measures again.
     @objc private func sidebarHostFrameDidChange(_ notification: Notification) {
         scheduleSidebarTopInsetMeasurement()
+    }
+
+    @objc private func mainWindowToolbarDidChange(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === view.window else { return }
+        syncDetailTitlebarBackdropHeight()
+    }
+
+    private func syncDetailTitlebarBackdropHeight() {
+        let targetHeight: CGFloat
+        if let window = view.window, window.styleMask.contains(.fullScreen) {
+            targetHeight = 0
+        } else {
+            // Keep the backdrop height locked to the top chrome strip height exposed by
+            // Bonsplit (`topBackdropTransparentInset`) so the feathered bottom edge is never clipped.
+            targetHeight = DetailTitlebarBackdropView.defaultHeaderHeight
+        }
+        if abs(detailTitlebarBackdropHeightConstraint.constant - targetHeight) > 0.5 {
+            detailTitlebarBackdropHeightConstraint.constant = targetHeight
+        }
     }
 
     private func scheduleSidebarTopInsetMeasurement() {

@@ -326,6 +326,13 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
             window.backgroundColor = color
             window.isOpaque = color.alphaComponent >= 1.0
         }
+        DetailTitlebarBackdropView.update(
+            in: window,
+            surfaceOverride: backgroundColor,
+            defaultBackground: GhosttyApp.shared.defaultBackgroundColor,
+            terminalOpacity: GhosttyApp.shared.effectiveTerminalBackgroundOpacity,
+            isWholeWindowGlass: programaShouldUseTransparentBackgroundWindow()
+        )
         if GhosttyApp.shared.backgroundLogEnabled {
             let signature = "\(programaShouldUseClearWindowBackground(for: color.alphaComponent) ? "transparent" : color.hexString()):\(String(format: "%.3f", color.alphaComponent))"
             if signature != lastLoggedWindowBackgroundSignature {

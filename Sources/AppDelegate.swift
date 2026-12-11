@@ -5476,6 +5476,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         if !window.titlebarAppearsTransparent {
             window.titlebarAppearsTransparent = true
         }
+        if window.titlebarSeparatorStyle != .none {
+            window.titlebarSeparatorStyle = .none
+        }
         // The toolbar shares the titlebar row; the WindowGroup launch window would
         // otherwise show its title until the toolbar installs.
         if window.titleVisibility != .hidden {
@@ -5496,6 +5499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         // The sidebar split may not exist yet on the first WindowAccessor callback; it
         // installs the toolbar itself when it reaches the window.
         MainWindowToolbar.installIfNeeded(on: window)
+        MainWindowToolbar.clearOpaqueTitlebarBackgroundIfNeeded(in: window)
 
         // Keep content below the titlebar so drags on Bonsplit's tab bar don't
         // get interpreted as window drags.
@@ -5546,6 +5550,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         } else {
             WindowGlassEffect.remove(from: window)
         }
+        DetailTitlebarBackdropView.updateWholeWindowGlass(
+            in: window,
+            isWholeWindowGlass: shouldApplyWindowGlass,
+            defaultBackground: GhosttyApp.shared.defaultBackgroundColor,
+            terminalOpacity: GhosttyApp.shared.effectiveTerminalBackgroundOpacity
+        )
         AppDelegate.shared?.registerMainWindow(
             window,
             windowId: windowId,

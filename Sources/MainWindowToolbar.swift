@@ -65,11 +65,19 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
+        if !window.titlebarAppearsTransparent {
+            window.titlebarAppearsTransparent = true
+        }
         window.titlebarSeparatorStyle = .none
         if window.titleVisibility != .hidden {
             window.titleVisibility = .hidden
         }
         setSidebarCollapsed(controller.isSidebarCollapsed, in: window)
+        clearOpaqueTitlebarBackgroundIfNeeded(in: window)
+        DispatchQueue.main.async { [weak window] in
+            guard let window else { return }
+            clearOpaqueTitlebarBackgroundIfNeeded(in: window)
+        }
         if let themeFrame = window.contentView?.superview {
             let router = MainWindowToolbarHitView(frame: themeFrame.bounds)
             router.contentHost = controller.contentHost
@@ -89,7 +97,97 @@ final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         DispatchQueue.main.async { [weak window] in
             guard let window else { return }
             identifyButtons(in: window)
+            clearOpaqueTitlebarBackgroundIfNeeded(in: window)
         }
+    }
+
+    /// Hides AppKit's opaque Light-Aqua titlebar background/decoration subviews over the
+    /// detail column when `titlebarAppearsTransparent` is enabled, while strictly leaving
+    /// traffic lights, toolbar buttons/controls, and native glass pills untouched.
+    static func clearOpaqueTitlebarBackgroundIfNeeded(in window: NSWindow) {
+        guard window.titlebarAppearsTransparent,
+              !window.styleMask.contains(.fullScreen),
+              let closeButton = window.standardWindowButton(.closeButton),
+              let titlebarView = closeButton.superview else { return }
+
+        let container = titlebarView.superview ?? titlebarView
+        let protectedButtons = Set(
+            [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { window.standardWindowButton($0) }
+                .map(ObjectIdentifier.init)
+        )
+
+        func clearLayerFill(_ view: NSView) {
+            guard let layer = view.layer else { return }
+            if layer.backgroundColor != NSColor.clear.cgColor {
+                layer.backgroundColor = NSColor.clear.cgColor
+            }
+            if layer.isOpaque {
+                layer.isOpaque = false
+            }
+        }
+
+        clearLayerFill(container)
+        clearLayerFill(titlebarView)
+
+        func visit(_ view: NSView) {
+            let className = NSStringFromClass(type(of: view))
+            if view is NSControl
+                || protectedButtons.contains(ObjectIdentifier(view))
+                || className.contains("Toolbar")
+                || className.contains("ItemViewer")
+                || className.contains("Glass") {
+                return
+            }
+
+            let isTitlebarBackdropView =
+                className.contains("TitlebarBackground")
+                || className.contains("TitlebarBackdrop")
+                || className.contains("TitlebarDecoration")
+                || className.contains("TitlebarSeparator")
+                || className.contains("ScrollPocket")
+                || (view is NSVisualEffectView && (view.superview === container || view.superview === titlebarView))
+
+            if isTitlebarBackdropView {
+                if !containsProtectedTitlebarControl(view, protectedButtons: protectedButtons) {
+                    if !view.isHidden {
+                        view.isHidden = true
+                    }
+                } else {
+                    clearLayerFill(view)
+                }
+                return
+            }
+
+            for subview in view.subviews {
+                visit(subview)
+            }
+        }
+
+        for subview in container.subviews {
+            if subview === titlebarView {
+                for child in titlebarView.subviews {
+                    visit(child)
+                }
+            } else {
+                visit(subview)
+            }
+        }
+    }
+
+    private static func containsProtectedTitlebarControl(
+        _ view: NSView,
+        protectedButtons: Set<ObjectIdentifier>
+    ) -> Bool {
+        let className = NSStringFromClass(type(of: view))
+        if view is NSControl
+            || protectedButtons.contains(ObjectIdentifier(view))
+            || className.contains("Toolbar")
+            || className.contains("ItemViewer")
+            || className.contains("Glass") {
+            return true
+        }
+        return view.subviews.contains { containsProtectedTitlebarControl($0, protectedButtons: protectedButtons) }
     }
 
     /// Toolbar items have no accessibility identifier of their own and AppKit leaves their

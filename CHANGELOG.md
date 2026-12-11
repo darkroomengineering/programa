@@ -10,6 +10,9 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Scrollback landmark rail and "New since" catch-up marker:** Overflowing terminals now show a quiet right-edge landmark rail marking prompts, finished or failed commands, and agent transitions (working, waiting for input, done, or failed) with a hover preview lens. When output arrives while you are away from a terminal, a "New since" divider and floating catch-up pill mark where you left off. Jump between landmarks with `Cmd+Up` / `Cmd+Down` or jump straight to your catch-up marker with `Shift+Cmd+J`.
 - **Automatic cleanup of agent-held resources:** Browser tab leases, live event subscriptions, and other per-seat resources are now automatically released when an agent finishes, fails, is put to sleep, or its pane or workspace closes, preventing stale leases and leftover watchers.
 
+### Fixed
+- **Dark-terminal top bar in Light Mode:** Removed the white strip behind the top toolbar when macOS is in Light Mode with dark terminals, extending your terminal background cleanly to the top edge and softly fading in a subtle frosted blur when you hover over the top bar.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added

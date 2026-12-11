@@ -143,6 +143,12 @@ struct WorkspaceContentView: View {
         .onChange(of: overlayLiquidGlassEnabled) { _, _ in
             syncBonsplitGlassAppearance()
         }
+        .onChange(of: isMinimalMode) { _, _ in
+            syncBonsplitGlassAppearance()
+        }
+        .onChange(of: isFullScreen) { _, _ in
+            syncBonsplitGlassAppearance()
+        }
         .onChange(of: notificationStore.notifications) { _, _ in
             syncBonsplitNotificationBadges()
         }
@@ -239,6 +245,12 @@ struct WorkspaceContentView: View {
         }
         if workspace.bonsplitController.configuration.appearance.overlayLiquidGlassEnabled != overlaysEnabled {
             workspace.bonsplitController.configuration.appearance.overlayLiquidGlassEnabled = overlaysEnabled
+        }
+        let topBackdropInset: CGFloat = (isMinimalMode && !isFullScreen)
+            ? DetailTitlebarBackdropView.defaultHeaderHeight
+            : 0
+        if workspace.bonsplitController.configuration.appearance.topBackdropTransparentInset != topBackdropInset {
+            workspace.bonsplitController.configuration.appearance.topBackdropTransparentInset = topBackdropInset
         }
     }
 
