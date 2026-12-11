@@ -641,6 +641,26 @@ struct programaApp: App {
 
                 Divider()
 
+                // Omit .keyboardShortcut on Cmd+Up/Cmd+Down menu items so mainMenu.performKeyEquivalent
+                // never steals standard document-top/bottom cursor navigation from NSText/NSTextField
+                // responders (Find bar, Settings, rename fields); AppDelegate handles them when a terminal is focused.
+                Button(String(localized: "menu.view.jumpToPreviousLandmark", defaultValue: "Jump to Previous Landmark")) {
+                    _ = activeTabManager.selectedTerminalPanel?.hostedView.jumpToPreviousLandmark()
+                }
+                .disabled(activeTabManager.selectedTerminalPanel == nil)
+
+                Button(String(localized: "menu.view.jumpToNextLandmark", defaultValue: "Jump to Next Landmark")) {
+                    _ = activeTabManager.selectedTerminalPanel?.hostedView.jumpToNextLandmark()
+                }
+                .disabled(activeTabManager.selectedTerminalPanel == nil)
+
+                splitCommandButton(title: String(localized: "menu.view.jumpToLastRead", defaultValue: "Jump to New Since Marker"), shortcut: menuShortcut(for: .jumpToLastRead)) {
+                    _ = activeTabManager.selectedTerminalPanel?.hostedView.jumpToNewSinceLandmark()
+                }
+                .disabled(activeTabManager.selectedTerminalPanel == nil)
+
+                Divider()
+
                 splitCommandButton(title: String(localized: "menu.view.jumpToUnread", defaultValue: "Jump to Latest Unread"), shortcut: menuShortcut(for: .jumpToUnread)) {
                     AppDelegate.shared?.jumpToLatestUnread()
                 }

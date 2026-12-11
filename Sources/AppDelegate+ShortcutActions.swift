@@ -173,6 +173,31 @@ extension AppDelegate {
         (.findPrevious, consume { app, _, _ in app.tabManager?.findPrevious() }),
         (.hideFind, consume { app, _, _ in app.tabManager?.hideFind() }),
         (.useSelectionForFind, consume { app, _, _ in app.tabManager?.searchSelection() }),
+        (.jumpToPreviousLandmark, { app, action, event, _ in
+            app.handleLandmarkJumpShortcutAction(
+                event: event,
+                action: action,
+                arrowGlyph: "↑",
+                arrowKeyCode: 126,
+                debugActionName: "jumpToPreviousLandmark"
+            ) { $0.jumpToPreviousLandmark() }
+        }),
+        (.jumpToNextLandmark, { app, action, event, _ in
+            app.handleLandmarkJumpShortcutAction(
+                event: event,
+                action: action,
+                arrowGlyph: "↓",
+                arrowKeyCode: 125,
+                debugActionName: "jumpToNextLandmark"
+            ) { $0.jumpToNextLandmark() }
+        }),
+        (.jumpToLastRead, { app, action, event, _ in
+            app.handleLandmarkJumpShortcutAction(
+                event: event,
+                action: action,
+                debugActionName: "jumpToLastRead"
+            ) { $0.jumpToNewSinceLandmark() }
+        }),
         (.reopenClosedTerminal, consume { app, _, _ in _ = app.tabManager?.closedTerminalUndoStore.restoreMostRecent() }),
     ]
 
@@ -301,6 +326,61 @@ extension AppDelegate {
         // Only consume when a focused terminal actually handled the toggle.
         // Otherwise allow the event to continue through the responder chain.
         return handled
+    }
+
+    private func handleLandmarkJumpShortcutAction(
+        event: NSEvent,
+        action: KeyboardShortcutSettings.Action,
+        arrowGlyph: String? = nil,
+        arrowKeyCode: UInt16? = nil,
+        debugActionName: String,
+        perform: (GhosttySurfaceScrollView) -> Bool
+    ) -> Bool? {
+        let matched: Bool
+        if let arrowGlyph, let arrowKeyCode {
+            matched = matchConfiguredDirectionalShortcut(
+                event: event,
+                action: action,
+                arrowGlyph: arrowGlyph,
+                arrowKeyCode: arrowKeyCode
+            )
+        } else {
+            matched = matchConfiguredShortcut(event: event, action: action)
+        }
+        guard matched else { return nil }
+        guard let terminalPanel = focusedTerminalPanelForLandmarkShortcut(event: event) else {
+            return false
+        }
+        let handled = perform(terminalPanel.hostedView)
+#if DEBUG
+        dlog(
+            "shortcut.action name=\(debugActionName) handled=\(handled ? 1 : 0) " +
+            "\(debugShortcutRouteSnapshot(event: event))"
+        )
+#endif
+        return handled
+    }
+
+    private func focusedTerminalPanelForLandmarkShortcut(event: NSEvent) -> TerminalPanel? {
+        guard let targetWindow = resolvedShortcutEventWindow(event) ?? NSApp.keyWindow ?? NSApp.mainWindow,
+              isMainTerminalWindow(targetWindow),
+              !isCommandPaletteEffectivelyVisible(for: targetWindow) else {
+            return nil
+        }
+
+        if let responder = targetWindow.firstResponder,
+           responder is NSText || responder is NSTextField {
+            return nil
+        }
+
+        if let terminalContext = focusedTerminalShortcutContext(preferredWindow: targetWindow),
+           let workspace = terminalContext.tabManager.tabs.first(where: { $0.id == terminalContext.workspaceId }),
+           let terminalPanel = workspace.terminalPanel(for: terminalContext.panelId) {
+            return terminalPanel
+        }
+
+        let routedManager = preferredMainWindowContextForShortcutRouting(event: event)?.tabManager ?? tabManager
+        return routedManager?.selectedTerminalPanel
     }
 
     private func performCloseOtherTabsInPaneShortcut(event: NSEvent) {

@@ -5215,7 +5215,7 @@ final class AppDelegateShortcutRoutingTests: XCTestCase {
     ) {
         let snapshot = manager.lifecycleResourceSnapshot
         XCTAssertFalse(snapshot.isStopped, reason, file: file, line: line)
-        XCTAssertEqual(snapshot.observerCount, 2, reason, file: file, line: line)
+        XCTAssertEqual(snapshot.observerCount, 4, reason, file: file, line: line)
         XCTAssertTrue(snapshot.hasAgentPIDSweepTimer, reason, file: file, line: line)
         XCTAssertTrue(snapshot.hasWorkspaceGitMetadataPollTimer, reason, file: file, line: line)
         XCTAssertTrue(snapshot.hasSelectedWorkspaceGitMetadataPollTimer, reason, file: file, line: line)

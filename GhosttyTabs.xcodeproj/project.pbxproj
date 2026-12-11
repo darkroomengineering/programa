@@ -95,6 +95,7 @@
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
 			UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UCVP000002 /* UnifiedCmdVPasteTests.swift */; };
+			SBLM000007 /* ScrollbackLandmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBLM000008 /* ScrollbackLandmarkTests.swift */; };
 		GCDT000001 /* GlobalChatDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCDT000002 /* GlobalChatDispatchTests.swift */; };
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
@@ -319,6 +320,9 @@
 			5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */; };
 			NRTM00000006 /* NotificationSoundStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000005 /* NotificationSoundStaging.swift */; };
 			A5001303 /* SurfaceSearchOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001301 /* SurfaceSearchOverlay.swift */; };
+			SBLM000001 /* ScrollbackLandmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBLM000002 /* ScrollbackLandmark.swift */; };
+			SBLM000003 /* ScrollbackLandmarkRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBLM000004 /* ScrollbackLandmarkRailView.swift */; };
+			SBLM000005 /* ScrollbackNewSinceOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBLM000006 /* ScrollbackNewSinceOverlayView.swift */; };
 			AK110002 /* SearchTextFieldHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AK110001 /* SearchTextFieldHost.swift */; };
 			A50012F1 /* Backport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50012F0 /* Backport.swift */; };
 			A50012F3 /* KeyboardShortcutSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50012F2 /* KeyboardShortcutSettings.swift */; };
@@ -746,6 +750,7 @@
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
 			UCVP000002 /* UnifiedCmdVPasteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedCmdVPasteTests.swift; sourceTree = "<group>"; };
+			SBLM000008 /* ScrollbackLandmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackLandmarkTests.swift; sourceTree = "<group>"; };
 		GCDT000002 /* GlobalChatDispatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatchTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
@@ -969,6 +974,9 @@
 		5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterService.swift; sourceTree = "<group>"; };
 		NRTM00000005 /* NotificationSoundStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSoundStaging.swift; sourceTree = "<group>"; };
 		A5001301 /* SurfaceSearchOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SurfaceSearchOverlay.swift; sourceTree = "<group>"; };
+		SBLM000002 /* ScrollbackLandmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackLandmark.swift; sourceTree = "<group>"; };
+		SBLM000004 /* ScrollbackLandmarkRailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackLandmarkRailView.swift; sourceTree = "<group>"; };
+		SBLM000006 /* ScrollbackNewSinceOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackNewSinceOverlayView.swift; sourceTree = "<group>"; };
 		AK110001 /* SearchTextFieldHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Find/SearchTextFieldHost.swift; sourceTree = "<group>"; };
 		A50012F0 /* Backport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backport.swift; sourceTree = "<group>"; };
 		A50012F2 /* KeyboardShortcutSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcutSettings.swift; sourceTree = "<group>"; };
@@ -1593,6 +1601,9 @@
 				5E7C0A1D9B3F4A2C8D6E1F02 /* UserNotificationCenterService.swift */,
 				NRTM00000005 /* NotificationSoundStaging.swift */,
 				A5001301 /* SurfaceSearchOverlay.swift */,
+				SBLM000002 /* ScrollbackLandmark.swift */,
+				SBLM000004 /* ScrollbackLandmarkRailView.swift */,
+				SBLM000006 /* ScrollbackNewSinceOverlayView.swift */,
 				AK110001 /* SearchTextFieldHost.swift */,
 				A5001410 /* Panel.swift */,
 				A5001411 /* TerminalPanel.swift */,
@@ -1891,6 +1902,7 @@
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
 					UCVP000002 /* UnifiedCmdVPasteTests.swift */,
+					SBLM000008 /* ScrollbackLandmarkTests.swift */,
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
@@ -2357,6 +2369,9 @@
 				5E7C0A1D9B3F4A2C8D6E1F01 /* UserNotificationCenterService.swift in Sources */,
 				NRTM00000006 /* NotificationSoundStaging.swift in Sources */,
 				A5001303 /* SurfaceSearchOverlay.swift in Sources */,
+				SBLM000001 /* ScrollbackLandmark.swift in Sources */,
+				SBLM000003 /* ScrollbackLandmarkRailView.swift in Sources */,
+				SBLM000005 /* ScrollbackNewSinceOverlayView.swift in Sources */,
 				AK110002 /* SearchTextFieldHost.swift in Sources */,
 				A5001400 /* Panel.swift in Sources */,
 				A5001401 /* TerminalPanel.swift in Sources */,
@@ -2513,6 +2528,7 @@
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
 					UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */,
+					SBLM000007 /* ScrollbackLandmarkTests.swift in Sources */,
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
