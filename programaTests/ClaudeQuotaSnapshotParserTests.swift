@@ -171,6 +171,50 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         )
     }
 
+    func testEngineExportPreservesCacheTimeAndPublishesOnlyPrivateCapacity() throws {
+        guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: payload()) else {
+            return XCTFail("Expected a Claude cache")
+        }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        let export = EngineCapacityExport(snapshots: [snapshot], now: now)
+        try export.save(home: home)
+        let url = home.appendingPathComponent(".engine/programa-capacity.json")
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        let payload = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary
+        XCTAssertEqual(payload, ["capacity": [[
+            "account": "current", "pool": "claude", "observedAt": 1_785_168_986_314, "remaining": 83,
+        ]]] as NSDictionary)
+        let afterReset = EngineCapacityExport(snapshots: [snapshot], now: now.addingTimeInterval(2_000))
+        XCTAssertEqual(afterReset.capacity.first?.remaining, 97)
+        try afterReset.save(home: home)
+        let replacement = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [[String: Any]]]
+        XCTAssertEqual(replacement?["capacity"]?.first?["remaining"] as? Int, 97)
+    }
+
+    func testEngineExportRejectsLinkedDirectory() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent(".engine"), withDestinationURL: home)
+        XCTAssertThrowsError(try EngineCapacityExport(snapshots: [], now: Date()).save(home: home))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("programa-capacity.json").path))
+    }
+
+    func testEngineIgnoresUnknownProvidersAndUnobservedOrFutureReadings() {
+        let now = Date()
+        let window = ProviderUsageWindow(id: "codex.primary", label: "Quota", usedPercent: 100, resetsAt: now.addingTimeInterval(60))
+        let snapshots = [
+            ProviderUsageSnapshot(provider: .claude, windows: [window], observedAt: now),
+            ProviderUsageSnapshot(provider: .codex, windows: [window]),
+            ProviderUsageSnapshot(provider: .codex, windows: [window], observedAt: now.addingTimeInterval(1)),
+        ]
+        XCTAssertTrue(EngineCapacityExport(snapshots: snapshots, now: now).capacity.isEmpty)
+    }
+
     func testNormalizedClaudeParserSurfacesMalformedCacheAsAProviderFailure() {
         let result = ClaudeUsageSnapshotParser.parse(data: Data("{not json".utf8))
 
@@ -573,6 +617,7 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
     }
 
     func testParsesPrimaryAndSecondaryWindowsAndClampsBackendPercentages() throws {
+        let started = Date()
         let result = CodexUsageSnapshotParser.parse(
             accountData: chatGPTAccountResponse,
             rateLimitsData: rateLimitsResponse(
@@ -584,6 +629,8 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
             return XCTFail("Expected an available Codex quota snapshot, got \(result)")
         }
         XCTAssertEqual(snapshot.provider, .codex)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(snapshot.observedAt), started)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(snapshot.observedAt), Date())
         XCTAssertEqual(snapshot.windows.map(\.id), ["codex.primary", "codex.secondary"])
         XCTAssertEqual(snapshot.windows.map(\.label), ["Current window", "Weekly"])
         XCTAssertEqual(snapshot.windows.map(\.usedPercent), [0, 100])

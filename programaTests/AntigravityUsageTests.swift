@@ -30,6 +30,28 @@ final class AntigravityUsageTests: XCTestCase {
         return snapshot
     }
 
+    func testEngineSeparatesSharedThirdPartyAndGeminiQuotaPools() throws {
+        let started = Date()
+        let snapshot = try snapshot(Self.report.replacingOccurrences(of: "2026-", with: "2099-"))
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(snapshot.observedAt), started)
+        let readings = EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity
+        XCTAssertEqual(readings.map(\.pool), ["agy-claude", "agy-gemini"])
+        XCTAssertEqual(readings.map(\.remaining), [100, 51])
+        XCTAssertEqual(readings.map(\.account), ["current", "current"])
+    }
+
+    func testEngineOmitsMalformedResetTimesWithoutHidingDisplayedUsage() throws {
+        for report in [
+            Self.report.replacingOccurrences(of: "2026-12-08T18:45:20Z", with: "malformed"),
+            Self.report.replacingOccurrences(of: "1970-01-01T00:00:00Z", with: "malformed"),
+            Self.report.replacingOccurrences(of: "2026-12-08T18:45:20Z", with: "1970-01-01T00:00:00Z"),
+        ] {
+            let snapshot = try snapshot(report)
+            XCTAssertEqual(snapshot.windows.count, 4)
+            XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.isEmpty)
+        }
+    }
+
     func testTwoGroupsBecomeFourWindowsWithTheGroupInTheLabel() throws {
         let snapshot = try snapshot(Self.report)
 

@@ -147,15 +147,85 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
     let provider: ProviderUsageProvider
     let windows: [ProviderUsageWindow]
     let summary: ProviderUsageSummary?
+    let observedAt: Date?
 
     init(
         provider: ProviderUsageProvider,
         windows: [ProviderUsageWindow],
-        summary: ProviderUsageSummary? = nil
+        summary: ProviderUsageSummary? = nil,
+        observedAt: Date? = nil
     ) {
         self.provider = provider
         self.windows = windows
         self.summary = summary
+        self.observedAt = observedAt
+    }
+}
+
+/// Only the currently signed-in seat can be described by the sidebar.
+/// Engine owns model availability, project authorization and freshness checks.
+struct EngineCapacityExport: Encodable, Sendable {
+    struct Reading: Encodable, Sendable {
+        let account = "current"
+        let pool: String
+        let observedAt: Int64
+        let remaining: Int
+    }
+
+    let capacity: [Reading]
+
+    init(snapshots: [ProviderUsageSnapshot], now: Date) {
+        capacity = snapshots.flatMap { snapshot -> [Reading] in
+            guard let observed = snapshot.observedAt, observed <= now,
+                  let milliseconds = Int64(exactly: (observed.timeIntervalSince1970 * 1000).rounded()),
+                  milliseconds >= 0 else { return [] }
+            var remaining: [String: Int] = [:]
+            for window in snapshot.windows {
+                guard (0...100).contains(window.usedPercent) else { continue }
+                if let reset = window.resetsAt {
+                    guard reset > now else { continue }
+                } else if snapshot.provider != .antigravity || window.usedPercent != 0 {
+                    continue
+                }
+                let pool: String
+                switch (snapshot.provider, window.id) {
+                case (.claude, "claude.five_hour"), (.claude, "claude.seven_day"): pool = "claude"
+                case (.codex, "codex.primary"), (.codex, "codex.secondary"): pool = "codex"
+                case (.antigravity, "antigravity.gemini-5h"), (.antigravity, "antigravity.gemini-weekly"):
+                    pool = "agy-gemini"
+                case (.antigravity, "antigravity.3p-5h"), (.antigravity, "antigravity.3p-weekly"):
+                    pool = "agy-claude"
+                default: continue
+                }
+                remaining[pool] = min(remaining[pool] ?? 100, 100 - window.usedPercent)
+            }
+            return remaining.map { Reading(pool: $0.key, observedAt: milliseconds, remaining: $0.value) }
+        }.sorted { $0.pool < $1.pool }
+    }
+
+    func save(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        let directory = home.appendingPathComponent(".engine", isDirectory: true)
+        guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        // Anchor creation and publication to the same private directory.
+        let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(dir) }
+        var info = stat()
+        guard fstat(dir, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let temporary = ".capacity-\(UUID().uuidString)"
+        let fd = openat(dir, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { unlinkat(dir, temporary, 0) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: JSONEncoder().encode(self))
+        try handle.close()
+        guard renameat(dir, temporary, dir, "programa-capacity.json") == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 }
 
@@ -374,7 +444,8 @@ enum ClaudeUsageSnapshotParser {
             ProviderUsageSnapshot(
                 provider: .claude,
                 windows: windows,
-                summary: summary
+                summary: summary,
+                observedAt: snapshot.updatedAt
             )
         )
     }
@@ -807,7 +878,8 @@ enum CodexUsageSnapshotParser {
             ProviderUsageSnapshot(
                 provider: .codex,
                 windows: windows,
-                summary: parseSummary(aggregate: aggregate, rateResult: rateResult)
+                summary: parseSummary(aggregate: aggregate, rateResult: rateResult),
+                observedAt: Date()
             )
         )
     }

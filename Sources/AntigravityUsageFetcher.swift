@@ -22,6 +22,7 @@ enum AntigravityUsageParser {
 
         var windows: [ProviderUsageWindow] = []
         var seenIDs: Set<String> = []
+        var observedAt: Date? = Date()
         for group in groups {
             guard let groupName = group["name"] as? String,
                   let buckets = group["buckets"] as? [[String: Any]] else {
@@ -33,12 +34,18 @@ enum AntigravityUsageParser {
                       seenIDs.insert(window.id).inserted else {
                     return .unavailable(.antigravity)
                 }
+                // The usage UI can display an undated bucket. A routing snapshot must
+                // distinguish the provider's unused epoch from a broken reset time.
+                if window.resetsAt == nil && !(bucket["reset_time"] as? String == "1970-01-01T00:00:00Z"
+                    && (bucket["remaining_fraction"] as? NSNumber)?.doubleValue == 1) {
+                    observedAt = nil
+                }
                 windows.append(window)
             }
         }
 
         guard !windows.isEmpty else { return .unavailable(.antigravity) }
-        return .available(ProviderUsageSnapshot(provider: .antigravity, windows: windows))
+        return .available(ProviderUsageSnapshot(provider: .antigravity, windows: windows, observedAt: observedAt))
     }
 
     /// "Gemini Models" becomes "Gemini"; other names are kept as the CLI reports them.
