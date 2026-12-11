@@ -195,9 +195,16 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
             now: now
         )
 
-        guard case .unavailable(.claude) = result else {
-            return XCTFail("A signed-out authoritative Claude CLI must hide a leftover usage cache, got \(result)")
+        guard case let .failed(.claude, message) = result else {
+            return XCTFail("A signed-out installed Claude CLI must surface a clear sign-in state without exposing stale cache data, got \(result)")
         }
+        XCTAssertEqual(
+            message,
+            String(
+                localized: "sidebar.usage.error.claudeSignedOut",
+                defaultValue: "Claude Code is signed out. Run `claude auth login` to view usage."
+            )
+        )
         XCTAssertEqual(
             try fixture.invocations(),
             ["auth status --json"],
@@ -205,7 +212,7 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         )
     }
 
-    func testSignedOutClaudeCLIExitStatusStillHidesTheProviderInsteadOfFailing() async throws {
+    func testSignedOutClaudeCLIExitStatusSurfacesSignInMessage() async throws {
         let now = Date(timeIntervalSince1970: 1_785_168_986)
         let fixture = try ClaudeUsageFixture.make(
             authBody: #"print -r -- '{"loggedIn":false}'; exit 1"#,
@@ -220,15 +227,22 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
             now: now
         )
 
-        guard case .unavailable(.claude) = result else {
-            return XCTFail("The official CLI exits 1 when signed out; a parseable answer must hide the provider, got \(result)")
+        guard case let .failed(.claude, message) = result else {
+            return XCTFail("The official CLI exits 1 when signed out; a parseable answer must surface sign-in guidance, got \(result)")
         }
+        XCTAssertEqual(
+            message,
+            String(
+                localized: "sidebar.usage.error.claudeSignedOut",
+                defaultValue: "Claude Code is signed out. Run `claude auth login` to view usage."
+            )
+        )
     }
 
     func testLoggedInClaudeWithAFreshRegularBoundedCacheIsAvailable() async throws {
         let now = Date(timeIntervalSince1970: 1_785_168_986)
         let fixture = try ClaudeUsageFixture.make(
-            authBody: #"print -r -- '{"loggedIn":true}'"#,
+            authBody: #"print -r -- '{"loggedIn":true,"subscriptionType":"max"}'"#,
             cacheData: payload(updatedAt: String(Int(now.timeIntervalSince1970 * 1_000)))
         )
         addTeardownBlock { try? FileManager.default.removeItem(at: fixture.directoryURL) }
@@ -244,11 +258,166 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
             return XCTFail("A logged-in Claude session with a fresh safe cache must render usage, got \(result)")
         }
         XCTAssertEqual(snapshot.windows.map(\.label), ["Current session", "Weekly"])
+        XCTAssertEqual(snapshot.summary?.plan, "max")
     }
 
-    func testUnsafeOrStaleClaudeCachesAreRejectedWithoutReadingThroughThem() async throws {
+    func testIdleClaudeCacheKeepsLiveWeeklyWindowAndDropsExpiredFiveHourWindow() async throws {
+        // Mirrors a real overnight Mac state: cache updated 16 hours ago, 5h window already reset,
+        // 7d weekly window still active 44 hours into the future.
+        let now = Date(timeIntervalSince1970: 1_796_997_480)
+        let sixteenHoursAgoMs = Int((now.timeIntervalSince1970 - 16 * 3_600) * 1_000)
+        let expiredFiveHourReset = Int(now.timeIntervalSince1970 - 11 * 3_600)
+        let liveSevenDayReset = Int(now.timeIntervalSince1970 + 44 * 3_600)
+        let fixture = try ClaudeUsageFixture.make(
+            authBody: #"print -r -- '{"loggedIn":true,"subscriptionType":"max"}'"#,
+            cacheData: payload(
+                fiveHourPercent: "92",
+                fiveHourResets: "\"\(expiredFiveHourReset)\"",
+                sevenDayPercent: "50",
+                sevenDayResets: "\"\(liveSevenDayReset)\"",
+                updatedAt: String(sixteenHoursAgoMs)
+            )
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: fixture.directoryURL) }
+
+        let result = await ClaudeProviderUsageFetcher.fetchForTesting(
+            executableURL: fixture.executableURL,
+            cacheURL: fixture.cacheURL,
+            timeout: 0.5,
+            now: now
+        )
+
+        guard case let .available(snapshot) = result else {
+            return XCTFail("A signed-in Claude cache with a live weekly window must remain visible past 1h idle, got \(result)")
+        }
+        XCTAssertEqual(snapshot.windows.map(\.id), ["claude.seven_day"])
+        XCTAssertEqual(snapshot.windows.map(\.usedPercent), [50])
+        XCTAssertEqual(snapshot.summary?.plan, "max")
+    }
+
+    func testSignedInClaudeWithMissingOrAllExpiredCacheSurfacesClearStatusInsteadOfVanishing() async throws {
+        let now = Date(timeIntervalSince1970: 1_796_997_480)
+        let twoHoursAgoMs = Int((now.timeIntervalSince1970 - 2 * 3_600) * 1_000)
+        let pastReset = Int(now.timeIntervalSince1970 - 600)
+        let expiredFixture = try ClaudeUsageFixture.make(
+            authBody: #"print -r -- '{"loggedIn":true}'"#,
+            cacheData: payload(
+                fiveHourResets: "\"\(pastReset)\"",
+                sevenDayResets: "\"\(pastReset)\"",
+                updatedAt: String(twoHoursAgoMs)
+            )
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: expiredFixture.directoryURL) }
+
+        let expiredResult = await ClaudeProviderUsageFetcher.fetchForTesting(
+            executableURL: expiredFixture.executableURL,
+            cacheURL: expiredFixture.cacheURL,
+            timeout: 0.5,
+            now: now
+        )
+        guard case let .failed(.claude, expiredMessage) = expiredResult else {
+            return XCTFail("All-expired windows while signed in must surface a clear refresh hint, got \(expiredResult)")
+        }
+        XCTAssertFalse(expiredMessage.isEmpty)
+
+        let missingCacheURL = expiredFixture.directoryURL.appendingPathComponent("does-not-exist.json")
+        let missingResult = await ClaudeProviderUsageFetcher.fetchForTesting(
+            executableURL: expiredFixture.executableURL,
+            cacheURL: missingCacheURL,
+            timeout: 0.5,
+            now: now
+        )
+        guard case let .failed(.claude, missingMessage) = missingResult else {
+            return XCTFail("Missing cache while signed in must surface a clear status instead of vanishing, got \(missingResult)")
+        }
+        XCTAssertFalse(missingMessage.isEmpty)
+    }
+
+    func testFreshSnapshotDropsWindowWhoseResetHasAlreadyPassed() {
+        let now = Date(timeIntervalSince1970: 1_796_997_480)
+        let fiveMinutesAgoMs = Int((now.timeIntervalSince1970 - 300) * 1_000)
+        let passedFiveHourReset = Int(now.timeIntervalSince1970 - 60)
+        let liveSevenDayReset = Int(now.timeIntervalSince1970 + 86_400)
+
+        let result = ClaudeUsageSnapshotParser.parse(
+            data: payload(
+                fiveHourPercent: "100",
+                fiveHourResets: "\"\(passedFiveHourReset)\"",
+                sevenDayPercent: "42",
+                sevenDayResets: "\"\(liveSevenDayReset)\"",
+                updatedAt: String(fiveMinutesAgoMs)
+            ),
+            now: now
+        )
+
+        guard case let .available(snapshot) = result else {
+            return XCTFail("Expected live weekly window to remain available after 5h reset passed, got \(result)")
+        }
+        XCTAssertEqual(snapshot.windows.map(\.id), ["claude.seven_day"])
+        XCTAssertEqual(snapshot.windows.map(\.usedPercent), [42])
+    }
+
+    func testBundledProgramaWrapperDetectorSkipsAppWrapperAndSymlinkToWrapper() throws {
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Applications/Programa.app/Contents/Resources/bin/claude",
+                executableName: "claude"
+            )
+        )
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Users/test/DerivedData/Programa DEV.app/Contents/Resources/bin/claude",
+                executableName: "claude"
+            )
+        )
+        XCTAssertFalse(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Users/test/.local/bin/claude",
+                executableName: "claude"
+            )
+        )
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-wrapper-symlink-\(UUID().uuidString)", isDirectory: true)
+        let wrapperBin = tempDir.appendingPathComponent("Programa DEV.app/Contents/Resources/bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: wrapperBin, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: tempDir) }
+
+        let wrapperFile = wrapperBin.appendingPathComponent("claude")
+        try Data("#!/bin/sh\n".utf8).write(to: wrapperFile)
+        let symlinkURL = tempDir.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: wrapperFile)
+
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                symlinkURL.path,
+                executableName: "claude"
+            )
+        )
+    }
+
+    func testClaudeAuthProcessDetachesStandardInputFromParentTTY() async throws {
         let now = Date(timeIntervalSince1970: 1_785_168_986)
-        let stale = payload(updatedAt: String(Int((now.timeIntervalSince1970 - 7_200) * 1_000)))
+        let fixture = try ClaudeUsageFixture.make(
+            authBody: #"[[ ! -t 0 ]] && cat >/dev/null && print -r -- '{"loggedIn":true}'"#,
+            cacheData: payload(updatedAt: String(Int(now.timeIntervalSince1970 * 1_000)))
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: fixture.directoryURL) }
+
+        let result = await ClaudeProviderUsageFetcher.fetchForTesting(
+            executableURL: fixture.executableURL,
+            cacheURL: fixture.cacheURL,
+            timeout: 0.5,
+            now: now
+        )
+
+        guard case .available = result else {
+            return XCTFail("Claude auth probe must connect stdin to /dev/null so it never blocks or gets stopped by SIGTTIN/SIGTTOU, got \(result)")
+        }
+    }
+
+    func testUnsafeClaudeCachesAreRejectedWithoutReadingThroughThem() async throws {
+        let now = Date(timeIntervalSince1970: 1_785_168_986)
         let fresh = payload(updatedAt: String(Int(now.timeIntervalSince1970 * 1_000)))
         var oversized = fresh
         oversized.append(Data(repeating: 0x20, count: 1_048_577))
@@ -256,7 +425,7 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         for cacheKind in ClaudeUsageFixture.UnsafeCacheKind.allCases {
             let fixture = try ClaudeUsageFixture.make(
                 authBody: #"print -r -- '{"loggedIn":true}'"#,
-                cacheData: cacheKind == .stale ? stale : (cacheKind == .oversized ? oversized : fresh),
+                cacheData: cacheKind == .oversized ? oversized : fresh,
                 unsafeCacheKind: cacheKind
             )
             addTeardownBlock { try? FileManager.default.removeItem(at: fixture.directoryURL) }
@@ -306,14 +475,12 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
 
 private struct ClaudeUsageFixture {
     enum UnsafeCacheKind: CaseIterable, CustomStringConvertible {
-        case stale
         case symlink
         case nonregular
         case oversized
 
         var description: String {
             switch self {
-            case .stale: return "stale"
             case .symlink: return "symlinked"
             case .nonregular: return "non-regular"
             case .oversized: return "oversized"
