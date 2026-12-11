@@ -11,6 +11,20 @@ public final class UltronSSEServer: @unchecked Sendable {
         let id: UUID
         let connection: NWConnection
         let kindFilter: Set<UltronEventKind>?
+        let seatId: String?
+
+        func matches(_ kind: UltronEventKind) -> Bool {
+            guard let kindFilter else { return true }
+            return kindFilter.contains(kind)
+        }
+    }
+
+    private struct SeatSubscriber {
+        let id: UUID
+        let seatId: String
+        let kindFilter: Set<UltronEventKind>?
+        weak var scopeRegistry: SeatScopeRegistry?
+        let handler: @Sendable (UltronEventEnvelope) -> Void
 
         func matches(_ kind: UltronEventKind) -> Bool {
             guard let kindFilter else { return true }
@@ -27,11 +41,14 @@ public final class UltronSSEServer: @unchecked Sendable {
     private let store: UltronTaskQueueStore
     private let discoveryDirectory: URL
     private let queue = DispatchQueue(label: "com.darkroom.programa.ultron.sse")
+    private let queueKey = DispatchSpecificKey<UUID>()
+    private let queueID = UUID()
     private let stateLock = NSLock()
 
     private var listener: NWListener?
     private var keepaliveTimer: DispatchSourceTimer?
     private var clients: [UUID: SSEClient] = [:]
+    private var seatSubscribers: [UUID: SeatSubscriber] = [:]
 
     private var _isRunning = false
     private var _port: UInt16?
@@ -69,6 +86,15 @@ public final class UltronSSEServer: @unchecked Sendable {
         self.store = store
         self.discoveryDirectory = discoveryDirectory
             ?? store.databaseURL.deletingLastPathComponent()
+        self.queue.setSpecific(key: queueKey, value: queueID)
+    }
+
+    @discardableResult
+    private func runOnQueueSync<T>(_ work: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: queueKey) == queueID {
+            return work()
+        }
+        return queue.sync(execute: work)
     }
 
     public func start(socketPath: String? = nil) {
@@ -78,7 +104,7 @@ public final class UltronSSEServer: @unchecked Sendable {
     }
 
     public func stop() {
-        queue.sync {
+        runOnQueueSync {
             self.stopOnQueue()
         }
     }
@@ -86,6 +112,39 @@ public final class UltronSSEServer: @unchecked Sendable {
     public func broadcast(_ envelope: UltronEventEnvelope) {
         queue.async { [weak self] in
             self?.broadcastOnQueue(envelope)
+        }
+    }
+
+    @discardableResult
+    public func subscribe(
+        seatId: String,
+        kindFilter: Set<UltronEventKind>? = nil,
+        scopeRegistry: SeatScopeRegistry = .shared,
+        handler: @escaping @Sendable (UltronEventEnvelope) -> Void
+    ) -> SeatDisposableToken {
+        let id = UUID()
+        let subscriber = SeatSubscriber(
+            id: id,
+            seatId: seatId,
+            kindFilter: kindFilter,
+            scopeRegistry: scopeRegistry,
+            handler: handler
+        )
+        runOnQueueSync {
+            seatSubscribers[id] = subscriber
+        }
+        return scopeRegistry.scope(forSeatId: seatId).registerSubscription(id: id.uuidString) { [weak self] in
+            self?.runOnQueueSync {
+                self?.seatSubscribers.removeValue(forKey: id)
+            }
+        }
+    }
+
+    public func activeSeatSubscriptionCount(forSeatId seatId: String) -> Int {
+        runOnQueueSync {
+            let httpCount = clients.values.filter { $0.seatId == seatId }.count
+            let inProcessCount = seatSubscribers.values.filter { $0.seatId == seatId }.count
+            return httpCount + inProcessCount
         }
     }
 
@@ -162,10 +221,20 @@ public final class UltronSSEServer: @unchecked Sendable {
         keepaliveTimer = nil
 
         for client in clients.values {
+            if let seatId = client.seatId,
+               let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+                scope.unregister(id: client.id.uuidString, kind: .subscription)
+            }
             client.connection.stateUpdateHandler = nil
             client.connection.cancel()
         }
         clients.removeAll()
+        for subscriber in seatSubscribers.values {
+            if let scope = subscriber.scopeRegistry?.existingScope(forSeatId: subscriber.seatId) {
+                scope.unregister(id: subscriber.id.uuidString, kind: .subscription)
+            }
+        }
+        seatSubscribers.removeAll()
 
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
@@ -238,17 +307,17 @@ public final class UltronSSEServer: @unchecked Sendable {
     }
 
     private func broadcastOnQueue(_ envelope: UltronEventEnvelope) {
-        guard !clients.isEmpty,
-              let payload = envelope.toSSEFrame().data(using: .utf8)
-        else {
-            return
+        if let payload = envelope.toSSEFrame().data(using: .utf8), !clients.isEmpty {
+            for (clientId, client) in clients where client.matches(envelope.kind) {
+                client.connection.send(content: payload, completion: .contentProcessed { [weak self] error in
+                    if error != nil {
+                        self?.removeClientOnQueue(id: clientId)
+                    }
+                })
+            }
         }
-        for (clientId, client) in clients where client.matches(envelope.kind) {
-            client.connection.send(content: payload, completion: .contentProcessed { [weak self] error in
-                if error != nil {
-                    self?.removeClientOnQueue(id: clientId)
-                }
-            })
+        for subscriber in seatSubscribers.values where subscriber.matches(envelope.kind) {
+            subscriber.handler(envelope)
         }
     }
 
@@ -341,10 +410,16 @@ public final class UltronSSEServer: @unchecked Sendable {
             let kindFilter = Self.parseKindFilter(components?.queryItems)
             let lastEventId = request.headers["last-event-id"]?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            let seatId = components?.queryItems?
+                .first(where: { $0.name == "seat_id" })?
+                .value?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectiveSeatId = (seatId?.isEmpty == true) ? nil : seatId
             handleEventsOnQueue(
                 connection: connection,
                 kindFilter: kindFilter,
-                lastEventId: lastEventId?.isEmpty == true ? nil : lastEventId
+                lastEventId: lastEventId?.isEmpty == true ? nil : lastEventId,
+                seatId: effectiveSeatId
             )
         default:
             sendSimpleResponseOnQueue(
@@ -379,12 +454,53 @@ public final class UltronSSEServer: @unchecked Sendable {
     private func handleEventsOnQueue(
         connection: NWConnection,
         kindFilter: Set<UltronEventKind>?,
-        lastEventId: String?
+        lastEventId: String?,
+        seatId: String? = nil
     ) {
+        var resolvedScope: SeatScope?
+        if let seatId {
+            if SeatScopeRegistry.shared.isReaped(seatId: seatId) {
+                sendSimpleResponseOnQueue(
+                    connection: connection,
+                    statusLine: "410 Gone",
+                    contentType: "application/json",
+                    body: Data("{\"error\":\"seat_closed\"}".utf8)
+                )
+                return
+            }
+            if let existing = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+                resolvedScope = existing
+            } else if let liveSeat = store.listSeats(includeTerminal: false).first(where: {
+                $0.surfaceId == seatId || $0.seatName == seatId
+            }) {
+                resolvedScope = SeatScopeRegistry.shared.openScope(
+                    forSeatId: seatId,
+                    panelId: UUID(uuidString: liveSeat.surfaceId),
+                    workspaceId: liveSeat.workspaceId.flatMap(UUID.init)
+                )
+            } else {
+                sendSimpleResponseOnQueue(
+                    connection: connection,
+                    statusLine: "404 Not Found",
+                    contentType: "application/json",
+                    body: Data("{\"error\":\"unknown_seat\"}".utf8)
+                )
+                return
+            }
+        }
+
         let clientId = UUID()
-        let client = SSEClient(id: clientId, connection: connection, kindFilter: kindFilter)
+        let client = SSEClient(id: clientId, connection: connection, kindFilter: kindFilter, seatId: seatId)
         clients[clientId] = client
         updateClientCountLocked()
+
+        if let resolvedScope {
+            resolvedScope.registerSubscription(id: clientId.uuidString) { [weak self] in
+                self?.runOnQueueSync {
+                    self?.removeClientOnQueue(id: clientId)
+                }
+            }
+        }
 
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
@@ -437,6 +553,10 @@ public final class UltronSSEServer: @unchecked Sendable {
     private func removeClientOnQueue(id: UUID) {
         guard let removed = clients.removeValue(forKey: id) else { return }
         updateClientCountLocked()
+        if let seatId = removed.seatId,
+           let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+            scope.unregister(id: id.uuidString, kind: .subscription)
+        }
         removed.connection.stateUpdateHandler = nil
         removed.connection.cancel()
     }

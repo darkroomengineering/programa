@@ -1790,6 +1790,7 @@ class TabManager: ObservableObject {
 
         AppDelegate.shared?.notificationStore?.clearNotifications(forTabId: workspace.id)
         workspace.teardownAllPanels()
+        SeatScopeRegistry.shared.reap(workspaceId: closedWorkspaceId, reason: "workspace.closed")
         unwireTerminalCloseTracking(for: workspace)
         workspace.owningTabManager = nil
         // SHORTCUT: only repos this app run checkpointed for the workspace are cleaned here.

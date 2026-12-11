@@ -6,6 +6,9 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+### Added
+- **Automatic cleanup of agent-held resources:** Browser tab leases, live event subscriptions, and other per-seat resources are now automatically released when an agent finishes, fails, is put to sleep, or its pane or workspace closes, preventing stale leases and leftover watchers.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added

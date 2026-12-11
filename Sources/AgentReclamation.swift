@@ -317,6 +317,8 @@ final class AgentReclamationController {
             cwd: target.cwd ?? workspace.panelDirectories[candidate.panelId],
             reclaimedAt: now
         )
+        SeatScopeRegistry.shared.reap(panelId: candidate.panelId, reason: "agent.reclaimed")
+        SeatScopeRegistry.shared.reap(seatId: candidate.panelId.uuidString, reason: "agent.reclaimed")
         dilog(
             "reclamation",
             "reclaimed panel=\(candidate.panelId.uuidString.prefix(8)) pid=\(candidate.pid) provider=\(target.provider)"
