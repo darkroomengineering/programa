@@ -152,6 +152,10 @@ tool-name alias lookups). If a client calls a disallowed tool directly via `tool
 `programa-mcp` refuses the call without touching the socket and returns an `isError: true`
 tool error naming both the required tier and the active tier.
 
+The Windows server (`bin\programa-mcp.exe`) takes the same `--tier` flag and `PROGRAMA_MCP_TIER`
+variable with the same classification; tools only Windows has, such as `storage_clean` or
+`ports_stop`, fall under the same name rules and otherwise fail closed to `full`.
+
 ## Tools
 
 Socket-backed tool names replace dots with underscores. For example, `surface.read_text`
