@@ -36,6 +36,7 @@ nonisolated enum UltronStateSnapshotBuilder {
         turnTraces: [UltronTurnTrace] = []
     ) -> GlobalChatDigest {
         let latestTraceByWorkspace = latestTracesByWorkspace(from: turnTraces)
+        let latestTraceBySurface = latestTracesBySurface(from: turnTraces)
 
         var needsYouItems: [String] = []
         var inProgressItems: [String] = []
@@ -78,10 +79,16 @@ nonisolated enum UltronStateSnapshotBuilder {
                     ))
                 }
             } else if let pr = workspace.readyPullRequest {
+                let prTrace = pullRequestTrace(
+                    for: workspace,
+                    pr: pr,
+                    latestTraceByWorkspace: latestTraceByWorkspace,
+                    latestTraceBySurface: latestTraceBySurface
+                )
                 let combined = combinedPullRequestReceipts(
                     workspaceID: workspace.id,
                     pr: pr,
-                    latestTrace: latestTrace
+                    latestTrace: prTrace
                 )
                 let verdict = UltronProofReceipt.rollup(combined)
                 let surface = pr.surfaceID.flatMap { surfaceID in
@@ -99,7 +106,7 @@ nonisolated enum UltronStateSnapshotBuilder {
                         needsYouEntries.append(GlobalChatDigestEntry(
                             id: "failed-proof:\(workspace.id.uuidString):pr-\(pr.number)",
                             workspaceID: workspace.id,
-                            surfaceID: pr.surfaceID ?? latestTrace?.surfaceID,
+                            surfaceID: pr.surfaceID ?? prTrace?.surfaceID,
                             title: workspace.title,
                             detail: failDetail,
                             seatName: surface?.seatName,
@@ -113,7 +120,7 @@ nonisolated enum UltronStateSnapshotBuilder {
                         doneEntries.append(GlobalChatDigestEntry(
                             id: "unverified:\(workspace.id.uuidString):pr-\(pr.number)",
                             workspaceID: workspace.id,
-                            surfaceID: pr.surfaceID ?? latestTrace?.surfaceID,
+                            surfaceID: pr.surfaceID ?? prTrace?.surfaceID,
                             title: workspace.title,
                             detail: "\(pr.label) #\(pr.number) — unverified",
                             seatName: surface?.seatName,
@@ -127,7 +134,7 @@ nonisolated enum UltronStateSnapshotBuilder {
                         doneEntries.append(GlobalChatDigestEntry(
                             id: "done:\(workspace.id.uuidString):pr-\(pr.number)",
                             workspaceID: workspace.id,
-                            surfaceID: pr.surfaceID,
+                            surfaceID: pr.surfaceID ?? prTrace?.surfaceID,
                             title: workspace.title,
                             detail: "\(pr.label) #\(pr.number)",
                             seatName: surface?.seatName,
@@ -292,6 +299,7 @@ nonisolated enum UltronStateSnapshotBuilder {
         now: Date = Date()
     ) -> UltronStateSnapshot {
         let latestTraceByWorkspace = latestTracesByWorkspace(from: turnTraces)
+        let latestTraceBySurface = latestTracesBySurface(from: turnTraces)
 
         let summaries = workspaces.map { workspace -> UltronWorkspaceStateSummary in
             let waitingSurface = workspace.surfaces.first { $0.prompt != nil || $0.activity == .blocked }
@@ -317,10 +325,16 @@ nonisolated enum UltronStateSnapshotBuilder {
                 proofVerdict = latestTrace?.effectiveProofVerdict
                 proofReceipts = latestTrace?.proofReceipts
             } else if let pr = workspace.readyPullRequest {
+                let prTrace = pullRequestTrace(
+                    for: workspace,
+                    pr: pr,
+                    latestTraceByWorkspace: latestTraceByWorkspace,
+                    latestTraceBySurface: latestTraceBySurface
+                )
                 let combined = combinedPullRequestReceipts(
                     workspaceID: workspace.id,
                     pr: pr,
-                    latestTrace: latestTrace
+                    latestTrace: prTrace
                 )
                 state = "done"
                 activeSeat = nil
@@ -372,6 +386,11 @@ nonisolated enum UltronStateSnapshotBuilder {
         )
     }
 
+    private struct SurfaceTraceKey: Hashable {
+        let workspaceID: UUID
+        let surfaceID: UUID
+    }
+
     private static func latestTracesByWorkspace(from turnTraces: [UltronTurnTrace]) -> [UUID: UltronTurnTrace] {
         var latestByWorkspace: [UUID: UltronTurnTrace] = [:]
         for trace in turnTraces {
@@ -384,6 +403,34 @@ nonisolated enum UltronStateSnapshotBuilder {
             }
         }
         return latestByWorkspace
+    }
+
+    private static func latestTracesBySurface(from turnTraces: [UltronTurnTrace]) -> [SurfaceTraceKey: UltronTurnTrace] {
+        var latestBySurface: [SurfaceTraceKey: UltronTurnTrace] = [:]
+        for trace in turnTraces {
+            let key = SurfaceTraceKey(workspaceID: trace.workspaceID, surfaceID: trace.surfaceID)
+            if let existing = latestBySurface[key] {
+                if trace.endedAt > existing.endedAt {
+                    latestBySurface[key] = trace
+                }
+            } else {
+                latestBySurface[key] = trace
+            }
+        }
+        return latestBySurface
+    }
+
+    private static func pullRequestTrace(
+        for workspace: GlobalChatWorkspace,
+        pr: GlobalChatPullRequest,
+        latestTraceByWorkspace: [UUID: UltronTurnTrace],
+        latestTraceBySurface: [SurfaceTraceKey: UltronTurnTrace]
+    ) -> UltronTurnTrace? {
+        if let surfaceID = pr.surfaceID {
+            return latestTraceBySurface[SurfaceTraceKey(workspaceID: workspace.id, surfaceID: surfaceID)]
+        }
+        guard workspace.surfaces.count <= 1 else { return nil }
+        return latestTraceByWorkspace[workspace.id]
     }
 
     private static func combinedPullRequestReceipts(

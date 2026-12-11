@@ -189,8 +189,10 @@ struct GlobalChatNeedsYou: View {
         let waitingEntries = buildWaitingEntries()
         let cardEntries = buildPendingCardEntries()
         let limitEntries = buildUsageLimitEntries()
-        let readyItems = Self.groups(workspaces).first(where: { $0.kind == .ready })?.items ?? []
-        let proofAttentionEntries = buildProofAttentionEntries(readyItems: readyItems)
+        let proofAttentionEntries = buildProofAttentionEntries()
+        let proofAttentionWorkspaceIDs = Set(proofAttentionEntries.map(\.workspaceID))
+        let readyItems = (Self.groups(workspaces).first(where: { $0.kind == .ready })?.items ?? [])
+            .filter { !proofAttentionWorkspaceIDs.contains($0.workspaceID) }
         let inProgressEntries = buildInProgressEntries()
         let resolvedEntries = buildResolvedEntries()
 
@@ -1357,16 +1359,15 @@ struct GlobalChatNeedsYou: View {
         }
     }
 
-    private func buildProofAttentionEntries(readyItems: [Item]) -> [ProofDoneEntry] {
-        guard let entries = digest?.doneEntries, !entries.isEmpty else { return [] }
-        let readyWorkspaceIDs = Set(readyItems.map(\.workspaceID))
-        return entries.compactMap { entry in
-            guard let verdict = entry.proofVerdict, verdict == .cannotTell || verdict == .fail else {
-                return nil
-            }
-            guard !readyWorkspaceIDs.contains(entry.workspaceID) else { return nil }
+    private func buildProofAttentionEntries() -> [ProofDoneEntry] {
+        guard let digest else { return [] }
+        var seenIDs = Set<String>()
+        var result: [ProofDoneEntry] = []
+
+        func appendEntry(_ entry: GlobalChatDigestEntry, verdict: UltronProofVerdict) {
+            guard seenIDs.insert(entry.id).inserted else { return }
             let topReceipt = entry.proofReceipts?.first(where: { $0.verdict == verdict }) ?? entry.proofReceipts?.first
-            return ProofDoneEntry(
+            result.append(ProofDoneEntry(
                 id: entry.id,
                 workspaceID: entry.workspaceID,
                 surfaceID: entry.surfaceID,
@@ -1375,8 +1376,19 @@ struct GlobalChatNeedsYou: View {
                 seatName: entry.seatName,
                 verdict: verdict,
                 topReceipt: topReceipt
-            )
+            ))
         }
+
+        for entry in digest.needsYouEntries ?? [] where entry.proofVerdict == .fail {
+            appendEntry(entry, verdict: .fail)
+        }
+        for entry in digest.doneEntries ?? [] {
+            guard let verdict = entry.proofVerdict, verdict == .cannotTell || verdict == .fail else {
+                continue
+            }
+            appendEntry(entry, verdict: verdict)
+        }
+        return result
     }
 
     private static func proofVerdictStyle(_ verdict: UltronProofVerdict) -> (label: String, symbol: String, tint: Color) {

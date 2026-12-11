@@ -210,25 +210,166 @@ final class UltronProofReceiptsTests: XCTestCase {
         XCTAssertEqual(reloadedWsB.proofVerdict, .pass)
     }
 
-    func testTakeInFlightProofReceiptsAbsorbsSyntheticPlaceholderTrace() throws {
-        let dir = try makeTempDirectory(prefix: "ultron-inflight-proof")
-        let store = UltronTurnTraceStore(fileURL: dir.appendingPathComponent("traces.json"))
+    func testActiveTurnReceiptsBindAtomicallyWithoutMutatingPriorCompletedTrace() throws {
+        let dir = try makeTempDirectory(prefix: "ultron-active-turn-proof")
+        let traceURL = dir.appendingPathComponent("traces.json")
+        let ledger = UltronUsageLedger(fileURL: dir.appendingPathComponent("ledger.json"))
+        let store = UltronTurnTraceStore(fileURL: traceURL)
+
         let wsID = UUID()
         let surfaceID = UUID()
-        let turnStart = Date(timeIntervalSince1970: 1_750_000_100)
-        let receipt = UltronProofReceipt.fromExitCode(
+        let t0 = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let priorReceipt = UltronProofReceipt.fromExitCode(
             0,
+            kind: .test,
+            command: "swift test",
+            summary: "Prior turn tests passed",
+            recordedAt: t0.addingTimeInterval(2)
+        )
+        let priorTrace = UltronTurnTrace(
+            workspaceID: wsID,
+            surfaceID: surfaceID,
+            provider: "claude",
+            model: "claude-opus-4-6",
+            startedAt: t0,
+            endedAt: t0.addingTimeInterval(5),
+            durationMs: 5_000,
+            inputTokens: 100,
+            outputTokens: 50,
+            summary: "Earlier completed turn",
+            status: "completed",
+            proofReceipts: [priorReceipt],
+            proofVerdict: .pass
+        )
+        store.record(priorTrace, ledger: ledger)
+
+        // Start a new active turn on the same (workspaceID, surfaceID).
+        let turnStart = t0.addingTimeInterval(20)
+        let activeTurnID = store.beginActiveTurn(workspaceID: wsID, surfaceID: surfaceID, startedAt: turnStart)
+
+        let midTurnReceipt = UltronProofReceipt.fromExitCode(
+            1,
             kind: .browsee,
-            summary: "Browser QA passed",
+            summary: "Browser QA failed",
             recordedAt: turnStart.addingTimeInterval(3)
         )
+        let preview = try XCTUnwrap(
+            store.attachProofReceipt(midTurnReceipt, workspaceID: wsID, surfaceID: surfaceID)
+        )
+        XCTAssertEqual(preview.id, activeTurnID)
+        XCTAssertEqual(preview.proofReceipts, [midTurnReceipt])
+        XCTAssertEqual(preview.proofVerdict, .fail)
 
-        store.attachProofReceipt(receipt, workspaceID: wsID, surfaceID: surfaceID)
-        XCTAssertEqual(store.traces(workspaceID: wsID, surfaceID: surfaceID).count, 1)
+        // Also attach a workspace-scoped receipt (surfaceID == nil) while this is the only active turn.
+        let wsScopedReceipt = UltronProofReceipt.fromExitCode(
+            0,
+            kind: .build,
+            summary: "Build green",
+            recordedAt: turnStart.addingTimeInterval(4)
+        )
+        let previewAfterWsReceipt = try XCTUnwrap(
+            store.attachProofReceipt(wsScopedReceipt, workspaceID: wsID, surfaceID: nil)
+        )
+        XCTAssertEqual(previewAfterWsReceipt.proofReceipts, [midTurnReceipt, wsScopedReceipt])
+        XCTAssertEqual(previewAfterWsReceipt.proofVerdict, .fail)
 
-        let extracted = store.takeInFlightProofReceipts(workspaceID: wsID, surfaceID: surfaceID, since: turnStart)
-        XCTAssertEqual(extracted, [receipt])
-        XCTAssertTrue(store.traces(workspaceID: wsID, surfaceID: surfaceID).isEmpty)
+        // Earlier completed trace must remain completely untouched while the turn is active.
+        let storedTracesDuringTurn = store.traces(workspaceID: wsID, surfaceID: surfaceID)
+        XCTAssertEqual(storedTracesDuringTurn.count, 1)
+        XCTAssertEqual(storedTracesDuringTurn.first?.id, priorTrace.id)
+        XCTAssertEqual(storedTracesDuringTurn.first?.proofReceipts, [priorReceipt])
+        XCTAssertEqual(storedTracesDuringTurn.first?.proofVerdict, .pass)
+
+        // Finish the active turn atomically.
+        let completedTurn = UltronTurnTrace(
+            workspaceID: wsID,
+            surfaceID: surfaceID,
+            provider: "claude",
+            model: "claude-opus-4-6",
+            startedAt: turnStart,
+            endedAt: turnStart.addingTimeInterval(10),
+            durationMs: 10_000,
+            inputTokens: 200,
+            outputTokens: 80,
+            summary: "Current turn",
+            status: "completed",
+            proofReceipts: nil,
+            proofVerdict: .cannotTell
+        )
+        store.finishActiveTurnAndRecord(completedTurn, ledger: ledger)
+
+        // Reload from disk to verify atomic persistence of both traces.
+        let reloaded = UltronTurnTraceStore(fileURL: traceURL)
+        let allTraces = reloaded.traces(workspaceID: wsID, surfaceID: surfaceID)
+        XCTAssertEqual(allTraces.count, 2)
+        XCTAssertEqual(allTraces[0].id, completedTurn.id)
+        XCTAssertEqual(allTraces[0].proofReceipts, [midTurnReceipt, wsScopedReceipt])
+        XCTAssertEqual(allTraces[0].proofVerdict, .fail)
+        XCTAssertEqual(allTraces[1].id, priorTrace.id)
+        XCTAssertEqual(allTraces[1].proofReceipts, [priorReceipt])
+        XCTAssertEqual(allTraces[1].proofVerdict, .pass)
+    }
+
+    func testAttachProofReceiptRejectsCrossWorkspaceAndCrossSurfaceTraceIDMismatch() throws {
+        let dir = try makeTempDirectory(prefix: "ultron-trace-id-scope")
+        let traceURL = dir.appendingPathComponent("traces.json")
+        let ledger = UltronUsageLedger(fileURL: dir.appendingPathComponent("ledger.json"))
+        let store = UltronTurnTraceStore(fileURL: traceURL)
+
+        let wsA = UUID()
+        let wsB = UUID()
+        let surfaceA = UUID()
+        let surfaceB = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let traceA = UltronTurnTrace(
+            workspaceID: wsA,
+            surfaceID: surfaceA,
+            provider: "codex",
+            model: "gpt-5.4",
+            startedAt: t0,
+            endedAt: t0.addingTimeInterval(5),
+            durationMs: 5_000,
+            inputTokens: 300,
+            outputTokens: 90,
+            status: "completed",
+            proofReceipts: nil,
+            proofVerdict: .cannotTell
+        )
+        store.record(traceA, ledger: ledger)
+
+        let foreignFail = UltronProofReceipt.fromExitCode(
+            1,
+            kind: .test,
+            summary: "Foreign failure",
+            recordedAt: t0.addingTimeInterval(6)
+        )
+
+        // Wrong workspaceID must return nil and leave traceA untouched.
+        XCTAssertNil(store.attachProofReceipt(foreignFail, traceID: traceA.id, workspaceID: wsB, surfaceID: surfaceA))
+        XCTAssertNil(store.attachProofReceipt(foreignFail, traceID: traceA.id, workspaceID: wsB, surfaceID: nil))
+        // Wrong surfaceID in the same workspace must also return nil and leave traceA untouched.
+        XCTAssertNil(store.attachProofReceipt(foreignFail, traceID: traceA.id, workspaceID: wsA, surfaceID: surfaceB))
+
+        let untouched = try XCTUnwrap(store.latestTrace(workspaceID: wsA, surfaceID: surfaceA))
+        XCTAssertEqual(untouched.id, traceA.id)
+        XCTAssertNil(untouched.proofReceipts)
+        XCTAssertEqual(untouched.proofVerdict, .cannotTell)
+
+        // Matching workspaceID + surfaceID succeeds.
+        let matchingPass = UltronProofReceipt.fromExitCode(
+            0,
+            kind: .test,
+            summary: "Scoped test passed",
+            recordedAt: t0.addingTimeInterval(7)
+        )
+        let updated = try XCTUnwrap(
+            store.attachProofReceipt(matchingPass, traceID: traceA.id, workspaceID: wsA, surfaceID: surfaceA)
+        )
+        XCTAssertEqual(updated.id, traceA.id)
+        XCTAssertEqual(updated.proofReceipts, [matchingPass])
+        XCTAssertEqual(updated.proofVerdict, .pass)
     }
 
     // MARK: - UltronStateSnapshotBuilder.digest & build
@@ -443,6 +584,146 @@ final class UltronProofReceiptsTests: XCTestCase {
             browseeSummary: nil
         )
         XCTAssertTrue(prompt.contains("failedProofs(fail)="))
+    }
+
+    func testPullRequestProofIsStrictlyScopedToItsSurface() {
+        let wsID = UUID()
+        let surfaceA = UUID()
+        let surfaceB = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let workspace = GlobalChatWorkspace(
+            id: wsID,
+            title: "monorepo",
+            surfaces: [
+                GlobalChatSurface(
+                    id: surfaceA,
+                    title: "PR Surface",
+                    provider: .claude,
+                    activity: .idle,
+                    prompt: nil,
+                    seatName: "pr-owner"
+                ),
+                GlobalChatSurface(
+                    id: surfaceB,
+                    title: "Side Scratchpad",
+                    provider: .codex,
+                    activity: .idle,
+                    prompt: nil,
+                    seatName: "scratch"
+                ),
+            ],
+            readyPullRequest: GlobalChatPullRequest(number: 204, label: "PR", surfaceID: surfaceA)
+        )
+
+        // 1. Unrelated failing trace on surface B must NOT taint PR on surface A.
+        let surfaceBFail = UltronProofReceipt.fromExitCode(
+            1,
+            kind: .test,
+            command: "scratch-test",
+            summary: "Unrelated scratchpad failure",
+            recordedAt: t0.addingTimeInterval(5)
+        )
+        let traceBFail = UltronTurnTrace(
+            workspaceID: wsID,
+            surfaceID: surfaceB,
+            provider: "codex",
+            model: "gpt-5.4",
+            startedAt: t0,
+            endedAt: t0.addingTimeInterval(6),
+            durationMs: 6_000,
+            inputTokens: 100,
+            outputTokens: 50,
+            status: "completed",
+            proofReceipts: [surfaceBFail],
+            proofVerdict: .fail
+        )
+
+        let snapshotWithOnlyB = UltronStateSnapshotBuilder.build(
+            from: [workspace],
+            turnTraces: [traceBFail],
+            now: t0
+        )
+        XCTAssertEqual(snapshotWithOnlyB.digest.done, 1)
+        XCTAssertEqual(snapshotWithOnlyB.digest.failedProofs, 0)
+        XCTAssertEqual(snapshotWithOnlyB.digest.needsYou, 0)
+        XCTAssertEqual(snapshotWithOnlyB.digest.doneEntries?.first?.proofVerdict, .pass)
+        XCTAssertEqual(snapshotWithOnlyB.digest.doneEntries?.first?.proofReceipts?.count, 1)
+        XCTAssertEqual(snapshotWithOnlyB.workspaces.first?.proofVerdict, .pass)
+        XCTAssertEqual(snapshotWithOnlyB.workspaces.first?.proofReceipts?.count, 1)
+
+        // 2. A newer passing trace on surface B must NOT mask an older failing trace on surface A.
+        let surfaceAFail = UltronProofReceipt.fromExitCode(
+            1,
+            kind: .test,
+            command: "pr-test",
+            summary: "PR surface test failed",
+            recordedAt: t0.addingTimeInterval(2)
+        )
+        let traceAFail = UltronTurnTrace(
+            workspaceID: wsID,
+            surfaceID: surfaceA,
+            provider: "claude",
+            model: "claude-opus-4-6",
+            startedAt: t0,
+            endedAt: t0.addingTimeInterval(3),
+            durationMs: 3_000,
+            inputTokens: 200,
+            outputTokens: 80,
+            status: "completed",
+            proofReceipts: [surfaceAFail],
+            proofVerdict: .fail
+        )
+        let surfaceBPass = UltronProofReceipt.fromExitCode(
+            0,
+            kind: .test,
+            command: "scratch-test",
+            summary: "Scratchpad green",
+            recordedAt: t0.addingTimeInterval(10)
+        )
+        let traceBPass = UltronTurnTrace(
+            workspaceID: wsID,
+            surfaceID: surfaceB,
+            provider: "codex",
+            model: "gpt-5.4",
+            startedAt: t0.addingTimeInterval(8),
+            endedAt: t0.addingTimeInterval(11),
+            durationMs: 3_000,
+            inputTokens: 100,
+            outputTokens: 40,
+            status: "completed",
+            proofReceipts: [surfaceBPass],
+            proofVerdict: .pass
+        )
+
+        let snapshotWithBoth = UltronStateSnapshotBuilder.build(
+            from: [workspace],
+            turnTraces: [traceAFail, traceBPass],
+            now: t0
+        )
+        XCTAssertEqual(snapshotWithBoth.digest.done, 0)
+        XCTAssertEqual(snapshotWithBoth.digest.failedProofs, 1)
+        XCTAssertEqual(snapshotWithBoth.digest.needsYou, 1)
+        XCTAssertEqual(snapshotWithBoth.digest.needsYouEntries?.first?.proofVerdict, .fail)
+        XCTAssertEqual(snapshotWithBoth.digest.needsYouEntries?.first?.detail, "PR surface test failed")
+        XCTAssertEqual(snapshotWithBoth.workspaces.first?.proofVerdict, .fail)
+
+        // 3. When pr.surfaceID is nil on a multi-surface workspace, do not leak traces from unrelated surfaces.
+        let workspaceNilPrSurface = GlobalChatWorkspace(
+            id: wsID,
+            title: "monorepo",
+            surfaces: workspace.surfaces,
+            readyPullRequest: GlobalChatPullRequest(number: 205, label: "PR", surfaceID: nil)
+        )
+        let snapshotNilSurface = UltronStateSnapshotBuilder.build(
+            from: [workspaceNilPrSurface],
+            turnTraces: [traceBFail],
+            now: t0
+        )
+        XCTAssertEqual(snapshotNilSurface.digest.done, 1)
+        XCTAssertEqual(snapshotNilSurface.digest.failedProofs, 0)
+        XCTAssertEqual(snapshotNilSurface.workspaces.first?.proofVerdict, .pass)
+        XCTAssertEqual(snapshotNilSurface.workspaces.first?.proofReceipts?.count, 1)
     }
 
     // MARK: - Legacy JSON Backwards Compatibility

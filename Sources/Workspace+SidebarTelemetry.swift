@@ -729,15 +729,6 @@ extension Workspace {
             let latest = ReviewCheckpointStore.list(in: repoURL, workspaceId: workspaceID, surfaceId: panelId).first
             let stats = latest.flatMap { ReviewCheckpointStore.diffSummary(in: repoURL, checkpoint: $0) }
             let durationMs = max(0, Int(endedAt.timeIntervalSince(startedAt) * 1000))
-            let inFlightReceipts = UltronTurnTraceStore.shared.takeInFlightProofReceipts(
-                workspaceID: workspaceID,
-                surfaceID: panelId,
-                since: startedAt
-            )
-            let proofReceipts: [UltronProofReceipt]? = inFlightReceipts.isEmpty ? nil : inFlightReceipts
-            let proofVerdict: UltronProofVerdict = inFlightReceipts.isEmpty
-                ? .cannotTell
-                : UltronProofReceipt.rollup(inFlightReceipts)
             let trace = UltronTurnTrace(
                 id: UUID(),
                 workspaceID: workspaceID,
@@ -756,10 +747,10 @@ extension Workspace {
                 deletions: stats?.deletions,
                 summary: nil,
                 status: "completed",
-                proofReceipts: proofReceipts,
-                proofVerdict: proofVerdict
+                proofReceipts: nil,
+                proofVerdict: .cannotTell
             )
-            UltronTurnTraceStore.shared.record(trace)
+            UltronTurnTraceStore.shared.finishActiveTurnAndRecord(trace)
         }
     }
 
@@ -769,6 +760,13 @@ extension Workspace {
             return
         }
         reviewCheckpointDirectories.insert(directory)
+        if !SessionMachineryGate.isUnitTesting {
+            UltronTurnTraceStore.shared.beginActiveTurn(
+                workspaceID: id,
+                surfaceID: panelId,
+                startedAt: startedAt
+            )
+        }
         let turn = ReviewCheckpointStore.Turn(directory: directory, workspaceId: id, surfaceId: panelId, startedAt: startedAt)
         reviewCheckpointTurns[panelId] = turn
         ReviewCheckpointStore.queue.async { turn.begin() }

@@ -105,13 +105,13 @@ final class SetupAndDoctorMCPRegistrationTests: XCTestCase {
                 existingContent: existing,
                 existingJSONCPath: detection.siblingJSONCPath,
                 desiredServers: desiredServers,
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
         case .toml:
             plan = MCPHostRegistry.planCodexTOMLRegistration(
                 existingContent: existing,
                 desiredServers: desiredServers,
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
         }
         if case .update(let newContent, _, _) = plan {
@@ -419,7 +419,7 @@ final class SetupAndDoctorMCPRegistrationTests: XCTestCase {
                 host: host,
                 existingContent: initialText,
                 desiredServers: [spec],
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
             guard case .update(let rendered, let updated, _) = plan else {
                 XCTFail("Expected .update for \(host.rawValue), got \(plan)")
@@ -451,7 +451,7 @@ final class SetupAndDoctorMCPRegistrationTests: XCTestCase {
                 host: host,
                 existingContent: foreignConfig,
                 desiredServers: [spec],
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
             XCTAssertEqual(foreignPlan, .alreadyCurrent, "Live foreign server must not be clobbered for \(host.rawValue)")
         }
@@ -608,5 +608,365 @@ final class SetupAndDoctorMCPRegistrationTests: XCTestCase {
         )
         XCTAssertEqual(badTOMLReport.status, "degraded")
         XCTAssertEqual(badTOMLReport.programaMcp.status, "unparseable")
+    }
+
+    func testCustomNonOwnedEntriesNeverOverwrittenAndReportedInSkippedServers() throws {
+        let programaCLI = try makeExecutable(at: binDir.appendingPathComponent("programa"))
+        let programaMCP = try makeExecutable(at: binDir.appendingPathComponent("programa-mcp"))
+        try makeExecutable(at: binDir.appendingPathComponent("my-custom-mcp"))
+        try makeExecutable(at: binDir.appendingPathComponent("custom-browser-mcp"))
+
+        let env = makeIsolatedEnvironment()
+        let programaSpec = MCPServerSpec(name: "programa", command: programaMCP, args: [])
+        let browseeSpec = MCPServerSpec(
+            name: "browsee",
+            command: programaCLI,
+            args: ["browsee", "mcp", "--session", "programa"]
+        )
+        let desiredBoth = [programaSpec, browseeSpec]
+
+        let customCommands = [
+            "my-custom-mcp",                 // bare command resolvable on PATH
+            "/usr/local/bin/custom-tool",    // non-existent custom path
+        ]
+
+        // 1. JSON planners (.claude, .cursor, .opencode): custom non-owned "programa" is never overwritten.
+        for host in [MCPHostKind.claude, .cursor, .opencode] {
+            let serversKey = host == .opencode ? "mcp" : "mcpServers"
+            for customCommand in customCommands {
+                let customEntryJSON: String
+                if host == .opencode {
+                    customEntryJSON = """
+                    {
+                      "type": "local",
+                      "command": ["\(customCommand)", "--custom"],
+                      "enabled": true
+                    }
+                    """
+                } else {
+                    customEntryJSON = """
+                    {
+                      "type": "stdio",
+                      "command": "\(customCommand)",
+                      "args": ["--custom"]
+                    }
+                    """
+                }
+                let existingJSON = """
+                {
+                  "\(serversKey)": {
+                    "programa": \(customEntryJSON)
+                  }
+                }
+                """
+
+                // When only "programa" is desired, planner makes no changes.
+                let soloPlan = MCPHostRegistry.planJSONRegistration(
+                    host: host,
+                    existingContent: existingJSON,
+                    desiredServers: [programaSpec],
+                    commandExists: env.commandExists
+                )
+                XCTAssertEqual(
+                    soloPlan,
+                    .alreadyCurrent,
+                    "Custom non-owned programa (\(customCommand)) must not be overwritten for \(host.rawValue)"
+                )
+
+                // When both "programa" and "browsee" are desired, "browsee" is added and "programa" is skipped verbatim.
+                let combinedPlan = MCPHostRegistry.planJSONRegistration(
+                    host: host,
+                    existingContent: existingJSON,
+                    desiredServers: desiredBoth,
+                    commandExists: env.commandExists
+                )
+                guard case .update(let rendered, let updated, let skipped) = combinedPlan else {
+                    XCTFail("Expected .update adding browsee while skipping custom programa for \(host.rawValue), got \(combinedPlan)")
+                    continue
+                }
+                XCTAssertEqual(updated, ["browsee"], "\(host.rawValue) (\(customCommand))")
+                XCTAssertEqual(skipped, ["programa"], "\(host.rawValue) (\(customCommand))")
+
+                let parsed = try XCTUnwrap(
+                    JSONSerialization.jsonObject(with: Data(rendered.utf8)) as? [String: Any]
+                )
+                let servers = try XCTUnwrap(parsed[serversKey] as? [String: [String: Any]])
+                if host == .opencode {
+                    XCTAssertEqual(servers["programa"]?["command"] as? [String], [customCommand, "--custom"])
+                } else {
+                    XCTAssertEqual(servers["programa"]?["command"] as? String, customCommand)
+                    XCTAssertEqual(servers["programa"]?["args"] as? [String], ["--custom"])
+                }
+            }
+
+            // Custom non-owned "browsee" (bare command on PATH and non-existent path) is never overwritten.
+            for customBrowsee in ["custom-browser-mcp", "/opt/missing/custom-browser-mcp"] {
+                let browseeEntryJSON: String
+                if host == .opencode {
+                    browseeEntryJSON = """
+                    {
+                      "type": "local",
+                      "command": ["\(customBrowsee)", "--keep"],
+                      "enabled": true
+                    }
+                    """
+                } else {
+                    browseeEntryJSON = """
+                    {
+                      "command": "\(customBrowsee)",
+                      "args": ["--keep"]
+                    }
+                    """
+                }
+                let existingJSON = """
+                {
+                  "\(serversKey)": {
+                    "browsee": \(browseeEntryJSON)
+                  }
+                }
+                """
+                let plan = MCPHostRegistry.planJSONRegistration(
+                    host: host,
+                    existingContent: existingJSON,
+                    desiredServers: desiredBoth,
+                    commandExists: env.commandExists
+                )
+                guard case .update(let rendered, let updated, let skipped) = plan else {
+                    XCTFail("Expected .update adding programa while skipping custom browsee for \(host.rawValue), got \(plan)")
+                    continue
+                }
+                XCTAssertEqual(updated, ["programa"], "\(host.rawValue) (\(customBrowsee))")
+                XCTAssertEqual(skipped, ["browsee"], "\(host.rawValue) (\(customBrowsee))")
+
+                let parsed = try XCTUnwrap(
+                    JSONSerialization.jsonObject(with: Data(rendered.utf8)) as? [String: Any]
+                )
+                let servers = try XCTUnwrap(parsed[serversKey] as? [String: [String: Any]])
+                if host == .opencode {
+                    XCTAssertEqual(servers["browsee"]?["command"] as? [String], [customBrowsee, "--keep"])
+                } else {
+                    XCTAssertEqual(servers["browsee"]?["command"] as? String, customBrowsee)
+                    XCTAssertEqual(servers["browsee"]?["args"] as? [String], ["--keep"])
+                }
+            }
+        }
+
+        // 2. Codex TOML planner: custom non-owned "programa" and "browsee" are never overwritten and appear in skippedServers.
+        for customCommand in customCommands {
+            let existingTOML = """
+            approval_policy = "on-request"
+
+            [mcp_servers.programa]
+            command = "\(customCommand)"
+            args = ["--custom"]
+            """ + "\n"
+
+            let soloPlan = MCPHostRegistry.planCodexTOMLRegistration(
+                existingContent: existingTOML,
+                desiredServers: [programaSpec],
+                commandExists: env.commandExists
+            )
+            XCTAssertEqual(
+                soloPlan,
+                .alreadyCurrent,
+                "Codex custom non-owned programa (\(customCommand)) must not be overwritten"
+            )
+
+            let combinedPlan = MCPHostRegistry.planCodexTOMLRegistration(
+                existingContent: existingTOML,
+                desiredServers: desiredBoth,
+                commandExists: env.commandExists
+            )
+            guard case .update(let rendered, let updated, let skipped) = combinedPlan else {
+                XCTFail("Expected Codex .update adding browsee while skipping custom programa, got \(combinedPlan)")
+                continue
+            }
+            XCTAssertEqual(updated, ["browsee"])
+            XCTAssertEqual(skipped, ["programa"])
+            XCTAssertTrue(
+                rendered.hasPrefix(existingTOML),
+                "Custom non-owned [mcp_servers.programa] must survive verbatim in Codex config.toml"
+            )
+        }
+
+        for customBrowsee in ["custom-browser-mcp", "/opt/missing/custom-browser-mcp"] {
+            let existingTOML = """
+            [mcp_servers.browsee]
+            command = "\(customBrowsee)"
+            args = ["--keep"]
+            """ + "\n"
+
+            let plan = MCPHostRegistry.planCodexTOMLRegistration(
+                existingContent: existingTOML,
+                desiredServers: desiredBoth,
+                commandExists: env.commandExists
+            )
+            guard case .update(let rendered, let updated, let skipped) = plan else {
+                XCTFail("Expected Codex .update adding programa while skipping custom browsee, got \(plan)")
+                continue
+            }
+            XCTAssertEqual(updated, ["programa"])
+            XCTAssertEqual(skipped, ["browsee"])
+            XCTAssertTrue(
+                rendered.hasPrefix(existingTOML),
+                "Custom non-owned [mcp_servers.browsee] must survive verbatim in Codex config.toml"
+            )
+        }
+    }
+
+    func testBareOwnedCommandOnPATHIsRecognizedAsRegisteredNotDrifted() throws {
+        let programaCLI = try makeExecutable(at: binDir.appendingPathComponent("programa"))
+        let programaMCP = try makeExecutable(at: binDir.appendingPathComponent("programa-mcp"))
+        try makeExecutable(at: binDir.appendingPathComponent("claude"))
+        try makeExecutable(at: binDir.appendingPathComponent("codex"))
+        try makeExecutable(at: binDir.appendingPathComponent("opencode"))
+        try makeExecutable(at: binDir.appendingPathComponent("my-custom-mcp"))
+        try makeExecutable(at: homeDir.appendingPathComponent("bin/tilde-mcp"))
+
+        let env = makeIsolatedEnvironment()
+
+        // 1. Verify MCPHostEnvironment.commandExists resolves PATH, tilde, absolute paths, and whitespace.
+        XCTAssertFalse(env.commandExists(""))
+        XCTAssertFalse(env.commandExists("   \n\t "))
+        XCTAssertTrue(env.commandExists("programa-mcp"))
+        XCTAssertTrue(env.commandExists("  programa-mcp  "))
+        XCTAssertFalse(env.commandExists("nonexistent-bare-mcp"))
+        XCTAssertTrue(env.commandExists(programaMCP))
+        XCTAssertFalse(env.commandExists("/nonexistent/path/programa-mcp"))
+        XCTAssertTrue(env.commandExists("~/bin/tilde-mcp"))
+        XCTAssertFalse(env.commandExists("~/bin/missing-mcp"))
+
+        let programaSpec = MCPServerSpec(name: "programa", command: programaMCP, args: [])
+
+        // 2. Claude JSON with bare "programa-mcp" on PATH -> registered ("ok") and planner treats as current.
+        let claudeBare = """
+        {
+          "mcpServers": {
+            "programa": {
+              "type": "stdio",
+              "command": "programa-mcp",
+              "args": []
+            }
+          }
+        }
+        """
+        try writeText(claudeBare, to: MCPHostRegistry.configPath(for: .claude, env: env))
+        let claudeHealth = MCPHostRegistry.evaluateHostHealth(
+            host: .claude,
+            programaMCPBinary: programaMCP,
+            programaCLIPath: programaCLI,
+            env: env
+        )
+        XCTAssertEqual(claudeHealth.status, "ok")
+        XCTAssertEqual(claudeHealth.programaMcp.status, "registered")
+        XCTAssertEqual(claudeHealth.programaMcp.configuredCommand, "programa-mcp")
+        XCTAssertEqual(claudeHealth.fix, "")
+        XCTAssertEqual(
+            MCPHostRegistry.planJSONRegistration(
+                host: .claude,
+                existingContent: claudeBare,
+                desiredServers: [programaSpec],
+                commandExists: env.commandExists
+            ),
+            .alreadyCurrent
+        )
+
+        // 3. OpenCode JSON with bare ["programa-mcp"] on PATH -> registered ("ok").
+        let openCodeBare = """
+        {
+          "mcp": {
+            "programa": {
+              "type": "local",
+              "command": ["programa-mcp"],
+              "enabled": true
+            }
+          }
+        }
+        """
+        try writeText(openCodeBare, to: MCPHostRegistry.configPath(for: .opencode, env: env))
+        let openCodeHealth = MCPHostRegistry.evaluateHostHealth(
+            host: .opencode,
+            programaMCPBinary: programaMCP,
+            programaCLIPath: programaCLI,
+            env: env
+        )
+        XCTAssertEqual(openCodeHealth.status, "ok")
+        XCTAssertEqual(openCodeHealth.programaMcp.status, "registered")
+        XCTAssertEqual(openCodeHealth.programaMcp.configuredCommand, "programa-mcp")
+
+        // 4. Codex TOML with bare "programa-mcp" on PATH -> registered ("ok") and planner treats as current.
+        let codexBare = """
+        [mcp_servers.programa]
+        command = "programa-mcp"
+        """ + "\n"
+        try writeText(codexBare, to: MCPHostRegistry.configPath(for: .codex, env: env))
+        let codexHealth = MCPHostRegistry.evaluateHostHealth(
+            host: .codex,
+            programaMCPBinary: programaMCP,
+            programaCLIPath: programaCLI,
+            env: env
+        )
+        XCTAssertEqual(codexHealth.status, "ok")
+        XCTAssertEqual(codexHealth.programaMcp.status, "registered")
+        XCTAssertEqual(codexHealth.programaMcp.configuredCommand, "programa-mcp")
+        XCTAssertEqual(codexHealth.fix, "")
+        XCTAssertEqual(
+            MCPHostRegistry.planCodexTOMLRegistration(
+                existingContent: codexBare,
+                desiredServers: [programaSpec],
+                commandExists: env.commandExists
+            ),
+            .alreadyCurrent
+        )
+
+        // 5. Bare "programa-mcp" when NOT on PATH -> drifted, and owned entry is repaired to full path.
+        let emptyPathEnv = makeIsolatedEnvironment(extraEnv: ["PATH": ""])
+        let missingPathHealth = MCPHostRegistry.evaluateHostHealth(
+            host: .claude,
+            programaMCPBinary: programaMCP,
+            programaCLIPath: programaCLI,
+            env: emptyPathEnv
+        )
+        XCTAssertEqual(missingPathHealth.status, "degraded")
+        XCTAssertEqual(missingPathHealth.programaMcp.status, "drifted")
+
+        let repairPlan = MCPHostRegistry.planJSONRegistration(
+            host: .claude,
+            existingContent: claudeBare,
+            desiredServers: [programaSpec],
+            commandExists: emptyPathEnv.commandExists
+        )
+        guard case .update(_, let repairedServers, let skippedServers) = repairPlan else {
+            return XCTFail("Expected owned bare command missing from PATH to be repaired, got \(repairPlan)")
+        }
+        XCTAssertEqual(repairedServers, ["programa"])
+        XCTAssertTrue(skippedServers.isEmpty)
+
+        // 6. Unowned custom bare command on PATH -> drifted with clear detail naming the custom command.
+        let claudeCustom = """
+        {
+          "mcpServers": {
+            "programa": {
+              "type": "stdio",
+              "command": "my-custom-mcp",
+              "args": []
+            }
+          }
+        }
+        """
+        try writeText(claudeCustom, to: MCPHostRegistry.configPath(for: .claude, env: env))
+        let customHealth = MCPHostRegistry.evaluateHostHealth(
+            host: .claude,
+            programaMCPBinary: programaMCP,
+            programaCLIPath: programaCLI,
+            env: env
+        )
+        XCTAssertEqual(customHealth.status, "degraded")
+        XCTAssertEqual(customHealth.programaMcp.status, "drifted")
+        XCTAssertEqual(customHealth.programaMcp.configuredCommand, "my-custom-mcp")
+        XCTAssertTrue(
+            customHealth.programaMcp.detail.contains("my-custom-mcp"),
+            "Expected detail to name custom command, got: \(customHealth.programaMcp.detail)"
+        )
     }
 }

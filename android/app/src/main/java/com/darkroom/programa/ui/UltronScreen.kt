@@ -696,7 +696,33 @@ private fun LiveDigestDecisionCard(
                 ws.surfaces.none { it.prompt != null || it.activity == MobileChatWorkspace.Activity.BLOCKED }
         }
     }
-    val fallbackDone = readyPrWorkspaces.size
+    val proofAttentionEntries = remember(digest?.needsYouEntries, digest?.doneEntries) {
+        val seenIds = HashSet<String>()
+        buildList {
+            digest?.needsYouEntries.orEmpty().forEach { entry ->
+                if (entry.proofVerdict == UltronProofVerdict.FAIL && seenIds.add(entry.id)) {
+                    add(entry)
+                }
+            }
+            digest?.doneEntries.orEmpty().forEach { entry ->
+                if (
+                    (entry.proofVerdict == UltronProofVerdict.CANNOT_TELL ||
+                        entry.proofVerdict == UltronProofVerdict.FAIL) &&
+                    seenIds.add(entry.id)
+                ) {
+                    add(entry)
+                }
+            }
+        }
+    }
+    val proofAttentionWorkspaceIDs = remember(proofAttentionEntries) {
+        proofAttentionEntries.mapTo(HashSet()) { it.workspaceID }
+    }
+    val filteredReadyPrWorkspaces = remember(readyPrWorkspaces, proofAttentionWorkspaceIDs) {
+        readyPrWorkspaces.filter { !proofAttentionWorkspaceIDs.contains(it.id) }
+    }
+
+    val fallbackDone = filteredReadyPrWorkspaces.size
 
     val needsYouCount = digest?.needsYou ?: fallbackNeedsYou
     val workingCount = digest?.inProgress ?: fallbackWorking
@@ -706,18 +732,8 @@ private fun LiveDigestDecisionCard(
     val headline = digest?.headline?.takeIf { it.isNotBlank() }
         ?: fallbackDigestHeadline(needsYouCount, workingCount, readyCount)
 
-    val readyPrWorkspaceIDs = remember(readyPrWorkspaces) {
-        readyPrWorkspaces.mapTo(mutableSetOf()) { it.id }
-    }
-    val proofAttentionEntries = remember(digest?.doneEntries, readyPrWorkspaceIDs) {
-        digest?.doneEntries.orEmpty().filter { entry ->
-            (entry.proofVerdict == UltronProofVerdict.CANNOT_TELL || entry.proofVerdict == UltronProofVerdict.FAIL) &&
-                !readyPrWorkspaceIDs.contains(entry.workspaceID)
-        }
-    }
-
     val needsYouQueueCount = waitingPrompts.size + pendingCards.size + usageLimits.size +
-        readyPrWorkspaces.size + proofAttentionEntries.size
+        filteredReadyPrWorkspaces.size + proofAttentionEntries.size
 
     Card(
         modifier = Modifier
@@ -857,7 +873,7 @@ private fun LiveDigestDecisionCard(
                                             onDismiss = { onCardAction(GlobalChatRequest.Dismiss(action.id)) }
                                         )
                                     }
-                                    readyPrWorkspaces.forEach { workspace ->
+                                    filteredReadyPrWorkspaces.forEach { workspace ->
                                         val pr = workspace.readyPullRequest
                                         if (pr != null) {
                                             ReadyPullRequestQueueCard(

@@ -87,10 +87,23 @@ final class UltronTurnTraceStore: @unchecked Sendable {
     static let maxEntries = 200
     static let maxReceiptsPerTrace = 20
 
+    private struct ActiveTurnKey: Hashable {
+        let workspaceID: UUID
+        let surfaceID: UUID
+    }
+
+    private struct ActiveTurnBuffer {
+        let turnID: UUID
+        let startedAt: Date
+        var receipts: [UltronProofReceipt]
+    }
+
     private let lock = NSLock()
     private let fileURL: URL
     private let maxEntries: Int
     private var entries: [UltronTurnTrace] = []
+    private var activeTurns: [ActiveTurnKey: ActiveTurnBuffer] = [:]
+    private var workspacePendingReceipts: [UUID: [UltronProofReceipt]] = [:]
 
     init(fileURL: URL? = nil, maxEntries: Int = UltronTurnTraceStore.maxEntries) {
         self.maxEntries = max(1, maxEntries)
@@ -137,10 +150,75 @@ final class UltronTurnTraceStore: @unchecked Sendable {
         )
     }
 
-    /// Attaches a structured proof receipt to a matching trace (by `traceID`, or the latest trace
-    /// for `(workspaceID, surfaceID)`). When `traceID` is nil and no trace exists yet for the
-    /// workspace/surface, creates a minimal completed trace carrying the receipt so receipts
-    /// recorded before a turn ends are never dropped.
+    /// Registers an active turn for `(workspaceID, surfaceID)` so mid-turn proof receipts buffer
+    /// atomically without mutating any previously completed trace. Replaces any prior abandoned
+    /// active turn for the same `(workspaceID, surfaceID)`.
+    @discardableResult
+    func beginActiveTurn(workspaceID: UUID, surfaceID: UUID, startedAt: Date = Date()) -> UUID {
+        lock.lock()
+        defer { lock.unlock() }
+        let turnID = UUID()
+        activeTurns[ActiveTurnKey(workspaceID: workspaceID, surfaceID: surfaceID)] = ActiveTurnBuffer(
+            turnID: turnID,
+            startedAt: startedAt,
+            receipts: []
+        )
+        return turnID
+    }
+
+    /// Atomically drains pending receipts buffered for the active turn on
+    /// `(trace.workspaceID, trace.surfaceID)` (plus any workspace-scoped pending receipts when
+    /// this is the only active turn for `trace.workspaceID`), merges them onto `trace`, appends
+    /// the completed trace, trims to the bounded ring, persists atomically, and forwards token
+    /// and duration totals into `ledger`.
+    func finishActiveTurnAndRecord(_ trace: UltronTurnTrace, ledger: UltronUsageLedger = .shared) {
+        let recorded: UltronTurnTrace
+        lock.lock()
+        let key = ActiveTurnKey(workspaceID: trace.workspaceID, surfaceID: trace.surfaceID)
+        let active = activeTurns.removeValue(forKey: key)
+        let hasOtherActiveTurns = activeTurns.keys.contains { $0.workspaceID == trace.workspaceID }
+        let workspaceReceipts = hasOtherActiveTurns
+            ? []
+            : (workspacePendingReceipts.removeValue(forKey: trace.workspaceID) ?? [])
+
+        var merged = (active?.receipts ?? []) + workspaceReceipts + (trace.proofReceipts ?? [])
+        if merged.count > Self.maxReceiptsPerTrace {
+            merged.removeFirst(merged.count - Self.maxReceiptsPerTrace)
+        }
+
+        var updated = trace
+        updated.proofReceipts = merged.isEmpty ? nil : merged
+        updated.proofVerdict = merged.isEmpty
+            ? (trace.proofVerdict ?? .cannotTell)
+            : UltronProofReceipt.rollup(merged)
+        recorded = updated
+
+        entries.append(recorded)
+        if entries.count > maxEntries {
+            entries.removeFirst(entries.count - maxEntries)
+        }
+        let snapshot = entries
+        persist(snapshot)
+        lock.unlock()
+
+        ledger.record(
+            workspaceID: recorded.workspaceID.uuidString,
+            provider: recorded.provider,
+            model: recorded.model,
+            inputTokens: recorded.inputTokens,
+            outputTokens: recorded.outputTokens,
+            cachedTokens: recorded.cachedTokens,
+            durationMs: recorded.durationMs,
+            now: recorded.endedAt
+        )
+    }
+
+    /// Attaches a structured proof receipt to a matching active turn or recorded trace (by
+    /// `traceID` validated against `workspaceID` and optional `surfaceID`, or the active/latest
+    /// trace for `(workspaceID, surfaceID)`). When `traceID` is nil and an active turn exists,
+    /// buffers the receipt on that active turn without mutating any earlier completed trace.
+    /// When `traceID` is nil and no active or recorded trace exists yet, creates a minimal
+    /// completed trace carrying the receipt so receipts are never dropped.
     @discardableResult
     func attachProofReceipt(
         _ receipt: UltronProofReceipt,
@@ -153,8 +231,70 @@ final class UltronTurnTraceStore: @unchecked Sendable {
 
         let matchIndex: Int?
         if let traceID {
-            matchIndex = entries.lastIndex { $0.id == traceID }
+            if let activeKey = activeTurns.first(where: { key, buffer in
+                buffer.turnID == traceID
+                    && key.workspaceID == workspaceID
+                    && (surfaceID == nil || key.surfaceID == surfaceID)
+            })?.key, var buffer = activeTurns[activeKey] {
+                buffer.receipts.append(receipt)
+                if buffer.receipts.count > Self.maxReceiptsPerTrace {
+                    buffer.receipts.removeFirst(buffer.receipts.count - Self.maxReceiptsPerTrace)
+                }
+                activeTurns[activeKey] = buffer
+                return Self.activeTurnPreviewTrace(
+                    key: activeKey,
+                    buffer: buffer,
+                    latestReceiptAt: receipt.recordedAt
+                )
+            }
+            matchIndex = entries.lastIndex { trace in
+                trace.id == traceID
+                    && trace.workspaceID == workspaceID
+                    && (surfaceID == nil || trace.surfaceID == surfaceID)
+            }
         } else {
+            if let surfaceID {
+                let key = ActiveTurnKey(workspaceID: workspaceID, surfaceID: surfaceID)
+                if var buffer = activeTurns[key] {
+                    buffer.receipts.append(receipt)
+                    if buffer.receipts.count > Self.maxReceiptsPerTrace {
+                        buffer.receipts.removeFirst(buffer.receipts.count - Self.maxReceiptsPerTrace)
+                    }
+                    activeTurns[key] = buffer
+                    return Self.activeTurnPreviewTrace(
+                        key: key,
+                        buffer: buffer,
+                        latestReceiptAt: receipt.recordedAt
+                    )
+                }
+            } else {
+                let workspaceActiveKeys = activeTurns.keys.filter { $0.workspaceID == workspaceID }
+                if workspaceActiveKeys.count == 1, let key = workspaceActiveKeys.first, var buffer = activeTurns[key] {
+                    buffer.receipts.append(receipt)
+                    if buffer.receipts.count > Self.maxReceiptsPerTrace {
+                        buffer.receipts.removeFirst(buffer.receipts.count - Self.maxReceiptsPerTrace)
+                    }
+                    activeTurns[key] = buffer
+                    return Self.activeTurnPreviewTrace(
+                        key: key,
+                        buffer: buffer,
+                        latestReceiptAt: receipt.recordedAt
+                    )
+                } else if workspaceActiveKeys.count > 1 {
+                    var pending = workspacePendingReceipts[workspaceID] ?? []
+                    pending.append(receipt)
+                    if pending.count > Self.maxReceiptsPerTrace {
+                        pending.removeFirst(pending.count - Self.maxReceiptsPerTrace)
+                    }
+                    workspacePendingReceipts[workspaceID] = pending
+                    return Self.workspacePendingPreviewTrace(
+                        workspaceID: workspaceID,
+                        receipts: pending,
+                        latestReceiptAt: receipt.recordedAt
+                    )
+                }
+            }
+
             matchIndex = entries.lastIndex { trace in
                 trace.workspaceID == workspaceID && (surfaceID == nil || trace.surfaceID == surfaceID)
             }
@@ -206,6 +346,65 @@ final class UltronTurnTraceStore: @unchecked Sendable {
         return minimal
     }
 
+    private static func activeTurnPreviewTrace(
+        key: ActiveTurnKey,
+        buffer: ActiveTurnBuffer,
+        latestReceiptAt: Date
+    ) -> UltronTurnTrace {
+        let endedAt = max(buffer.startedAt, latestReceiptAt)
+        return UltronTurnTrace(
+            id: buffer.turnID,
+            workspaceID: key.workspaceID,
+            surfaceID: key.surfaceID,
+            provider: "agent",
+            model: "",
+            startedAt: buffer.startedAt,
+            endedAt: endedAt,
+            durationMs: max(0, Int(endedAt.timeIntervalSince(buffer.startedAt) * 1000)),
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            checkpointRef: nil,
+            changedFiles: nil,
+            insertions: nil,
+            deletions: nil,
+            summary: nil,
+            status: "in_progress",
+            proofReceipts: buffer.receipts,
+            proofVerdict: UltronProofReceipt.rollup(buffer.receipts)
+        )
+    }
+
+    private static func workspacePendingPreviewTrace(
+        workspaceID: UUID,
+        receipts: [UltronProofReceipt],
+        latestReceiptAt: Date
+    ) -> UltronTurnTrace {
+        let startedAt = receipts.first?.recordedAt ?? latestReceiptAt
+        let endedAt = max(startedAt, latestReceiptAt)
+        return UltronTurnTrace(
+            id: UUID(),
+            workspaceID: workspaceID,
+            surfaceID: workspaceID,
+            provider: "agent",
+            model: "",
+            startedAt: startedAt,
+            endedAt: endedAt,
+            durationMs: max(0, Int(endedAt.timeIntervalSince(startedAt) * 1000)),
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            checkpointRef: nil,
+            changedFiles: nil,
+            insertions: nil,
+            deletions: nil,
+            summary: nil,
+            status: "in_progress",
+            proofReceipts: receipts,
+            proofVerdict: UltronProofReceipt.rollup(receipts)
+        )
+    }
+
     /// Returns the most recent trace for a workspace (and optional surface), or nil if none exists.
     func latestTrace(workspaceID: UUID, surfaceID: UUID? = nil) -> UltronTurnTrace? {
         lock.lock()
@@ -213,61 +412,6 @@ final class UltronTurnTraceStore: @unchecked Sendable {
         return entries.last { trace in
             trace.workspaceID == workspaceID && (surfaceID == nil || trace.surfaceID == surfaceID)
         }
-    }
-
-    /// Extracts proof receipts recorded during an in-flight turn (`recordedAt >= startedAt`) so
-    /// `finishTurnCheckpoint` can carry them onto the completed turn trace without leaving a
-    /// duplicate synthetic placeholder trace behind.
-    func takeInFlightProofReceipts(
-        workspaceID: UUID,
-        surfaceID: UUID,
-        since startedAt: Date
-    ) -> [UltronProofReceipt] {
-        lock.lock()
-        defer { lock.unlock() }
-
-        let surfaceIndex = entries.lastIndex { $0.workspaceID == workspaceID && $0.surfaceID == surfaceID }
-        let targetIndex: Int?
-        if let surfaceIndex,
-           entries[surfaceIndex].proofReceipts?.contains(where: { $0.recordedAt >= startedAt }) == true {
-            targetIndex = surfaceIndex
-        } else {
-            targetIndex = entries.lastIndex { trace in
-                trace.workspaceID == workspaceID
-                    && trace.surfaceID == workspaceID
-                    && Self.isSyntheticProofTrace(trace)
-                    && trace.proofReceipts?.contains(where: { $0.recordedAt >= startedAt }) == true
-            }
-        }
-
-        guard let index = targetIndex,
-              let allReceipts = entries[index].proofReceipts,
-              !allReceipts.isEmpty else {
-            return []
-        }
-
-        let inFlight = allReceipts.filter { $0.recordedAt >= startedAt }
-        guard !inFlight.isEmpty else { return [] }
-        let earlier = allReceipts.filter { $0.recordedAt < startedAt }
-
-        if earlier.isEmpty && Self.isSyntheticProofTrace(entries[index]) && entries[index].startedAt >= startedAt {
-            entries.remove(at: index)
-        } else {
-            var updated = entries[index]
-            updated.proofReceipts = earlier.isEmpty ? nil : earlier
-            updated.proofVerdict = earlier.isEmpty ? .cannotTell : UltronProofReceipt.rollup(earlier)
-            entries[index] = updated
-        }
-        persist(entries)
-        return inFlight
-    }
-
-    private static func isSyntheticProofTrace(_ trace: UltronTurnTrace) -> Bool {
-        trace.checkpointRef == nil
-            && trace.durationMs == 0
-            && trace.inputTokens == 0
-            && trace.outputTokens == 0
-            && trace.summary == nil
     }
 
     /// Returns matching traces for a workspace (and optional surface), newest first.

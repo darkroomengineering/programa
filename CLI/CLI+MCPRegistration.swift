@@ -206,7 +206,7 @@ extension ProgramaCLI {
             let plan = MCPHostRegistry.planCodexTOMLRegistration(
                 existingContent: existingText,
                 desiredServers: desiredServers,
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
             switch plan {
             case .alreadyCurrent:
@@ -262,7 +262,7 @@ extension ProgramaCLI {
             let plan = MCPHostRegistry.planCodexTOMLRegistration(
                 existingContent: existingText,
                 desiredServers: desiredServers,
-                isExecutable: env.isExecutable
+                commandExists: env.commandExists
             )
             switch plan {
             case .alreadyCurrent:
@@ -392,7 +392,7 @@ extension ProgramaCLI {
             existingContent: existingText,
             existingJSONCPath: detection.siblingJSONCPath,
             desiredServers: desiredServers,
-            isExecutable: env.isExecutable
+            commandExists: env.commandExists
         )
 
         switch plan {

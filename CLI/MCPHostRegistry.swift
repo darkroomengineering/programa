@@ -163,6 +163,19 @@ struct MCPHostEnvironment: Sendable {
         }
         return nil
     }
+
+    func findExecutable(named name: String, extraPaths: [String] = []) -> String? {
+        findExecutable(named: [name], extraPaths: extraPaths)
+    }
+
+    func commandExists(_ command: String) -> Bool {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.contains("/") || trimmed.hasPrefix("~") {
+            return isExecutable(expandTilde(trimmed))
+        }
+        return findExecutable(named: trimmed) != nil
+    }
 }
 
 /// Foundation-only multi-CLI detector, idempotent config planner, and registration health evaluator.
@@ -453,8 +466,10 @@ enum MCPHostRegistry {
     // MARK: - Ownership Heuristics
 
     static func isOwnedServerEntry(name: String, command: String?, args: [String]) -> Bool {
-        guard let command, !command.isEmpty else { return false }
-        let binary = (command as NSString).lastPathComponent
+        guard let raw = command else { return false }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let binary = (trimmed as NSString).lastPathComponent
         switch name {
         case programaServerName:
             return binary == programaBinaryName
@@ -467,6 +482,29 @@ enum MCPHostRegistry {
         }
     }
 
+    private static func isBareCommand(_ command: String) -> Bool {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !trimmed.contains("/") && !trimmed.hasPrefix("~")
+    }
+
+    private static func isValidBareOwnedEntry(
+        name: String,
+        entry: ParsedServerEntry,
+        spec: MCPServerSpec,
+        commandExists: (String) -> Bool
+    ) -> Bool {
+        guard entry.isStdio,
+              entry.isEnabled,
+              let command = entry.command,
+              isBareCommand(command),
+              entry.args == spec.args,
+              isOwnedServerEntry(name: name, command: command, args: entry.args),
+              commandExists(command) else {
+            return false
+        }
+        return true
+    }
+
     // MARK: - Idempotent JSON Planner
 
     static func planJSONRegistration(
@@ -474,7 +512,7 @@ enum MCPHostRegistry {
         existingContent: String?,
         existingJSONCPath: String? = nil,
         desiredServers: [MCPServerSpec],
-        isExecutable: (String) -> Bool = { _ in true }
+        commandExists: (String) -> Bool = { _ in true }
     ) -> MCPConfigMutationPlan {
         precondition(host.configFormat == .json, "planJSONRegistration requires a JSON host")
 
@@ -516,9 +554,16 @@ enum MCPHostRegistry {
                     continue
                 }
                 let parsed = parseJSONServerEntry(host: host, entry: existingEntry)
-                let staleBinary = parsed.command.map { !$0.isEmpty && !isExecutable($0) } ?? false
+                if isValidBareOwnedEntry(
+                    name: spec.name,
+                    entry: parsed,
+                    spec: spec,
+                    commandExists: commandExists
+                ) {
+                    continue
+                }
                 let owned = isOwnedServerEntry(name: spec.name, command: parsed.command, args: parsed.args)
-                if owned || staleBinary {
+                if owned {
                     servers[spec.name] = renderJSONEntry(host: host, spec: spec)
                     updated.append(spec.name)
                 } else {
@@ -700,7 +745,7 @@ enum MCPHostRegistry {
     static func planCodexTOMLRegistration(
         existingContent: String?,
         desiredServers: [MCPServerSpec],
-        isExecutable: (String) -> Bool = { _ in true }
+        commandExists: (String) -> Bool = { _ in true }
     ) -> MCPConfigMutationPlan {
         if desiredServers.isEmpty {
             return .alreadyCurrent
@@ -735,9 +780,16 @@ enum MCPHostRegistry {
                 if parsed.command == spec.command && parsed.args == spec.args && parsed.isEnabled {
                     continue
                 }
-                let staleBinary = parsed.command.map { !$0.isEmpty && !isExecutable($0) } ?? false
+                if isValidBareOwnedEntry(
+                    name: spec.name,
+                    entry: parsed,
+                    spec: spec,
+                    commandExists: commandExists
+                ) {
+                    continue
+                }
                 let owned = isOwnedServerEntry(name: spec.name, command: parsed.command, args: parsed.args)
-                if owned || staleBinary {
+                if owned {
                     // Replace only lines belonging to [mcp_servers.<name>], preserving trailing blank
                     // separator lines before the next [table] header byte-for-byte.
                     var contentEnd = section.endLineIndex
@@ -763,6 +815,14 @@ enum MCPHostRegistry {
                 if inlineHit.entry.command == spec.command
                     && inlineHit.entry.args == spec.args
                     && inlineHit.entry.isEnabled {
+                    continue
+                }
+                if isValidBareOwnedEntry(
+                    name: spec.name,
+                    entry: inlineHit.entry,
+                    spec: spec,
+                    commandExists: commandExists
+                ) {
                     continue
                 }
                 skipped.append(spec.name)
@@ -1386,8 +1446,10 @@ enum MCPHostRegistry {
         host: MCPHostKind,
         programaMCPBinary: String?,
         programaCLIPath: String?,
-        env: MCPHostEnvironment
+        env: MCPHostEnvironment,
+        commandExists: ((String) -> Bool)? = nil
     ) -> MCPHostHealthReport {
+        let resolveCommandExists = commandExists ?? env.commandExists
         let detection = detectHost(host, env: env)
         let browsee = detectBrowsee(programaCLIPath: programaCLIPath, env: env)
         let expectedPrograma = programaMCPBinary.flatMap { $0.isEmpty ? nil : MCPServerSpec(name: programaServerName, command: $0, args: []) }
@@ -1490,7 +1552,7 @@ enum MCPHostRegistry {
             entry: parsedEntries[programaServerName],
             expected: expectedPrograma,
             configPath: configPath,
-            env: env
+            commandExists: resolveCommandExists
         )
 
         let browseeHealth: MCPServerHealth
@@ -1506,7 +1568,7 @@ enum MCPHostRegistry {
                 entry: parsedEntries[browseeServerName],
                 expected: browsee.serverSpec,
                 configPath: configPath,
-                env: env
+                commandExists: resolveCommandExists
             )
         }
 
@@ -1542,7 +1604,7 @@ enum MCPHostRegistry {
         entry: ParsedServerEntry?,
         expected: MCPServerSpec?,
         configPath: String,
-        env: MCPHostEnvironment
+        commandExists: (String) -> Bool
     ) -> MCPServerHealth {
         guard let entry else {
             return MCPServerHealth(
@@ -1568,7 +1630,9 @@ enum MCPHostRegistry {
             )
         }
 
-        guard env.isExecutable(command) else {
+        let owned = isOwnedServerEntry(name: name, command: command, args: entry.args)
+
+        guard commandExists(command) else {
             return MCPServerHealth(
                 status: "drifted",
                 detail: "\(name) MCP command does not exist or is not executable: \(command)",
@@ -1584,6 +1648,25 @@ enum MCPHostRegistry {
                     configuredCommand: command
                 )
             }
+            if isValidBareOwnedEntry(
+                name: name,
+                entry: entry,
+                spec: expected,
+                commandExists: commandExists
+            ) {
+                return MCPServerHealth(
+                    status: "registered",
+                    detail: "\(name) MCP server registered (\(command))",
+                    configuredCommand: command
+                )
+            }
+            if !owned {
+                return MCPServerHealth(
+                    status: "drifted",
+                    detail: "\(name) MCP entry points to custom command \(command) (expected \(expected.command))",
+                    configuredCommand: command
+                )
+            }
             return MCPServerHealth(
                 status: "drifted",
                 detail: "\(name) MCP entry points to \(command) (expected \(expected.command))",
@@ -1591,7 +1674,7 @@ enum MCPHostRegistry {
             )
         }
 
-        if isOwnedServerEntry(name: name, command: command, args: entry.args) {
+        if owned {
             return MCPServerHealth(
                 status: "registered",
                 detail: "\(name) MCP server registered (\(command))",
@@ -1601,7 +1684,7 @@ enum MCPHostRegistry {
 
         return MCPServerHealth(
             status: "drifted",
-            detail: "\(name) MCP entry points to unexpected command \(command)",
+            detail: "\(name) MCP entry points to custom command \(command)",
             configuredCommand: command
         )
     }
