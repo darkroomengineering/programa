@@ -297,6 +297,7 @@
 			NRAD1001 /* MainWindowHostingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRAD0001 /* MainWindowHostingView.swift */; };
 			SPLT5851 /* MainSidebarSplitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5850 /* MainSidebarSplitViewController.swift */; };
 			SPLT5853 /* MainWindowToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5852 /* MainWindowToolbar.swift */; };
+			DTBR0002A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */; };
 			NRAD1002 /* TypingProfiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRAD0002 /* TypingProfiler.swift */; };
 			704EC7ED55706CC3099E0ED9 /* DurationSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974E18832220A6E017B9CA2E /* DurationSamples.swift */; };
 			NRAD1003 /* TerminalDirectoryOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRAD0003 /* TerminalDirectoryOpener.swift */; };
@@ -496,6 +497,7 @@
 					46F6AC15863EC84DCD3770A2 /* TerminalAndGhosttyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */; };
 					6B524A0BA34FD46A771335AB /* WorkspaceUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */; };
 					063BC42CEE257D6213A2E30C /* WindowAndDragTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */; };
+					DTBR0004A1B2C3D4E5F60719 /* DetailTitlebarBackdropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DTBR0003A1B2C3D4E5F60719 /* DetailTitlebarBackdropTests.swift */; };
 					1521D55DC63D5E5FC4955E31 /* ShortcutAndCommandPaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */; };
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */; };
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */; };
@@ -943,6 +945,7 @@
 		NRAD0001 /* MainWindowHostingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowHostingView.swift; sourceTree = "<group>"; };
 		SPLT5850 /* MainSidebarSplitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSidebarSplitViewController.swift; sourceTree = "<group>"; };
 		SPLT5852 /* MainWindowToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowToolbar.swift; sourceTree = "<group>"; };
+		DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTitlebarBackdropView.swift; sourceTree = "<group>"; };
 		NRAD0002 /* TypingProfiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingProfiler.swift; sourceTree = "<group>"; };
 		974E18832220A6E017B9CA2E /* DurationSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurationSamples.swift; sourceTree = "<group>"; };
 		NRAD0003 /* TerminalDirectoryOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalDirectoryOpener.swift; sourceTree = "<group>"; };
@@ -1131,6 +1134,7 @@
 				02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAndGhosttyTests.swift; sourceTree = "<group>"; };
 				71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceUnitTests.swift; sourceTree = "<group>"; };
 				BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAndDragTests.swift; sourceTree = "<group>"; };
+				DTBR0003A1B2C3D4E5F60719 /* DetailTitlebarBackdropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTitlebarBackdropTests.swift; sourceTree = "<group>"; };
 				6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutAndCommandPaletteTests.swift; sourceTree = "<group>"; };
 				BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarOrderingTests.swift; sourceTree = "<group>"; };
 				D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMarkdownRendererTests.swift; sourceTree = "<group>"; };
@@ -1563,6 +1567,7 @@
 				NRAD0001 /* MainWindowHostingView.swift */,
 				SPLT5850 /* MainSidebarSplitViewController.swift */,
 				SPLT5852 /* MainWindowToolbar.swift */,
+				DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */,
 				NRAD0002 /* TypingProfiler.swift */,
 				974E18832220A6E017B9CA2E /* DurationSamples.swift */,
 				NRAD0003 /* TerminalDirectoryOpener.swift */,
@@ -1850,6 +1855,7 @@
 					02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */,
 					71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */,
 					BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */,
+					DTBR0003A1B2C3D4E5F60719 /* DetailTitlebarBackdropTests.swift */,
 					6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */,
 					BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */,
 					D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */,
@@ -2323,6 +2329,7 @@
 				NRAD1001 /* MainWindowHostingView.swift in Sources */,
 				SPLT5851 /* MainSidebarSplitViewController.swift in Sources */,
 				SPLT5853 /* MainWindowToolbar.swift in Sources */,
+				DTBR0002A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift in Sources */,
 				NRAD1002 /* TypingProfiler.swift in Sources */,
 				704EC7ED55706CC3099E0ED9 /* DurationSamples.swift in Sources */,
 				NRAD1003 /* TerminalDirectoryOpener.swift in Sources */,
@@ -2468,6 +2475,7 @@
 					46F6AC15863EC84DCD3770A2 /* TerminalAndGhosttyTests.swift in Sources */,
 					6B524A0BA34FD46A771335AB /* WorkspaceUnitTests.swift in Sources */,
 					063BC42CEE257D6213A2E30C /* WindowAndDragTests.swift in Sources */,
+					DTBR0004A1B2C3D4E5F60719 /* DetailTitlebarBackdropTests.swift in Sources */,
 					1521D55DC63D5E5FC4955E31 /* ShortcutAndCommandPaletteTests.swift in Sources */,
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */,
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,

@@ -84,6 +84,10 @@ extension BonsplitConfiguration {
         /// Optional color overrides for tab/pane chrome.
         public var chromeColors: ChromeColors
 
+        /// Height at the top of the split container left transparent so a host-managed
+        /// detail titlebar backdrop (active terminal fill + hover blur) shows through.
+        public var topBackdropTransparentInset: CGFloat
+
         // MARK: - Presets
 
         public static let `default` = Appearance()
@@ -96,7 +100,8 @@ extension BonsplitConfiguration {
             overlayLiquidGlassEnabled: Bool = false,
             splitButtonTooltips: SplitButtonTooltips = .default,
             showsOpenReviewButton: Bool = true,
-            chromeColors: ChromeColors = .init()
+            chromeColors: ChromeColors = .init(),
+            topBackdropTransparentInset: CGFloat = 0
         ) {
             self.tabBarLeadingInset = tabBarLeadingInset
             self.tabBarLiquidGlassEnabled = tabBarLiquidGlassEnabled
@@ -104,6 +109,7 @@ extension BonsplitConfiguration {
             self.splitButtonTooltips = splitButtonTooltips
             self.showsOpenReviewButton = showsOpenReviewButton
             self.chromeColors = chromeColors
+            self.topBackdropTransparentInset = topBackdropTransparentInset
         }
     }
 }

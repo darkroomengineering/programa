@@ -585,6 +585,9 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
                             showsOpenReview: showsOpenReview,
                             openReviewTitle: bonsplitController.configuration.appearance.splitButtonTooltips.openReview,
                             newTabTitle: BonsplitStrings.newTab,
+                            appearanceName: TabBarColors.chromeAppearanceName(
+                                for: bonsplitController.configuration.appearance
+                            ),
                             onOpenReview: { [weak pane, weak bonsplitController] in
                                 guard let pane, let bonsplitController else { return }
                                 bonsplitController.requestReview(inPane: pane.id)
@@ -997,6 +1000,7 @@ private struct FloatingPaneCapsule: NSViewRepresentable {
     let showsOpenReview: Bool
     let openReviewTitle: String
     let newTabTitle: String
+    let appearanceName: NSAppearance.Name?
     let onOpenReview: () -> Void
     let onNewTab: () -> Void
 
@@ -1021,7 +1025,8 @@ private struct FloatingPaneCapsule: NSViewRepresentable {
         host.configure(
             showsOpenReview: showsOpenReview,
             openReviewTitle: openReviewTitle,
-            newTabTitle: newTabTitle
+            newTabTitle: newTabTitle,
+            appearanceName: appearanceName
         )
         return host
     }
@@ -1032,7 +1037,8 @@ private struct FloatingPaneCapsule: NSViewRepresentable {
         nsView.configure(
             showsOpenReview: showsOpenReview,
             openReviewTitle: openReviewTitle,
-            newTabTitle: newTabTitle
+            newTabTitle: newTabTitle,
+            appearanceName: appearanceName
         )
     }
 
@@ -1130,13 +1136,25 @@ private final class FloatingPaneCapsuleHostView: NSView {
         return button
     }
 
-    func configure(showsOpenReview: Bool, openReviewTitle: String, newTabTitle: String) {
+    func configure(
+        showsOpenReview: Bool,
+        openReviewTitle: String,
+        newTabTitle: String,
+        appearanceName: NSAppearance.Name?
+    ) {
         self.showsOpenReview = showsOpenReview
         openReviewButton.isHidden = !showsOpenReview
         openReviewButton.toolTip = openReviewTitle
         openReviewButton.setAccessibilityLabel(openReviewTitle)
         newTabButton.toolTip = newTabTitle
         newTabButton.setAccessibilityLabel(newTabTitle)
+        if let appearanceName {
+            if appearance?.name != appearanceName {
+                appearance = NSAppearance(named: appearanceName)
+            }
+        } else if appearance != nil {
+            appearance = nil
+        }
         needsLayout = true
     }
 

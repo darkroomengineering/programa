@@ -48,6 +48,13 @@ enum TabBarColors {
         return NSColor.white.withAlphaComponent(alpha)
     }
 
+    static func chromeAppearanceName(
+        for appearance: BonsplitConfiguration.Appearance
+    ) -> NSAppearance.Name? {
+        guard let custom = chromeBackgroundColor(for: appearance) else { return nil }
+        return custom.isBonsplitLightColor ? .aqua : .darkAqua
+    }
+
     static func paneBackground(for appearance: BonsplitConfiguration.Appearance) -> Color {
         Color(nsColor: effectiveBackgroundColor(for: appearance, fallback: .textBackgroundColor))
     }
