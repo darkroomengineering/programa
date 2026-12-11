@@ -72,6 +72,7 @@ EXPECTED_TOOL_NAMES = {
     "surface_report_ports", "surface_report_pr", "surface_report_pwd", "surface_report_shell_state", "surface_report_tty",
     "surface_send_key", "surface_send_paste", "surface_send_text", "surface_split", "surface_trigger_flash", "surface_wait",
     "system_capabilities", "system_identify", "system_ping", "system_tree", "tab_action",
+    "ultron_receipt_list", "ultron_receipt_record",
     "window_close", "window_create", "window_current", "window_list", "workspace_action",
     "workspace_clear_agent_pid", "workspace_clear_log", "workspace_clear_meta_block", "workspace_clear_progress", "workspace_clear_status",
     "workspace_close", "workspace_create", "workspace_current", "workspace_equalize_splits", "workspace_list",
