@@ -1,4 +1,5 @@
 import Foundation
+import Bonsplit
 
 extension TerminalController {
     nonisolated func v2UltronDispatch(params: [String: Any]) -> V2CallResult {
@@ -527,5 +528,158 @@ extension TerminalController {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.string(from: date)
+    }
+
+    // MARK: - Race Comparison Panel
+
+    nonisolated func v2RaceOpen(params: [String: Any]) -> V2CallResult {
+        v2RaceOpen(params: params, store: .shared, tabManagerOverride: nil)
+    }
+
+    nonisolated func v2RaceOpen(
+        params: [String: Any],
+        store: RaceSessionStore,
+        tabManagerOverride: TabManager? = nil
+    ) -> V2CallResult {
+        let rawDirection: String
+        if v2HasNonNullParam(params, "direction") {
+            guard let parsed = v2String(params, "direction") else {
+                return .err(
+                    code: "invalid_params",
+                    message: "direction must be one of: right, down, left, up",
+                    data: nil
+                )
+            }
+            rawDirection = parsed.lowercased()
+        } else {
+            rawDirection = "right"
+        }
+
+        let orientation: SplitOrientation
+        let insertFirst: Bool
+        switch rawDirection {
+        case "right":
+            orientation = .horizontal
+            insertFirst = false
+        case "left":
+            orientation = .horizontal
+            insertFirst = true
+        case "down":
+            orientation = .vertical
+            insertFirst = false
+        case "up":
+            orientation = .vertical
+            insertFirst = true
+        default:
+            return .err(
+                code: "invalid_params",
+                message: "Invalid direction '\(rawDirection)' (right|down|left|up)",
+                data: nil
+            )
+        }
+
+        let targetSession: RaceSession
+        if v2HasNonNullParam(params, "session_id") {
+            guard let query = v2String(params, "session_id") else {
+                return .err(
+                    code: "invalid_params",
+                    message: "session_id must be a non-empty string",
+                    data: nil
+                )
+            }
+            let sessions = store.allSessions()
+            let lowered = query.lowercased()
+            if let exactUUID = UUID(uuidString: query),
+               let matched = sessions.first(where: { $0.id == exactUUID }) {
+                targetSession = matched
+            } else if let prefixMatched = sessions.first(where: {
+                $0.id.uuidString.lowercased().hasPrefix(lowered)
+            }) {
+                targetSession = prefixMatched
+            } else {
+                return .err(
+                    code: "not_found",
+                    message: "Race session '\(query)' not found.",
+                    data: ["session_id": query]
+                )
+            }
+        } else {
+            guard let latest = store.latestSession() else {
+                return .err(
+                    code: "not_found",
+                    message: "No race session found. Start one with `programa race`.",
+                    data: nil
+                )
+            }
+            targetSession = latest
+        }
+
+        // Main-actor execution is required here because inspecting Workspace panels and creating
+        // a Bonsplit split (AppKit view hierarchy) must run on the main thread.
+        return v2MainSync {
+            guard let tabManager = tabManagerOverride ?? self.v2ResolveTabManager(params: params) else {
+                return .err(code: "unavailable", message: "TabManager not available", data: nil)
+            }
+            guard let workspace = self.v2ResolveWorkspace(params: params, tabManager: tabManager) else {
+                return .err(code: "not_found", message: "Workspace not found", data: nil)
+            }
+
+            let windowId = self.v2ResolveWindowId(tabManager: tabManager)
+
+            let existingPanel = self.orderedPanels(in: workspace)
+                .compactMap { $0 as? RacePanel }
+                .first(where: { $0.sessionID == targetSession.id || $0.session?.id == targetSession.id })
+                ?? workspace.panels.values
+                    .compactMap { $0 as? RacePanel }
+                    .first(where: { $0.sessionID == targetSession.id || $0.session?.id == targetSession.id })
+
+            if let existingPanel {
+                existingPanel.refresh()
+                let paneUUID = workspace.paneId(forPanelId: existingPanel.id)?.id
+                return .ok([
+                    "panel_id": existingPanel.id.uuidString,
+                    "surface_id": existingPanel.id.uuidString,
+                    "surface_ref": self.v2Ref(kind: .surface, uuid: existingPanel.id),
+                    "workspace_id": workspace.id.uuidString,
+                    "workspace_ref": self.v2Ref(kind: .workspace, uuid: workspace.id),
+                    "pane_id": self.v2OrNull(paneUUID?.uuidString),
+                    "pane_ref": self.v2Ref(kind: .pane, uuid: paneUUID),
+                    "window_id": self.v2OrNull(windowId?.uuidString),
+                    "window_ref": self.v2Ref(kind: .window, uuid: windowId),
+                    "session_id": targetSession.id.uuidString,
+                    "reused": true,
+                ])
+            }
+
+            // Socket focus policy: race.open is non-focus-intent, so v2FocusAllowed() returns false
+            // and neither macOS app activation nor in-app focus is stolen.
+            guard let createdPanel = workspace.newRaceSplit(
+                orientation: orientation,
+                insertFirst: insertFirst,
+                sessionID: targetSession.id,
+                focus: self.v2FocusAllowed()
+            ) else {
+                return .err(
+                    code: "internal_error",
+                    message: "Failed to open race comparison panel",
+                    data: nil
+                )
+            }
+
+            let paneUUID = workspace.paneId(forPanelId: createdPanel.id)?.id
+            return .ok([
+                "panel_id": createdPanel.id.uuidString,
+                "surface_id": createdPanel.id.uuidString,
+                "surface_ref": self.v2Ref(kind: .surface, uuid: createdPanel.id),
+                "workspace_id": workspace.id.uuidString,
+                "workspace_ref": self.v2Ref(kind: .workspace, uuid: workspace.id),
+                "pane_id": self.v2OrNull(paneUUID?.uuidString),
+                "pane_ref": self.v2Ref(kind: .pane, uuid: paneUUID),
+                "window_id": self.v2OrNull(windowId?.uuidString),
+                "window_ref": self.v2Ref(kind: .window, uuid: windowId),
+                "session_id": targetSession.id.uuidString,
+                "reused": false,
+            ])
+        }
     }
 }

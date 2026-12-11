@@ -2,7 +2,16 @@ import Foundation
 import IrohLib
 import Security
 
-actor MobileChatHost {
+protocol MobileChatHosting: Sendable {
+    func setJobs(_ jobs: MobileChatJobs) async
+    func pairedDeviceName() async -> String?
+    func newInvitation(macName: String) async throws -> MobileChatPairingCode
+    func cancelInvitation() async
+    func revoke() async throws
+    func close() async
+}
+
+actor MobileChatHost: MobileChatHosting {
     private struct Invitation {
         let token: String
         let expires: ContinuousClock.Instant
@@ -13,6 +22,7 @@ actor MobileChatHost {
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @Sendable (String?) -> Void
     private let openWorkspaces: @MainActor @Sendable () -> MobileChatOpenWorkspaces?
+    private let taskRepositories: @MainActor @Sendable () -> [MobileChatRepository]
     private let globalRequest: @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
@@ -27,6 +37,7 @@ actor MobileChatHost {
     static func start(
         jobs: MobileChatJobs?,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
+        taskRepositories: @escaping @MainActor @Sendable () -> [MobileChatRepository] = { [] },
         globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) async throws -> MobileChatHost {
@@ -45,7 +56,8 @@ actor MobileChatHost {
         ))
         let host = MobileChatHost(
             endpoint: endpoint, jobs: jobs, storage: storage,
-            identity: identity, openWorkspaces: openWorkspaces, globalRequest: globalRequest, onDeviceChange: onDeviceChange
+            identity: identity, openWorkspaces: openWorkspaces, taskRepositories: taskRepositories,
+            globalRequest: globalRequest, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
         await PhonePushNotifier.shared.attach(host)
@@ -58,6 +70,7 @@ actor MobileChatHost {
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable () -> MobileChatOpenWorkspaces?,
+        taskRepositories: @escaping @MainActor @Sendable () -> [MobileChatRepository],
         globalRequest: @escaping @MainActor @Sendable (GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @Sendable (String?) -> Void
     ) {
@@ -66,6 +79,7 @@ actor MobileChatHost {
         self.storage = storage
         self.identity = identity
         self.openWorkspaces = openWorkspaces
+        self.taskRepositories = taskRepositories
         self.globalRequest = globalRequest
         self.onDeviceChange = onDeviceChange
     }
@@ -118,6 +132,7 @@ actor MobileChatHost {
 
     func setJobs(_ jobs: MobileChatJobs) {
         self.jobs = jobs
+        MobileChatChangeSignal.shared.note(.list)
     }
 
     func newInvitation(macName: String) async throws -> MobileChatPairingCode {
@@ -302,7 +317,8 @@ actor MobileChatHost {
         if let jobs {
             response = await jobs.handle(request, peerID: peerID)
         } else if case .list = request {
-            response = .snapshot(MobileChatSnapshot(repositories: [], jobs: []))
+            let repositories = await taskRepositories()
+            response = .snapshot(MobileChatSnapshot(repositories: repositories, jobs: []))
         } else {
             return .failure(.unavailable)
         }

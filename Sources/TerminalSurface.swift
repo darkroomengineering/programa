@@ -274,6 +274,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
     var requestedWorkingDirectory: String? { workingDirectory }
     private var additionalEnvironment: [String: String]
     let hostedView: GhosttySurfaceScrollView
+    let scrollbackLandmarks = ScrollbackLandmarkStore()
     private let surfaceView: GhosttyNSView
     private var lastPixelWidth: UInt32 = 0
     private var lastPixelHeight: UInt32 = 0
@@ -291,7 +292,26 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// writes it on every keystroke of a draft, and a publish would invalidate SwiftUI each time.
     private(set) var draftGate: PersonDraftGate = .open
 
+    /// Dismisses an active "New since" catch-up marker on real user keyboard/text input.
+    /// Kept O(1) with a single state check so typing latency is unaffected when idle.
+    func noteLandmarkUserInput() {
+        MainActor.assumeIsolated {
+            guard scrollbackLandmarks.catchUpState.isShowingMarker else { return }
+            scrollbackLandmarks.noteUserInput()
+        }
+    }
+
     func noteDraftEvent(_ event: PersonDraftEvent) {
+        switch event {
+        case .typed, .dismissed:
+            noteLandmarkUserInput()
+        case .submitted, .cleared:
+            if NSApp?.currentEvent?.type == .keyDown {
+                noteLandmarkUserInput()
+            }
+        case .socketWriteDelivered, .agentPrompt, .agentPromptClosed, .expired:
+            break
+        }
         let next = PersonDraftGate.next(draftGate, event)
         guard next != draftGate else { return }
 #if DEBUG
@@ -523,6 +543,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
         self.hostedView = GhosttySurfaceScrollView(surfaceView: view)
         // Surface is created when attached to a view
         hostedView.attachSurface(self)
+        hostedView.attachLandmarkStore(scrollbackLandmarks)
         TerminalSurfaceRegistry.shared.register(self)
 
         // Deferred realization: a revived panel restored into a hidden tab may

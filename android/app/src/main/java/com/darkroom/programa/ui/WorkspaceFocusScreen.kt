@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,10 +70,13 @@ import com.darkroom.programa.wire.GlobalChatResponse
 import com.darkroom.programa.wire.GlobalChatSurface
 import com.darkroom.programa.wire.GlobalChatTerminal
 import com.darkroom.programa.wire.GlobalChatWorkspace
+import com.darkroom.programa.wire.LiveTerminalEnd
+import com.darkroom.programa.wire.LiveTerminalFrame
 import com.darkroom.programa.wire.LiveTerminalInput
 import com.darkroom.programa.wire.LiveTerminalKey
 import com.darkroom.programa.wire.MobileChatWire
 import com.darkroom.programa.wire.MobileChatWorkspace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,7 +89,8 @@ fun WorkspaceFocusScreen(
     workspaceID: String,
     initialSurfaceID: String?,
     onBack: () -> Unit,
-    onOpenDiff: (surfaceID: String) -> Unit
+    onOpenDiff: (surfaceID: String) -> Unit,
+    onOpenLiveTerminal: (surfaceID: String?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -101,6 +106,7 @@ fun WorkspaceFocusScreen(
     var terminalText by remember(activeSurface?.id) { mutableStateOf<String?>(null) }
     var terminalCutOff by remember(activeSurface?.id) { mutableStateOf(true) }
     var loadError by remember(activeSurface?.id) { mutableStateOf<String?>(null) }
+    var liveStreaming by remember(activeSurface?.id) { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
@@ -135,11 +141,56 @@ fun WorkspaceFocusScreen(
         }
     }
 
-    LaunchedEffect(activeSurface?.id, lifecycleOwner) {
+    LaunchedEffect(activeSurface?.id, uiState.supportsLiveTerminal, lifecycleOwner) {
         if (selectedSurfaceID == null && activeSurface != null) {
             selectedSurfaceID = activeSurface.id
         }
+        val surface = activeSurface ?: return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (uiState.supportsLiveTerminal) {
+                if (surface.prompt != null) {
+                    refreshOutput()
+                }
+                var streamFailures = 0
+                while (isActive && streamFailures < 3) {
+                    val flow = store.liveTerminal(workspaceID, surface.id) ?: break
+                    var endedReason: LiveTerminalEnd? = null
+                    try {
+                        flow.collect { frame ->
+                            streamFailures = 0
+                            when (frame) {
+                                is LiveTerminalFrame.Screen -> {
+                                    liveStreaming = true
+                                    terminalText = frame.screen.text
+                                    loadError = null
+                                }
+                                LiveTerminalFrame.Heartbeat -> Unit
+                                is LiveTerminalFrame.End -> {
+                                    liveStreaming = false
+                                    endedReason = frame.reason
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        liveStreaming = false
+                        throw e
+                    } catch (_: Throwable) {
+                        liveStreaming = false
+                        streamFailures += 1
+                    }
+                    if (endedReason == LiveTerminalEnd.AUTH_PROMPT) {
+                        terminalText = null
+                        loadError = "Sign in on your Mac — auth prompt is hidden on mobile."
+                        return@repeatOnLifecycle
+                    }
+                    if (endedReason != null) {
+                        break
+                    }
+                    refreshOutput()
+                    delay(2_000L)
+                }
+            }
+            liveStreaming = false
             while (isActive) {
                 refreshOutput()
                 delay(2_000L)
@@ -322,6 +373,22 @@ fun WorkspaceFocusScreen(
                 },
                 actions = {
                     val surface = activeSurface
+                    if (surface != null && uiState.supportsLiveTerminal) {
+                        IconButton(
+                            onClick = { onOpenLiveTerminal(surface.id) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Terminal,
+                                contentDescription = "Open Live Terminal",
+                                tint = if (liveStreaming) {
+                                    ProgramaColors.StatusWorking
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    }
                     if (surface != null && uiState.globalSnapshot?.supportsDiff == true) {
                         TextButton(onClick = { onOpenDiff(surface.id) }) {
                             Text("Changes")

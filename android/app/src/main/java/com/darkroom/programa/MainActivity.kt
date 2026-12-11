@@ -53,8 +53,10 @@ import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.store.ConnectionState
 import com.darkroom.programa.store.EncryptedCompanionKeystore
 import com.darkroom.programa.transport.IrohCompanionClient
+import com.darkroom.programa.transport.IrohNativeBackend
 import com.darkroom.programa.ui.DiffScreen
 import com.darkroom.programa.ui.DirectTaskLauncherSheet
+import com.darkroom.programa.ui.LiveTerminalScreen
 import com.darkroom.programa.ui.PairMacScreen
 import com.darkroom.programa.ui.SettingsScreen
 import com.darkroom.programa.ui.UltronScreen
@@ -65,7 +67,7 @@ import kotlinx.coroutines.launch
 
 class CompanionViewModel(application: Application) : AndroidViewModel(application) {
     private val keystore = EncryptedCompanionKeystore(application)
-    private val client = IrohCompanionClient(keystore)
+    private val client = IrohCompanionClient(keystore, IrohNativeBackend(application))
     val store = CompanionStore(client, keystore, viewModelScope)
 
     init {
@@ -105,6 +107,7 @@ private enum class ConnectionBucket {
 
 private sealed interface CompanionRoute {
     data class WorkspaceFocus(val workspaceID: String, val initialSurfaceID: String?) : CompanionRoute
+    data class LiveTerminal(val workspaceID: String, val surfaceID: String?) : CompanionRoute
     data class Diff(val workspaceID: String, val surfaceID: String) : CompanionRoute
     data object Settings : CompanionRoute
 }
@@ -118,8 +121,7 @@ private fun parseDeepLink(uri: Uri?): DeepLink? {
     if (uri == null || uri.scheme != "programa") return null
     return when (uri.host) {
         "pair" -> {
-            val explicitCode = uri.getQueryParameter("code")?.trim()?.takeIf { it.isNotEmpty() }
-            val normalizedCode = explicitCode ?: uri.toString().replaceFirst("programa://", "programa-pair://")
+            val normalizedCode = IrohCompanionClient.normalizePairingCode(uri.toString())
             DeepLink.Pair(normalizedCode)
         }
         "workspace" -> {
@@ -275,7 +277,23 @@ private fun ProgramaCompanionRoot(
                                             surfaceID = surfaceID
                                         )
                                     )
+                                },
+                                onOpenLiveTerminal = { surfaceID ->
+                                    backStack.add(
+                                        CompanionRoute.LiveTerminal(
+                                            workspaceID = topRoute.workspaceID,
+                                            surfaceID = surfaceID
+                                        )
+                                    )
                                 }
+                            )
+                        }
+                        is CompanionRoute.LiveTerminal -> {
+                            LiveTerminalScreen(
+                                store = store,
+                                workspaceID = topRoute.workspaceID,
+                                surfaceID = topRoute.surfaceID,
+                                onBack = { backStack.removeAt(backStack.lastIndex) }
                             )
                         }
                         is CompanionRoute.Diff -> {
@@ -351,6 +369,14 @@ private fun ProgramaCompanionRoot(
                                             store = store,
                                             uiState = uiState,
                                             mac = mac,
+                                            onOpenWorkspace = { workspaceID, surfaceID ->
+                                                backStack.add(
+                                                    CompanionRoute.WorkspaceFocus(
+                                                        workspaceID = workspaceID,
+                                                        initialSurfaceID = surfaceID
+                                                    )
+                                                )
+                                            },
                                             onOpenSettings = { backStack.add(CompanionRoute.Settings) },
                                             onForgetMac = { showForgetDialog = true }
                                         )

@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,9 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -73,8 +78,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.store.CompanionUiState
+import com.darkroom.programa.store.ConnectionState
 import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.ui.theme.ProgramaColors
 import com.darkroom.programa.wire.GlobalChatAction
@@ -84,9 +92,11 @@ import com.darkroom.programa.wire.GlobalChatCardState
 import com.darkroom.programa.wire.GlobalChatDiff
 import com.darkroom.programa.wire.GlobalChatDigestEntry
 import com.darkroom.programa.wire.GlobalChatIdentity
+import com.darkroom.programa.wire.GlobalChatIssue
 import com.darkroom.programa.wire.GlobalChatMessage
 import com.darkroom.programa.wire.GlobalChatPersona
 import com.darkroom.programa.wire.GlobalChatPrompt
+import com.darkroom.programa.wire.GlobalChatProvider
 import com.darkroom.programa.wire.GlobalChatRequest
 import com.darkroom.programa.wire.GlobalChatResponse
 import com.darkroom.programa.wire.GlobalChatSnapshot
@@ -95,8 +105,11 @@ import com.darkroom.programa.wire.GlobalChatTaskProposal
 import com.darkroom.programa.wire.GlobalChatWorkspace
 import com.darkroom.programa.wire.MobileChatWire
 import com.darkroom.programa.wire.MobileChatWorkspace
+import com.darkroom.programa.wire.UltronProofKind
+import com.darkroom.programa.wire.UltronProofReceipt
 import com.darkroom.programa.wire.UltronProofVerdict
 import kotlinx.coroutines.launch
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -115,12 +128,24 @@ private data class WaitingPromptItem(
 
 private data class ResolvedHistoryItem(
     val id: String,
+    val workspaceID: String?,
+    val surfaceID: String?,
     val workspaceTitle: String,
     val surfaceTitle: String?,
     val summary: String,
     val outcome: String,
     val resolvedBy: String?,
     val timestamp: Double
+)
+
+private enum class ArtifactViewMode {
+    DOCUMENT,
+    DIFF
+}
+
+private data class ProviderSwitchRequest(
+    val targetProvider: GlobalChatProvider,
+    val providerRevision: String
 )
 
 private data class MentionQuery(
@@ -134,6 +159,7 @@ fun UltronScreen(
     store: CompanionStore,
     uiState: CompanionUiState,
     mac: PairedMac,
+    onOpenWorkspace: (workspaceID: String, surfaceID: String?) -> Unit,
     onOpenSettings: () -> Unit,
     onForgetMac: () -> Unit
 ) {
@@ -145,6 +171,7 @@ fun UltronScreen(
 
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var retryingSnapshot by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var digestExpanded by remember { mutableStateOf(false) }
     var selectedDigestTab by remember { mutableStateOf(DigestDrawerTab.NEEDS_YOU) }
@@ -152,18 +179,35 @@ fun UltronScreen(
     var selectedWorkspaceID by remember { mutableStateOf<String?>(null) }
     var mentionPickerOpen by remember { mutableStateOf(false) }
     var selectedArtifact by remember { mutableStateOf<GlobalChatArtifactSummary?>(null) }
-    var selectedArtifactDiff by remember { mutableStateOf<GlobalChatDiff?>(null) }
-    var loadingArtifactDiff by remember { mutableStateOf(false) }
+    var pendingProviderSwitch by remember { mutableStateOf<ProviderSwitchRequest?>(null) }
+    var handoffNotes by remember { mutableStateOf("") }
+    var switchingProvider by remember { mutableStateOf(false) }
 
-    LaunchedEffect(snapshot == null) {
-        if (snapshot == null) {
+    var earlierMessages by remember(snapshot?.clearedThrough) { mutableStateOf<List<GlobalChatMessage>>(emptyList()) }
+    var loadingEarlier by remember(snapshot?.clearedThrough) { mutableStateOf(false) }
+    var earlierExhausted by remember(snapshot?.clearedThrough) { mutableStateOf(false) }
+
+    LaunchedEffect(snapshot == null, uiState.globalIssue == null) {
+        if (snapshot == null && uiState.globalIssue == null) {
             store.refreshGlobalSnapshot()
         }
     }
 
-    val messages = snapshot?.messages.orEmpty()
-    val latestUserMessageId = remember(messages) {
-        messages.lastOrNull { it.role == GlobalChatMessage.Role.USER }?.id
+    val snapshotMessages = snapshot?.messages.orEmpty()
+    val allMessages = remember(earlierMessages, snapshotMessages) {
+        if (earlierMessages.isEmpty()) {
+            snapshotMessages
+        } else {
+            val seen = HashSet<String>(earlierMessages.size + snapshotMessages.size)
+            buildList {
+                earlierMessages.forEach { msg -> if (seen.add(msg.id)) add(msg) }
+                snapshotMessages.forEach { msg -> if (seen.add(msg.id)) add(msg) }
+            }
+        }
+    }
+    val canLoadEarlier = snapshot?.hasEarlier == true && !earlierExhausted && allMessages.isNotEmpty()
+    val latestUserMessageId = remember(allMessages) {
+        allMessages.lastOrNull { it.role == GlobalChatMessage.Role.USER }?.id
     }
     val workspaces = snapshot?.workspaces.orEmpty()
     val workspacesById = remember(workspaces) { workspaces.associateBy { it.id } }
@@ -222,10 +266,60 @@ fun UltronScreen(
 
     val showMentionBar = workspaces.isNotEmpty() && (trailingMention != null || mentionPickerOpen)
 
-    LaunchedEffect(messages.size, pendingCards.size) {
-        val total = messages.size + pendingCards.size
+    val latestMessageId = snapshotMessages.lastOrNull()?.id
+    LaunchedEffect(latestMessageId, pendingCards.size) {
+        val headerItems = if (canLoadEarlier) 1 else 0
+        val total = headerItems + allMessages.size + pendingCards.size
         if (total > 0) {
             listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    fun beginProviderSwitch(provider: GlobalChatProvider, currentSnapshot: GlobalChatSnapshot) {
+        if (provider == currentSnapshot.provider) {
+            scope.launch {
+                store.global(
+                    GlobalChatRequest.SwitchProvider(
+                        id = MobileChatWire.newUuid(),
+                        provider = provider,
+                        handoff = "",
+                        providerRevision = currentSnapshot.providerRevision
+                    )
+                )
+            }
+            return
+        }
+        val parts = buildList {
+            currentSnapshot.messages.lastOrNull { it.role == GlobalChatMessage.Role.USER }?.let {
+                add("Latest request: ${it.text.take(180)}")
+            }
+            currentSnapshot.messages.lastOrNull { it.role == GlobalChatMessage.Role.ASSISTANT }?.let {
+                add("Latest reply: ${it.text.take(180)}")
+            }
+        }
+        handoffNotes = parts.joinToString("\n\n")
+        pendingProviderSwitch = ProviderSwitchRequest(
+            targetProvider = provider,
+            providerRevision = currentSnapshot.providerRevision
+        )
+    }
+
+    fun loadEarlierMessages() {
+        val beforeId = allMessages.firstOrNull()?.id ?: return
+        if (loadingEarlier || earlierExhausted) return
+        loadingEarlier = true
+        scope.launch {
+            val response = store.global(GlobalChatRequest.History(before = beforeId))
+            if (response is GlobalChatResponse.Messages) {
+                val existingIds = allMessages.mapTo(HashSet()) { it.id }
+                val older = response.messages.filter { !existingIds.contains(it.id) }
+                if (older.isEmpty()) {
+                    earlierExhausted = true
+                } else {
+                    earlierMessages = older + earlierMessages
+                }
+            }
+            loadingEarlier = false
         }
     }
 
@@ -301,9 +395,43 @@ fun UltronScreen(
                                 leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
-                                    scope.launch { store.refreshGlobalSnapshot() }
+                                    scope.launch {
+                                        store.refresh()
+                                        store.refreshGlobalSnapshot()
+                                    }
                                 }
                             )
+                            if (snapshot != null) {
+                                HorizontalDivider()
+                                GlobalChatProvider.entries.forEach { provider ->
+                                    val isCurrent = snapshot.provider == provider
+                                    val canSelect = !isCurrent || snapshot.providerChoice != true
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isCurrent) {
+                                                    "Provider: ${provider.title}"
+                                                } else {
+                                                    "Switch to ${provider.title}…"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            if (isCurrent) {
+                                                Icon(Icons.Default.Check, contentDescription = null)
+                                            } else {
+                                                Icon(Icons.Default.SwapHoriz, contentDescription = null)
+                                            }
+                                        },
+                                        enabled = canSelect,
+                                        onClick = {
+                                            menuExpanded = false
+                                            beginProviderSwitch(provider, snapshot)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
+                            }
                             if (snapshot?.supportsClear == true) {
                                 DropdownMenuItem(
                                     text = { Text("Clear Chat") },
@@ -373,6 +501,10 @@ fun UltronScreen(
                         selectedWorkspaceID = workspace.id
                         mentionPickerOpen = false
                         digestExpanded = false
+                    },
+                    onOpenWorkspace = { workspaceID, surfaceID ->
+                        digestExpanded = false
+                        onOpenWorkspace(workspaceID, surfaceID)
                     }
                 )
             }
@@ -382,11 +514,47 @@ fun UltronScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                val offline = uiState.connection as? ConnectionState.Offline
                 when {
+                    snapshot == null && uiState.globalIssue != null -> {
+                        GlobalIssueStateCard(
+                            issue = uiState.globalIssue,
+                            retrying = retryingSnapshot,
+                            onRetry = {
+                                retryingSnapshot = true
+                                scope.launch {
+                                    store.refresh()
+                                    store.refreshGlobalSnapshot()
+                                    retryingSnapshot = false
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp)
+                        )
+                    }
+                    snapshot == null && offline != null -> {
+                        GlobalIssueStateCard(
+                            issue = GlobalChatIssue.UNAVAILABLE,
+                            detailOverride = offline.issue.label,
+                            retrying = retryingSnapshot,
+                            onRetry = {
+                                retryingSnapshot = true
+                                scope.launch {
+                                    store.refresh()
+                                    store.refreshGlobalSnapshot()
+                                    retryingSnapshot = false
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp)
+                        )
+                    }
                     snapshot == null -> {
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
-                    messages.isEmpty() && pendingCards.isEmpty() -> {
+                    allMessages.isEmpty() && pendingCards.isEmpty() -> {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -412,7 +580,32 @@ fun UltronScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(messages, key = { it.id }) { message ->
+                            if (canLoadEarlier) {
+                                item(key = "load-earlier") {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { loadEarlierMessages() },
+                                            enabled = !loadingEarlier,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            if (loadingEarlier) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Loading…")
+                                            } else {
+                                                Text("Load earlier messages")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            items(allMessages, key = { it.id }) { message ->
                                 ChatMessageBubble(
                                     message = message,
                                     workspacesById = workspacesById,
@@ -421,7 +614,8 @@ fun UltronScreen(
                                         draft = "/reroute @"
                                         selectedWorkspaceID = null
                                         mentionPickerOpen = false
-                                    }
+                                    },
+                                    onOpenWorkspace = onOpenWorkspace
                                 )
                             }
                             items(pendingCards, key = { "card-${it.id}" }) { card ->
@@ -429,7 +623,8 @@ fun UltronScreen(
                                     card = card,
                                     onAction = { req ->
                                         scope.launch { store.global(req) }
-                                    }
+                                    },
+                                    onOpenWorkspace = onOpenWorkspace
                                 )
                             }
                         }
@@ -458,24 +653,7 @@ fun UltronScreen(
                             ) {
                                 artifacts.forEach { artifact ->
                                     AssistChip(
-                                        onClick = {
-                                            selectedArtifact = artifact
-                                            selectedArtifactDiff = null
-                                            loadingArtifactDiff = true
-                                            scope.launch {
-                                                val response = store.global(
-                                                    GlobalChatRequest.ArtifactDiff(
-                                                        workspaceID = artifact.workspaceID,
-                                                        surfaceID = artifact.surfaceID,
-                                                        slug = artifact.slug,
-                                                        fromVersion = if (artifact.latestVersion > 1) artifact.latestVersion - 1 else null,
-                                                        toVersion = artifact.latestVersion
-                                                    )
-                                                )
-                                                selectedArtifactDiff = (response as? GlobalChatResponse.Diff)?.diff
-                                                loadingArtifactDiff = false
-                                            }
-                                        },
+                                        onClick = { selectedArtifact = artifact },
                                         label = {
                                             Text(
                                                 text = "${artifact.title} v${artifact.latestVersion}",
@@ -588,80 +766,414 @@ fun UltronScreen(
 
     val openArtifact = selectedArtifact
     if (openArtifact != null) {
+        ArtifactViewerDialog(
+            artifact = openArtifact,
+            store = store,
+            onOpenWorkspace = {
+                selectedArtifact = null
+                onOpenWorkspace(openArtifact.workspaceID, openArtifact.surfaceID)
+            },
+            onDismiss = { selectedArtifact = null }
+        )
+    }
+
+    val switchReq = pendingProviderSwitch
+    if (switchReq != null) {
+        val maxHandoffBytes = 2_000
+        val currentBytes = handoffNotes.toByteArray(StandardCharsets.UTF_8).size
+        val overLimit = currentBytes > maxHandoffBytes
+        var providerSwitchError by remember(switchReq.targetProvider, switchReq.providerRevision) {
+            mutableStateOf<String?>(null)
+        }
         AlertDialog(
             onDismissRequest = {
-                selectedArtifact = null
-                selectedArtifactDiff = null
-                loadingArtifactDiff = false
+                if (!switchingProvider) pendingProviderSwitch = null
             },
-            title = {
-                Text("${openArtifact.title} v${openArtifact.latestVersion}")
-            },
+            title = { Text("Hand Off to ${switchReq.targetProvider.title}") },
             text = {
-                when {
-                    loadingArtifactDiff -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${identity.name} starts a fresh ${switchReq.targetProvider.title} session. Only the notes below carry over.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = handoffNotes,
+                        onValueChange = {
+                            handoffNotes = it
+                            providerSwitchError = null
+                        },
+                        label = { Text("Handoff notes") },
+                        placeholder = { Text("Optional context for the next provider") },
+                        minLines = 3,
+                        maxLines = 6,
+                        enabled = !switchingProvider,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "$currentBytes / $maxHandoffBytes bytes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (overLimit) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
-                    }
-                    selectedArtifactDiff == null -> {
+                    )
+                    providerSwitchError?.let { errorText ->
                         Text(
-                            text = "Could not load version diff for ${openArtifact.slug}.",
-                            style = MaterialTheme.typography.bodyMedium
+                            text = errorText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
-                    else -> {
-                        val diffLines = selectedArtifactDiff?.files
-                            ?.flatMap { file -> file.hunks.flatMap { it.lines } }
-                            .orEmpty()
-                        Column(
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        switchingProvider = true
+                        providerSwitchError = null
+                        val trimmedNotes = handoffNotes.trim()
+                        scope.launch {
+                            val response = store.global(
+                                GlobalChatRequest.SwitchProvider(
+                                    id = MobileChatWire.newUuid(),
+                                    provider = switchReq.targetProvider,
+                                    handoff = trimmedNotes,
+                                    providerRevision = switchReq.providerRevision
+                                )
+                            )
+                            switchingProvider = false
+                            when (response) {
+                                is GlobalChatResponse.Snapshot -> {
+                                    handoffNotes = ""
+                                    pendingProviderSwitch = null
+                                }
+                                is GlobalChatResponse.Failure -> {
+                                    providerSwitchError = when (response.issue) {
+                                        GlobalChatIssue.DISABLED -> "Enable Mobile Remote Control in Programa Settings on your Mac."
+                                        GlobalChatIssue.BUSY -> "${identity.name} is busy. Try again in a moment."
+                                        GlobalChatIssue.SIGN_IN_REQUIRED -> "Sign in to ${switchReq.targetProvider.title} on your Mac first."
+                                        GlobalChatIssue.PROVIDER_UNAVAILABLE -> "${switchReq.targetProvider.title} is unavailable on your Mac."
+                                        GlobalChatIssue.STALE -> "Provider changed on your Mac. Refresh and try again."
+                                        else -> "Could not switch provider on your Mac. Try again."
+                                    }
+                                }
+                                else -> {
+                                    providerSwitchError = "Could not switch provider on your Mac. Try again."
+                                }
+                            }
+                        }
+                    },
+                    enabled = !switchingProvider && !overLimit
+                ) {
+                    Text(if (switchingProvider) "Switching…" else "Switch to ${switchReq.targetProvider.title}")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingProviderSwitch = null },
+                    enabled = !switchingProvider
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArtifactViewerDialog(
+    artifact: GlobalChatArtifactSummary,
+    store: CompanionStore,
+    onOpenWorkspace: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val versions = remember(artifact) {
+        val list = artifact.versions.ifEmpty {
+            (1..artifact.latestVersion.coerceAtLeast(1)).toList()
+        }
+        list.distinct().sorted()
+    }
+    var selectedVersion by remember(artifact) {
+        mutableStateOf(artifact.latestVersion.coerceAtLeast(versions.lastOrNull() ?: 1))
+    }
+    var viewMode by remember(artifact) {
+        mutableStateOf(
+            if (artifact.latestVersion > 1) ArtifactViewMode.DIFF else ArtifactViewMode.DOCUMENT
+        )
+    }
+    var compareFromVersion by remember(artifact, selectedVersion) {
+        val previous = versions.lastOrNull { it < selectedVersion } ?: 0
+        mutableStateOf(previous)
+    }
+    var diff by remember { mutableStateOf<GlobalChatDiff?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
+
+    val availableBaseVersions = remember(versions, selectedVersion) {
+        listOf(0) + versions.filter { it < selectedVersion }
+    }
+
+    LaunchedEffect(artifact, selectedVersion, compareFromVersion, viewMode) {
+        loading = true
+        loadFailed = false
+        val fromVersion = when (viewMode) {
+            ArtifactViewMode.DOCUMENT -> 0
+            ArtifactViewMode.DIFF -> compareFromVersion.coerceIn(0, selectedVersion)
+        }
+        val response = store.global(
+            GlobalChatRequest.ArtifactDiff(
+                workspaceID = artifact.workspaceID,
+                surfaceID = artifact.surfaceID,
+                slug = artifact.slug,
+                fromVersion = fromVersion,
+                toVersion = selectedVersion
+            )
+        )
+        if (response is GlobalChatResponse.Diff) {
+            diff = response.diff
+            loadFailed = false
+        } else {
+            diff = null
+            loadFailed = true
+        }
+        loading = false
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = "${artifact.title} v$selectedVersion",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = artifact.workspaceTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        }
+                    },
+                    actions = {
+                        TextButton(
+                            onClick = onOpenWorkspace,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Workspace")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!artifact.summary.isNullOrBlank()) {
+                        Text(
+                            text = artifact.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = viewMode == ArtifactViewMode.DOCUMENT,
+                            onClick = { viewMode = ArtifactViewMode.DOCUMENT },
+                            label = { Text("Document") },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        )
+                        FilterChip(
+                            selected = viewMode == ArtifactViewMode.DIFF,
+                            onClick = { viewMode = ArtifactViewMode.DIFF },
+                            label = { Text("Diff") },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        )
+                    }
+                    if (versions.size > 1) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 360.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (diffLines.isEmpty()) {
-                                Text(
-                                    text = "No line changes recorded.",
-                                    style = MaterialTheme.typography.bodyMedium
+                            Text(
+                                text = "Version:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            versions.forEach { version ->
+                                FilterChip(
+                                    selected = version == selectedVersion,
+                                    onClick = {
+                                        selectedVersion = version
+                                        if (version <= 1 && viewMode == ArtifactViewMode.DIFF) {
+                                            viewMode = ArtifactViewMode.DOCUMENT
+                                        }
+                                    },
+                                    label = { Text("v$version") },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 )
-                            } else {
-                                diffLines.forEach { line ->
-                                    val tint = when {
-                                        line.startsWith("+") -> ProgramaColors.StatusPrReady
-                                        line.startsWith("-") -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
+                            }
+                        }
+                    }
+                    if (viewMode == ArtifactViewMode.DIFF && availableBaseVersions.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Compare from:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            availableBaseVersions.forEach { baseVersion ->
+                                FilterChip(
+                                    selected = baseVersion == compareFromVersion,
+                                    onClick = { compareFromVersion = baseVersion },
+                                    label = {
+                                        Text(if (baseVersion == 0) "Empty" else "v$baseVersion")
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    when {
+                        loading -> {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+                        loadFailed || diff == null -> {
+                            Text(
+                                text = "Could not load ${artifact.slug} v$selectedVersion.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(24.dp)
+                            )
+                        }
+                        else -> {
+                            val currentDiff = diff!!
+                            val allHunks = currentDiff.files.flatMap { it.hunks }
+                            if (allHunks.isEmpty()) {
+                                Text(
+                                    text = if (viewMode == ArtifactViewMode.DOCUMENT) {
+                                        "Document is empty."
+                                    } else {
+                                        "No changes between ${if (compareFromVersion == 0) "empty" else "v$compareFromVersion"} and v$selectedVersion."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(24.dp)
+                                )
+                            } else if (viewMode == ArtifactViewMode.DOCUMENT) {
+                                val documentText = remember(currentDiff) {
+                                    allHunks
+                                        .flatMap { it.lines }
+                                        .filterNot { it.startsWith("-") }
+                                        .joinToString("\n") { line ->
+                                            if (line.startsWith("+") || line.startsWith(" ")) {
+                                                line.drop(1)
+                                            } else {
+                                                line
+                                            }
+                                        }
+                                }
+                                SelectionContainer {
                                     Text(
-                                        text = line,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = tint
+                                        text = documentText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(16.dp)
                                     )
+                                }
+                            } else {
+                                SelectionContainer {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        allHunks.forEach { hunk ->
+                                            Text(
+                                                text = hunk.header,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                                            )
+                                            hunk.lines.forEach { line ->
+                                                val tint = when {
+                                                    line.startsWith("+") -> ProgramaColors.DiffAdd
+                                                    line.startsWith("-") -> ProgramaColors.DiffRemove
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
+                                                Text(
+                                                    text = line,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = tint
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        selectedArtifact = null
-                        selectedArtifactDiff = null
-                        loadingArtifactDiff = false
-                    }
-                ) {
-                    Text("Close")
-                }
             }
-        )
+        }
     }
 }
 
@@ -681,7 +1193,8 @@ private fun LiveDigestDecisionCard(
     onAnswerPrompt: (promptID: String, allow: Boolean) -> Unit,
     onPickPrompt: (promptID: String, number: Int) -> Unit,
     onCardAction: (GlobalChatRequest) -> Unit,
-    onQuickShipPr: (workspace: GlobalChatWorkspace, prLabel: String) -> Unit
+    onQuickShipPr: (workspace: GlobalChatWorkspace, prLabel: String) -> Unit,
+    onOpenWorkspace: (workspaceID: String, surfaceID: String?) -> Unit
 ) {
     val digest = snapshot.digest
     val fallbackNeedsYou = remember(snapshot.workspaces, pendingCards, usageLimits) {
@@ -860,17 +1373,27 @@ private fun LiveDigestDecisionCard(
                                             item = item,
                                             isBusy = busyPromptIDs.contains(item.prompt.id),
                                             onAnswer = { allow -> onAnswerPrompt(item.prompt.id, allow) },
-                                            onPick = { number -> onPickPrompt(item.prompt.id, number) }
+                                            onPick = { number -> onPickPrompt(item.prompt.id, number) },
+                                            onOpenWorkspace = {
+                                                onOpenWorkspace(item.workspace.id, item.surface.id)
+                                            }
                                         )
                                     }
                                     pendingCards.forEach { card ->
-                                        PendingCardView(card = card, onAction = onCardAction)
+                                        PendingCardView(
+                                            card = card,
+                                            onAction = onCardAction,
+                                            onOpenWorkspace = onOpenWorkspace
+                                        )
                                     }
                                     usageLimits.forEach { action ->
                                         UsageLimitQueueCard(
                                             action = action,
                                             onResume = { onCardAction(GlobalChatRequest.Deliver(action.id)) },
-                                            onDismiss = { onCardAction(GlobalChatRequest.Dismiss(action.id)) }
+                                            onDismiss = { onCardAction(GlobalChatRequest.Dismiss(action.id)) },
+                                            onOpenWorkspace = {
+                                                onOpenWorkspace(action.workspaceID, action.surfaceID)
+                                            }
                                         )
                                     }
                                     filteredReadyPrWorkspaces.forEach { workspace ->
@@ -879,12 +1402,20 @@ private fun LiveDigestDecisionCard(
                                             ReadyPullRequestQueueCard(
                                                 workspace = workspace,
                                                 prLabel = pr.label,
-                                                onQuickShip = { onQuickShipPr(workspace, pr.label) }
+                                                onQuickShip = { onQuickShipPr(workspace, pr.label) },
+                                                onOpenWorkspace = {
+                                                    onOpenWorkspace(workspace.id, pr.surfaceID)
+                                                }
                                             )
                                         }
                                     }
                                     proofAttentionEntries.forEach { entry ->
-                                        ProofAttentionQueueCard(entry = entry)
+                                        ProofAttentionQueueCard(
+                                            entry = entry,
+                                            onOpenWorkspace = {
+                                                onOpenWorkspace(entry.workspaceID, entry.surfaceID)
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -898,7 +1429,12 @@ private fun LiveDigestDecisionCard(
                                     )
                                 } else {
                                     resolvedHistory.forEach { entry ->
-                                        ResolvedDecisionRow(entry = entry)
+                                        ResolvedDecisionRow(
+                                            entry = entry,
+                                            onOpenWorkspace = entry.workspaceID?.let { wsId ->
+                                                { onOpenWorkspace(wsId, entry.surfaceID) }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -915,7 +1451,8 @@ private fun WaitingPromptQueueCard(
     item: WaitingPromptItem,
     isBusy: Boolean,
     onAnswer: (Boolean) -> Unit,
-    onPick: (Int) -> Unit
+    onPick: (Int) -> Unit,
+    onOpenWorkspace: () -> Unit
 ) {
     val seat = item.surface.seatName?.trim()?.takeIf { it.isNotEmpty() }
     val header = if (seat != null) {
@@ -929,7 +1466,9 @@ private fun WaitingPromptQueueCard(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenWorkspace)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -964,14 +1503,10 @@ private fun WaitingPromptQueueCard(
             )
             when (item.prompt.kind) {
                 GlobalChatPrompt.Kind.PERMISSION -> {
-                    if (!canAllowInline) {
-                        Text(
-                            text = "Open workspace terminal to review full command before allowing",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedButton(
                             onClick = { onAnswer(false) },
                             enabled = !isBusy,
@@ -988,6 +1523,22 @@ private fun WaitingPromptQueueCard(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Text("Allow")
+                            }
+                            TextButton(
+                                onClick = onOpenWorkspace,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Open Terminal")
+                            }
+                        } else {
+                            Button(
+                                onClick = onOpenWorkspace,
+                                enabled = !isBusy,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Open Workspace Terminal")
                             }
                         }
                     }
@@ -1027,6 +1578,15 @@ private fun WaitingPromptQueueCard(
                                 }
                             }
                         }
+                    } else {
+                        Button(
+                            onClick = onOpenWorkspace,
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Open Workspace Terminal")
+                        }
                     }
                 }
             }
@@ -1038,7 +1598,8 @@ private fun WaitingPromptQueueCard(
 private fun UsageLimitQueueCard(
     action: GlobalChatAction,
     onResume: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenWorkspace: () -> Unit
 ) {
     val limit = action.usageLimit
     val subtitle = when {
@@ -1051,7 +1612,9 @@ private fun UsageLimitQueueCard(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenWorkspace)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -1089,7 +1652,10 @@ private fun UsageLimitQueueCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
                     onClick = onDismiss,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -1106,6 +1672,13 @@ private fun UsageLimitQueueCard(
                         Text("Resume")
                     }
                 }
+                TextButton(
+                    onClick = onOpenWorkspace,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Open Workspace")
+                }
             }
         }
     }
@@ -1115,13 +1688,16 @@ private fun UsageLimitQueueCard(
 private fun ReadyPullRequestQueueCard(
     workspace: GlobalChatWorkspace,
     prLabel: String,
-    onQuickShip: () -> Unit
+    onQuickShip: () -> Unit,
+    onOpenWorkspace: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenWorkspace)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -1147,29 +1723,45 @@ private fun ReadyPullRequestQueueCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(
-                onClick = onQuickShip,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.minimumInteractiveComponentSize()
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Ask Ultron to Ship")
+                OutlinedButton(
+                    onClick = onQuickShip,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Ask Ultron to Ship")
+                }
+                TextButton(
+                    onClick = onOpenWorkspace,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Open Workspace")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ProofAttentionQueueCard(entry: GlobalChatDigestEntry) {
+private fun ProofAttentionQueueCard(
+    entry: GlobalChatDigestEntry,
+    onOpenWorkspace: () -> Unit
+) {
     val verdict = entry.proofVerdict ?: UltronProofVerdict.CANNOT_TELL
     val (verdictLabel, verdictColor) = when (verdict) {
         UltronProofVerdict.PASS -> "Verified" to ProgramaColors.StatusPrReady
         UltronProofVerdict.FAIL -> "Failed proof" to ProgramaColors.DiffRemove
         UltronProofVerdict.CANNOT_TELL -> "Unverified (cannot_tell)" to ProgramaColors.StatusNeedsYou
     }
-    val topReceipt = entry.proofReceipts.orEmpty().firstOrNull { it.verdict == verdict }
-        ?: entry.proofReceipts.orEmpty().firstOrNull()
+    val receipts = entry.proofReceipts.orEmpty()
+    val topReceipt = receipts.firstOrNull { it.verdict == verdict } ?: receipts.firstOrNull()
     val seat = entry.seatName?.trim()?.takeIf { it.isNotEmpty() }
     val header = if (seat != null) "${entry.title} · @$seat" else entry.title
+    var receiptsExpanded by remember(entry.id) { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -1182,7 +1774,9 @@ private fun ProofAttentionQueueCard(entry: GlobalChatDigestEntry) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenWorkspace),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1218,17 +1812,143 @@ private fun ProofAttentionQueueCard(entry: GlobalChatDigestEntry) {
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (receipts.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { receiptsExpanded = !receiptsExpanded },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            if (receiptsExpanded) {
+                                "Hide receipts (${receipts.size})"
+                            } else {
+                                "Inspect receipts (${receipts.size})"
+                            }
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onOpenWorkspace,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Open Workspace")
+                }
+            }
+
+            AnimatedVisibility(visible = receiptsExpanded && receipts.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider()
+                    receipts.forEach { receipt ->
+                        ProofReceiptDetailRow(receipt = receipt)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ResolvedDecisionRow(entry: ResolvedHistoryItem) {
+private fun ProofReceiptDetailRow(receipt: UltronProofReceipt) {
+    val (verdictLabel, verdictColor) = when (receipt.verdict) {
+        UltronProofVerdict.PASS -> "Pass" to ProgramaColors.StatusWorking
+        UltronProofVerdict.FAIL -> "Fail" to ProgramaColors.DiffRemove
+        UltronProofVerdict.CANNOT_TELL -> "Unverified" to ProgramaColors.StatusNeedsYou
+    }
+    val kindLabel = when (receipt.kind) {
+        UltronProofKind.BUILD -> "Build"
+        UltronProofKind.TEST -> "Test"
+        UltronProofKind.BROWSEE -> "Browsee"
+        UltronProofKind.AX -> "AX"
+        UltronProofKind.CI -> "CI"
+        UltronProofKind.COMMAND -> "Command"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DigestStatusPill(label = verdictLabel, color = verdictColor)
+                DigestStatusPill(label = kindLabel, color = MaterialTheme.colorScheme.primary)
+                if (receipt.exitCode != null) {
+                    DigestStatusPill(
+                        label = "exit ${receipt.exitCode}",
+                        color = if (receipt.exitCode == 0) {
+                            ProgramaColors.StatusWorking
+                        } else {
+                            ProgramaColors.DiffRemove
+                        }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = formatAppleRelativeDate(receipt.recordedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (receipt.summary.isNotBlank()) {
+                Text(
+                    text = receipt.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (!receipt.command.isNullOrBlank()) {
+                Text(
+                    text = "$ ${receipt.command}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!receipt.artifactPath.isNullOrBlank()) {
+                Text(
+                    text = "Artifact: ${receipt.artifactPath}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResolvedDecisionRow(
+    entry: ResolvedHistoryItem,
+    onOpenWorkspace: (() -> Unit)?
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onOpenWorkspace != null) Modifier.clickable(onClick = onOpenWorkspace) else Modifier
+            )
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -1328,7 +2048,11 @@ private fun MentionSuggestionBar(
 }
 
 @Composable
-private fun DigestStatusPill(label: String, color: Color) {
+private fun DigestStatusPill(
+    label: String,
+    color: Color,
+    onClick: (() -> Unit)? = null
+) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
@@ -1336,8 +2060,35 @@ private fun DigestStatusPill(label: String, color: Color) {
         color = color,
         modifier = Modifier
             .background(color.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
+}
+
+@Composable
+private fun AttachedOutputBadge() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .background(
+                MaterialTheme.colorScheme.secondaryContainer,
+                RoundedCornerShape(50)
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Terminal,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = "Terminal output attached",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
 }
 
 @Composable
@@ -1345,15 +2096,19 @@ private fun ChatMessageBubble(
     message: GlobalChatMessage,
     workspacesById: Map<String, GlobalChatWorkspace>,
     canReroute: Boolean,
-    onReroute: () -> Unit
+    onReroute: () -> Unit,
+    onOpenWorkspace: (workspaceID: String, surfaceID: String?) -> Unit
 ) {
     val routingLabel = routingBadgeLabel(message, workspacesById)
+    val openMessageWorkspace: (() -> Unit)? = message.workspaceID?.let { wsId ->
+        { onOpenWorkspace(wsId, message.surfaceID) }
+    }
     when (message.role) {
         GlobalChatMessage.Role.USER -> {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary,
@@ -1367,6 +2122,9 @@ private fun ChatMessageBubble(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
+                if (message.hasAttachedOutput == true) {
+                    AttachedOutputBadge()
+                }
                 if (routingLabel != null || canReroute) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1375,7 +2133,8 @@ private fun ChatMessageBubble(
                         if (routingLabel != null) {
                             DigestStatusPill(
                                 label = routingLabel,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = openMessageWorkspace
                             )
                         }
                         if (canReroute) {
@@ -1419,10 +2178,14 @@ private fun ChatMessageBubble(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
+                if (message.hasAttachedOutput == true) {
+                    AttachedOutputBadge()
+                }
                 if (routingLabel != null) {
                     DigestStatusPill(
                         label = routingLabel,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = openMessageWorkspace
                     )
                 }
             }
@@ -1442,7 +2205,8 @@ private fun ChatMessageBubble(
 @Composable
 private fun PendingCardView(
     card: GlobalChatCard,
-    onAction: (GlobalChatRequest) -> Unit
+    onAction: (GlobalChatRequest) -> Unit,
+    onOpenWorkspace: (workspaceID: String, surfaceID: String?) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1454,11 +2218,27 @@ private fun PendingCardView(
         ) {
             when (val content = card.content) {
                 is GlobalChatCard.Content.FollowUp -> {
-                    Text(
-                        text = content.action.workspaceTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onOpenWorkspace(content.action.workspaceID, content.action.surfaceID)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = content.action.workspaceTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(text = content.action.text, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -1503,11 +2283,27 @@ private fun PendingCardView(
                     }
                 }
                 is GlobalChatCard.Content.Ship -> {
-                    Text(
-                        text = "${content.ship.workspaceTitle} · ${content.ship.label}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onOpenWorkspace(content.ship.workspaceID, content.ship.surfaceID)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${content.ship.workspaceTitle} · ${content.ship.label}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onAction(GlobalChatRequest.Dismiss(card.id)) },
@@ -1524,11 +2320,27 @@ private fun PendingCardView(
                     }
                 }
                 is GlobalChatCard.Content.Ask -> {
-                    Text(
-                        text = content.ask.workspaceTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onOpenWorkspace(content.ask.workspaceID, content.ask.surfaceID)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = content.ask.workspaceTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(text = content.ask.question, style = MaterialTheme.typography.bodyMedium)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         content.ask.options.forEachIndexed { idx, option ->
@@ -1563,6 +2375,8 @@ private fun buildResolvedHistory(snapshot: GlobalChatSnapshot?): List<ResolvedHi
     val decisions = snapshot.resolvedDecisions.orEmpty().map { decision ->
         ResolvedHistoryItem(
             id = "decision-${decision.id}",
+            workspaceID = decision.workspaceID,
+            surfaceID = decision.surfaceID,
             workspaceTitle = decision.workspaceTitle,
             surfaceTitle = decision.surfaceTitle,
             summary = decision.summary,
@@ -1576,27 +2390,40 @@ private fun buildResolvedHistory(snapshot: GlobalChatSnapshot?): List<ResolvedHi
         .filter { !it.state.isPending && it.content !is GlobalChatCard.Content.Unsupported }
         .filter { !decisionIDs.contains(it.id) }
         .mapNotNull { card ->
-            val (workspaceTitle, surfaceTitle, summary) = when (val content = card.content) {
-                is GlobalChatCard.Content.FollowUp -> Triple(
-                    content.action.workspaceTitle,
-                    content.action.surfaceTitle,
-                    content.action.text
-                )
-                is GlobalChatCard.Content.Task -> Triple(
-                    content.proposal.repositoryName,
-                    content.proposal.title,
-                    content.proposal.prompt
-                )
-                is GlobalChatCard.Content.Ship -> Triple(
-                    content.ship.workspaceTitle,
-                    content.ship.label,
-                    "Ship ${content.ship.label}"
-                )
-                is GlobalChatCard.Content.Ask -> Triple(
-                    content.ask.workspaceTitle,
-                    content.ask.surfaceTitle,
-                    content.ask.question
-                )
+            val workspaceID: String?
+            val surfaceID: String?
+            val workspaceTitle: String
+            val surfaceTitle: String?
+            val summary: String
+            when (val content = card.content) {
+                is GlobalChatCard.Content.FollowUp -> {
+                    workspaceID = content.action.workspaceID
+                    surfaceID = content.action.surfaceID
+                    workspaceTitle = content.action.workspaceTitle
+                    surfaceTitle = content.action.surfaceTitle
+                    summary = content.action.text
+                }
+                is GlobalChatCard.Content.Task -> {
+                    workspaceID = null
+                    surfaceID = null
+                    workspaceTitle = content.proposal.repositoryName
+                    surfaceTitle = content.proposal.title
+                    summary = content.proposal.prompt
+                }
+                is GlobalChatCard.Content.Ship -> {
+                    workspaceID = content.ship.workspaceID
+                    surfaceID = content.ship.surfaceID
+                    workspaceTitle = content.ship.workspaceTitle
+                    surfaceTitle = content.ship.label
+                    summary = "Ship ${content.ship.label}"
+                }
+                is GlobalChatCard.Content.Ask -> {
+                    workspaceID = content.ask.workspaceID
+                    surfaceID = content.ask.surfaceID
+                    workspaceTitle = content.ask.workspaceTitle
+                    surfaceTitle = content.ask.surfaceTitle
+                    summary = content.ask.question
+                }
                 GlobalChatCard.Content.Unsupported -> return@mapNotNull null
             }
             val outcome = when (val state = card.state) {
@@ -1611,6 +2438,8 @@ private fun buildResolvedHistory(snapshot: GlobalChatSnapshot?): List<ResolvedHi
             }
             ResolvedHistoryItem(
                 id = "card-${card.id}",
+                workspaceID = workspaceID,
+                surfaceID = surfaceID,
                 workspaceTitle = workspaceTitle,
                 surfaceTitle = surfaceTitle,
                 summary = summary,

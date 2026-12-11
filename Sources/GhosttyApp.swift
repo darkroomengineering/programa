@@ -2536,53 +2536,81 @@ class GhosttyApp {
             dlog("command.finished exitCode=\(exitCode) durationNs=\(durationNanoseconds)")
             #endif
             DispatchQueue.main.async {
-                guard let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId),
-                      let workspace = owningManager.tabs.first(where: { $0.id == tabId }) else { return }
-                let outcome = LastCommandOutcome.from(
-                    exitCode: exitCode,
-                    durationNanoseconds: durationNanoseconds
-                )
-
-                // Experimental: notify when a long-running command finishes in a pane the
-                // user isn't looking at. Fires at or above LongCommandNotificationSettings.thresholdSeconds.
-                guard outcome.duration >= LongCommandNotificationSettings.thresholdSeconds else { return }
-                guard !workspace.hasHookManagedAgent else { return }
-
-                let isActiveTab = owningManager.selectedTabId == tabId
-                let focusedSurfaceId = owningManager.focusedSurfaceId(for: tabId)
-                let isFocusedSurface = focusedSurfaceId == surfaceId
-                guard !(isActiveTab && isFocusedSurface && AppFocusState.isAppFocused()) else { return }
-
-                let tabTitle = owningManager.titleForTab(tabId) ?? "Terminal"
-                let formattedDuration = LastCommandOutcome.formattedDuration(outcome.duration)
-                let body: String
-                if let exitCode = outcome.exitCode, exitCode != 0 {
-                    body = String.localizedStringWithFormat(
-                        String(
-                            localized: "notification.longCommand.failed",
-                            defaultValue: "Failed (exit %@) after %@"
-                        ),
-                        String(exitCode),
-                        formattedDuration
+                MainActor.assumeIsolated {
+                    guard let owningManager = AppDelegate.shared?.tabManagerFor(tabId: tabId),
+                          let workspace = owningManager.tabs.first(where: { $0.id == tabId }) else { return }
+                    let outcome = LastCommandOutcome.from(
+                        exitCode: exitCode,
+                        durationNanoseconds: durationNanoseconds
                     )
-                } else {
-                    body = String.localizedStringWithFormat(
-                        String(
-                            localized: "notification.longCommand.succeeded",
-                            defaultValue: "Finished in %@"
-                        ),
-                        formattedDuration
+
+                    if let terminalPanel = workspace.panels[surfaceId] as? TerminalPanel {
+                        let landmarkTitle: String
+                        if let code = outcome.exitCode, code != 0 {
+                            landmarkTitle = String(
+                                localized: "scrollback.landmark.commandFailed",
+                                defaultValue: "Command failed (exit \(code))"
+                            )
+                        } else {
+                            landmarkTitle = String(
+                                localized: "scrollback.landmark.commandFinished",
+                                defaultValue: "Command finished"
+                            )
+                        }
+                        let landmarkDetail: String? = outcome.duration >= 1
+                            ? LastCommandOutcome.formattedDuration(outcome.duration)
+                            : nil
+                        terminalPanel.surface.scrollbackLandmarks.record(
+                            kind: .commandFinished(
+                                exitCode: outcome.exitCode.map(Int32.init),
+                                durationSeconds: outcome.duration > 0 ? outcome.duration : nil
+                            ),
+                            title: landmarkTitle,
+                            detail: landmarkDetail
+                        )
+                    }
+
+                    // Experimental: notify when a long-running command finishes in a pane the
+                    // user isn't looking at. Fires at or above LongCommandNotificationSettings.thresholdSeconds.
+                    guard outcome.duration >= LongCommandNotificationSettings.thresholdSeconds else { return }
+                    guard !workspace.hasHookManagedAgent else { return }
+
+                    let isActiveTab = owningManager.selectedTabId == tabId
+                    let focusedSurfaceId = owningManager.focusedSurfaceId(for: tabId)
+                    let isFocusedSurface = focusedSurfaceId == surfaceId
+                    guard !(isActiveTab && isFocusedSurface && AppFocusState.isAppFocused()) else { return }
+
+                    let tabTitle = owningManager.titleForTab(tabId) ?? "Terminal"
+                    let formattedDuration = LastCommandOutcome.formattedDuration(outcome.duration)
+                    let body: String
+                    if let exitCode = outcome.exitCode, exitCode != 0 {
+                        body = String.localizedStringWithFormat(
+                            String(
+                                localized: "notification.longCommand.failed",
+                                defaultValue: "Failed (exit %@) after %@"
+                            ),
+                            String(exitCode),
+                            formattedDuration
+                        )
+                    } else {
+                        body = String.localizedStringWithFormat(
+                            String(
+                                localized: "notification.longCommand.succeeded",
+                                defaultValue: "Finished in %@"
+                            ),
+                            formattedDuration
+                        )
+                    }
+                    TerminalNotificationStore.shared.addNotification(
+                        tabId: tabId,
+                        surfaceId: surfaceId,
+                        title: tabTitle,
+                        subtitle: "",
+                        body: body,
+                        cooldownKey: "long-command-\(surfaceId.uuidString)",
+                        cooldownInterval: 5
                     )
                 }
-                TerminalNotificationStore.shared.addNotification(
-                    tabId: tabId,
-                    surfaceId: surfaceId,
-                    title: tabTitle,
-                    subtitle: "",
-                    body: body,
-                    cooldownKey: "long-command-\(surfaceId.uuidString)",
-                    cooldownInterval: 5
-                )
             }
             return true
         case GHOSTTY_ACTION_DESKTOP_NOTIFICATION:

@@ -382,7 +382,7 @@ private extension GlobalChatIssue {
 
     var diffLabel: String {
         switch self {
-        case .disabled: String(localized: "global.disabled", defaultValue: "Enable Global Chat access in Programa on your Mac.")
+        case .disabled: String(localized: "global.disabled", defaultValue: "Enable Mobile Remote Control in Programa Settings on your Mac.")
         default: String(localized: "global.diff.unavailable", defaultValue: "The changes are unavailable. Try again.")
         }
     }

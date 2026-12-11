@@ -102,10 +102,8 @@ dependencies {
 
     implementation(libs.androidx.security.crypto)
 
-    // Native Iroh QUIC transport (UniFFI Android AAR):
-    // When publishing/bundling the iroh-ffi Android artifact, add:
-    // implementation("computer.iroh:iroh-android:<version>")
-    // and bind IrohNativeBackend in IrohCompanionClient.
+    // Native Iroh QUIC transport (UniFFI Android AAR)
+    implementation("computer.iroh:iroh-android:1.2.0")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

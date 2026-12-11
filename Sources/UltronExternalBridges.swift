@@ -47,8 +47,14 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
 
     private static let maxManifestBytes: Int = 64 * 1024
 
+    private struct LeaseKey: Hashable {
+        let seatId: String
+        let tabId: String
+    }
+
     private let leaseLock = NSLock()
     private var leasedTabsBySeat: [String: Set<String>] = [:]
+    private var leaseTokens: [LeaseKey: UUID] = [:]
 
     public init() {}
 
@@ -162,9 +168,49 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
     }
 
     public func recordLease(tabId: String, seatId: String) {
+        let key = LeaseKey(seatId: seatId, tabId: tabId)
+        let leaseToken = UUID()
+        leaseLock.lock()
+        leasedTabsBySeat[seatId, default: []].insert(tabId)
+        leaseTokens[key] = leaseToken
+        leaseLock.unlock()
+
+        let scope = SeatScopeRegistry.shared.scope(forSeatId: seatId)
+        scope.registerBrowseeTabLease(tabId: tabId) { [weak self] in
+            self?.releaseTrackedLeaseOffMain(tabId: tabId, seatId: seatId, expectedToken: leaseToken)
+        }
+    }
+
+    private func releaseTrackedLeaseOffMain(tabId: String, seatId: String, expectedToken: UUID) {
+        guard removeTrackedLeaseIfMatching(tabId: tabId, seatId: seatId, expectedToken: expectedToken) else {
+            return
+        }
+        Task.detached(priority: .utility) { [weak self] in
+            await self?.releaseRemoteLeaseIfNotReacquired(tabId: tabId, seatId: seatId, releasedToken: expectedToken)
+        }
+    }
+
+    private func releaseRemoteLeaseIfNotReacquired(tabId: String, seatId: String, releasedToken: UUID) async {
+        // If a resumed seat already reacquired this (seatId, tabId) with a newer token before
+        // our detached task ran, do not revoke the replacement lease.
+        let key = LeaseKey(seatId: seatId, tabId: tabId)
+        let currentToken = leaseLock.withLock { leaseTokens[key] }
+        if let currentToken, currentToken != releasedToken {
+            return
+        }
+
+        if let cliPath = browseeCLIPath(from: loadLiveManifest()) {
+            _ = await runProcessOffMain(
+                executablePath: cliPath,
+                arguments: ["lease", "release", tabId, "--seat", seatId]
+            )
+        }
+    }
+
+    public func leasedTabs(forSeatId seatId: String) -> Set<String> {
         leaseLock.lock()
         defer { leaseLock.unlock() }
-        leasedTabsBySeat[seatId, default: []].insert(tabId)
+        return leasedTabsBySeat[seatId] ?? []
     }
 
     public func acquireLease(
@@ -192,6 +238,9 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
     }
 
     public func releaseLease(tabId: String, seatId: String) async {
+        let key = LeaseKey(seatId: seatId, tabId: tabId)
+        let tokenAtCall = leaseLock.withLock { leaseTokens[key] }
+
         if let cliPath = browseeCLIPath(from: loadLiveManifest()) {
             _ = await runProcessOffMain(
                 executablePath: cliPath,
@@ -199,19 +248,44 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
             )
         }
 
-        removeTrackedLease(tabId: tabId, seatId: seatId)
+        if let tokenAtCall {
+            guard removeTrackedLeaseIfMatching(tabId: tabId, seatId: seatId, expectedToken: tokenAtCall) else {
+                return
+            }
+        } else {
+            removeTrackedLease(tabId: tabId, seatId: seatId)
+        }
+
+        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+            scope.unregister(id: tabId, kind: .browseeTabLease)
+        }
     }
 
     public func releaseAllLeases(forSeatId seatId: String) {
         leaseLock.lock()
         let tabIds = leasedTabsBySeat.removeValue(forKey: seatId) ?? []
+        var releasedTokens: [String: UUID] = [:]
+        for tabId in tabIds {
+            let key = LeaseKey(seatId: seatId, tabId: tabId)
+            if let token = leaseTokens.removeValue(forKey: key) {
+                releasedTokens[tabId] = token
+            }
+        }
         leaseLock.unlock()
+
+        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+            for tabId in tabIds {
+                scope.unregister(id: tabId, kind: .browseeTabLease)
+            }
+        }
 
         guard !tabIds.isEmpty else { return }
 
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             for tabId in tabIds {
-                await self.releaseLease(tabId: tabId, seatId: seatId)
+                guard let self else { return }
+                let token = releasedTokens[tabId] ?? UUID()
+                await self.releaseRemoteLeaseIfNotReacquired(tabId: tabId, seatId: seatId, releasedToken: token)
             }
         }
     }
@@ -255,9 +329,29 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
         return snapshot
     }
 
-    private func removeTrackedLease(tabId: String, seatId: String) {
+    @discardableResult
+    private func removeTrackedLeaseIfMatching(tabId: String, seatId: String, expectedToken: UUID) -> Bool {
+        let key = LeaseKey(seatId: seatId, tabId: tabId)
         leaseLock.lock()
         defer { leaseLock.unlock() }
+        guard leaseTokens[key] == expectedToken else { return false }
+        leaseTokens.removeValue(forKey: key)
+        if var tabs = leasedTabsBySeat[seatId] {
+            tabs.remove(tabId)
+            if tabs.isEmpty {
+                leasedTabsBySeat.removeValue(forKey: seatId)
+            } else {
+                leasedTabsBySeat[seatId] = tabs
+            }
+        }
+        return true
+    }
+
+    private func removeTrackedLease(tabId: String, seatId: String) {
+        let key = LeaseKey(seatId: seatId, tabId: tabId)
+        leaseLock.lock()
+        defer { leaseLock.unlock() }
+        leaseTokens.removeValue(forKey: key)
         guard var tabs = leasedTabsBySeat[seatId] else { return }
         tabs.remove(tabId)
         if tabs.isEmpty {

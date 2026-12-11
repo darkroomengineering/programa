@@ -184,10 +184,12 @@ The gauge button in the sidebar footer, labeled Provider Usage, opens a popover 
 your Claude, OpenAI and Antigravity rate limits is left. It reads the numbers each time you open it and
 shows "Loading usage…" until the first answer arrives.
 
-- **Claude** appears when the `claude` command is installed and signed in, and Claude Code has
-  written `~/.claude/tmp/rate-limits.json` within the last hour. Some Claude Code setups never
-  write that file, and then the Claude section is left out. The rows are **Current session**
-  (the 5 hour window) and **Weekly**, whichever the file has.
+- **Claude** appears whenever the `claude` command is installed. When signed in and
+  `~/.claude/tmp/rate-limits.json` holds an active window whose reset time has not yet passed
+  (up to 7 days), it shows your plan alongside **Current session** (the 5 hour window) and/or
+  **Weekly**; already-reset windows from older caches are omitted automatically. If Claude Code
+  is signed out or has no active usage window yet, the popover shows a clear status message
+  instead of hiding Claude.
 - **OpenAI** appears when the `codex` command (or the Codex app) is installed and signed in.
   Its header shows your plan and credits, and its rows are the windows Codex reports, such as
   **Current window** and **Weekly**. A credit balance shows rounded to two decimals, for

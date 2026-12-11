@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// One ranked section match returned by `UltronMemoryStore.recallBody(query:limit:)`.
@@ -121,6 +122,25 @@ nonisolated final class UltronMemoryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lockURL = directory.appendingPathComponent(".BODY.md.lock")
+        let lockFD = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard lockFD >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        var lockSpec = Darwin.flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_WRLCK), l_whence: Int16(SEEK_SET))
+        while Darwin.fcntl(lockFD, F_SETLKW, &lockSpec) != 0 {
+            if errno == EINTR { continue }
+            let code = Int(errno)
+            Darwin.close(lockFD)
+            throw NSError(domain: NSPOSIXErrorDomain, code: code)
+        }
+        defer {
+            var unlockSpec = Darwin.flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_UNLCK), l_whence: Int16(SEEK_SET))
+            _ = Darwin.fcntl(lockFD, F_SETLK, &unlockSpec)
+            Darwin.close(lockFD)
+        }
+
         let existing: String
         if let data = try? Data(contentsOf: bodyURL),
            let decoded = String(data: data, encoding: .utf8) {
@@ -132,7 +152,6 @@ nonisolated final class UltronMemoryStore: @unchecked Sendable {
         let combined = existing.isEmpty ? entry : "\(existing)\n\n\(entry)"
         let compacted = Self.compactSections(combined, maxFileBytes: maxFileBytes)
 
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data((compacted + "\n").utf8).write(to: bodyURL, options: [.atomic])
     }
 
@@ -323,13 +342,16 @@ nonisolated enum UltronSessionPromptBuilder {
     }
 
     /// Builds a 100% deterministic, timestamp-free, workspace-free system prompt prefix containing
-    /// persona/identity, accuracy/safety rules, optional user-owned `SOUL.md`, and search-never-list
-    /// tool instructions (`docs_search`, `skills_search`, `memory_recall`).
+    /// persona/identity, accuracy/safety rules, optional user-owned `SOUL.md`, and (when `mcpAvailable`
+    /// is `true`) search-never-list tool instructions (`docs_search`, `skills_search`, `memory_recall`,
+    /// `memory_append`).
     static func buildFrozenPrefix(
         persona: GlobalChatPersona,
         identity: GlobalChatIdentity,
         access: GlobalProviderAccess,
-        soulMarkdown: String?
+        soulMarkdown: String?,
+        mcpAvailable: Bool = true,
+        memoryAppendAvailable: Bool = true
     ) -> UltronFrozenPrefix {
         let accuracy = String(
             localized: "global.persona.prompt.accuracy",
@@ -378,19 +400,24 @@ nonisolated enum UltronSessionPromptBuilder {
             """
         }
 
-        let retrievalBlock = """
-        ## On-Demand Context Retrieval (Search-Never-List)
-        Never list all docs, skills, or memory entries and never expect full dumps in your prompt. Retrieve only what the current turn needs:
-        - Call `docs_search` for Programa guides, architecture notes, and v2 socket method details.
-        - Call `skills_search` to find relevant installed or repository `SKILL.md` workflows by keyword.
-        - Call `memory_recall` to search older operational notes in `BODY.md` beyond the bounded prefix supplied per turn.
-        """
-
         var sections = [
             "\(accuracy) \(style)",
             roleBlock,
-            retrievalBlock,
         ]
+
+        if mcpAvailable {
+            var retrievalLines = [
+                "## On-Demand Context Retrieval & Living Memory (Search-Never-List)",
+                "Never list all docs, skills, or memory entries and never expect full dumps in your prompt. Retrieve only what the current turn needs:",
+                "- Call `docs_search` for Programa guides, architecture notes, and v2 socket method details.",
+                "- Call `skills_search` to find relevant installed or repository `SKILL.md` workflows by keyword.",
+                "- Call `memory_recall` to search older operational notes in `BODY.md` beyond the bounded prefix supplied per turn.",
+            ]
+            if memoryAppendAvailable {
+                retrievalLines.append("- Call `memory_append` to save durable operational notes to agent-owned `BODY.md` (living memory). Never attempt to modify user-owned `SOUL.md`, which is strictly read-only.")
+            }
+            sections.append(retrievalLines.joined(separator: "\n"))
+        }
 
         let trimmedSoul = soulMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines)
         let soulSHA256: String?

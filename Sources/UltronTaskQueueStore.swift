@@ -380,6 +380,12 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
 
         guard let (record, envelopes) = result else { return nil }
         notifyEnvelopes(envelopes)
+        syncSeatScopes(
+            surfaceId: record.surfaceId,
+            seatName: record.seatName,
+            workspaceId: record.workspaceId,
+            state: record.state
+        )
         return record
     }
 
@@ -446,6 +452,12 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         }
 
         notifyEnvelopes(result.1)
+        syncSeatScopes(
+            surfaceId: surfaceId,
+            seatName: result.0?.seatName,
+            workspaceId: result.0?.workspaceId,
+            state: state
+        )
         return result.0
     }
 
@@ -483,6 +495,12 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
 
         guard let (record, envelopes) = result else { return nil }
         notifyEnvelopes(envelopes)
+        syncSeatScopes(
+            surfaceId: record.surfaceId,
+            seatName: record.seatName,
+            workspaceId: record.workspaceId,
+            state: record.state
+        )
         return record
     }
 
@@ -999,6 +1017,41 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
             return 0
         }
         return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    private func syncSeatScopes(
+        surfaceId: String,
+        seatName: String?,
+        workspaceId: String?,
+        state: UltronWorkState
+    ) {
+        let panelId = UUID(uuidString: surfaceId)
+        let workspaceUUID = workspaceId.flatMap(UUID.init)
+
+        if state.isTerminal {
+            let reason = "seat.\(state.rawValue)"
+            SeatScopeRegistry.shared.reap(seatId: surfaceId, reason: reason)
+            if let seatName, seatName != surfaceId {
+                SeatScopeRegistry.shared.reap(seatId: seatName, reason: reason)
+            }
+            if let panelId {
+                SeatScopeRegistry.shared.reap(panelId: panelId, reason: reason)
+            }
+            return
+        }
+
+        SeatScopeRegistry.shared.openScope(
+            forSeatId: surfaceId,
+            panelId: panelId,
+            workspaceId: workspaceUUID
+        )
+        if let seatName, seatName != surfaceId {
+            SeatScopeRegistry.shared.openScope(
+                forSeatId: seatName,
+                panelId: panelId,
+                workspaceId: workspaceUUID
+            )
+        }
     }
 
     private func notifyEnvelopes(_ envelopes: [UltronEventEnvelope]) {

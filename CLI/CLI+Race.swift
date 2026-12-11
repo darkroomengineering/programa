@@ -105,18 +105,45 @@ extension ProgramaCLI {
         commandArgs: [String],
         client: SocketClient,
         jsonOutput: Bool,
-        idFormat: CLIIDFormat
+        idFormat: CLIIDFormat,
+        windowId: String? = nil
     ) throws {
         if commandArgs == ["list"] {
             runRaceList(jsonOutput: jsonOutput)
             return
         }
-        if commandArgs.first == "compare",
-           commandArgs.count <= 2,
-           !(commandArgs.count == 2 && commandArgs[1].hasPrefix("--")) {
-            let query = commandArgs.count == 2 ? commandArgs[1] : nil
-            try runRaceCompare(sessionQuery: query, jsonOutput: jsonOutput)
-            return
+        let launchOnlyFlags = Set(["--n", "--agent", "--base", "--prefix", "--layout"])
+        if commandArgs.first == "compare" {
+            let rest = Array(commandArgs.dropFirst())
+            let hasLaunchFlag = rest.contains { arg in
+                launchOnlyFlags.contains(where: { arg == $0 || arg.hasPrefix("\($0)=") })
+            }
+            if !hasLaunchFlag {
+                try runRaceCompare(
+                    args: rest,
+                    client: client,
+                    jsonOutput: jsonOutput,
+                    idFormat: idFormat,
+                    windowId: windowId
+                )
+                return
+            }
+        }
+        if commandArgs.first == "open" {
+            let rest = Array(commandArgs.dropFirst())
+            let hasLaunchFlag = rest.contains { arg in
+                launchOnlyFlags.contains(where: { arg == $0 || arg.hasPrefix("\($0)=") })
+            }
+            if !hasLaunchFlag {
+                try runRaceOpen(
+                    args: rest,
+                    client: client,
+                    jsonOutput: jsonOutput,
+                    idFormat: idFormat,
+                    windowId: windowId
+                )
+                return
+            }
         }
 
         try runRaceLaunch(
@@ -127,7 +154,7 @@ extension ProgramaCLI {
         )
     }
 
-    // MARK: - Subcommands: list & compare
+    // MARK: - Subcommands: list, compare & open
 
     private func runRaceList(jsonOutput: Bool) {
         let sessions = CLIRaceSessionStorage.loadAll()
@@ -168,7 +195,27 @@ extension ProgramaCLI {
         }
     }
 
-    private func runRaceCompare(sessionQuery: String?, jsonOutput: Bool) throws {
+    private func runRaceCompare(
+        args: [String],
+        client: SocketClient,
+        jsonOutput: Bool,
+        idFormat: CLIIDFormat,
+        windowId: String?
+    ) throws {
+        let (shouldOpen, rem0) = extractFlag(args, name: "--open")
+        let (workspaceOpt, rem1) = parseOption(rem0, name: "--workspace")
+        let (directionOpt, rem2) = parseOption(rem1, name: "--direction")
+
+        if let unknown = rem2.first(where: { $0.hasPrefix("--") }) {
+            throw CLIError(message: "race compare: unknown flag '\(unknown)'")
+        }
+        guard rem2.count <= 1 else {
+            throw CLIError(
+                message: "race compare: unexpected argument '\(rem2[1])'. Usage: programa race compare [session_id] [--open] [--workspace <id|ref>] [--direction right|down|left|up]"
+            )
+        }
+        let sessionQuery = rem2.first
+
         let sessions = CLIRaceSessionStorage.loadAll()
         guard !sessions.isEmpty else {
             throw CLIError(message: "race compare: no race sessions recorded")
@@ -189,6 +236,19 @@ extension ProgramaCLI {
 
         let stats = target.attempts.map { probeAttemptStats($0, baseRef: target.baseRef) }
         let formatter = ISO8601DateFormatter()
+
+        let openPayload: [String: Any]?
+        if shouldOpen {
+            openPayload = try sendRaceOpen(
+                sessionID: target.id.uuidString,
+                workspaceOpt: workspaceOpt,
+                directionOpt: directionOpt,
+                windowId: windowId,
+                client: client
+            )
+        } else {
+            openPayload = nil
+        }
 
         if jsonOutput {
             var payload: [String: Any] = [
@@ -211,6 +271,13 @@ extension ProgramaCLI {
             if let winner = target.winnerBranch {
                 payload["winner_branch"] = winner
             }
+            if let openPayload {
+                payload["opened"] = true
+                payload["panel"] = formatIDs(openPayload, mode: idFormat)
+                if let panelID = openPayload["panel_id"] as? String {
+                    payload["panel_id"] = panelID
+                }
+            }
             print(jsonString(payload))
             return
         }
@@ -230,6 +297,90 @@ extension ProgramaCLI {
                 "files=\(item.changedFiles)  +\(item.insertions)/-\(item.deletions)\(winnerTag)"
             )
         }
+        if let openPayload {
+            let panelText = formatHandle(openPayload, kind: "surface", idFormat: idFormat)
+                ?? (openPayload["panel_id"] as? String)
+                ?? "unknown"
+            let workspaceText = formatHandle(openPayload, kind: "workspace", idFormat: idFormat)
+                ?? (openPayload["workspace_id"] as? String)
+                ?? "unknown"
+            let reusedSuffix = (openPayload["reused"] as? Bool) == true ? " (reused)" : ""
+            print("")
+            print("Opened Race Comparison panel=\(panelText) workspace=\(workspaceText)\(reusedSuffix)")
+        }
+    }
+
+    private func runRaceOpen(
+        args: [String],
+        client: SocketClient,
+        jsonOutput: Bool,
+        idFormat: CLIIDFormat,
+        windowId: String?
+    ) throws {
+        let (workspaceOpt, rem0) = parseOption(args, name: "--workspace")
+        let (directionOpt, rem1) = parseOption(rem0, name: "--direction")
+
+        if let unknown = rem1.first(where: { $0.hasPrefix("--") }) {
+            throw CLIError(message: "race open: unknown flag '\(unknown)'")
+        }
+        guard rem1.count <= 1 else {
+            throw CLIError(
+                message: "race open: unexpected argument '\(rem1[1])'. Usage: programa race open [session_id] [--workspace <id|ref>] [--direction right|down|left|up]"
+            )
+        }
+        let sessionQuery = rem1.first
+
+        let payload = try sendRaceOpen(
+            sessionID: sessionQuery,
+            workspaceOpt: workspaceOpt,
+            directionOpt: directionOpt,
+            windowId: windowId,
+            client: client
+        )
+
+        if jsonOutput {
+            print(jsonString(formatIDs(payload, mode: idFormat)))
+            return
+        }
+
+        let panelText = formatHandle(payload, kind: "surface", idFormat: idFormat)
+            ?? (payload["panel_id"] as? String)
+            ?? "unknown"
+        let workspaceText = formatHandle(payload, kind: "workspace", idFormat: idFormat)
+            ?? (payload["workspace_id"] as? String)
+            ?? "unknown"
+        let sessionText = (payload["session_id"] as? String).map { String($0.prefix(8)).lowercased() } ?? "unknown"
+        let reusedSuffix = (payload["reused"] as? Bool) == true ? " (reused)" : ""
+        print("OK panel=\(panelText) workspace=\(workspaceText) session=\(sessionText)\(reusedSuffix)")
+    }
+
+    private func sendRaceOpen(
+        sessionID: String?,
+        workspaceOpt: String?,
+        directionOpt: String?,
+        windowId: String?,
+        client: SocketClient
+    ) throws -> [String: Any] {
+        var params: [String: Any] = [:]
+        if let trimmed = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            params["session_id"] = trimmed
+        }
+        if let directionOpt {
+            let normalized = directionOpt.lowercased()
+            guard ["right", "down", "left", "up"].contains(normalized) else {
+                throw CLIError(message: "race: invalid --direction '\(directionOpt)' (right|down|left|up)")
+            }
+            params["direction"] = normalized
+        }
+        let workspaceRaw = workspaceOpt ?? (windowId == nil ? ProcessInfo.processInfo.environment["PROGRAMA_WORKSPACE_ID"] : nil)
+        if let workspaceRaw,
+           let workspace = try normalizeWorkspaceHandle(workspaceRaw, client: client, windowHandle: windowId) {
+            params["workspace_id"] = workspace
+        }
+        if let windowId {
+            params["window_id"] = windowId
+        }
+        return try client.sendV2(method: V2MethodNames.raceOpen, params: params)
     }
 
     // MARK: - Race launch

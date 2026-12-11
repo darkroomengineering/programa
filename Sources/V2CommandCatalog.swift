@@ -55,6 +55,7 @@ enum V2CommandCatalog {
         "pane.swap",
         "ports.list",
         "ports.stop",
+        "race.open",
         "review.comment.add",
         "review.comment.list",
         "review.comment.remove",

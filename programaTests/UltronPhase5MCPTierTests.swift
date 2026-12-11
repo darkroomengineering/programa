@@ -172,6 +172,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             ("agent_ask", nil),
             ("ultron_nudge", nil),
             ("ultron_receipt_record", "ultron.receipt.record"),
+            ("memory_append", nil),
         ]
 
         for (name, method) in collaborateTools {
@@ -270,5 +271,101 @@ final class UltronPhase5MCPTierTests: XCTestCase {
         XCTAssertFalse(MCPCapabilityTier.observe.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
         XCTAssertTrue(MCPCapabilityTier.collaborate.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
         XCTAssertTrue(MCPCapabilityTier.full.allows(toolName: "ultron_receipt_record", socketMethod: "ultron.receipt.record"))
+    }
+
+    func testMemoryAppendHiddenInObserveAndVisibleInCollaborateAndFull() {
+        XCTAssertEqual(
+            MCPCapabilityTier.minimumTier(forToolName: "memory_recall", socketMethod: nil),
+            .observe
+        )
+        XCTAssertTrue(MCPCapabilityTier.observe.allows(toolName: "memory_recall", socketMethod: nil))
+
+        XCTAssertEqual(
+            MCPCapabilityTier.minimumTier(forToolName: "memory_append", socketMethod: nil),
+            .collaborate
+        )
+        XCTAssertFalse(MCPCapabilityTier.observe.allows(toolName: "memory_append", socketMethod: nil))
+        XCTAssertTrue(MCPCapabilityTier.collaborate.allows(toolName: "memory_append", socketMethod: nil))
+        XCTAssertTrue(MCPCapabilityTier.full.allows(toolName: "memory_append", socketMethod: nil))
+    }
+
+    // MARK: - Ultron Provider MCP Tier Wiring
+
+    func testUltronMCPTierDefaultsToCollaborateAndValidatesOverrides() {
+        XCTAssertEqual(GlobalChatProviderRunner.ultronMCPTier(environment: [:]), "collaborate")
+        XCTAssertEqual(
+            GlobalChatProviderRunner.ultronMCPTier(environment: ["PROGRAMA_ULTRON_MCP_TIER": "observe"]),
+            "observe"
+        )
+        XCTAssertEqual(
+            GlobalChatProviderRunner.ultronMCPTier(environment: ["PROGRAMA_ULTRON_MCP_TIER": "  COLLABORATE \n"]),
+            "collaborate"
+        )
+        XCTAssertEqual(
+            GlobalChatProviderRunner.ultronMCPTier(environment: ["PROGRAMA_ULTRON_MCP_TIER": "FULL"]),
+            "full"
+        )
+
+        for invalid in ["", "   ", "readonly", "admin", "super"] {
+            XCTAssertEqual(
+                GlobalChatProviderRunner.ultronMCPTier(environment: ["PROGRAMA_ULTRON_MCP_TIER": invalid]),
+                "collaborate",
+                "Invalid tier '\(invalid)' must fall back to collaborate"
+            )
+        }
+    }
+
+    func testClaudeMCPConfigAndProgramaMCPTablePassExplicitTierFlag() throws {
+        let mcp = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
+
+        // Default tier -> collaborate
+        let defaultClaudeJSON = try XCTUnwrap(
+            GlobalChatProviderRunner.claudeMCPConfig(
+                executable: mcp,
+                mcpTier: GlobalChatProviderRunner.ultronMCPTier(environment: [:])
+            )
+        )
+        let defaultClaudeObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(defaultClaudeJSON.utf8)) as? [String: Any]
+        )
+        let defaultServers = try XCTUnwrap(defaultClaudeObject["mcpServers"] as? [String: [String: Any]])
+        let defaultPrograma = try XCTUnwrap(defaultServers["programa"])
+        XCTAssertEqual(defaultPrograma["command"] as? String, mcp.path)
+        XCTAssertEqual(defaultPrograma["args"] as? [String], ["--tier", "collaborate"])
+
+        let defaultCodexTable = try XCTUnwrap(
+            GlobalChatProviderRunner.programaMCPTable(
+                executable: mcp,
+                mcpTier: GlobalChatProviderRunner.ultronMCPTier(environment: [:])
+            )
+        )
+        XCTAssertTrue(defaultCodexTable.contains(#"args=["--tier","collaborate"]"#))
+
+        // Valid env overrides -> observe / full
+        for expectedTier in ["observe", "collaborate", "full"] {
+            let resolved = GlobalChatProviderRunner.ultronMCPTier(
+                environment: ["PROGRAMA_ULTRON_MCP_TIER": expectedTier]
+            )
+            let claudeJSON = try XCTUnwrap(
+                GlobalChatProviderRunner.claudeMCPConfig(executable: mcp, mcpTier: resolved)
+            )
+            let claudeObject = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(claudeJSON.utf8)) as? [String: Any]
+            )
+            let servers = try XCTUnwrap(claudeObject["mcpServers"] as? [String: [String: Any]])
+            let programa = try XCTUnwrap(servers["programa"])
+            XCTAssertEqual(programa["args"] as? [String], ["--tier", expectedTier])
+
+            let codexTable = try XCTUnwrap(
+                GlobalChatProviderRunner.programaMCPTable(executable: mcp, mcpTier: resolved)
+            )
+            XCTAssertTrue(codexTable.contains(#"args=["--tier","\#(expectedTier)"]"#))
+        }
+
+        // Invalid direct mcpTier argument also falls back safely to collaborate
+        let fallbackTable = try XCTUnwrap(
+            GlobalChatProviderRunner.programaMCPTable(executable: mcp, mcpTier: "invalid-tier")
+        )
+        XCTAssertTrue(fallbackTable.contains(#"args=["--tier","collaborate"]"#))
     }
 }
