@@ -80,13 +80,13 @@ import kotlinx.coroutines.launch
 
 private sealed interface LiveTerminalPhase {
     data class Connecting(val lastScreen: WireLiveTerminalScreen? = null) : LiveTerminalPhase
-    data class Live(val screen: WireLiveTerminalScreen) : LiveTerminalPhase
+    data class Live(val liveScreen: WireLiveTerminalScreen) : LiveTerminalPhase
     data class Ended(val reason: LiveTerminalEnd) : LiveTerminalPhase
     data object Unsupported : LiveTerminalPhase
 
     val screen: WireLiveTerminalScreen?
         get() = when (this) {
-            is Live -> screen
+            is Live -> liveScreen
             is Connecting -> lastScreen
             is Ended, Unsupported -> null
         }
