@@ -158,6 +158,10 @@ final class GhosttySurfaceScrollView: NSView {
     private var searchOverlayMutationGeneration: UInt64 = 0
     private var agentInterruptedBannerHostingView: NSHostingView<AgentInterruptedBanner>?
     private var agentInterruptedBannerAction: ((AgentInterruptedBannerAction) -> Void)?
+    private let landmarkRailView = ScrollbackLandmarkRailView(frame: .zero)
+    private let newSinceOverlayView = ScrollbackNewSinceOverlayView(frame: .zero)
+    private weak var landmarkStore: ScrollbackLandmarkStore?
+    private var lastJumpedLandmark: (row: UInt64, targetTopRow: UInt64)?
 #if DEBUG
     // Test-only override for the mounted-search-field-focus path's window.isKeyWindow
     // guard. Headless XCTest hosts frequently cannot make a plain NSWindow genuinely
@@ -170,6 +174,7 @@ final class GhosttySurfaceScrollView: NSView {
 #if DEBUG
     func setIsKeyWindowOverrideForTesting(_ value: Bool?) {
         isKeyWindowOverrideForTesting = value
+        updateLandmarkViewingState()
     }
 #endif
     var isHostWindowKey: Bool {
@@ -540,6 +545,21 @@ final class GhosttySurfaceScrollView: NSView {
         // Hidden while idle so the shadowed layer is not composited at opacity 0.
         flashOverlayView.isHidden = true
         addSubview(flashOverlayView)
+        // Scrollback landmarks & "New since" overlays live in the AppKit portal layer,
+        // below keyboardCopyModeBadgeContainerView, searchOverlayHostingView, and
+        // agentInterruptedBannerHostingView.
+        addSubview(newSinceOverlayView)
+        addSubview(landmarkRailView)
+        landmarkRailView.attachPreviewLens(to: self)
+        landmarkRailView.onJumpToLandmark = { [weak self] landmark in
+            self?.jumpToLandmark(landmark)
+        }
+        newSinceOverlayView.onJumpToNewSince = { [weak self] row in
+            self?.jumpToRow(row, pulseLandmarkID: ScrollbackLandmarkStore.newSinceLandmarkID)
+        }
+        newSinceOverlayView.onDismiss = { [weak self] in
+            self?.landmarkStore?.dismissCatchUpMarker()
+        }
         keyboardCopyModeBadgeContainerView.translatesAutoresizingMaskIntoConstraints = false
         keyboardCopyModeBadgeContainerView.wantsLayer = true
         keyboardCopyModeBadgeContainerView.layer?.masksToBounds = false
@@ -666,6 +686,7 @@ final class GhosttySurfaceScrollView: NSView {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
+            self.lastJumpedLandmark = nil
             self.scrollOwnership = .awaitingWheel(
                 self.scrollOwnership.position,
                 dragging: self.scrollOwnership.isDragging
@@ -693,6 +714,7 @@ final class GhosttySurfaceScrollView: NSView {
             queue: .main
         ) { [weak self] _ in
             self?.synchronizeScrollView()
+            self?.refreshLandmarkOverlays(pulse: false)
         })
 
         observers.append(NotificationCenter.default.addObserver(
@@ -818,6 +840,7 @@ final class GhosttySurfaceScrollView: NSView {
             _ = setFrameIfNeeded(overlay, to: bounds)
         }
         layoutAgentInterruptedBanner()
+        layoutLandmarkOverlays()
         // NSScrollView can defer clip-view/content-size updates until its own layout pass,
         // which makes interactive width changes arrive a queue turn late on Sequoia.
         scrollView.layoutSubtreeIfNeeded()
@@ -827,6 +850,7 @@ final class GhosttySurfaceScrollView: NSView {
         synchronizeScrollView(preservedReviewOriginY: preservedReviewOriginY)
         synchronizeSurfaceView()
         let didCoreSurfaceChange = synchronizeCoreSurface()
+        refreshLandmarkOverlays(pulse: false)
         return !sizeApproximatelyEqual(previousSurfaceSize, targetSize) || didCoreSurfaceChange
     }
 
@@ -975,7 +999,10 @@ final class GhosttySurfaceScrollView: NSView {
         windowObservers.removeAll()
         windowObserverGeneration &+= 1
         let observerGeneration = windowObserverGeneration
-        guard let window else { return }
+        guard let window else {
+            updateLandmarkViewingState()
+            return
+        }
         surfaceView.terminalSurface?.syncGhosttyFocus()
         windowObservers.append(NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
@@ -998,6 +1025,7 @@ final class GhosttySurfaceScrollView: NSView {
             dlog("terminal.occlusion.recheck-on-key surface=\(self.surfaceView.terminalSurface?.id.uuidString.prefix(5) ?? "nil")")
 #endif
             self.updateWindowVisibility(true)
+            self.updateLandmarkViewingState(isWindowKeyOverride: true)
         })
         windowObservers.append(NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
@@ -1021,6 +1049,7 @@ final class GhosttySurfaceScrollView: NSView {
 #endif
             }
             self.surfaceView.terminalSurface?.syncGhosttyFocus()
+            self.updateLandmarkViewingState(isWindowKeyOverride: false)
         })
         if window.isKeyWindow {
             scheduleAutomaticFirstResponderApply(reason: "viewDidMoveToWindow")
@@ -1052,6 +1081,7 @@ final class GhosttySurfaceScrollView: NSView {
             self.updateWindowVisibility(window.occlusionState.contains(.visible) || window.isKeyWindow)
         })
         updateWindowVisibility((window.occlusionState.contains(.visible) || window.isKeyWindow) && !window.isMiniaturized)
+        updateLandmarkViewingState()
     }
 
     func attachSurface(_ terminalSurface: TerminalSurface) {
@@ -1343,6 +1373,8 @@ final class GhosttySurfaceScrollView: NSView {
             scheduleDeferredSearchOverlayMutation(generation: mutationGeneration) { [weak self] in
                 self?.searchOverlayHostingView?.removeFromSuperview()
                 self?.searchOverlayHostingView = nil
+                self?.layoutLandmarkOverlays()
+                self?.refreshLandmarkOverlays(pulse: false)
             }
             return
         }
@@ -1394,6 +1426,8 @@ final class GhosttySurfaceScrollView: NSView {
                     overlay.autoresizingMask = [.width, .height]
                     self.addSubview(overlay)
                     self.updateKeyboardCopyModeBadgeZOrder(relativeTo: overlay)
+                    self.layoutLandmarkOverlays()
+                    self.refreshLandmarkOverlays(pulse: false)
                     self.requestMountedSearchFieldFocus(
                         generation: mutationGeneration,
                         force: false
@@ -1430,6 +1464,8 @@ final class GhosttySurfaceScrollView: NSView {
             overlay.autoresizingMask = [.width, .height]
             self.addSubview(overlay)
             self.updateKeyboardCopyModeBadgeZOrder(relativeTo: overlay)
+            self.layoutLandmarkOverlays()
+            self.refreshLandmarkOverlays(pulse: false)
             self.requestMountedSearchFieldFocus(
                 generation: mutationGeneration,
                 force: true
@@ -1447,6 +1483,8 @@ final class GhosttySurfaceScrollView: NSView {
         guard let state else {
             agentInterruptedBannerHostingView?.removeFromSuperview()
             agentInterruptedBannerHostingView = nil
+            layoutLandmarkOverlays()
+            refreshLandmarkOverlays(pulse: false)
             return
         }
         if let banner = agentInterruptedBannerHostingView {
@@ -1464,6 +1502,8 @@ final class GhosttySurfaceScrollView: NSView {
             addSubview(banner, positioned: .above, relativeTo: nil)
         }
         layoutAgentInterruptedBanner()
+        layoutLandmarkOverlays()
+        refreshLandmarkOverlays(pulse: false)
     }
 
     private func makeAgentInterruptedBanner(state: InterruptedAgentState) -> AgentInterruptedBanner {
@@ -1503,11 +1543,15 @@ final class GhosttySurfaceScrollView: NSView {
             if needsReorder {
                 updateKeyboardCopyModeBadgeZOrder(relativeTo: searchOverlayHostingView)
             }
+            layoutLandmarkOverlays()
+            refreshLandmarkOverlays(pulse: false)
             return
         }
 
         keyboardCopyModeBadgeIconView.setAccessibilityLabel(terminalKeyTableIndicatorAccessibilityLabel)
         keyboardCopyModeBadgeContainerView.isHidden = true
+        layoutLandmarkOverlays()
+        refreshLandmarkOverlays(pulse: false)
     }
 
     func refreshHostBackgroundAfterGhosttyConfigReload() {
@@ -1822,6 +1866,7 @@ final class GhosttySurfaceScrollView: NSView {
         } else {
             scheduleAutomaticFirstResponderApply(reason: "setVisibleInUI")
         }
+        updateLandmarkViewingState()
     }
 
     var debugPortalVisibleInUI: Bool {
@@ -1856,6 +1901,7 @@ final class GhosttySurfaceScrollView: NSView {
             cancelSuppressedFirstResponderFocusReapply()
             resignOwnedFirstResponderIfNeeded(reason: "setActive(false)")
         }
+        updateLandmarkViewingState()
     }
 
 #if DEBUG
@@ -2842,6 +2888,7 @@ final class GhosttySurfaceScrollView: NSView {
     private func handleLiveScroll() {
         let cellHeight = surfaceView.cellSize.height
         guard cellHeight > 0 else { return }
+        lastJumpedLandmark = nil
 
         let visibleRect = scrollView.contentView.documentVisibleRect
         let documentHeight = documentView.frame.height
@@ -2873,6 +2920,167 @@ final class GhosttySurfaceScrollView: NSView {
         }
         surfaceView.scrollbar = scrollbar
         synchronizeScrollView(allowExplicitScrollbarSync: allowExplicitScrollbarSync)
+        landmarkStore?.updateScrollbar(total: scrollbar.total, offset: scrollbar.offset, len: scrollbar.len)
+    }
+
+    // MARK: - Scrollback Landmarks & Catch-Up Navigation
+
+    func attachLandmarkStore(_ store: ScrollbackLandmarkStore) {
+        landmarkStore = store
+        store.onChange = { [weak self] in
+            self?.refreshLandmarkOverlays(pulse: false)
+        }
+        if let scrollbar = surfaceView.scrollbar {
+            store.updateScrollbar(total: scrollbar.total, offset: scrollbar.offset, len: scrollbar.len)
+        }
+        updateLandmarkViewingState()
+        refreshLandmarkOverlays(pulse: false)
+    }
+
+    func scrollToRow(_ row: UInt64) {
+        let total = surfaceView.scrollbar?.total ?? landmarkStore?.totalRows ?? 0
+        let len = surfaceView.scrollbar?.len ?? landmarkStore?.viewportRows ?? 0
+        let maxTopRow = total > len ? total - len : 0
+        let target = min(row, maxTopRow)
+
+        let position: ScrollPosition = target < maxTopRow ? .reviewing : .following
+        scrollOwnership = .stationary(position)
+        lastSentRow = Int(target)
+
+        if target == maxTopRow {
+            _ = surfaceView.performBindingAction("scroll_to_bottom")
+        } else {
+            _ = surfaceView.performBindingAction("scroll_to_row:\(target)")
+        }
+
+        if total > 0 {
+            let optimistic = GhosttyScrollbar(
+                c: ghostty_action_scrollbar_s(total: total, offset: target, len: len)
+            )
+            surfaceView.scrollbar = optimistic
+            landmarkStore?.updateScrollbar(total: total, offset: target, len: len)
+        }
+        synchronizeScrollView(allowExplicitScrollbarSync: true)
+        lastSentRow = Int(target)
+    }
+
+    func scrollToBottom() {
+        lastJumpedLandmark = nil
+        let total = surfaceView.scrollbar?.total ?? landmarkStore?.totalRows ?? 0
+        let len = surfaceView.scrollbar?.len ?? landmarkStore?.viewportRows ?? 0
+        let maxTopRow = total > len ? total - len : 0
+        scrollToRow(maxTopRow)
+    }
+
+    @discardableResult
+    func jumpToPreviousLandmark() -> Bool {
+        let currentTopRow = surfaceView.scrollbar?.offset ?? landmarkStore?.viewportOffset ?? 0
+        let anchorRow: UInt64
+        if let last = lastJumpedLandmark, last.targetTopRow == currentTopRow {
+            anchorRow = last.row
+        } else {
+            anchorRow = currentTopRow
+        }
+        if let landmark = landmarkStore?.previousLandmark(before: anchorRow) {
+            jumpToLandmark(landmark)
+            return true
+        }
+        lastJumpedLandmark = nil
+        return surfaceView.performBindingAction("jump_to_prompt:-1")
+    }
+
+    @discardableResult
+    func jumpToNextLandmark() -> Bool {
+        let currentTopRow = surfaceView.scrollbar?.offset ?? landmarkStore?.viewportOffset ?? 0
+        let anchorRow: UInt64
+        if let last = lastJumpedLandmark, last.targetTopRow == currentTopRow {
+            anchorRow = last.row
+        } else {
+            anchorRow = currentTopRow
+        }
+        if let landmark = landmarkStore?.nextLandmark(after: anchorRow) {
+            jumpToLandmark(landmark)
+            return true
+        }
+        lastJumpedLandmark = nil
+        return surfaceView.performBindingAction("jump_to_prompt:1")
+    }
+
+    @discardableResult
+    func jumpToNewSinceLandmark() -> Bool {
+        guard let row = landmarkStore?.catchUpState.markerRow else { return false }
+        jumpToRow(row, pulseLandmarkID: ScrollbackLandmarkStore.newSinceLandmarkID)
+        return true
+    }
+
+    func jumpToLandmark(_ landmark: ScrollbackLandmark) {
+        jumpToRow(landmark.row, pulseLandmarkID: landmark.id)
+    }
+
+    private func jumpToRow(_ row: UInt64, pulseLandmarkID: UUID? = nil) {
+        let topRow = landmarkStore?.targetViewportTopRow(for: row) ?? row
+        lastJumpedLandmark = (row: row, targetTopRow: topRow)
+        scrollToRow(topRow)
+        if let pulseLandmarkID {
+            landmarkRailView.pulse(for: pulseLandmarkID)
+        }
+    }
+
+    private func updateLandmarkViewingState(isWindowKeyOverride: Bool? = nil) {
+        let hostKey = isWindowKeyOverride ?? isHostWindowKey
+        let viewing = hostKey && surfaceView.isVisibleInUI && isActive
+        landmarkStore?.setViewing(viewing)
+    }
+
+    private func landmarkTopOverlayInset() -> CGFloat {
+        var topInset: CGFloat = 0
+        if let banner = agentInterruptedBannerHostingView,
+           banner.superview === self,
+           !banner.isHidden {
+            topInset = max(topInset, banner.frame.height)
+        }
+        if let search = searchOverlayHostingView,
+           search.superview === self,
+           !search.isHidden {
+            topInset = max(topInset, 52)
+        }
+        if !keyboardCopyModeBadgeContainerView.isHidden,
+           keyboardCopyModeBadgeContainerView.superview === self {
+            topInset = max(topInset, 48)
+        }
+        return topInset
+    }
+
+    private func layoutLandmarkOverlays() {
+        _ = setFrameIfNeeded(newSinceOverlayView, to: scrollView.frame)
+
+        let railWidth = ScrollbackLandmarkRailView.railWidth
+        let trailingMargin: CGFloat = 4
+        let bottomInset: CGFloat = 6
+        let topInset = landmarkTopOverlayInset() + 6
+        let railHeight = max(0, bounds.height - topInset - bottomInset)
+        let railX = max(bounds.minX, bounds.maxX - railWidth - trailingMargin)
+        let railFrame = NSRect(
+            x: railX,
+            y: bounds.minY + bottomInset,
+            width: railWidth,
+            height: railHeight
+        )
+        _ = setFrameIfNeeded(landmarkRailView, to: railFrame)
+    }
+
+    private func refreshLandmarkOverlays(pulse: Bool) {
+        guard let store = landmarkStore else {
+            landmarkRailView.isHidden = true
+            newSinceOverlayView.isHidden = true
+            return
+        }
+        landmarkRailView.update(store: store, pulse: pulse)
+        newSinceOverlayView.update(
+            store: store,
+            cellHeight: surfaceView.cellSize.height,
+            topInset: landmarkTopOverlayInset()
+        )
     }
 
     private func handlePreferredScrollerStyleChange() {

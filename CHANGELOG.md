@@ -6,6 +6,9 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+### Added
+- **Scrollback landmark rail and "New since" catch-up marker:** Overflowing terminals now show a quiet right-edge landmark rail marking prompts, finished or failed commands, and agent transitions (working, waiting for input, done, or failed) with a hover preview lens. When output arrives while you are away from a terminal, a "New since" divider and floating catch-up pill mark where you left off. Jump between landmarks with `Cmd+Up` / `Cmd+Down` or jump straight to your catch-up marker with `Shift+Cmd+J`.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added

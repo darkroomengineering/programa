@@ -78,6 +78,9 @@ for defaults and [Windows testing](windows-testing.md) for validation status.
 | ⌘ 0 | Reset font size (in a terminal pane) |
 | ⌘ ⇧ M | Toggle terminal copy mode |
 | { / } (in copy mode) | Jump to previous / next prompt |
+| ⌘ ↑ | Jump to previous landmark |
+| ⌘ ↓ | Jump to next landmark |
+| ⌘ ⇧ J | Jump to new since marker |
 
 ## Window
 
@@ -188,6 +191,9 @@ apply to digits 1 to 9.
 | `reopenClosedTerminal` | Reopen Closed Terminal | ⇧⌘T | "cmd+shift+t" |
 | `newSurface` | New Surface | ⌘T | "cmd+t" |
 | `toggleTerminalCopyMode` | Toggle Terminal Copy Mode | ⇧⌘M | "cmd+shift+m" |
+| `jumpToPreviousLandmark` | Jump to Previous Landmark | ⌘↑ | "cmd+up" |
+| `jumpToNextLandmark` | Jump to Next Landmark | ⌘↓ | "cmd+down" |
+| `jumpToLastRead` | Jump to New Since Marker | ⇧⌘J | "cmd+shift+j" |
 | `focusLeft` | Focus Pane Left | ⌥⌘← | "cmd+opt+left" |
 | `focusRight` | Focus Pane Right | ⌥⌘→ | "cmd+opt+right" |
 | `focusUp` | Focus Pane Up | ⌥⌘↑ | "cmd+opt+up" |
