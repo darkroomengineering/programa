@@ -680,6 +680,8 @@ final class Workspace: Identifiable, ObservableObject {
             guard case .pending = state else { return }
             state = .finalized
             panel.close()
+            SeatScopeRegistry.shared.reap(panelId: panelId, reason: "panel.finalized")
+            SeatScopeRegistry.shared.reap(seatId: panelId.uuidString, reason: "panel.finalized")
             PortsHubStore.shared.detachedPanelFinalized(panelId: panelId)
             AppDelegate.shared?.notificationStore?.clearNotifications(forTabId: sourceWorkspaceId, surfaceId: panelId)
             if let agentPresence {
@@ -1256,7 +1258,10 @@ final class Workspace: Identifiable, ObservableObject {
             PortsHubStore.shared.panelClosed(workspaceId: id, panelId: panelId)
             PortScanner.shared.unregisterPanel(workspaceId: id, panelId: panelId)
             panel.close()
+            SeatScopeRegistry.shared.reap(panelId: panelId, reason: "workspace.closed")
+            SeatScopeRegistry.shared.reap(seatId: panelId.uuidString, reason: "workspace.closed")
         }
+        SeatScopeRegistry.shared.reap(workspaceId: id, reason: "workspace.closed")
         PortsHubStore.shared.workspaceClosed(workspaceId: id)
         panels.removeAll(keepingCapacity: false)
         surfaceIdToPanelId.removeAll(keepingCapacity: false)
