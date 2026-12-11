@@ -984,18 +984,23 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
 
     private actor AppServerResponseInbox {
         private var responses = CollectedResponses()
-        private var waiters: [(predicate: (CollectedResponses) -> Bool, continuation: CheckedContinuation<CollectedResponses, Never>)] = []
+        private var waiters: [UUID: (predicate: (CollectedResponses) -> Bool, continuation: CheckedContinuation<CollectedResponses, Never>)] = [:]
 
         private func notifyWaiters() {
-            var remaining: [(predicate: (CollectedResponses) -> Bool, continuation: CheckedContinuation<CollectedResponses, Never>)] = []
-            for entry in waiters {
-                if entry.predicate(responses) {
+            let readyIDs = waiters.compactMap { id, entry in
+                entry.predicate(responses) ? id : nil
+            }
+            for id in readyIDs {
+                if let entry = waiters.removeValue(forKey: id) {
                     entry.continuation.resume(returning: responses)
-                } else {
-                    remaining.append(entry)
                 }
             }
-            waiters = remaining
+        }
+
+        private func cancelWaiter(_ id: UUID) {
+            if let entry = waiters.removeValue(forKey: id) {
+                entry.continuation.resume(returning: responses)
+            }
         }
 
         func consume(_ line: Data) {
@@ -1035,15 +1040,20 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         }
 
         func waitUntil(_ predicate: @escaping @Sendable (CollectedResponses) -> Bool) async -> CollectedResponses {
-            if predicate(responses) {
+            if predicate(responses) || Task.isCancelled {
                 return responses
             }
-            return await withCheckedContinuation { continuation in
-                if predicate(responses) {
-                    continuation.resume(returning: responses)
-                } else {
-                    waiters.append((predicate: predicate, continuation: continuation))
+            let id = UUID()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if predicate(responses) || Task.isCancelled {
+                        continuation.resume(returning: responses)
+                    } else {
+                        waiters[id] = (predicate: predicate, continuation: continuation)
+                    }
                 }
+            } onCancel: {
+                Task { await self.cancelWaiter(id) }
             }
         }
 
