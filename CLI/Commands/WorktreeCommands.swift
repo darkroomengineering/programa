@@ -168,20 +168,28 @@ extension ProgramaCLI {
 
             CommandDescriptor(
                 names: ["race"],
-                helpLines: ["race <prompt> [--n <count>] [--agent <name>] [--base <ref>] [--prefix <slug>] [--layout <name>]"],
+                helpLines: [
+                    "race <prompt> [--n <count>] [--agent <name>] [--base <ref>] [--prefix <slug>] [--layout <name>]",
+                    "race list | race compare [session_id] [--open] | race open [session_id] [--workspace <id|ref>] [--direction right|down|left|up]"
+                ],
                 detailedUsage: """
-                Usage: programa race <prompt> [flags]
+                Usage:
+                  programa race <prompt> [flags]
+                  programa race list
+                  programa race compare [session_id] [--open] [--workspace <id|ref>] [--direction right|down|left|up]
+                  programa race open [session_id] [--workspace <id|ref>] [--direction right|down|left|up]
 
                 Fan one prompt across N agents, each in its own isolated git worktree, so you
-                can compare their approaches and pick a winner. v1: spawns the fleet only --
-                comparison/merge is manual (open each workspace, review its diff, merge the one
-                you like via 'programa worktree remove' for the rest).
+                can compare their approaches and pick a winner.
 
-                For each index 1...N: creates a worktree + workspace on branch <prefix>/<index>
-                (via 'programa worktree create', never stealing focus), then types the agent's
-                launch command with your prompt into that workspace's focused terminal.
+                Subcommands:
+                  list               List recorded race sessions (newest first).
+                  compare [id]       Compare attempt git stats for the latest (or matching) race
+                                     session. Pass --open to also open the Race Comparison panel.
+                  open [id]          Open (or reuse) the Race Comparison split panel in Programa
+                                     for the latest (or matching) race session without stealing focus.
 
-                Flags:
+                Launch flags:
                   --n <count>        Number of parallel agents. Default 3. Must be 1-8.
                   --agent <name>     Agent to launch: claude, opencode, or codex. Default claude.
                                      Only these three report state via lifecycle hooks, which
@@ -194,6 +202,11 @@ extension ProgramaCLI {
                   --layout <name>    Saved layout to apply into each new workspace (see
                                      'programa layout').
 
+                Compare / open flags:
+                  --open             Open the Race Comparison panel alongside 'race compare'.
+                  --workspace <id>   Target workspace ID or ref for the Race Comparison split.
+                  --direction <dir>  Split direction: right (default), down, left, or up.
+
                 If a branch or worktree path already exists for one index, that index is
                 reported as failed and the rest of the fleet still spawns; the command exits
                 non-zero if any index failed.
@@ -202,21 +215,40 @@ extension ProgramaCLI {
                   programa race "fix the failing test"
                   programa race "add dark mode" --n 5 --agent codex
                   programa race "refactor the parser" --n 2 --base main --prefix spike
+                  programa race compare --open
+                  programa race open --direction down
                 """,
-                grammar: CLIArgumentGrammar(valueOptions: ["n", "agent", "base", "prefix", "layout"], minPositionals: 1, maxPositionals: nil, validate: { _, parsed in
-                    if let rawN = parsed.options["n"] {
-                        guard let n = Int(rawN), n >= 1, n <= 8 else {
-                            throw CLIError(message: "race: --n must be between 1 and 8")
+                grammar: CLIArgumentGrammar(
+                    valueOptions: ["n", "agent", "base", "prefix", "layout", "workspace", "direction"],
+                    booleanOptions: ["open"],
+                    minPositionals: 1,
+                    maxPositionals: nil,
+                    validate: { _, parsed in
+                        if let rawN = parsed.options["n"] {
+                            guard let n = Int(rawN), n >= 1, n <= 8 else {
+                                throw CLIError(message: "race: --n must be between 1 and 8")
+                            }
+                        }
+                        if let rawAgent = parsed.options["agent"] {
+                            guard ["claude", "opencode", "codex"].contains(rawAgent.lowercased()) else {
+                                throw CLIError(message: "race: --agent must be one of claude, opencode, codex")
+                            }
+                        }
+                        if let rawDirection = parsed.options["direction"] {
+                            guard ["right", "down", "left", "up"].contains(rawDirection.lowercased()) else {
+                                throw CLIError(message: "race: --direction must be one of right, down, left, up")
+                            }
                         }
                     }
-                    if let rawAgent = parsed.options["agent"] {
-                        guard ["claude", "opencode", "codex"].contains(rawAgent.lowercased()) else {
-                            throw CLIError(message: "race: --agent must be one of claude, opencode, codex")
-                        }
-                    }
-                }),
+                ),
                 execute: { ctx in
-                    try self.runRaceCommand(commandArgs: ctx.commandArgs, client: ctx.client, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat)
+                    try self.runRaceCommand(
+                        commandArgs: ctx.commandArgs,
+                        client: ctx.client,
+                        jsonOutput: ctx.jsonOutput,
+                        idFormat: ctx.idFormat,
+                        windowId: ctx.windowId
+                    )
                 }
             ),
 

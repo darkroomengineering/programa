@@ -1090,7 +1090,8 @@ data class GlobalChatMessage(
     val workspaceID: String? = null,
     val surfaceID: String? = null,
     val routedBy: String? = null,
-    val reroutedFromWorkspaceID: String? = null
+    val reroutedFromWorkspaceID: String? = null,
+    val hasAttachedOutput: Boolean? = null
 ) {
     @Serializable
     enum class Role {

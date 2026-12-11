@@ -732,6 +732,9 @@ final class GlobalChatController {
         ) ?? hintedTarget?.forwardTarget
         let readable = repositories.map(\.checkout)
         let access: GlobalProviderAccess = allowsTyping() ? .operatorMode : .readOnly
+        let mcpAvailable = access == .operatorMode && GlobalChatProviderRunner.programaMCPExecutable() != nil
+        let memoryAppendAvailable = mcpAvailable && GlobalChatProviderRunner.ultronMCPTier() != "observe"
+        let promptAccess: GlobalProviderAccess = mcpAvailable ? .operatorMode : .readOnly
         let directory = self.directory.appendingPathComponent("Agent", isDirectory: true)
         let worker = Task { [weak self] in
             guard let self else { return }
@@ -753,8 +756,10 @@ final class GlobalChatController {
                     activePrefix = UltronSessionPromptBuilder.buildFrozenPrefix(
                         persona: persona,
                         identity: identity,
-                        access: access,
-                        soulMarkdown: soulMarkdown
+                        access: promptAccess,
+                        soulMarkdown: soulMarkdown,
+                        mcpAvailable: mcpAvailable,
+                        memoryAppendAvailable: memoryAppendAvailable
                     )
                 }
                 let digest = UltronStateSnapshotBuilder.digest(from: current, turnTraces: Self.recentTurnTraces())
@@ -791,8 +796,10 @@ final class GlobalChatController {
                         usedPrefix = UltronSessionPromptBuilder.buildFrozenPrefix(
                             persona: persona,
                             identity: identity,
-                            access: access,
-                            soulMarkdown: soulMarkdown
+                            access: promptAccess,
+                            soulMarkdown: soulMarkdown,
+                            mcpAvailable: mcpAvailable,
+                            memoryAppendAvailable: memoryAppendAvailable
                         )
                     }
                     // When the other provider can't run either, report the first failure, so a

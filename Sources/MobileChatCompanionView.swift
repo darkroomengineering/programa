@@ -26,7 +26,7 @@ final class MobileChatCompanionModel {
 
     struct Connection {
         let id: UUID
-        let host: MobileChatHost
+        let host: any MobileChatHosting
         var enrollment: Enrollment
     }
 
@@ -60,11 +60,11 @@ final class MobileChatCompanionModel {
             case .executable:
                 String(localized: "mobileChat.error.executable", defaultValue: "Choose an executable Claude Code binary.")
             case .start:
-                String(localized: "mobileChat.error.start", defaultValue: "Programa couldn’t start the iPhone connection. Try again.")
+                String(localized: "mobileChat.error.start", defaultValue: "Programa couldn’t start the mobile connection. Try again.")
             case .invitation:
                 String(localized: "mobileChat.error.invitation", defaultValue: "Programa couldn’t prepare a pairing code. Try again.")
             case .revoke:
-                String(localized: "mobileChat.error.revoke", defaultValue: "Programa couldn’t remove access for the paired iPhone. Try again.")
+                String(localized: "mobileChat.error.revoke", defaultValue: "Programa couldn’t remove access for the paired device. Try again.")
             }
         }
     }
@@ -111,7 +111,7 @@ final class MobileChatCompanionModel {
     }
 
     private static let defaultsKey = "mobileChatCompanion.configuration"
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private var configuration: Configuration
     @ObservationIgnored private var jobsByRepository: [UUID: MobileChatJobs] = [:]
     private var scopeEdit = ScopeEdit.idle
@@ -120,9 +120,14 @@ final class MobileChatCompanionModel {
     }
     private(set) var issue: Issue?
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         configuration = defaults.data(forKey: Self.defaultsKey)
             .flatMap { try? JSONDecoder().decode(Configuration.self, from: $0) } ?? Configuration()
+    }
+
+    func attachRunningConnectionForTesting(id: UUID = UUID(), host: any MobileChatHosting, enrollment: Enrollment) {
+        service = .running(Connection(id: id, host: host, enrollment: enrollment))
     }
 
     var checkout: URL? { configuration.repository?.checkout }
@@ -133,7 +138,7 @@ final class MobileChatCompanionModel {
         return true
     }
     /// Unified Remote Control toggle: enables viewing workspaces, Ultron Global Chat, and typing/launching tasks
-    /// from the paired iPhone in one switch.
+    /// from the paired device in one switch.
     var remoteControlEnabled: Bool {
         get { shareGlobalChat && shareOpenWorkspaces && shareTerminalControl }
         set {
@@ -142,6 +147,7 @@ final class MobileChatCompanionModel {
             configuration.shareGlobalChat = newValue
             configuration.shareTerminalControl = newValue
             save()
+            MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
     var shareOpenWorkspaces: Bool {
@@ -150,6 +156,7 @@ final class MobileChatCompanionModel {
             guard hasPairedPhone else { return }
             configuration.shareOpenWorkspaces = newValue
             save()
+            MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
     var shareGlobalChat: Bool {
@@ -159,9 +166,10 @@ final class MobileChatCompanionModel {
             configuration.shareGlobalChat = newValue
             if !newValue { configuration.shareTerminalControl = nil }
             save()
+            MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
-    /// Whether the paired iPhone may type into terminals, a grant of its own: Global Chat sharing alone lets it
+    /// Whether the paired device may type into terminals, a grant of its own: Global Chat sharing alone lets it
     /// read terminals and message agents, not run commands in a shell.
     var shareTerminalControl: Bool {
         get { configuration.shareTerminalControl == true && shareGlobalChat }
@@ -169,6 +177,7 @@ final class MobileChatCompanionModel {
             guard hasPairedPhone, shareGlobalChat else { return }
             configuration.shareTerminalControl = newValue
             save()
+            MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
     var executable: URL {
@@ -185,10 +194,7 @@ final class MobileChatCompanionModel {
         return locations.first { FileManager.default.isExecutableFile(atPath: $0.path) } ?? locations[0]
     }()
 
-    var canChooseRepository: Bool {
-        if case .stopped = service { return !configuration.enabled && scopeEdit == .idle }
-        return false
-    }
+    var canChooseRepository: Bool { canChangeTaskAccess }
 
     var canChangeTaskAccess: Bool { scopeEdit == .idle && acceptsScopeChanges }
     var isApplyingTaskAccess: Bool { scopeEdit == .applying }
@@ -219,10 +225,11 @@ final class MobileChatCompanionModel {
     }
 
     func chooseRepository() async {
-        guard canChooseRepository,
-              let folder = await chooseFile(directory: true) else { return }
-        let root = await Self.resolveRepository(folder)
         guard canChooseRepository else { return }
+        let connectionID = activeConnectionID
+        guard let folder = await chooseFile(directory: true) else { return }
+        let root = await Self.resolveRepository(folder)
+        guard canChooseRepository, activeConnectionID == connectionID else { return }
         guard let root else {
             issue = .repository
             return
@@ -235,15 +242,37 @@ final class MobileChatCompanionModel {
         await applyTaskAccess(next)
     }
 
-    func useOpenWorkspaces() async {
-        guard canChangeTaskAccess else { return }
-        let connectionID = activeConnectionID
-        let anchor = checkout
-        let directories = currentWorkspaces().compactMap { workspace -> String? in
+    private func openWorkspaceDirectories() -> [String] {
+        currentWorkspaces().compactMap { workspace -> String? in
             guard !workspace.isWorktreeFolder, workspace.worktreeBranch?.hasPrefix("programa-mobile/") != true,
                   workspace.currentDirectory.hasPrefix("/") else { return nil }
             return workspace.currentDirectory
         }
+    }
+
+    func autoSeedRepositoriesIfNeeded() async {
+        guard configuration.repository == nil, canChangeTaskAccess else { return }
+        let connectionID = activeConnectionID
+        let directories = openWorkspaceDirectories()
+        guard !directories.isEmpty else { return }
+        scopeEdit = .resolving
+        let open = await Self.resolveOpenRepositories(directories, anchor: nil)
+        guard scopeEdit == .resolving else { return }
+        scopeEdit = .idle
+        guard configuration.repository == nil, acceptsScopeChanges, activeConnectionID == connectionID else { return }
+        guard case .available(let checkouts) = open, let primary = checkouts.first else { return }
+        var next = configuration
+        next.repository = next.grant(primary)
+        let additional = checkouts.dropFirst().map { next.grant($0) }
+        next.additionalRepositories = additional.isEmpty ? nil : additional
+        await applyTaskAccess(next, reportError: false)
+    }
+
+    func useOpenWorkspaces() async {
+        guard canChangeTaskAccess else { return }
+        let connectionID = activeConnectionID
+        let anchor = checkout
+        let directories = openWorkspaceDirectories()
         scopeEdit = .resolving
         defer { scopeEdit = .idle }
         let open = await Self.resolveOpenRepositories(directories, anchor: anchor)
@@ -271,24 +300,30 @@ final class MobileChatCompanionModel {
         await applyTaskAccess(next)
     }
 
-    private func applyTaskAccess(_ next: Configuration) async {
+    private func applyTaskAccess(_ next: Configuration, reportError: Bool = true) async {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
             if next.repository != nil {
                 _ = try MobileChatJobs.validatedRepositories(Self.jobConfigurations(next.repositories))
             }
-            if let primary = next.repository, case .running(let connection) = service {
+            if let primary = next.repository, case .running(let connection) = service,
+               FileManager.default.isExecutableFile(atPath: executable.path) {
                 let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
-                await connection.host.setJobs(jobs)
+                if case .running(let current) = service, current.id == connection.id {
+                    await current.host.setJobs(jobs)
+                }
             }
             configuration.repository = next.repository
             configuration.additionalRepositories = next.additionalRepositories
             configuration.repositoryIDs = next.repositoryIDs
             save()
+            MobileChatChangeSignal.shared.note(.list, .global)
             issue = nil
         } catch {
-            issue = .scopeUpdate
+            if reportError {
+                issue = .scopeUpdate
+            }
         }
     }
 
@@ -313,7 +348,7 @@ final class MobileChatCompanionModel {
     }
 
     func enable() async {
-        guard case .stopped = service, !isApplyingTaskAccess else { return }
+        guard case .stopped = service, scopeEdit == .idle else { return }
         service = .starting
         issue = nil
         let id = UUID()
@@ -328,6 +363,8 @@ final class MobileChatCompanionModel {
             }
             let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
                 self?.openWorkspaces()
+            }, taskRepositories: { [weak self] in
+                self?.taskRepositories.map { MobileChatRepository(id: $0.id, name: $0.name) } ?? []
             }, globalRequest: { [weak self] request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
                 var needsControl = false
@@ -358,6 +395,9 @@ final class MobileChatCompanionModel {
             configuration.enabled = true
             save()
             service = .running(Connection(id: id, host: host, enrollment: name.map(Enrollment.paired) ?? .unpaired))
+            if configuration.repository == nil {
+                await autoSeedRepositoriesIfNeeded()
+            }
         } catch {
             service = .stopped
             issue = .start
@@ -656,10 +696,30 @@ final class MobileChatCompanionModel {
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
-    private func deviceChanged(_ name: String?, serviceID: UUID) {
+    func deviceChanged(_ name: String?, serviceID: UUID) {
         guard case .running(var current) = service, current.id == serviceID else { return }
+        let wasPaired: Bool
+        if case .paired = current.enrollment {
+            wasPaired = true
+        } else {
+            wasPaired = false
+        }
         current.enrollment = name.map(Enrollment.paired) ?? .unpaired
         service = .running(current)
+        if name != nil {
+            if configuration.shareGlobalChat == nil
+                && configuration.shareOpenWorkspaces == nil
+                && configuration.shareTerminalControl == nil {
+                configuration.shareOpenWorkspaces = true
+                configuration.shareGlobalChat = true
+                configuration.shareTerminalControl = true
+                save()
+                MobileChatChangeSignal.shared.note(.list, .global)
+            }
+            if !wasPaired && configuration.repository == nil {
+                Task { await self.autoSeedRepositoriesIfNeeded() }
+            }
+        }
     }
 
     private func expireInvitation(_ invitationID: UUID) {
@@ -737,7 +797,7 @@ struct MobileChatCompanionSettings: View {
                 }
             }
         } header: {
-            Text(String(localized: "settings.integrations.iphone", defaultValue: "iPhone Companion"))
+            Text(String(localized: "settings.integrations.iphone", defaultValue: "Mobile Companion"))
         }
         .alert(item: $confirmation, content: alert(for:))
 
@@ -766,11 +826,8 @@ struct MobileChatCompanionSettings: View {
     private var mobileAppDownloadLinks: some View {
         LabeledContent(String(localized: "mobileChat.getApp", defaultValue: "Get the Mobile App")) {
             HStack(spacing: 12) {
-                if let iosURL = URL(string: "https://github.com/darkroomengineering/programa/releases/latest") {
-                    Link(String(localized: "mobileChat.getApp.ios", defaultValue: "iPhone (TestFlight)"), destination: iosURL)
-                }
-                if let playURL = URL(string: "https://play.google.com/store/apps/details?id=com.darkroom.programa.android") {
-                    Link(String(localized: "mobileChat.getApp.androidPlay", defaultValue: "Android (Google Play)"), destination: playURL)
+                if let releasesURL = URL(string: "https://github.com/darkroomengineering/programa/releases/latest") {
+                    Link(String(localized: "mobileChat.getApp.releases", defaultValue: "Mobile Releases"), destination: releasesURL)
                 }
                 if let apkURL = URL(string: "https://github.com/darkroomengineering/programa/releases/latest/download/programa-android.apk") {
                     Link(String(localized: "mobileChat.getApp.androidApk", defaultValue: "Android APK"), destination: apkURL)
@@ -783,7 +840,7 @@ struct MobileChatCompanionSettings: View {
         switch action {
         case .revoke:
             Alert(
-                title: Text(String(localized: "mobileChat.revoke.confirm", defaultValue: "Remove access for this iPhone?")),
+                title: Text(String(localized: "mobileChat.revoke.confirm", defaultValue: "Remove access for this device?")),
                 primaryButton: .destructive(Text(String(localized: "mobileChat.revoke", defaultValue: "Remove Access"))) {
                     Task { await model.revoke() }
                 },
@@ -791,8 +848,8 @@ struct MobileChatCompanionSettings: View {
             )
         case .disable:
             Alert(
-                title: Text(String(localized: "mobileChat.disable.confirm", defaultValue: "Turn off iPhone access on this Mac?")),
-                message: Text(String(localized: "mobileChat.disable.message", defaultValue: "A paired iPhone will need to pair again. Existing worktrees stay on this Mac.")),
+                title: Text(String(localized: "mobileChat.disable.confirm", defaultValue: "Turn off mobile access on this Mac?")),
+                message: Text(String(localized: "mobileChat.disable.message", defaultValue: "A paired device will need to pair again. Existing worktrees stay on this Mac.")),
                 primaryButton: .destructive(Text(String(localized: "mobileChat.disable", defaultValue: "Turn Off"))) {
                     Task { await model.disable() }
                 },
@@ -805,14 +862,14 @@ struct MobileChatCompanionSettings: View {
     private var serviceControls: some View {
         switch model.service {
         case .stopped:
-            Button(String(localized: "mobileChat.enable", defaultValue: "Turn On iPhone Access")) {
+            Button(String(localized: "mobileChat.enable", defaultValue: "Turn On Mobile Access")) {
                 Task { await model.enable() }
             }
             if model.isOptedIn { disableButton }
         case .starting:
-            ProgressView(String(localized: "mobileChat.starting", defaultValue: "Starting the iPhone connection…"))
+            ProgressView(String(localized: "mobileChat.starting", defaultValue: "Starting the mobile connection…"))
         case .stopping:
-            ProgressView(String(localized: "mobileChat.stopping", defaultValue: "Turning off iPhone access…"))
+            ProgressView(String(localized: "mobileChat.stopping", defaultValue: "Turning off mobile access…"))
         case .running(let connection):
             enrollmentControls(connection.enrollment)
             if case .unpaired = connection.enrollment {
@@ -843,14 +900,14 @@ struct MobileChatCompanionSettings: View {
         case .cancellingInvitation:
             ProgressView(String(localized: "mobileChat.cancellingCode", defaultValue: "Cancelling pairing…"))
         case .paired(let name):
-            LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired iPhone")) {
+            LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
                 Text(verbatim: name)
             }
             Button(String(localized: "mobileChat.revoke", defaultValue: "Remove Access"), role: .destructive) {
                 confirmation = .revoke
             }
         case .revoking(let name):
-            LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired iPhone")) {
+            LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
                 Text(verbatim: name)
             }
             ProgressView(String(localized: "mobileChat.revoking", defaultValue: "Removing access…"))
@@ -859,7 +916,7 @@ struct MobileChatCompanionSettings: View {
 
     private func invitationView(_ invitation: MobileChatCompanionModel.Invitation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your iPhone or Android device."))
+            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your phone. Pairing enables Mobile Remote Control (viewing workspaces, approving prompts, typing in terminals, launching tasks, and using Ultron), which you can pause or revoke anytime."))
             Image(nsImage: invitation.image)
                 .resizable()
                 .interpolation(.none)

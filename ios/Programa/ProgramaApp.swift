@@ -317,7 +317,13 @@ private struct ProgramaHome: View {
             if scenePhase == .active, store.connection.mac != nil, let token = notifications.deviceToken { await store.registerPushToken(token) }
         }
         .onChange(of: notifications.route, initial: true) { _, route in
-            if route != nil { path.removeAll() }
+            handleNotificationRoute(route)
+        }
+        .onChange(of: store.supportsGlobalChat) { _, _ in
+            handleNotificationRoute(notifications.route)
+        }
+        .onChange(of: store.globalIssue) { _, _ in
+            handleNotificationRoute(notifications.route)
         }
         .onChange(of: path) { _, path in
             selectedTask = path.last?.jobID?.uuidString
@@ -473,6 +479,18 @@ private struct ProgramaHome: View {
                 await store.refreshGlobalSnapshot()
             }
             isRetryingConnection = false
+        }
+    }
+
+    private func handleNotificationRoute(_ route: NotificationRoute?) {
+        guard let route else { return }
+        if store.supportsGlobalChat {
+            selectedTab = .missionControl
+            path = [.workspaceFocus(workspaceID: route.workspaceID, initialSurfaceID: route.surfaceID)]
+            notifications.clearRoute()
+        } else if store.globalIssue == .disabled {
+            path.removeAll()
+            notifications.clearRoute()
         }
     }
 
@@ -760,8 +778,17 @@ private struct MissionControlView: View {
     let onOpenLegacyInbox: () -> Void
     let onForgetMac: () -> Void
 
+    private enum DigestFilter: Hashable {
+        case needsYou
+        case working
+        case ready
+        case unverified
+        case failed
+    }
+
     @State private var busyPromptIDs: Set<UUID> = []
     @State private var isRetryingConnection = false
+    @State private var activeFilter: DigestFilter?
 
     private var sortedWorkspaces: [GlobalChatWorkspace] {
         (store.globalSnapshot?.workspaces ?? []).sorted { lhs, rhs in
@@ -770,6 +797,11 @@ private struct MissionControlView: View {
             if lRank != rRank { return lRank < rRank }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
+    }
+
+    private var filteredWorkspaces: [GlobalChatWorkspace] {
+        guard let activeFilter else { return sortedWorkspaces }
+        return sortedWorkspaces.filter { matchesFilter($0, filter: activeFilter) }
     }
 
     private var isConnectionPairing: Bool {
@@ -799,17 +831,59 @@ private struct MissionControlView: View {
             if sortedWorkspaces.isEmpty {
                 Section {
                     if store.globalSnapshot == nil {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
+                        if let issue = store.globalIssue {
+                            if issue == .disabled {
+                                ContentUnavailableView {
+                                    Label(
+                                        String(localized: "mission.remoteOff.title", defaultValue: "Remote Control Is Off"),
+                                        systemImage: "iphone.slash"
+                                    )
+                                } description: {
+                                    Text(String(
+                                        localized: "mission.remoteOff.description",
+                                        defaultValue: "Turn on Mobile Remote Control in Programa Settings on your Mac to view workspaces and use Ultron."
+                                    ))
+                                } actions: {
+                                    Button(String(localized: "global.retry", defaultValue: "Try Again")) {
+                                        retryConnection()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(isRetryingConnection)
+                                }
+                            } else {
+                                ContentUnavailableView {
+                                    Label(issue.globalLabel, systemImage: "exclamationmark.triangle")
+                                } actions: {
+                                    Button(String(localized: "global.retry", defaultValue: "Try Again")) {
+                                        retryConnection()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(isRetryingConnection)
+                                }
+                            }
+                        } else {
+                            HStack {
+                                Spacer()
+                                ProgressView()
+                                Spacer()
+                            }
+                            .padding(.vertical, 24)
                         }
-                        .padding(.vertical, 24)
                     } else {
                         ContentUnavailableView(
                             String(localized: "mission.empty.title", defaultValue: "No Open Workspaces"),
                             systemImage: "terminal",
-                            description: Text(String(localized: "mission.empty.detail", defaultValue: "Tap + to launch a new agent workspace on your Mac."))
+                            description: Text(
+                                store.repositories.isEmpty
+                                    ? String(
+                                        localized: "mission.empty.noRepos",
+                                        defaultValue: "Grant repository access in Programa Settings on your Mac to launch tasks from your phone."
+                                    )
+                                    : String(
+                                        localized: "mission.empty.detail",
+                                        defaultValue: "Tap + to launch a new agent workspace on your Mac."
+                                    )
+                            )
                         )
                     }
                 }
@@ -820,8 +894,31 @@ private struct MissionControlView: View {
                     }
                 }
                 Section {
-                    ForEach(sortedWorkspaces) { workspace in
-                        workspaceCard(workspace)
+                    if filteredWorkspaces.isEmpty {
+                        ContentUnavailableView {
+                            Label(
+                                String(localized: "mission.filter.empty.title", defaultValue: "No Matching Workspaces"),
+                                systemImage: "line.3.horizontal.decrease.circle"
+                            )
+                        } actions: {
+                            Button(String(localized: "mission.filter.showAll", defaultValue: "Show All")) {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    activeFilter = nil
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    } else {
+                        ForEach(filteredWorkspaces) { workspace in
+                            workspaceCard(workspace)
+                        }
+                    }
+                } footer: {
+                    if store.repositories.isEmpty {
+                        Text(String(
+                            localized: "mission.noRepos.footer",
+                            defaultValue: "Grant repository access in Programa Settings on your Mac to launch new tasks from your phone."
+                        ))
                     }
                 }
             }
@@ -887,29 +984,36 @@ private struct MissionControlView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     digestCountPill(
+                        filter: .needsYou,
                         count: digest.needsYou,
                         label: String(localized: "mission.digest.needsYou", defaultValue: "Needs You"),
                         tint: .orange
                     )
                     digestCountPill(
+                        filter: .working,
                         count: digest.inProgress,
                         label: String(localized: "mission.digest.working", defaultValue: "Working"),
                         tint: .blue
                     )
                     digestCountPill(
+                        filter: .ready,
                         count: digest.done,
                         label: String(localized: "mission.digest.ready", defaultValue: "Ready"),
                         tint: .green
                     )
-                    if let unverified = digest.unverifiedDone, unverified > 0 {
+                    let unverified = digest.unverifiedDone ?? 0
+                    if unverified > 0 || activeFilter == .unverified {
                         digestCountPill(
+                            filter: .unverified,
                             count: unverified,
                             label: String(localized: "mission.digest.unverified", defaultValue: "Unverified"),
                             tint: .orange
                         )
                     }
-                    if let failed = digest.failedProofs, failed > 0 {
+                    let failed = digest.failedProofs ?? 0
+                    if failed > 0 || activeFilter == .failed {
                         digestCountPill(
+                            filter: .failed,
                             count: failed,
                             label: String(localized: "mission.digest.failed", defaultValue: "Failed"),
                             tint: .red
@@ -923,23 +1027,66 @@ private struct MissionControlView: View {
         .accessibilityLabel(String(localized: "mission.digest.label", defaultValue: "Live Digest"))
     }
 
-    private func digestCountPill(count: Int, label: String, tint: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(tint)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
-            Text(verbatim: "\(count)")
-                .font(.caption.weight(.bold).monospacedDigit())
-            Text(verbatim: label)
-                .font(.caption.weight(.semibold))
+    private func digestCountPill(filter: DigestFilter, count: Int, label: String, tint: Color) -> some View {
+        let isSelected = activeFilter == filter
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) {
+                activeFilter = isSelected ? nil : filter
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(isSelected ? Color.white : tint)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(verbatim: "\(count)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                Text(verbatim: label)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(isSelected ? Color.white : tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(isSelected ? tint : tint.opacity(count > 0 ? 0.16 : 0.08), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(tint.opacity(isSelected ? 0 : 0.28), lineWidth: 0.5)
+            )
+            .opacity(isSelected || count > 0 ? 1 : 0.65)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(tint.opacity(count > 0 ? 0.16 : 0.08), in: Capsule())
-        .opacity(count > 0 ? 1 : 0.65)
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: "\(count) \(label)"))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(
+            isSelected
+                ? String(localized: "mission.digest.clearFilterHint", defaultValue: "Clears the workspace filter.")
+                : String(localized: "mission.digest.filterHint", defaultValue: "Filters workspaces to this category.")
+        )
+    }
+
+    private func matchesFilter(_ workspace: GlobalChatWorkspace, filter: DigestFilter) -> Bool {
+        let digest = store.globalSnapshot?.digest
+        switch filter {
+        case .needsYou:
+            return workspace.surfaces.contains(where: { $0.prompt != nil || $0.activity == .blocked })
+                || (digest?.needsYouEntries?.contains(where: { $0.workspaceID == workspace.id }) == true)
+        case .working:
+            return workspace.surfaces.contains(where: { $0.activity == .working })
+                || (digest?.inProgressEntries?.contains(where: { $0.workspaceID == workspace.id }) == true)
+        case .ready:
+            let busy = workspace.surfaces.contains(where: { $0.prompt != nil || $0.activity == .blocked || $0.activity == .working })
+            return (!busy && workspace.readyPullRequest != nil)
+                || (digest?.doneEntries?.contains(where: { $0.workspaceID == workspace.id }) == true)
+        case .unverified:
+            return (digest?.doneEntries?.contains(where: { $0.workspaceID == workspace.id && $0.proofVerdict == .cannotTell }) == true)
+                || (digest?.needsYouEntries?.contains(where: { $0.workspaceID == workspace.id && $0.proofVerdict == .cannotTell }) == true)
+        case .failed:
+            return (digest?.doneEntries?.contains(where: { $0.workspaceID == workspace.id && $0.proofVerdict == .fail }) == true)
+                || (digest?.needsYouEntries?.contains(where: { $0.workspaceID == workspace.id && $0.proofVerdict == .fail }) == true)
+        }
     }
 
     @ViewBuilder
@@ -1159,6 +1306,12 @@ private struct WorkspaceFocusView: View {
     @State private var sending = false
     @State private var actionFeedback: String?
 
+    private struct TerminalStreamKey: Equatable {
+        let surfaceID: UUID?
+        let isActive: Bool
+        let supportsLive: Bool
+    }
+
     private var workspace: GlobalChatWorkspace? {
         store.globalSnapshot?.workspaces.first(where: { $0.id == workspaceID })
     }
@@ -1240,11 +1393,47 @@ private struct WorkspaceFocusView: View {
                 selectedSurfaceID = activeSurface?.id
             }
         }
-        .task(id: "\(activeSurface?.id.uuidString ?? "none"):\(scenePhase == .active)") {
+        .onChange(of: activeSurface?.prompt?.id) { _, _ in
             guard scenePhase == .active else { return }
+            Task { await refreshOutput() }
+        }
+        .task(id: TerminalStreamKey(
+            surfaceID: activeSurface?.id,
+            isActive: scenePhase == .active,
+            supportsLive: store.supportsLiveTerminal
+        )) {
+            guard scenePhase == .active, let surface = activeSurface else { return }
+            await refreshOutput()
+            guard !Task.isCancelled else { return }
+
+            if store.supportsLiveTerminal,
+               let session = store.liveTerminal(workspaceID: workspaceID, surfaceID: surface.id) {
+                do {
+                    for try await frame in session.frames {
+                        guard !Task.isCancelled else { return }
+                        switch frame {
+                        case let .screen(screen):
+                            terminalText = screen.text
+                            loadError = nil
+                        case .heartbeat:
+                            break
+                        case let .end(reason):
+                            if reason == .authPrompt {
+                                terminalText = nil
+                                loadError = String(localized: "live.authPrompt", defaultValue: "Sign in on your Mac")
+                            }
+                        }
+                        if case .end = frame { break }
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                }
+            }
+
             while !Task.isCancelled {
-                await refreshOutput()
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await refreshOutput()
             }
         }
     }

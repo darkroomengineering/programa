@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import MCP
 
@@ -8,13 +9,63 @@ struct MemoryRecallHit: Equatable, Codable, Sendable {
     let score: Int
 }
 
-/// Read-only on-demand recall over `~/.config/programa/BODY.md` (search-never-list), so Ultron
-/// never needs the entire `BODY.md` file in its prompt prefix.
+/// Result returned by `MemoryRecallTool.append(heading:note:timestamp:bodyURL:maxFileBytes:)`.
+struct MemoryAppendResult: Equatable, Codable, Sendable {
+    let path: String
+    let heading: String
+    let timestamp: String
+    let bytesWritten: Int
+    let compacted: Bool
+}
+
+/// Validation and safety errors thrown by `MemoryRecallTool.append(...)`.
+enum MemoryAppendError: Error, Equatable, LocalizedError, Sendable {
+    case emptyHeading
+    case emptyNote
+    case headingTooLong(maxChars: Int)
+    case noteTooLarge(maxBytes: Int)
+    case invalidTimestamp(String)
+    case forbiddenTarget(String)
+    case symlinkRejected(String)
+    case invalidTargetType(String)
+    case invalidExistingEncoding
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyHeading:
+            return "heading must be a non-empty string."
+        case .emptyNote:
+            return "note must be a non-empty string."
+        case .headingTooLong(let maxChars):
+            return "heading exceeds the maximum length of \(maxChars) characters."
+        case .noteTooLarge(let maxBytes):
+            return "note exceeds the maximum size of \(maxBytes) UTF-8 bytes."
+        case .invalidTimestamp(let raw):
+            return "timestamp '\(raw)' is not a valid ISO-8601 date-time string."
+        case .forbiddenTarget(let path):
+            return "Refusing to modify read-only memory file: \(path)."
+        case .symlinkRejected(let path):
+            return "Refusing to write through symbolic link: \(path)."
+        case .invalidTargetType(let path):
+            return "Refusing to overwrite non-regular file at: \(path)."
+        case .invalidExistingEncoding:
+            return "Existing BODY.md is not valid UTF-8."
+        }
+    }
+}
+
+/// On-demand recall and atomic append over `~/.config/programa/BODY.md` (agent-owned living
+/// operational memory). User-owned `SOUL.md` is strictly read-only and never modified.
 enum MemoryRecallTool {
     static let defaultLimit = 6
     static let maximumLimit = 25
+    static let maximumHeadingChars = 200
+    static let maximumHeadingBytes = 512
+    static let maximumNoteBytes = 4_096
+    static let defaultMaxFileBytes = 32_768
     private static let snippetMaxChars = 420
     private static let identifierPunctuation = CharacterSet(charactersIn: "._-")
+    private static let writeLock = NSLock()
 
     static let mcpTool = Tool(
         name: "memory_recall",
@@ -36,6 +87,31 @@ enum MemoryRecallTool {
     )
 
     static let definition = mcpTool
+
+    static let appendMCPTool = Tool(
+        name: "memory_append",
+        description: "Atomically append a dated operational note section to agent-owned ~/.config/programa/BODY.md (living memory). Creates parent directories if needed, compacts oldest sections past 32 KiB, rejects symlinks and oversized writes, and never modifies user-owned SOUL.md.",
+        inputSchema: ProgramaToolSchema.object(properties: [
+            "heading": [
+                "type": "string",
+                "minLength": 1,
+                "maxLength": .int(maximumHeadingChars),
+                "description": .string("Single-line heading for the operational note (max \(maximumHeadingChars) characters)."),
+            ],
+            "note": [
+                "type": "string",
+                "minLength": 1,
+                "maxLength": .int(maximumNoteBytes),
+                "description": .string("Operational note content to persist in BODY.md (max \(maximumNoteBytes) UTF-8 bytes)."),
+            ],
+            "timestamp": [
+                "type": "string",
+                "description": .string("Optional ISO-8601 timestamp string (defaults to current UTC time)."),
+            ],
+        ], required: ["heading", "note"])
+    )
+
+    static let appendDefinition = appendMCPTool
 
     static func defaultBodyURL() -> URL {
         if let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]?
@@ -80,6 +156,148 @@ enum MemoryRecallTool {
                 ] as [String: Any]
             },
         ]
+    }
+
+    /// MCP tool handler validating arguments and atomically appending a dated note to `BODY.md`.
+    static func appendTool(_ arguments: [String: Value]) throws -> [String: Any] {
+        guard case .some(.string(let heading)) = arguments["heading"] else {
+            throw MCPError.invalidParams("heading must be a non-empty string.")
+        }
+        guard case .some(.string(let note)) = arguments["note"] else {
+            throw MCPError.invalidParams("note must be a non-empty string.")
+        }
+
+        let timestamp: String?
+        switch arguments["timestamp"] {
+        case nil, .some(.null):
+            timestamp = nil
+        case .some(.string(let raw)):
+            timestamp = raw
+        default:
+            throw MCPError.invalidParams("timestamp must be an ISO-8601 string.")
+        }
+
+        do {
+            let result = try append(heading: heading, note: note, timestamp: timestamp)
+            return [
+                "ok": true,
+                "path": result.path,
+                "heading": result.heading,
+                "timestamp": result.timestamp,
+                "bytes": result.bytesWritten,
+                "compacted": result.compacted,
+            ]
+        } catch let error as MemoryAppendError {
+            switch error {
+            case .emptyHeading, .emptyNote, .headingTooLong, .noteTooLarge, .invalidTimestamp:
+                throw MCPError.invalidParams(error.localizedDescription)
+            case .forbiddenTarget, .symlinkRejected, .invalidTargetType, .invalidExistingEncoding:
+                throw error
+            }
+        }
+    }
+
+    /// Atomically appends a dated operational note section to `BODY.md` (creating parent dirs if needed,
+    /// rejecting symlinks, empty fields, oversized writes, and any attempt to target `SOUL.md`).
+    static func append(
+        heading: String,
+        note: String,
+        timestamp: String? = nil,
+        bodyURL: URL? = nil,
+        maxFileBytes: Int = defaultMaxFileBytes
+    ) throws -> MemoryAppendResult {
+        let cleanedHeading = heading
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !cleanedHeading.isEmpty else {
+            throw MemoryAppendError.emptyHeading
+        }
+        guard cleanedHeading.count <= maximumHeadingChars,
+              cleanedHeading.utf8.count <= maximumHeadingBytes else {
+            throw MemoryAppendError.headingTooLong(maxChars: maximumHeadingChars)
+        }
+
+        let cleanedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedNote.isEmpty else {
+            throw MemoryAppendError.emptyNote
+        }
+        guard cleanedNote.utf8.count <= maximumNoteBytes else {
+            throw MemoryAppendError.noteTooLarge(maxBytes: maximumNoteBytes)
+        }
+
+        let resolvedTimestamp = try normalizeTimestamp(timestamp)
+
+        let url = (bodyURL ?? defaultBodyURL()).standardizedFileURL
+        if url.lastPathComponent.lowercased() == "soul.md" {
+            throw MemoryAppendError.forbiddenTarget(url.path)
+        }
+
+        let parentDirectory = url.deletingLastPathComponent()
+
+        writeLock.lock()
+        defer { writeLock.unlock() }
+
+        try rejectSymlinkIfPresent(at: parentDirectory)
+        try rejectSymlinkOrNonRegularFileIfPresent(at: url)
+
+        try FileManager.default.createDirectory(at: parentDirectory, withIntermediateDirectories: true)
+        try rejectSymlinkIfPresent(at: parentDirectory)
+        try rejectSymlinkOrNonRegularFileIfPresent(at: url)
+
+        let lockURL = parentDirectory.appendingPathComponent(".BODY.md.lock")
+        try rejectSymlinkOrNonRegularFileIfPresent(at: lockURL)
+        let lockFD = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard lockFD >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        var lockSpec = Darwin.flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_WRLCK), l_whence: Int16(SEEK_SET))
+        while Darwin.fcntl(lockFD, F_SETLKW, &lockSpec) != 0 {
+            if errno == EINTR { continue }
+            let code = Int(errno)
+            Darwin.close(lockFD)
+            throw NSError(domain: NSPOSIXErrorDomain, code: code)
+        }
+        defer {
+            var unlockSpec = Darwin.flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_UNLCK), l_whence: Int16(SEEK_SET))
+            _ = Darwin.fcntl(lockFD, F_SETLK, &unlockSpec)
+            Darwin.close(lockFD)
+        }
+
+        try rejectSymlinkOrNonRegularFileIfPresent(at: url)
+
+        let existing: String
+        if FileManager.default.fileExists(atPath: url.path) {
+            let data = try Data(contentsOf: url)
+            if data.isEmpty {
+                existing = ""
+            } else {
+                guard let decoded = String(data: data, encoding: .utf8) else {
+                    throw MemoryAppendError.invalidExistingEncoding
+                }
+                existing = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        } else {
+            existing = ""
+        }
+
+        let entry = "## \(cleanedHeading) (\(resolvedTimestamp))\n\n\(cleanedNote)"
+        let combined = existing.isEmpty ? entry : "\(existing)\n\n\(entry)"
+        let effectiveMaxBytes = max(1, maxFileBytes)
+        let compacted = compactSections(combined, maxFileBytes: effectiveMaxBytes)
+        let wasCompacted = compacted != combined
+
+        let payload = Data((compacted + "\n").utf8)
+        try payload.write(to: url, options: [.atomic])
+
+        return MemoryAppendResult(
+            path: url.path,
+            heading: cleanedHeading,
+            timestamp: resolvedTimestamp,
+            bytesWritten: payload.count,
+            compacted: wasCompacted
+        )
     }
 
     /// Pure Foundation recall helper (testable without an MCP server runtime).
@@ -214,5 +432,93 @@ enum MemoryRecallTool {
 
     private static func normalizedTerms(in query: String) -> Set<String> {
         Set(tokenList(in: query))
+    }
+
+    // MARK: - Append Validation, Safety & Compaction
+
+    private static func normalizeTimestamp(_ raw: String?) throws -> String {
+        let outputFormatter = ISO8601DateFormatter()
+        outputFormatter.formatOptions = [.withInternetDateTime]
+        outputFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+
+        guard let raw else {
+            return outputFormatter.string(from: Date())
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw MemoryAppendError.invalidTimestamp(raw)
+        }
+
+        let fractionalParser = ISO8601DateFormatter()
+        fractionalParser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let parsed = fractionalParser.date(from: trimmed) ?? outputFormatter.date(from: trimmed) {
+            return outputFormatter.string(from: parsed)
+        }
+        throw MemoryAppendError.invalidTimestamp(trimmed)
+    }
+
+    private static func rejectSymlinkIfPresent(at url: URL) throws {
+        var st = Darwin.stat()
+        guard Darwin.lstat(url.path, &st) == 0 else { return }
+        if (st.st_mode & S_IFMT) == S_IFLNK {
+            throw MemoryAppendError.symlinkRejected(url.path)
+        }
+    }
+
+    private static func rejectSymlinkOrNonRegularFileIfPresent(at url: URL) throws {
+        var st = Darwin.stat()
+        guard Darwin.lstat(url.path, &st) == 0 else { return }
+        let fileType = st.st_mode & S_IFMT
+        if fileType == S_IFLNK {
+            throw MemoryAppendError.symlinkRejected(url.path)
+        }
+        if fileType != S_IFREG {
+            throw MemoryAppendError.invalidTargetType(url.path)
+        }
+    }
+
+    private static func compactSections(_ text: String, maxFileBytes: Int) -> String {
+        let budget = max(1, maxFileBytes - 1)
+        if text.utf8.count <= budget { return text }
+
+        var sections = splitRawSections(text)
+        if sections.count <= 1 {
+            sections = text
+                .components(separatedBy: "\n\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+
+        while sections.count > 1 && sections.joined(separator: "\n\n").utf8.count > budget {
+            sections.removeFirst()
+        }
+
+        let joined = sections.joined(separator: "\n\n")
+        if joined.utf8.count <= budget {
+            return joined
+        }
+        return utf8Prefix(joined, maxBytes: budget).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func utf8Prefix(_ text: String, maxBytes: Int) -> String {
+        guard maxBytes > 0 else { return "" }
+        let utf8 = text.utf8
+        guard utf8.count > maxBytes else { return text }
+        var end = utf8.index(utf8.startIndex, offsetBy: maxBytes)
+        while end > utf8.startIndex && end.samePosition(in: text) == nil {
+            end = utf8.index(before: end)
+        }
+        guard let stringEnd = end.samePosition(in: text) else { return "" }
+        return String(text[..<stringEnd])
+    }
+}
+
+/// Companion namespace for the `memory_append` MCP tool.
+enum MemoryAppendTool {
+    static let mcpTool = MemoryRecallTool.appendMCPTool
+    static let definition = MemoryRecallTool.appendDefinition
+
+    static func append(_ arguments: [String: Value]) throws -> [String: Any] {
+        try MemoryRecallTool.appendTool(arguments)
     }
 }

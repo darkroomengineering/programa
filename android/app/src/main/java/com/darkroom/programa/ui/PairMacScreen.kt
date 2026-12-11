@@ -58,6 +58,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.store.ConnectionState
+import com.darkroom.programa.transport.IrohCompanionClient
 import com.darkroom.programa.wire.MobileChatPairingCode
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -92,10 +93,11 @@ fun PairMacScreen(
     }
 
     fun submit(code: String) {
-        if (isPairing || code.trim().isEmpty()) return
+        val normalized = IrohCompanionClient.normalizePairingCode(code)
+        if (isPairing || normalized.isEmpty()) return
         scope.launch {
             val deviceName = Build.MODEL.ifBlank { "Android" }
-            if (store.pair(code, deviceName)) {
+            if (store.pair(normalized, deviceName)) {
                 pairingCode = ""
             }
         }
@@ -298,11 +300,12 @@ private fun CameraQrPreview(
                             .addOnSuccessListener { barcodes ->
                                 for (barcode in barcodes) {
                                     val raw = barcode.rawValue ?: continue
-                                    if (MobileChatPairingCode.parse(raw) != null &&
+                                    val normalized = IrohCompanionClient.normalizePairingCode(raw)
+                                    if (MobileChatPairingCode.parse(normalized) != null &&
                                         delivered.compareAndSet(false, true)
                                     ) {
                                         ContextCompat.getMainExecutor(ctx).execute {
-                                            onCodeScanned(raw)
+                                            onCodeScanned(normalized)
                                         }
                                         break
                                     }

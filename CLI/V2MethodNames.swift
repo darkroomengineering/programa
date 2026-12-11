@@ -92,6 +92,7 @@ enum V2MethodNames {
     static let paneSwap = "pane.swap"
     static let portsList = "ports.list"
     static let portsStop = "ports.stop"
+    static let raceOpen = "race.open"
     static let reviewCommentAdd = "review.comment.add"
     static let reviewCommentList = "review.comment.list"
     static let reviewCommentRemove = "review.comment.remove"
@@ -223,6 +224,7 @@ enum V2MethodNames {
         "pane.list",
         "pane.resize",
         "pane.surfaces",
+        "race.open",
         "review.comment.add",
         "review.comment.list",
         "review.comment.remove",

@@ -2092,6 +2092,10 @@ class TerminalController {
         case "model.open":
             return v2Result(id: id, self.v2ModelOpen(params: params))
 
+        // Race comparison panel
+        case "race.open":
+            return v2Result(id: id, self.v2RaceOpen(params: params))
+
         // Review (agent diff review panel)
         case "review.open":
             return v2Result(id: id, self.v2ReviewOpen(params: params))

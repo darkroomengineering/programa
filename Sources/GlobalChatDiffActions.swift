@@ -59,8 +59,10 @@ enum GlobalChatDiffActions {
         return .diff(diff)
     }
 
-    /// Bridges a versioned `.programa/recaps/<slug>` artifact diff into the `GlobalChatDiff`
+    /// Bridges a versioned `.programa/recaps/<slug>` artifact into the `GlobalChatDiff`
     /// format rendered by iOS `GlobalChatDiffView` and Android `DiffScreen`.
+    /// When `fromVersion` is `nil` or `<= 0`, diffs against empty (`0`) so every line of
+    /// `toVersion` (or latest when `toVersion` is `nil`) is returned as `+` lines.
     nonisolated static func artifactDiff(
         repoRoot: URL,
         slug: String,
@@ -69,10 +71,11 @@ enum GlobalChatDiffActions {
         workspaceID: UUID,
         surfaceID: UUID
     ) -> GlobalChatDiff? {
+        let resolvedFrom = fromVersion.flatMap { $0 > 0 ? $0 : nil } ?? 0
         guard let diff = try? UltronArtifactStore.diff(
             repoRoot: repoRoot,
             slug: slug,
-            fromVersion: fromVersion,
+            fromVersion: resolvedFrom,
             toVersion: toVersion
         ) else {
             return nil

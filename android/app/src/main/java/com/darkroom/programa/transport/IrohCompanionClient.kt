@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import java.net.URI
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 /**
@@ -44,8 +46,8 @@ interface IrohBiStream {
 }
 
 /**
- * Default backend used when the native Iroh Android AAR is not bundled yet.
- * Keeps Gradle builds and unit tests self-contained without offline Maven failures.
+ * Default test double backend for JVM unit tests.
+ * Production builds pass [IrohNativeBackend] from `MainActivity`.
  */
 class IrohStubBackend : IrohBackend {
     override suspend fun bind(secretKey: ByteArray, alpns: List<ByteArray>): IrohEndpoint {
@@ -77,7 +79,8 @@ class IrohCompanionClient(
     }
 
     override suspend fun pair(code: String, deviceName: String): PairedMac {
-        val parsed = MobileChatPairingCode.parse(code) ?: throw CompanionIssue.MalformedCode
+        val normalized = normalizePairingCode(code)
+        val parsed = MobileChatPairingCode.parse(normalized) ?: throw CompanionIssue.MalformedCode
         val mac = PairedMac(ticket = parsed.ticket, name = parsed.macName)
         val response = exchangeWithRetry(
             MobileChatRequest.Pair(code = parsed.token, deviceName = deviceName),
@@ -294,5 +297,49 @@ class IrohCompanionClient(
         private const val STREAM_OPEN_TIMEOUT_MS = 15_000L
         private const val PUSH_READ_TIMEOUT_MS = 25_000L
         private const val RETRY_DELAY_MS = 400L
+
+        /**
+         * Normalizes `programa://pair?code=...` and `programa://pair?...` deep links into
+         * canonical `programa-pair://pair?...` pairing URLs (matching iOS `CompanionClient.normalizePairingCode`).
+         */
+        fun normalizePairingCode(text: String): String {
+            val trimmed = text.trim()
+            val uri = try {
+                URI(trimmed)
+            } catch (_: Exception) {
+                return trimmed
+            }
+            if (!uri.scheme.equals("programa", ignoreCase = true) ||
+                !uri.host.equals("pair", ignoreCase = true)
+            ) {
+                return trimmed
+            }
+            val rawQuery = uri.rawQuery
+            if (rawQuery != null) {
+                val pairs = rawQuery.split('&')
+                if (pairs.size == 1) {
+                    val eq = pairs[0].indexOf('=')
+                    if (eq > 0) {
+                        val key = decodeQueryComponent(pairs[0].substring(0, eq))
+                        val value = decodeQueryComponent(pairs[0].substring(eq + 1))?.trim()
+                        if (key == "code" && !value.isNullOrEmpty()) {
+                            return value
+                        }
+                    }
+                }
+            }
+            val userInfoPart = uri.rawUserInfo?.let { "$it@" }.orEmpty()
+            val portPart = if (uri.port != -1) ":${uri.port}" else ""
+            val rawPath = uri.rawPath.orEmpty()
+            val queryPart = rawQuery?.let { "?$it" }.orEmpty()
+            val fragmentPart = uri.rawFragment?.let { "#$it" }.orEmpty()
+            return "programa-pair://${userInfoPart}pair${portPart}${rawPath}${queryPart}${fragmentPart}"
+        }
+
+        private fun decodeQueryComponent(component: String): String? = try {
+            URLDecoder.decode(component.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        } catch (_: Exception) {
+            null
+        }
     }
 }
