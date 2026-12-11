@@ -53,6 +53,8 @@ import Observation
     private(set) var allowsTerminalControl: Bool? = nil
     /// Latest global snapshot (workspaces, surfaces, prompts, cards) for Mission Control.
     private(set) var globalSnapshot: GlobalChatSnapshot?
+    /// Latest failure from fetching the global snapshot; cleared on a successful snapshot or when forgetting the Mac.
+    private(set) var globalIssue: GlobalChatIssue?
     /// Whether the push stream is up. While it is, polling is only a fallback.
     private(set) var streaming = false
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
@@ -116,6 +118,10 @@ import Observation
             supportsGlobalChat = false
             supportsPush = false
             supportsLiveTerminal = false
+            supportsDirectTaskLaunch = false
+            allowsTerminalControl = nil
+            globalSnapshot = nil
+            globalIssue = nil
             pushCursor = nil
             registeredToken = nil
             globalPush = nil
@@ -226,6 +232,9 @@ import Observation
             guard push.sequence >= globalSequence else { return }
             globalSequence = push.sequence
             applyGlobalCapabilities(from: response)
+            if case let .failure(issue) = response {
+                globalIssue = issue
+            }
             globalPush = GlobalChatPushed(response: response)
         default:
             break
@@ -277,6 +286,7 @@ import Observation
     private func applyGlobalCapabilities(from response: GlobalChatResponse) {
         guard case let .snapshot(snapshot) = response else { return }
         globalSnapshot = snapshot
+        globalIssue = nil
         if snapshot.supportsPush == true { supportsPush = true }
         if snapshot.supportsLiveTerminal == true { supportsLiveTerminal = true }
         if snapshot.supportsDirectTaskLaunch == true { supportsDirectTaskLaunch = true }
@@ -304,14 +314,26 @@ import Observation
     }
 
     func global(_ command: GlobalChatRequest) async -> GlobalChatResponse {
-        guard supportsGlobalChat else { return .failure(.disabled) }
+        let isSnapshotRequest: Bool = if case .snapshot = command { true } else { false }
+        guard supportsGlobalChat else {
+            if isSnapshotRequest { globalIssue = .disabled }
+            return .failure(.disabled)
+        }
         do {
-            guard case let .global(response) = try await request(.global(command)) else { return .failure(.unavailable) }
+            guard case let .global(response) = try await request(.global(command)) else {
+                if isSnapshotRequest { globalIssue = .unavailable }
+                return .failure(.unavailable)
+            }
             applyGlobalCapabilities(from: response)
+            if isSnapshotRequest, case let .failure(issue) = response {
+                globalIssue = issue
+            }
             return response
         } catch CompanionIssue.refused(.unauthorized) {
+            if isSnapshotRequest { globalIssue = .disabled }
             return .failure(.disabled)
         } catch {
+            if isSnapshotRequest { globalIssue = .unavailable }
             return .failure(.unavailable)
         }
     }

@@ -1750,34 +1750,12 @@ struct GlobalChatScreen: View {
     @ViewBuilder
     private func artifactDiffSheet(_ artifact: GlobalChatArtifactSummary) -> some View {
         #if os(iOS)
-        NavigationStack {
-            GlobalChatDiffView(
-                isVisible: isVisible && scenePhase == .active,
-                actions: false,
-                workspaceID: artifact.workspaceID,
-                surfaceID: artifact.surfaceID,
-                request: { req in
-                    if case .diff = req {
-                        return await request(.artifactDiff(
-                            workspaceID: artifact.workspaceID,
-                            surfaceID: artifact.surfaceID,
-                            slug: artifact.slug,
-                            fromVersion: artifact.latestVersion > 1 ? artifact.latestVersion - 1 : nil,
-                            toVersion: artifact.latestVersion
-                        ))
-                    }
-                    return await request(req)
-                }
-            )
-            .navigationTitle("\(artifact.title) v\(artifact.latestVersion)")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) {
-                        sheet = nil
-                    }
-                }
-            }
-        }
+        ArtifactReaderSheet(
+            artifact: artifact,
+            isVisible: isVisible && scenePhase == .active,
+            request: request,
+            onClose: { sheet = nil }
+        )
         #else
         EmptyView()
         #endif
@@ -2480,10 +2458,10 @@ struct GlobalChatScreen: View {
     }
 }
 
-private extension GlobalChatIssue {
+extension GlobalChatIssue {
     var globalLabel: String {
         switch self {
-        case .disabled: String(localized: "global.disabled", defaultValue: "Enable Global Chat access in Programa on your Mac.")
+        case .disabled: String(localized: "global.disabled", defaultValue: "Enable Mobile Remote Control in Programa Settings on your Mac.")
         case .invalid: String(localized: "global.invalid", defaultValue: "Programa couldn’t use that request.")
         case .busy: String(localized: "global.busy", defaultValue: "Still working on the last request.")
         case .stale: String(localized: "global.stale", defaultValue: "The terminal changed. Review the current state and try again.")
@@ -2494,6 +2472,392 @@ private extension GlobalChatIssue {
         }
     }
 }
+
+#if os(iOS)
+private struct ArtifactReaderSheet: View {
+    private enum Mode: String, CaseIterable, Hashable {
+        case document
+        case diff
+    }
+
+    private struct DocumentLoadKey: Equatable {
+        let isVisible: Bool
+        let mode: Mode
+        let version: Int
+    }
+
+    private enum DocumentBlock: Identifiable {
+        case heading(id: Int, level: Int, text: String)
+        case paragraph(id: Int, text: String)
+        case code(id: Int, text: String)
+
+        var id: Int {
+            switch self {
+            case let .heading(id, _, _), let .paragraph(id, _), let .code(id, _): id
+            }
+        }
+    }
+
+    let artifact: GlobalChatArtifactSummary
+    let isVisible: Bool
+    let request: @MainActor (GlobalChatRequest) async -> GlobalChatResponse
+    let onClose: () -> Void
+
+    @State private var mode: Mode = .document
+    @State private var toVersion: Int
+    @State private var fromVersion: Int
+    @State private var documentResponse: GlobalChatResponse?
+
+    private let availableVersions: [Int]
+
+    init(
+        artifact: GlobalChatArtifactSummary,
+        isVisible: Bool,
+        request: @escaping @MainActor (GlobalChatRequest) async -> GlobalChatResponse,
+        onClose: @escaping () -> Void
+    ) {
+        self.artifact = artifact
+        self.isVisible = isVisible
+        self.request = request
+        self.onClose = onClose
+        let versions = Array(Set(artifact.versions + [artifact.latestVersion])).sorted()
+        let normalized = versions.isEmpty ? [artifact.latestVersion] : versions
+        self.availableVersions = normalized
+        let initialTo = artifact.latestVersion
+        let initialFrom = normalized.last(where: { $0 < initialTo }) ?? 0
+        _toVersion = State(initialValue: initialTo)
+        _fromVersion = State(initialValue: initialFrom)
+    }
+
+    private var fromVersionOptions: [Int] {
+        let earlier = availableVersions.filter { $0 < toVersion }
+        return earlier.reversed() + [0]
+    }
+
+    private var navigationTitleText: String {
+        if mode == .diff, fromVersion > 0 {
+            return "\(artifact.title) v\(fromVersion)→v\(toVersion)"
+        }
+        return "\(artifact.title) v\(toVersion)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                controlsBar
+                Divider()
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .navigationTitle(navigationTitleText)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "global.closePreview", defaultValue: "Close Preview")) {
+                        onClose()
+                    }
+                }
+            }
+            .onChange(of: toVersion) { _, newTo in
+                if fromVersion >= newTo {
+                    fromVersion = availableVersions.last(where: { $0 < newTo }) ?? 0
+                }
+            }
+            .task(id: DocumentLoadKey(isVisible: isVisible, mode: mode, version: toVersion)) {
+                guard isVisible, mode == .document else { return }
+                let requestedVersion = toVersion
+                documentResponse = nil
+                // Passing `fromVersion: 0` diffs from empty on the Mac, returning the full document for `toVersion`.
+                let response = await request(.artifactDiff(
+                    workspaceID: artifact.workspaceID,
+                    surfaceID: artifact.surfaceID,
+                    slug: artifact.slug,
+                    fromVersion: 0,
+                    toVersion: requestedVersion
+                ))
+                guard !Task.isCancelled, mode == .document, toVersion == requestedVersion else { return }
+                documentResponse = response
+            }
+        }
+    }
+
+    private var controlsBar: some View {
+        VStack(spacing: 8) {
+            Picker(
+                String(localized: "global.artifact.mode", defaultValue: "View Mode"),
+                selection: $mode
+            ) {
+                Text(String(localized: "global.artifact.mode.document", defaultValue: "Document"))
+                    .tag(Mode.document)
+                Text(String(localized: "global.artifact.mode.diff", defaultValue: "Diff"))
+                    .tag(Mode.diff)
+            }
+            .pickerStyle(.segmented)
+
+            if availableVersions.count > 1 {
+                HStack(spacing: 12) {
+                    if mode == .document {
+                        Text(String(localized: "global.artifact.version", defaultValue: "Version"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Picker(
+                            String(localized: "global.artifact.version", defaultValue: "Version"),
+                            selection: $toVersion
+                        ) {
+                            ForEach(availableVersions.reversed(), id: \.self) { version in
+                                Text(verbatim: "v\(version)").tag(version)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                    } else {
+                        HStack(spacing: 6) {
+                            Text(String(localized: "global.artifact.fromVersion", defaultValue: "From"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Picker(
+                                String(localized: "global.artifact.fromVersion", defaultValue: "From"),
+                                selection: $fromVersion
+                            ) {
+                                ForEach(fromVersionOptions, id: \.self) { version in
+                                    Text(
+                                        version == 0
+                                            ? String(localized: "global.artifact.version.empty", defaultValue: "Empty")
+                                            : "v\(version)"
+                                    )
+                                    .tag(version)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+
+                        Image(systemName: "arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+
+                        HStack(spacing: 6) {
+                            Text(String(localized: "global.artifact.toVersion", defaultValue: "To"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Picker(
+                                String(localized: "global.artifact.toVersion", defaultValue: "To"),
+                                selection: $toVersion
+                            ) {
+                                ForEach(availableVersions.reversed(), id: \.self) { version in
+                                    Text(verbatim: "v\(version)").tag(version)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .document:
+            documentBody
+        case .diff:
+            GlobalChatDiffView(
+                isVisible: isVisible,
+                actions: false,
+                workspaceID: artifact.workspaceID,
+                surfaceID: artifact.surfaceID,
+                request: { req in
+                    if case .diff = req {
+                        return await request(.artifactDiff(
+                            workspaceID: artifact.workspaceID,
+                            surfaceID: artifact.surfaceID,
+                            slug: artifact.slug,
+                            fromVersion: fromVersion,
+                            toVersion: toVersion
+                        ))
+                    }
+                    return await request(req)
+                }
+            )
+            .id("artifact-diff-\(fromVersion)-\(toVersion)")
+        }
+    }
+
+    @ViewBuilder
+    private var documentBody: some View {
+        switch documentResponse {
+        case let .diff(diff):
+            let text = Self.documentText(from: diff)
+            let isTruncated = diff.files.contains(where: { $0.skip == .truncated })
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ContentUnavailableView(
+                    String(localized: "global.artifact.empty", defaultValue: "This version has no content."),
+                    systemImage: "doc.text"
+                )
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(Self.parseDocumentBlocks(text)) { block in
+                            switch block {
+                            case let .heading(_, level, headingText):
+                                markdownText(headingText)
+                                    .font(headingFont(for: level))
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            case let .paragraph(_, paragraphText):
+                                markdownText(paragraphText)
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            case let .code(_, codeText):
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    Text(verbatim: codeText)
+                                        .font(.system(globalChatMonoStyle, design: .monospaced))
+                                        .foregroundStyle(.primary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(10)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                        }
+
+                        if isTruncated {
+                            Text(String(
+                                localized: "global.diff.truncated",
+                                defaultValue: "The rest of this file’s changes are cut off to keep this short."
+                            ))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+            }
+        case let .failure(issue):
+            ContentUnavailableView(issue.globalLabel, systemImage: "doc.text")
+        case .none, .snapshot, .messages, .terminal, .liveTerminal:
+            ProgressView()
+        }
+    }
+
+    private func headingFont(for level: Int) -> Font {
+        switch level {
+        case 1: .title3.weight(.bold)
+        case 2: .headline
+        default: .subheadline.weight(.semibold)
+        }
+    }
+
+    private func markdownText(_ text: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return Text(attributed)
+        }
+        return Text(verbatim: text)
+    }
+
+    private static func documentText(from diff: GlobalChatDiff) -> String {
+        var lines: [String] = []
+        for file in diff.files {
+            for hunk in file.hunks {
+                for line in hunk.lines {
+                    if line.hasPrefix("+") || line.hasPrefix(" ") {
+                        lines.append(String(line.dropFirst()))
+                    } else if !line.hasPrefix("-") {
+                        lines.append(line)
+                    }
+                }
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func parseDocumentBlocks(_ text: String) -> [DocumentBlock] {
+        let rawLines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var blocks: [DocumentBlock] = []
+        var paragraphBuffer: [String] = []
+        var codeBuffer: [String] = []
+        var inCodeBlock = false
+        var nextID = 0
+
+        func flushParagraph() {
+            guard !paragraphBuffer.isEmpty else { return }
+            blocks.append(.paragraph(id: nextID, text: paragraphBuffer.joined(separator: "\n")))
+            nextID += 1
+            paragraphBuffer.removeAll(keepingCapacity: true)
+        }
+
+        func flushCode() {
+            blocks.append(.code(id: nextID, text: codeBuffer.joined(separator: "\n")))
+            nextID += 1
+            codeBuffer.removeAll(keepingCapacity: true)
+        }
+
+        for line in rawLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if inCodeBlock {
+                    flushCode()
+                    inCodeBlock = false
+                } else {
+                    flushParagraph()
+                    inCodeBlock = true
+                }
+                continue
+            }
+
+            if inCodeBlock {
+                codeBuffer.append(line)
+                continue
+            }
+
+            if trimmed.isEmpty {
+                flushParagraph()
+                continue
+            }
+
+            if let heading = parseHeading(trimmed) {
+                flushParagraph()
+                blocks.append(.heading(id: nextID, level: heading.level, text: heading.text))
+                nextID += 1
+            } else {
+                paragraphBuffer.append(line)
+            }
+        }
+
+        if inCodeBlock {
+            flushCode()
+        } else {
+            flushParagraph()
+        }
+        return blocks
+    }
+
+    private static func parseHeading(_ line: String) -> (level: Int, text: String)? {
+        let hashes = line.prefix(while: { $0 == "#" })
+        guard (1...6).contains(hashes.count) else { return nil }
+        let remainder = line.dropFirst(hashes.count)
+        guard remainder.first == " " else { return nil }
+        let text = remainder.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return (hashes.count, text)
+    }
+}
+#endif
 
 /// Three dots that rise in turn, like a Messages typing bubble; still under Reduce Motion.
 struct TypingDots: View {

@@ -44,8 +44,9 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(arguments.contains("--disallowedTools"))
         let configText = try XCTUnwrap(value(after: "--mcp-config", in: arguments))
         let config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(configText.utf8)) as? [String: Any])
-        let servers = try XCTUnwrap(config["mcpServers"] as? [String: [String: String]])
-        XCTAssertEqual(servers["programa"]?["command"], mcp.path)
+        let servers = try XCTUnwrap(config["mcpServers"] as? [String: [String: Any]])
+        XCTAssertEqual(servers["programa"]?["command"] as? String, mcp.path)
+        XCTAssertEqual(servers["programa"]?["args"] as? [String], ["--tier", "collaborate"])
     }
 
     func testAnOperatorModeClaudeTurnFallsBackToReadOnlyWithoutMCP() {
@@ -60,7 +61,7 @@ final class GlobalChatDispatchTests: XCTestCase {
         let mcp = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
         let withMCP = GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: mcp)
         XCTAssertTrue(withMCP.contains(
-            #"mcp_servers={"programa"={command="/Applications/Programa.app/Contents/Resources/bin/programa-mcp",enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}"#
+            #"mcp_servers={"programa"={command="/Applications/Programa.app/Contents/Resources/bin/programa-mcp",args=["--tier","collaborate"],enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}"#
         ))
         XCTAssertEqual(
             GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: nil),
@@ -903,5 +904,103 @@ final class GlobalChatDispatchTests: XCTestCase {
             {"state":"\(state)","isDraft":\(isDraft),"statusCheckRollup":[\(check)]}
             """
         return try XCTUnwrap(ReviewMergeReadinessProber.parse(pullRequestJSON: json, reviewThreadsJSON: nil))
+    }
+
+    func testArtifactDiffWithNilOrNonPositiveFromVersionReturnsFullLinesOfToVersion() throws {
+        let repo = FileManager.default.temporaryDirectory
+            .appendingPathComponent("artifact-diff-full-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        let v1 = "# Plan\n- Step 1\n- Step 2\n"
+        let v2 = "# Plan\n- Step 1\n- Step 2 (revised)\n- Step 3\n"
+        let v3 = "# Plan\n- Step 1\n- Step 2 (final)\n- Step 3\n- Step 4\n"
+
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v1, now: Date(timeIntervalSince1970: 1_700_010_000))
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v2, now: Date(timeIntervalSince1970: 1_700_010_100))
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v3, now: Date(timeIntervalSince1970: 1_700_010_200))
+
+        let workspaceID = UUID()
+        let surfaceID = UUID()
+
+        let fullV2 = try XCTUnwrap(GlobalChatDiffActions.artifactDiff(
+            repoRoot: repo,
+            slug: "migration-plan",
+            fromVersion: nil,
+            toVersion: 2,
+            workspaceID: workspaceID,
+            surfaceID: surfaceID
+        ))
+        XCTAssertEqual(fullV2.files.count, 1)
+        let v2File = fullV2.files[0]
+        XCTAssertEqual(v2File.status, .added)
+        XCTAssertEqual(v2File.path, ".programa/recaps/migration-plan/v2.md")
+        XCTAssertNil(v2File.oldPath)
+        XCTAssertEqual(v2File.additions, 4)
+        XCTAssertEqual(v2File.deletions, 0)
+        XCTAssertEqual(
+            v2File.hunks.flatMap(\.lines),
+            ["+# Plan", "+- Step 1", "+- Step 2 (revised)", "+- Step 3"]
+        )
+
+        for fromVersion in [nil, 0, -1] as [Int?] {
+            let fullV3 = try XCTUnwrap(GlobalChatDiffActions.artifactDiff(
+                repoRoot: repo,
+                slug: "migration-plan",
+                fromVersion: fromVersion,
+                toVersion: 3,
+                workspaceID: workspaceID,
+                surfaceID: surfaceID
+            ))
+            XCTAssertEqual(fullV3.files.count, 1)
+            let v3File = fullV3.files[0]
+            XCTAssertEqual(v3File.status, .added)
+            XCTAssertEqual(v3File.path, ".programa/recaps/migration-plan/v3.md")
+            XCTAssertNil(v3File.oldPath)
+            XCTAssertEqual(v3File.additions, 5)
+            XCTAssertEqual(v3File.deletions, 0)
+            XCTAssertEqual(
+                v3File.hunks.flatMap(\.lines),
+                ["+# Plan", "+- Step 1", "+- Step 2 (final)", "+- Step 3", "+- Step 4"]
+            )
+        }
+    }
+
+    func testArtifactDiffBetweenArbitraryVersionsReturnsUnifiedDiff() throws {
+        let repo = FileManager.default.temporaryDirectory
+            .appendingPathComponent("artifact-diff-range-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        let v1 = "# Plan\n- Step 1\n- Step 2\n"
+        let v2 = "# Plan\n- Step 1\n- Step 2 (intermediate)\n"
+        let v3 = "# Plan\n- Step 1\n- Step 2 (final)\n- Step 4\n"
+
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v1, now: Date(timeIntervalSince1970: 1_700_020_000))
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v2, now: Date(timeIntervalSince1970: 1_700_020_100))
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "migration-plan", content: v3, now: Date(timeIntervalSince1970: 1_700_020_200))
+
+        let diff = try XCTUnwrap(GlobalChatDiffActions.artifactDiff(
+            repoRoot: repo,
+            slug: "migration-plan",
+            fromVersion: 1,
+            toVersion: 3,
+            workspaceID: UUID(),
+            surfaceID: UUID()
+        ))
+        XCTAssertEqual(diff.files.count, 1)
+        let file = diff.files[0]
+        XCTAssertEqual(file.status, .modified)
+        XCTAssertEqual(file.oldPath, ".programa/recaps/migration-plan/v1.md")
+        XCTAssertEqual(file.path, ".programa/recaps/migration-plan/v3.md")
+        XCTAssertEqual(file.additions, 2)
+        XCTAssertEqual(file.deletions, 1)
+
+        let lines = file.hunks.flatMap(\.lines)
+        XCTAssertTrue(lines.contains(" # Plan"))
+        XCTAssertTrue(lines.contains("-- Step 2"))
+        XCTAssertTrue(lines.contains("+- Step 2 (final)"))
+        XCTAssertTrue(lines.contains("+- Step 4"))
+        XCTAssertFalse(lines.contains { $0.contains("intermediate") })
     }
 }

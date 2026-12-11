@@ -59,6 +59,10 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
     func open(_ route: NotificationRoute) {
         self.route = route
     }
+
+    func clearRoute() {
+        route = nil
+    }
 }
 
 @MainActor final class ProgramaAppDelegate: NSObject, UIApplicationDelegate {

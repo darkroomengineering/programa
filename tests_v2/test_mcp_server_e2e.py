@@ -58,7 +58,7 @@ MCP_PROTOCOL_VERSION = "2025-11-25"
 EXPECTED_TOOL_NAMES = {
     "agent_needs_input", "agent_spawn", "agent_task_start", "agent_task_update", "agent_task_finish", "agent_task_finish_session",
     "agent_task_list", "agent_task_claim", "agent_task_wait",
-    "docs_search", "memory_recall", "skills_search",
+    "docs_search", "memory_append", "memory_recall", "skills_search",
     "focus_pane", "focus_pane_last", "focus_review_open", "focus_surface", "focus_window",
     "focus_workspace_last", "focus_workspace_next", "focus_workspace_previous", "focus_workspace_select", "focus_worktree_open",
     "layout_apply", "layout_list", "layout_save", "model_open", "notification_clear", "notification_create",
@@ -121,10 +121,17 @@ class ProgramaMcpClient:
     verified reference probe this class is built from) -- NOT LSP-style Content-Length framing.
     """
 
-    def __init__(self, binary_path: str, env: Dict[str, str], timeout_s: float = 20.0):
+    def __init__(
+        self,
+        binary_path: str,
+        env: Dict[str, str],
+        timeout_s: float = 20.0,
+        args: Optional[List[str]] = None,
+    ):
         self._binary_path = binary_path
         self._env = env
         self._timeout_s = timeout_s
+        self._args = list(args or [])
         self._proc: Optional[subprocess.Popen] = None
         self._next_id = 1
         self._stderr_lines: List[str] = []
@@ -133,7 +140,7 @@ class ProgramaMcpClient:
 
     def __enter__(self) -> "ProgramaMcpClient":
         self._proc = subprocess.Popen(
-            [self._binary_path],
+            [self._binary_path, *self._args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -377,6 +384,70 @@ def _assert_docs_search_works_without_socket(mcp_binary: str) -> None:
             _must(missing == [], f"Expected no results for an unknown term, got {missing}")
 
 
+def _assert_memory_tools_and_tiers_work_without_socket(mcp_binary: str) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        socket_path = str(Path(directory) / "missing.sock")
+        xdg_home = str(Path(directory) / "xdg")
+        env = dict(
+            os.environ,
+            PROGRAMA_SOCKET_PATH=socket_path,
+            PROGRAMA_SOCKET=socket_path,
+            XDG_CONFIG_HOME=xdg_home,
+        )
+        env.pop("PROGRAMA_MCP_TIER", None)
+
+        # Observe tier exposes memory_recall and hides/denies memory_append.
+        with ProgramaMcpClient(mcp_binary, env=env, args=["--tier", "observe"]) as observe_mcp:
+            observe_mcp.initialize()
+            observe_names = {tool["name"] for tool in observe_mcp.list_tools()}
+            _must("memory_recall" in observe_names, f"observe tier must expose memory_recall, got {sorted(observe_names)}")
+            _must("memory_append" not in observe_names, "observe tier must hide memory_append")
+            denied = observe_mcp.request(
+                "tools/call",
+                {"name": "memory_append", "arguments": {"heading": "Blocked", "note": "Should be denied."}},
+            )
+            _must(
+                denied.get("isError") is True and denied.get("structuredContent", {}).get("code") == "capability_tier_denied",
+                f"observe tier must deny memory_append call, got {denied}",
+            )
+
+        # Collaborate tier exposes memory_append (and hides focus_* tools) and writes/recalls BODY.md cleanly.
+        with ProgramaMcpClient(mcp_binary, env=env, args=["--tier", "collaborate"]) as collab_mcp:
+            collab_mcp.initialize()
+            collab_names = {tool["name"] for tool in collab_mcp.list_tools()}
+            _must("memory_append" in collab_names, "collaborate tier must expose memory_append")
+            _must("memory_recall" in collab_names, "collaborate tier must expose memory_recall")
+            _must(not any(name.startswith("focus_") for name in collab_names), "collaborate tier must hide focus_* tools")
+
+            appended = collab_mcp.call_tool_structured(
+                "memory_append",
+                {
+                    "heading": "Staging Deploy Rule",
+                    "note": "Always verify notarization ticket after rolling release.",
+                    "timestamp": "2026-04-12T10:20:30Z",
+                },
+            )
+            _must(appended.get("ok") is True, f"memory_append should succeed, got {appended}")
+            body_path = Path(xdg_home) / "programa" / "BODY.md"
+            soul_path = Path(xdg_home) / "programa" / "SOUL.md"
+            _must(body_path.is_file(), f"memory_append should create {body_path}")
+            _must(not soul_path.exists(), f"memory_append must never touch {soul_path}")
+
+            hits = collab_mcp.call_tool_structured("memory_recall", {"query": "notarization ticket", "limit": 3})["results"]
+            _must(len(hits) == 1 and "Staging Deploy Rule" in hits[0]["heading"], f"Expected recall hit, got {hits}")
+
+            for bad_args in (
+                {"heading": "   ", "note": "Valid note"},
+                {"heading": "Valid heading", "note": "   "},
+                {"heading": "Valid heading", "note": "Valid note", "timestamp": "not-a-timestamp"},
+            ):
+                invalid = collab_mcp.request("tools/call", {"name": "memory_append", "arguments": bad_args})
+                _must(
+                    invalid.get("isError") is True and invalid.get("structuredContent", {}).get("code") == "invalid_params",
+                    f"Expected invalid_params for {bad_args}, got {invalid}",
+                )
+
+
 def _assert_workspace_list_matches_known_count(mcp: ProgramaMcpClient, expected_count: int) -> None:
     structured = mcp.call_tool_structured("workspace_list")
     workspaces = structured.get("workspaces") or []
@@ -446,6 +517,7 @@ def _assert_resource_read_exposes_sibling_pane_text(mcp: ProgramaMcpClient, surf
 def main() -> int:
     mcp_binary = _find_mcp_binary()
     _assert_docs_search_works_without_socket(mcp_binary)
+    _assert_memory_tools_and_tiers_work_without_socket(mcp_binary)
 
     created_workspace_ids: List[str] = []
     try:

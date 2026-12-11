@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 class IrohCompanionClientTest {
@@ -157,5 +158,76 @@ class IrohCompanionClientTest {
         assertEquals(1L, received[0].sequence)
         assertEquals(2L, received[1].sequence)
         assertEquals(MobileChatPush.Topic.LIST, received[1].topic)
+    }
+
+    @Test
+    fun normalizePairingCode_handlesDeepLinksAndCanonicalUrls() {
+        val token = "0123456789abcdef".repeat(4)
+        val canonical = MobileChatPairingCode("ticket-1", token, "Studio Mac").toUrl()
+
+        // Canonical URL with surrounding whitespace stays canonical.
+        assertEquals(canonical, IrohCompanionClient.normalizePairingCode("  $canonical\n"))
+
+        // programa://pair?v=1&... rewrites scheme to programa-pair://pair?...
+        val directDeepLink = canonical.replaceFirst("programa-pair://", "programa://")
+        assertEquals(canonical, IrohCompanionClient.normalizePairingCode(directDeepLink))
+        assertEquals(
+            MobileChatPairingCode("ticket-1", token, "Studio Mac"),
+            MobileChatPairingCode.parse(IrohCompanionClient.normalizePairingCode(directDeepLink))
+        )
+
+        // Case-insensitive scheme/host normalization.
+        val upperDeepLink = canonical.replaceFirst("programa-pair://pair", "PROGRAMA://PAIR")
+        assertEquals(canonical, IrohCompanionClient.normalizePairingCode(upperDeepLink))
+
+        // programa://pair?code=<encoded canonical> unwraps embedded pairing code.
+        val encoded = URLEncoder.encode(canonical, StandardCharsets.UTF_8.name()).replace("+", "%20")
+        val wrappedDeepLink = "programa://pair?code=$encoded"
+        assertEquals(canonical, IrohCompanionClient.normalizePairingCode(wrappedDeepLink))
+        assertEquals(
+            MobileChatPairingCode("ticket-1", token, "Studio Mac"),
+            MobileChatPairingCode.parse(IrohCompanionClient.normalizePairingCode(wrappedDeepLink))
+        )
+
+        // Unrelated URLs or raw strings are only trimmed.
+        assertEquals("https://example.com/pair", IrohCompanionClient.normalizePairingCode(" https://example.com/pair "))
+        assertEquals("not a url", IrohCompanionClient.normalizePairingCode("  not a url  "))
+    }
+
+    @Test
+    fun pair_acceptsNormalizedDeepLinkFormats() = runTest {
+        val keystore = InMemoryKeystoreStorage()
+        val backend = object : IrohBackend {
+            override suspend fun bind(secretKey: ByteArray, alpns: List<ByteArray>): IrohEndpoint =
+                object : IrohEndpoint {
+                    override suspend fun connect(ticket: String, alpn: ByteArray): IrohConnection =
+                        object : IrohConnection {
+                            override suspend fun openBi(): IrohBiStream = object : IrohBiStream {
+                                override suspend fun writeAll(data: ByteArray) = Unit
+                                override suspend fun finish() = Unit
+                                override suspend fun readToEnd(sizeLimit: Int): ByteArray =
+                                    MobileChatWire.json
+                                        .encodeToString(MobileChatResponse.serializer(), MobileChatResponse.Paired)
+                                        .toByteArray(StandardCharsets.UTF_8)
+                                override suspend fun readExact(size: Int): ByteArray = ByteArray(size)
+                            }
+                            override suspend fun close() = Unit
+                        }
+                    override suspend fun close() = Unit
+                }
+        }
+
+        val client = IrohCompanionClient(keystore, backend)
+        val token = "fedcba9876543210".repeat(4)
+        val canonical = MobileChatPairingCode("ticket-deep", token, "Mac Mini").toUrl()
+        val encoded = URLEncoder.encode(canonical, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
+        val pairedFromWrapped = client.pair("programa://pair?code=$encoded", "Pixel 9")
+        assertEquals("Mac Mini", pairedFromWrapped.name)
+        assertEquals("ticket-deep", pairedFromWrapped.ticket)
+
+        val pairedFromDirect = client.pair(canonical.replaceFirst("programa-pair://", "programa://"), "Pixel 9")
+        assertEquals("Mac Mini", pairedFromDirect.name)
+        assertEquals("ticket-deep", pairedFromDirect.ticket)
     }
 }

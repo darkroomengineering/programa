@@ -1,7 +1,14 @@
 package com.darkroom.programa.wire
 
+import com.darkroom.programa.store.CompanionStore
+import com.darkroom.programa.store.InMemoryKeystoreStorage
 import com.darkroom.programa.transport.CompanionIssue
+import com.darkroom.programa.transport.CompanionTransport
+import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.transport.StreamFramer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -542,5 +549,109 @@ class CompanionWireTest {
             prompt = "a".repeat(MobileChatWire.MAXIMUM_REQUEST_BYTES + 100)
         )
         StreamFramer.encodeRequest(oversized)
+    }
+
+    @Test
+    fun globalChatMessage_hasAttachedOutputRoundTrip() {
+        val withOutput = GlobalChatMessage(
+            id = "MSG-1",
+            role = GlobalChatMessage.Role.USER,
+            text = "Why did this fail?",
+            date = 760000000.0,
+            workspaceID = "W-1",
+            surfaceID = "S-1",
+            hasAttachedOutput = true
+        )
+        val encoded = MobileChatWire.json.encodeToString(GlobalChatMessage.serializer(), withOutput)
+        assertTrue(encoded.contains("\"hasAttachedOutput\":true"))
+        val decoded = MobileChatWire.json.decodeFromString(GlobalChatMessage.serializer(), encoded)
+        assertEquals(withOutput, decoded)
+        assertEquals(true, decoded.hasAttachedOutput)
+
+        // Legacy payloads omitting hasAttachedOutput decode as null.
+        val legacyJson = """{"id":"MSG-2","role":"user","text":"Hi","date":760000001.0}"""
+        val decodedLegacy = MobileChatWire.json.decodeFromString(GlobalChatMessage.serializer(), legacyJson)
+        assertNull(decodedLegacy.hasAttachedOutput)
+    }
+
+    @Test
+    fun globalChatIssue_wireDecodingAndCompanionStoreLifecycle() = runTest {
+        val disabledPayload = """{"global":{"_0":{"failure":{"_0":"disabled"}}}}"""
+        val decodedDisabled = MobileChatWire.json.decodeFromString(
+            MobileChatResponse.serializer(),
+            disabledPayload
+        )
+        assertEquals(
+            MobileChatResponse.Global(GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)),
+            decodedDisabled
+        )
+
+        val signInPayload = """{"global":{"_0":{"failure":{"_0":"signInRequired"}}}}"""
+        val decodedSignIn = MobileChatWire.json.decodeFromString(
+            MobileChatResponse.serializer(),
+            signInPayload
+        )
+        assertEquals(
+            MobileChatResponse.Global(GlobalChatResponse.Failure(GlobalChatIssue.SIGN_IN_REQUIRED)),
+            decodedSignIn
+        )
+
+        val mac = PairedMac(ticket = "ticket-1", name = "Studio Mac")
+        var nextGlobalResponse: GlobalChatResponse = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+        val transport = object : CompanionTransport {
+            override suspend fun savedMac(): PairedMac = mac
+            override suspend fun pair(code: String, deviceName: String): PairedMac = mac
+            override suspend fun forget() = Unit
+            override suspend fun request(request: MobileChatRequest, mac: PairedMac): MobileChatResponse =
+                when (request) {
+                    MobileChatRequest.List -> MobileChatResponse.Snapshot(
+                        MobileChatSnapshot(
+                            repositories = emptyList(),
+                            jobs = emptyList(),
+                            supportsGlobalChat = true
+                        )
+                    )
+                    is MobileChatRequest.Global -> MobileChatResponse.Global(nextGlobalResponse)
+                    else -> MobileChatResponse.Paired
+                }
+            override fun pushes(epoch: String?, after: Long?, mac: PairedMac): Flow<MobileChatPush> = emptyFlow()
+            override fun liveTerminal(workspaceID: String, surfaceID: String?, mac: PairedMac): Flow<LiveTerminalFrame> =
+                emptyFlow()
+            override suspend fun disconnect() = Unit
+        }
+
+        val keystore = InMemoryKeystoreStorage()
+        val store = CompanionStore(transport, keystore, backgroundScope)
+
+        store.launch()
+        assertNull(store.state.value.globalSnapshot)
+        assertEquals(GlobalChatIssue.DISABLED, store.state.value.globalIssue)
+
+        nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.SIGN_IN_REQUIRED)
+        store.refreshGlobalSnapshot()
+        assertEquals(GlobalChatIssue.SIGN_IN_REQUIRED, store.state.value.globalIssue)
+
+        val snapshot = GlobalChatSnapshot(
+            messages = emptyList(),
+            hasEarlier = false,
+            workspaces = emptyList(),
+            events = emptyList(),
+            seenThrough = 0L,
+            provider = GlobalChatProvider.CLAUDE,
+            providerRevision = "REV-1",
+            busy = false
+        )
+        nextGlobalResponse = GlobalChatResponse.Snapshot(snapshot)
+        store.refreshGlobalSnapshot()
+        assertEquals(snapshot, store.state.value.globalSnapshot)
+        assertNull(store.state.value.globalIssue)
+
+        nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
+        store.refreshGlobalSnapshot()
+        assertEquals(GlobalChatIssue.UNAVAILABLE, store.state.value.globalIssue)
+
+        store.forgetMac()
+        assertNull(store.state.value.globalIssue)
+        assertNull(store.state.value.globalSnapshot)
     }
 }

@@ -70,4 +70,105 @@ final class MobileChatPushTests: XCTestCase {
         XCTAssertEqual(Set(taken.changes.keys), [.list, .global])
         XCTAssertGreaterThan(taken.head, attachment.head)
     }
+
+    @MainActor
+    func testNewlyPairedDeviceAutoEnablesRemoteControlAndEmitsChangeSignal() async throws {
+        let suiteName = "com.darkroom.programa.tests.companion.\(UUID().uuidString)"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let model = MobileChatCompanionModel(defaults: suite)
+        let connectionID = UUID()
+        let host = StubMobileChatHost()
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .unpaired)
+
+        XCTAssertFalse(model.hasPairedPhone)
+        XCTAssertFalse(model.remoteControlEnabled)
+        XCTAssertFalse(model.shareOpenWorkspaces)
+        XCTAssertFalse(model.shareGlobalChat)
+        XCTAssertFalse(model.shareTerminalControl)
+
+        let signal = MobileChatChangeSignal.shared
+        let subscription = MobileChatSubscription()
+        let attachment = signal.attach(epoch: nil, after: nil) { subscription.mark($0, head: $1) }
+        defer { signal.detach(attachment.token) }
+        _ = subscription.take()
+
+        model.deviceChanged("Pixel 9", serviceID: connectionID)
+
+        XCTAssertTrue(model.hasPairedPhone)
+        XCTAssertTrue(model.shareOpenWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
+        XCTAssertTrue(model.shareTerminalControl)
+        XCTAssertTrue(model.remoteControlEnabled)
+
+        var iterator = subscription.wake.makeAsyncIterator()
+        _ = await iterator.next()
+        let taken = subscription.take()
+        XCTAssertEqual(Set(taken.changes.keys), [.list, .global])
+        XCTAssertGreaterThan(taken.head, attachment.head)
+
+        // Persisted flags survive reload.
+        let reloaded = MobileChatCompanionModel(defaults: suite)
+        reloaded.attachRunningConnectionForTesting(id: UUID(), host: host, enrollment: .paired("Pixel 9"))
+        XCTAssertTrue(reloaded.remoteControlEnabled)
+        XCTAssertTrue(reloaded.shareOpenWorkspaces)
+        XCTAssertTrue(reloaded.shareGlobalChat)
+        XCTAssertTrue(reloaded.shareTerminalControl)
+
+        // Turning off remote control emits change signal and is not re-enabled on a duplicate callback.
+        model.remoteControlEnabled = false
+        XCTAssertFalse(model.remoteControlEnabled)
+        _ = await iterator.next()
+        let afterDisable = subscription.take()
+        XCTAssertEqual(Set(afterDisable.changes.keys), [.list, .global])
+
+        model.deviceChanged("Pixel 9", serviceID: connectionID)
+        XCTAssertFalse(model.remoteControlEnabled)
+        XCTAssertFalse(model.shareGlobalChat)
+        XCTAssertFalse(model.shareOpenWorkspaces)
+        XCTAssertFalse(model.shareTerminalControl)
+    }
+
+    @MainActor
+    func testCanChooseRepositoryRemainsEnabledWhileRunningPairedOrUnpaired() throws {
+        let suiteName = "com.darkroom.programa.tests.companion-repo.\(UUID().uuidString)"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let model = MobileChatCompanionModel(defaults: suite)
+        let host = StubMobileChatHost()
+        let connectionID = UUID()
+
+        XCTAssertTrue(model.canChooseRepository)
+
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .unpaired)
+        XCTAssertTrue(model.canChooseRepository)
+        XCTAssertTrue(model.canChangeTaskAccess)
+
+        model.deviceChanged("iPhone 16", serviceID: connectionID)
+        XCTAssertTrue(model.hasPairedPhone)
+        XCTAssertTrue(model.canChooseRepository)
+        XCTAssertTrue(model.canChangeTaskAccess)
+
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .openingInvitation)
+        XCTAssertFalse(model.canChooseRepository)
+
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .cancellingInvitation)
+        XCTAssertFalse(model.canChooseRepository)
+
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .revoking("iPhone 16"))
+        XCTAssertFalse(model.canChooseRepository)
+    }
+}
+
+private actor StubMobileChatHost: MobileChatHosting {
+    func setJobs(_ jobs: MobileChatJobs) {}
+    func pairedDeviceName() -> String? { nil }
+    func newInvitation(macName: String) async throws -> MobileChatPairingCode {
+        MobileChatPairingCode(ticket: "stub", token: "stub", macName: macName)
+    }
+    func cancelInvitation() {}
+    func revoke() throws {}
+    func close() {}
 }

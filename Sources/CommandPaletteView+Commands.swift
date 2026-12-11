@@ -708,6 +708,15 @@ extension CommandPaletteView {
                 when: { _ in ReviewPanelSettings.current().allowsUserOpen }
             )
         )
+        contributions.append(
+            CommandPaletteCommandContribution(
+                commandId: "palette.openRaceComparison",
+                title: constant(String(localized: "palette.command.openRaceComparison", defaultValue: "Open Race Comparison")),
+                subtitle: constant(String(localized: "palette.command.openRaceComparison.subtitle", defaultValue: "Compare parallel agent race attempts")),
+                keywords: ["race", "compare", "comparison", "agent", "worktree", "parallel", "ultron"],
+                when: { $0.bool(CommandPaletteContextKeys.hasWorkspace) }
+            )
+        )
 
         contributions.append(
             CommandPaletteCommandContribution(
@@ -776,6 +785,39 @@ extension CommandPaletteView {
             guard let workspace = tabManager.selectedWorkspace,
                   let focusedPanelId = workspace.focusedPanelId else { return }
             _ = workspace.newReviewSplit(from: focusedPanelId, orientation: .horizontal, focus: true)
+        }
+        registry.register(commandId: "palette.openRaceComparison") {
+            guard let workspace = tabManager.selectedWorkspace else { return }
+            let latestSessionID = RaceSessionStore.shared.latestSession()?.id
+            let existingRacePanels = workspace.panels.values.compactMap { $0 as? RacePanel }
+
+            if let latestSessionID {
+                if let matching = existingRacePanels.first(where: {
+                    $0.sessionID == latestSessionID || $0.session?.id == latestSessionID
+                }) {
+                    matching.refresh()
+                    workspace.focusPanel(matching.id)
+                    return
+                }
+                if let emptyPanel = existingRacePanels.first(where: {
+                    $0.sessionID == nil && $0.session == nil
+                }) {
+                    emptyPanel.selectSession(latestSessionID)
+                    workspace.focusPanel(emptyPanel.id)
+                    return
+                }
+            } else if let existing = existingRacePanels.first {
+                existing.refresh()
+                workspace.focusPanel(existing.id)
+                return
+            }
+
+            _ = workspace.newRaceSplit(
+                from: workspace.focusedPanelId,
+                orientation: .horizontal,
+                sessionID: latestSessionID,
+                focus: true
+            )
         }
         registry.register(commandId: "palette.resumeAgentSession") {
             // Re-checked here: the agent may have started since the palette opened.

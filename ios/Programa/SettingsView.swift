@@ -37,6 +37,20 @@ struct SettingsView: View {
         return nil
     }
 
+    private var remoteControlStatus: (label: String, color: Color) {
+        if store.globalIssue == .disabled || !store.supportsGlobalChat {
+            return (String(localized: "settings.remoteControl.off", defaultValue: "Off"), .red)
+        }
+        switch store.allowsTerminalControl {
+        case true:
+            return (String(localized: "settings.remoteControl.enabled", defaultValue: "Enabled"), .green)
+        case false:
+            return (String(localized: "settings.remoteControl.readOnly", defaultValue: "Read-only"), .orange)
+        case nil:
+            return (String(localized: "settings.remoteControl.unknown", defaultValue: "Unknown"), .secondary)
+        }
+    }
+
     private var notificationStatusLabel: String {
         switch notificationStatus {
         case .authorized, .provisional, .ephemeral:
@@ -77,6 +91,29 @@ struct SettingsView: View {
                         Text(issue.label)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+
+                    LabeledContent {
+                        Text(remoteControlStatus.label)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(remoteControlStatus.color.opacity(0.16), in: Capsule())
+                            .foregroundStyle(remoteControlStatus.color)
+                    } label: {
+                        Label(
+                            String(localized: "settings.remoteControl", defaultValue: "Remote Control"),
+                            systemImage: "iphone.radiowaves.left.and.right"
+                        )
+                    }
+
+                    if store.globalIssue == .disabled {
+                        Text(String(
+                            localized: "settings.remoteControl.offHint",
+                            defaultValue: "Turn on Mobile Remote Control in Programa Settings on your Mac."
+                        ))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     }
 
                     Button {

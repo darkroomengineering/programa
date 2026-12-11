@@ -218,10 +218,13 @@ enum ToolCatalog {
         let skillsSearchAllowed = tier.allows(toolName: skillsSearchName, socketMethod: nil)
         let memoryRecallName = MemoryRecallTool.definition.name
         let memoryRecallAllowed = tier.allows(toolName: memoryRecallName, socketMethod: nil)
+        let memoryAppendName = MemoryAppendTool.definition.name
+        let memoryAppendAllowed = tier.allows(toolName: memoryAppendName, socketMethod: nil)
         var localTools: [Tool] = []
         if docsSearchAllowed { localTools.append(DocsSearchTool.definition) }
         if skillsSearchAllowed { localTools.append(SkillsSearchTool.definition) }
         if memoryRecallAllowed { localTools.append(MemoryRecallTool.definition) }
+        if memoryAppendAllowed { localTools.append(MemoryAppendTool.definition) }
         let mcpTools = allowedTools.map { tool in
             Tool(name: tool.name, description: tool.description, inputSchema: tool.inputSchema)
         } + localTools
@@ -276,6 +279,29 @@ enum ToolCatalog {
                     return CallTool.Result(
                         content: [.text(text: message, annotations: nil, _meta: nil)],
                         structuredContent: .object(["code": .string("invalid_params"), "message": .string(message)]),
+                        isError: true
+                    )
+                }
+            }
+            if params.name == memoryAppendName {
+                guard memoryAppendAllowed else {
+                    let required = MCPCapabilityTier.minimumTier(forToolName: memoryAppendName, socketMethod: nil)
+                    return Self.tierDeniedResult(toolName: memoryAppendName, requiredTier: required, currentTier: tier)
+                }
+                do {
+                    return Self.successResult(try MemoryAppendTool.append(arguments))
+                } catch MCPError.invalidParams(let detail) {
+                    let message = detail ?? MCPError.invalidParams(nil).localizedDescription
+                    return CallTool.Result(
+                        content: [.text(text: message, annotations: nil, _meta: nil)],
+                        structuredContent: .object(["code": .string("invalid_params"), "message": .string(message)]),
+                        isError: true
+                    )
+                } catch {
+                    let message = error.localizedDescription
+                    return CallTool.Result(
+                        content: [.text(text: message, annotations: nil, _meta: nil)],
+                        structuredContent: .object(["code": .string("memory_append_failed"), "message": .string(message)]),
                         isError: true
                     )
                 }

@@ -152,12 +152,36 @@ nonisolated enum GlobalChatProviderRunner {
         return try reply(text, sessionID: requestedID.uuidString.lowercased())
     }
 
+    private static let validUltronMCPTiers: Set<String> = ["observe", "collaborate", "full"]
+    static let defaultUltronMCPTier = "collaborate"
+
+    /// Resolves Ultron's explicit MCP capability tier for `programa-mcp --tier <tier>`.
+    /// Defaults to `"collaborate"` (blocking focus-stealing and destructive tools) and accepts
+    /// valid `"observe"`, `"collaborate"`, or `"full"` overrides via `PROGRAMA_ULTRON_MCP_TIER`.
+    static func ultronMCPTier(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String {
+        guard let raw = environment["PROGRAMA_ULTRON_MCP_TIER"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+              validUltronMCPTiers.contains(raw) else {
+            return defaultUltronMCPTier
+        }
+        return raw
+    }
+
+    private static func normalizedUltronMCPTier(_ raw: String) -> String {
+        let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return validUltronMCPTiers.contains(candidate) ? candidate : defaultUltronMCPTier
+    }
+
     /// Claude's flags for each level. `--restricted` removes every tool that runs commands or code and confines the
     /// file tools to the working directory and `--add-dir`; `--tools` then leaves only reading and searching, and no
     /// MCP server loads. In `operatorMode`, when `programa-mcp` is available, only the bundled `programa` MCP server
     /// is registered alongside `Read,Glob,Grep`. Nothing prompts, so anything else is denied.
     static func claudePolicy(
-        _ access: GlobalProviderAccess, readable: [URL], mcpExecutable: URL? = programaMCPExecutable()
+        _ access: GlobalProviderAccess, readable: [URL], mcpExecutable: URL? = programaMCPExecutable(),
+        mcpTier: String = ultronMCPTier()
     ) -> [String] {
         switch access {
         case .readOnly:
@@ -173,7 +197,12 @@ nonisolated enum GlobalChatProviderRunner {
             ]
         case .operatorMode:
             let browseeMCP = Self.liveBrowseeMCPExecutable()
-            guard let mcpExecutable, let mcpConfig = claudeMCPConfig(executable: mcpExecutable, browseeExecutable: browseeMCP) else {
+            guard let mcpExecutable,
+                  let mcpConfig = claudeMCPConfig(
+                      executable: mcpExecutable,
+                      browseeExecutable: browseeMCP,
+                      mcpTier: mcpTier
+                  ) else {
                 return claudePolicy(.readOnly, readable: readable, mcpExecutable: nil)
             }
             let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
@@ -197,8 +226,18 @@ nonisolated enum GlobalChatProviderRunner {
         return URL(fileURLWithPath: path)
     }
 
-    private static func claudeMCPConfig(executable: URL, browseeExecutable: URL? = nil) -> String? {
-        var servers: [String: Any] = ["programa": ["command": executable.path]]
+    static func claudeMCPConfig(
+        executable: URL,
+        browseeExecutable: URL? = nil,
+        mcpTier: String = ultronMCPTier()
+    ) -> String? {
+        let tier = normalizedUltronMCPTier(mcpTier)
+        var servers: [String: Any] = [
+            "programa": [
+                "command": executable.path,
+                "args": ["--tier", tier],
+            ],
+        ]
         if let browseeExecutable {
             servers["browsee"] = ["command": browseeExecutable.path]
         }
@@ -218,13 +257,19 @@ nonisolated enum GlobalChatProviderRunner {
     }
 
     static func codexArguments(
-        _ access: GlobalProviderAccess, profile: [String: String]? = nil, mcpExecutable: URL? = programaMCPExecutable()
+        _ access: GlobalProviderAccess, profile: [String: String]? = nil, mcpExecutable: URL? = programaMCPExecutable(),
+        mcpTier: String = ultronMCPTier()
     ) -> [String] {
         var base = [
             "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
             "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
         ] + disabledCodexFeatures(access).flatMap { ["--disable", $0] }
-        if access == .operatorMode, let mcpExecutable, let table = programaMCPTable(executable: mcpExecutable, browseeExecutable: Self.liveBrowseeMCPExecutable()) {
+        if access == .operatorMode, let mcpExecutable,
+           let table = programaMCPTable(
+               executable: mcpExecutable,
+               browseeExecutable: Self.liveBrowseeMCPExecutable(),
+               mcpTier: mcpTier
+           ) {
             base += ["-c", table]
         }
         guard let profile, let table = permissionsTable(profile) else { return base }
@@ -233,11 +278,16 @@ nonisolated enum GlobalChatProviderRunner {
 
     /// `mcp_servers={"programa"={...},"browsee"={...}}` as TOML.
     /// Nil when the path holds a control character that a TOML basic string cannot carry.
-    static func programaMCPTable(executable: URL, browseeExecutable: URL? = nil) -> String? {
+    static func programaMCPTable(
+        executable: URL,
+        browseeExecutable: URL? = nil,
+        mcpTier: String = ultronMCPTier()
+    ) -> String? {
         let path = executable.path
         guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+        let tier = normalizedUltronMCPTier(mcpTier)
         let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        var entries = ["\"programa\"={command=\"\(escaped)\",enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}"]
+        var entries = ["\"programa\"={command=\"\(escaped)\",args=[\"--tier\",\"\(tier)\"],enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}"]
         if let browseePath = browseeExecutable?.path,
            browseePath.hasPrefix("/"),
            !browseePath.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {

@@ -247,6 +247,197 @@ final class UltronPhase5TraceAndRaceTests: XCTestCase {
         XCTAssertTrue(store.allSessions().isEmpty)
     }
 
+    // MARK: - Workspace.newRaceSplit & v2 race.open resolution
+
+    @MainActor
+    func testWorkspaceNewRaceSplitAttachesSessionAndPreservesFocusWhenUnfocused() throws {
+        let workspace = Workspace()
+        defer { workspace.teardownAllPanels() }
+
+        let initialFocusedPanelId = try XCTUnwrap(workspace.focusedPanelId)
+        let sessionID = UUID()
+
+        let panel = try XCTUnwrap(
+            workspace.newRaceSplit(
+                orientation: .horizontal,
+                insertFirst: false,
+                sessionID: sessionID,
+                focus: false
+            )
+        )
+        XCTAssertEqual(panel.sessionID, sessionID)
+        XCTAssertTrue(workspace.racePanel(for: panel.id) === panel)
+        XCTAssertEqual(
+            workspace.focusedPanelId,
+            initialFocusedPanelId,
+            "newRaceSplit(focus: false) must preserve the previously focused panel"
+        )
+    }
+
+    @MainActor
+    func testRaceOpenOpensPanelReusesExistingAndRespectsSessionSelection() throws {
+        let dir = try makeTempDirectory(prefix: "race-open")
+        let sessionsURL = dir.appendingPathComponent("race-sessions.json")
+        let store = RaceSessionStore(fileURL: sessionsURL)
+
+        let t0 = Date(timeIntervalSince1970: 1_750_100_000)
+        let olderSession = RaceSession(
+            id: UUID(),
+            prompt: "Older race prompt",
+            baseRef: "main",
+            prefix: "race-old",
+            createdAt: t0,
+            attempts: [RaceAttempt(index: 1, branch: "race-old/1", agent: "claude")]
+        )
+        let latestSession = RaceSession(
+            id: UUID(),
+            prompt: "Latest race prompt",
+            baseRef: "main",
+            prefix: "race",
+            createdAt: t0.addingTimeInterval(60),
+            attempts: [
+                RaceAttempt(index: 1, branch: "race/1", agent: "claude"),
+                RaceAttempt(index: 2, branch: "race/2", agent: "codex"),
+            ]
+        )
+        store.save(olderSession)
+        store.save(latestSession)
+
+        let tabManager = TabManager()
+        let workspace = tabManager.addWorkspace(
+            select: true,
+            eagerLoadTerminal: false,
+            autoWelcomeIfNeeded: false
+        )
+        defer { tabManager.closeWorkspace(workspace) }
+
+        let initialFocusedPanelId = try XCTUnwrap(workspace.focusedPanelId)
+
+        // 1. Default open resolves the latest race session and creates a RacePanel without stealing focus.
+        let firstResult = TerminalController.shared.v2RaceOpen(
+            params: ["workspace_id": workspace.id.uuidString],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .ok(let rawFirstPayload) = firstResult,
+              let firstPayload = rawFirstPayload as? [String: Any] else {
+            return XCTFail("Expected ok payload from race.open, got: \(firstResult)")
+        }
+        let firstPanelID = try XCTUnwrap(firstPayload["panel_id"] as? String)
+        let firstPanelUUID = try XCTUnwrap(UUID(uuidString: firstPanelID))
+        XCTAssertEqual(firstPayload["surface_id"] as? String, firstPanelID)
+        XCTAssertEqual(firstPayload["workspace_id"] as? String, workspace.id.uuidString)
+        XCTAssertEqual(firstPayload["session_id"] as? String, latestSession.id.uuidString)
+        XCTAssertEqual(firstPayload["reused"] as? Bool, false)
+        XCTAssertEqual(workspace.racePanel(for: firstPanelUUID)?.sessionID, latestSession.id)
+        XCTAssertEqual(workspace.focusedPanelId, initialFocusedPanelId)
+
+        // 2. Re-opening the same session (via short prefix) reuses the existing RacePanel.
+        let shortPrefix = String(latestSession.id.uuidString.prefix(8)).lowercased()
+        let secondResult = TerminalController.shared.v2RaceOpen(
+            params: [
+                "workspace_id": workspace.id.uuidString,
+                "session_id": shortPrefix,
+            ],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .ok(let rawSecondPayload) = secondResult,
+              let secondPayload = rawSecondPayload as? [String: Any] else {
+            return XCTFail("Expected ok payload when reusing RacePanel, got: \(secondResult)")
+        }
+        XCTAssertEqual(secondPayload["panel_id"] as? String, firstPanelID)
+        XCTAssertEqual(secondPayload["surface_id"] as? String, firstPanelID)
+        XCTAssertEqual(secondPayload["session_id"] as? String, latestSession.id.uuidString)
+        XCTAssertEqual(secondPayload["reused"] as? Bool, true)
+        let matchingRacePanels = workspace.panels.values
+            .compactMap { $0 as? RacePanel }
+            .filter { $0.sessionID == latestSession.id }
+        XCTAssertEqual(matchingRacePanels.count, 1)
+
+        // 3. Opening a different explicit session creates a separate RacePanel in the requested direction.
+        let olderResult = TerminalController.shared.v2RaceOpen(
+            params: [
+                "workspace_id": workspace.id.uuidString,
+                "session_id": olderSession.id.uuidString,
+                "direction": "down",
+            ],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .ok(let rawOlderPayload) = olderResult,
+              let olderPayload = rawOlderPayload as? [String: Any] else {
+            return XCTFail("Expected ok payload for explicit older session, got: \(olderResult)")
+        }
+        let olderPanelID = try XCTUnwrap(olderPayload["panel_id"] as? String)
+        let olderPanelUUID = try XCTUnwrap(UUID(uuidString: olderPanelID))
+        XCTAssertNotEqual(olderPanelID, firstPanelID)
+        XCTAssertEqual(olderPayload["session_id"] as? String, olderSession.id.uuidString)
+        XCTAssertEqual(olderPayload["reused"] as? Bool, false)
+        XCTAssertEqual(workspace.racePanel(for: olderPanelUUID)?.sessionID, olderSession.id)
+    }
+
+    @MainActor
+    func testRaceOpenErrorsOnEmptyStoreUnknownSessionAndInvalidDirection() throws {
+        let dir = try makeTempDirectory(prefix: "race-open-errors")
+        let sessionsURL = dir.appendingPathComponent("race-sessions.json")
+        let store = RaceSessionStore(fileURL: sessionsURL)
+
+        let tabManager = TabManager()
+        let workspace = tabManager.addWorkspace(
+            select: true,
+            eagerLoadTerminal: false,
+            autoWelcomeIfNeeded: false
+        )
+        defer { tabManager.closeWorkspace(workspace) }
+
+        // Empty store returns a clear actionable not_found error.
+        let emptyResult = TerminalController.shared.v2RaceOpen(
+            params: ["workspace_id": workspace.id.uuidString],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .err(let emptyCode, let emptyMessage, _) = emptyResult else {
+            return XCTFail("Expected not_found error when no race sessions exist, got: \(emptyResult)")
+        }
+        XCTAssertEqual(emptyCode, "not_found")
+        XCTAssertEqual(emptyMessage, "No race session found. Start one with `programa race`.")
+
+        // Unknown explicit session returns not_found even when another session exists.
+        store.save(RaceSession(
+            prompt: "Known session",
+            baseRef: "main",
+            prefix: "race",
+            attempts: [RaceAttempt(index: 1, branch: "race/1", agent: "claude")]
+        ))
+        let unknownResult = TerminalController.shared.v2RaceOpen(
+            params: [
+                "workspace_id": workspace.id.uuidString,
+                "session_id": "00000000-0000-0000-0000-000000000000",
+            ],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .err(let unknownCode, _, _) = unknownResult else {
+            return XCTFail("Expected not_found error for unknown session, got: \(unknownResult)")
+        }
+        XCTAssertEqual(unknownCode, "not_found")
+
+        // Invalid split direction returns invalid_params.
+        let invalidDirectionResult = TerminalController.shared.v2RaceOpen(
+            params: [
+                "workspace_id": workspace.id.uuidString,
+                "direction": "diagonal",
+            ],
+            store: store,
+            tabManagerOverride: tabManager
+        )
+        guard case .err(let dirCode, _, _) = invalidDirectionResult else {
+            return XCTFail("Expected invalid_params error for invalid direction, got: \(invalidDirectionResult)")
+        }
+        XCTAssertEqual(dirCode, "invalid_params")
+    }
+
     // MARK: - Helpers
 
     private func makeTempDirectory(prefix: String) throws -> URL {

@@ -1,5 +1,6 @@
 package com.darkroom.programa.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Terminal
@@ -37,7 +41,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -52,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.darkroom.programa.store.CompanionStore
@@ -60,12 +67,22 @@ import com.darkroom.programa.store.ConnectionState
 import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.ui.theme.ProgramaColors
 import com.darkroom.programa.wire.GlobalChatDigest
+import com.darkroom.programa.wire.GlobalChatIssue
 import com.darkroom.programa.wire.GlobalChatPrompt
 import com.darkroom.programa.wire.GlobalChatRequest
 import com.darkroom.programa.wire.GlobalChatSurface
 import com.darkroom.programa.wire.GlobalChatWorkspace
 import com.darkroom.programa.wire.MobileChatWorkspace
+import com.darkroom.programa.wire.UltronProofVerdict
 import kotlinx.coroutines.launch
+
+private enum class WorkspaceDigestFilter(val label: String) {
+    NEEDS_YOU("Needs You"),
+    WORKING("Working"),
+    READY("Ready"),
+    UNVERIFIED("Unverified"),
+    FAILED("Failed")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +99,7 @@ fun WorkspacesScreen(
     var refreshing by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var busyPromptIDs by remember { mutableStateOf(emptySet<String>()) }
+    var activeFilter by remember { mutableStateOf<WorkspaceDigestFilter?>(null) }
 
     val sortedWorkspaces = remember(uiState.globalSnapshot?.workspaces) {
         (uiState.globalSnapshot?.workspaces ?: emptyList()).sortedWith(
@@ -90,8 +108,13 @@ fun WorkspacesScreen(
         )
     }
 
-    LaunchedEffect(uiState.globalSnapshot == null) {
-        if (uiState.globalSnapshot == null) {
+    val digest = uiState.globalSnapshot?.digest
+    val visibleWorkspaces = remember(sortedWorkspaces, digest, activeFilter) {
+        filterWorkspaces(sortedWorkspaces, digest, activeFilter)
+    }
+
+    LaunchedEffect(uiState.globalSnapshot == null, uiState.globalIssue == null) {
+        if (uiState.globalSnapshot == null && uiState.globalIssue == null) {
             store.refreshGlobalSnapshot()
         }
     }
@@ -198,51 +221,94 @@ fun WorkspacesScreen(
                     }
                 }
 
-                val digest = uiState.globalSnapshot?.digest
                 if (digest != null) {
                     item(key = "live-digest") {
-                        LiveDigestSummaryCard(digest = digest)
+                        LiveDigestSummaryCard(
+                            digest = digest,
+                            activeFilter = activeFilter,
+                            onToggleFilter = { selected ->
+                                activeFilter = if (activeFilter == selected) null else selected
+                            }
+                        )
                     }
                 }
 
-                if (sortedWorkspaces.isEmpty()) {
+                if (visibleWorkspaces.isEmpty()) {
                     item(key = "empty-state") {
-                        if (uiState.globalSnapshot == null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
+                        val globalIssue = uiState.globalIssue
+                        when {
+                            uiState.globalSnapshot == null && globalIssue != null -> {
+                                GlobalIssueStateCard(
+                                    issue = globalIssue,
+                                    retrying = refreshing,
+                                    onRetry = { triggerRefresh() },
+                                    modifier = Modifier.padding(vertical = 24.dp)
+                                )
                             }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp, horizontal = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Terminal,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            uiState.globalSnapshot == null && offline != null -> {
+                                GlobalIssueStateCard(
+                                    issue = GlobalChatIssue.UNAVAILABLE,
+                                    detailOverride = offline.issue.label,
+                                    retrying = refreshing,
+                                    onRetry = { triggerRefresh() },
+                                    modifier = Modifier.padding(vertical = 24.dp)
                                 )
-                                Text(
-                                    text = "No Open Workspaces",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = "Tap + New Task to launch a new agent workspace on your Mac.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+                            uiState.globalSnapshot == null -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
+                                }
+                            }
+                            activeFilter != null && sortedWorkspaces.isNotEmpty() -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 36.dp, horizontal = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "No ${activeFilter!!.label} workspaces",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    TextButton(onClick = { activeFilter = null }) {
+                                        Text("Show All Workspaces")
+                                    }
+                                }
+                            }
+                            else -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp, horizontal = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Terminal,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "No Open Workspaces",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Tap + New Task to launch a new agent workspace on your Mac.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 } else {
-                    items(sortedWorkspaces, key = { it.id }) { workspace ->
+                    items(visibleWorkspaces, key = { it.id }) { workspace ->
                         WorkspaceCard(
                             workspace = workspace,
                             busyPromptIDs = busyPromptIDs,
@@ -274,7 +340,11 @@ fun WorkspacesScreen(
 }
 
 @Composable
-private fun LiveDigestSummaryCard(digest: GlobalChatDigest) {
+private fun LiveDigestSummaryCard(
+    digest: GlobalChatDigest,
+    activeFilter: WorkspaceDigestFilter?,
+    onToggleFilter: (WorkspaceDigestFilter) -> Unit
+) {
     val unverified = digest.unverifiedDone ?: 0
     val failed = digest.failedProofs ?: 0
     Card(
@@ -285,57 +355,230 @@ private fun LiveDigestSummaryCard(digest: GlobalChatDigest) {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = digest.headline,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = digest.headline,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (activeFilter != null) {
+                    TextButton(
+                        onClick = { onToggleFilter(activeFilter) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("Clear")
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusPill(
+                InteractiveStatusPill(
                     label = "${digest.needsYou} Needs You",
                     color = if (digest.needsYou > 0) {
                         ProgramaColors.StatusNeedsYou
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    },
+                    selected = activeFilter == WorkspaceDigestFilter.NEEDS_YOU,
+                    onClick = { onToggleFilter(WorkspaceDigestFilter.NEEDS_YOU) }
                 )
-                StatusPill(
+                InteractiveStatusPill(
                     label = "${digest.inProgress} Working",
                     color = if (digest.inProgress > 0) {
                         ProgramaColors.StatusWorking
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    },
+                    selected = activeFilter == WorkspaceDigestFilter.WORKING,
+                    onClick = { onToggleFilter(WorkspaceDigestFilter.WORKING) }
                 )
-                StatusPill(
+                InteractiveStatusPill(
                     label = "${digest.done} Ready",
                     color = if (digest.done > 0) {
                         ProgramaColors.StatusPrReady
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    },
+                    selected = activeFilter == WorkspaceDigestFilter.READY,
+                    onClick = { onToggleFilter(WorkspaceDigestFilter.READY) }
                 )
                 if (unverified > 0) {
-                    StatusPill(
+                    InteractiveStatusPill(
                         label = "$unverified Unverified",
-                        color = ProgramaColors.StatusNeedsYou
+                        color = ProgramaColors.StatusNeedsYou,
+                        selected = activeFilter == WorkspaceDigestFilter.UNVERIFIED,
+                        onClick = { onToggleFilter(WorkspaceDigestFilter.UNVERIFIED) }
                     )
                 }
                 if (failed > 0) {
-                    StatusPill(
+                    InteractiveStatusPill(
                         label = "$failed Failed",
-                        color = ProgramaColors.DiffRemove
+                        color = ProgramaColors.DiffRemove,
+                        selected = activeFilter == WorkspaceDigestFilter.FAILED,
+                        onClick = { onToggleFilter(WorkspaceDigestFilter.FAILED) }
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InteractiveStatusPill(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (selected) color else color.copy(alpha = 0.16f),
+        border = if (selected) BorderStroke(1.dp, color) else null
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.White else color,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+internal fun GlobalIssueStateCard(
+    issue: GlobalChatIssue,
+    retrying: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    detailOverride: String? = null
+) {
+    val (title, defaultDetail) = when (issue) {
+        GlobalChatIssue.DISABLED ->
+            "Mobile Remote Control Disabled" to
+                "Enable Mobile Remote Control in Programa Settings on your Mac to view workspaces and chat with Ultron."
+        GlobalChatIssue.SIGN_IN_REQUIRED ->
+            "Sign In Required" to
+                "Sign in to your agent provider in Programa on your Mac, then try again."
+        GlobalChatIssue.PROVIDER_UNAVAILABLE ->
+            "Agent Provider Unavailable" to
+                "The selected AI provider is unavailable on your Mac. Check Programa Settings and try again."
+        GlobalChatIssue.BUSY ->
+            "Mac Is Busy" to
+                "Programa on your Mac is busy right now. Try again in a moment."
+        GlobalChatIssue.STALE ->
+            "State Out of Date" to
+                "Refresh to sync the latest state from your Mac."
+        GlobalChatIssue.STORAGE ->
+            "Storage Error" to
+                "Programa could not read chat state on your Mac. Try again."
+        GlobalChatIssue.INVALID, GlobalChatIssue.UNAVAILABLE ->
+            "Could Not Reach Remote Control" to
+                "Check that your Mac is awake, Programa is running, and Mobile Remote Control is enabled."
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = null,
+                tint = ProgramaColors.StatusNeedsYou,
+                modifier = Modifier.size(28.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = detailOverride ?: defaultDetail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onRetry,
+                enabled = !retrying,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                if (retrying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retrying…")
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retry")
+                }
+            }
+        }
+    }
+}
+
+private fun filterWorkspaces(
+    workspaces: List<GlobalChatWorkspace>,
+    digest: GlobalChatDigest?,
+    filter: WorkspaceDigestFilter?
+): List<GlobalChatWorkspace> {
+    if (filter == null) return workspaces
+    val needsYouIds = digest?.needsYouEntries.orEmpty().mapTo(HashSet()) { it.workspaceID }
+    val workingIds = digest?.inProgressEntries.orEmpty().mapTo(HashSet()) { it.workspaceID }
+    val allEntries = digest?.doneEntries.orEmpty() + digest?.needsYouEntries.orEmpty()
+    val unverifiedIds = allEntries
+        .filter { it.proofVerdict == UltronProofVerdict.CANNOT_TELL }
+        .mapTo(HashSet()) { it.workspaceID }
+    val failedIds = allEntries
+        .filter { it.proofVerdict == UltronProofVerdict.FAIL }
+        .mapTo(HashSet()) { it.workspaceID }
+    val readyIds = digest?.doneEntries.orEmpty()
+        .filter { it.proofVerdict == null || it.proofVerdict == UltronProofVerdict.PASS }
+        .mapTo(HashSet()) { it.workspaceID }
+
+    return when (filter) {
+        WorkspaceDigestFilter.NEEDS_YOU -> workspaces.filter { ws ->
+            ws.id in needsYouIds ||
+                ws.surfaces.any { it.prompt != null || it.activity == MobileChatWorkspace.Activity.BLOCKED }
+        }
+        WorkspaceDigestFilter.WORKING -> workspaces.filter { ws ->
+            ws.id in workingIds || (
+                ws.surfaces.any { it.activity == MobileChatWorkspace.Activity.WORKING } &&
+                    ws.surfaces.none { it.prompt != null || it.activity == MobileChatWorkspace.Activity.BLOCKED }
+                )
+        }
+        WorkspaceDigestFilter.READY -> workspaces.filter { ws ->
+            (ws.id in readyIds || ws.readyPullRequest != null) &&
+                ws.id !in failedIds &&
+                ws.id !in unverifiedIds
+        }
+        WorkspaceDigestFilter.UNVERIFIED -> workspaces.filter { ws -> ws.id in unverifiedIds }
+        WorkspaceDigestFilter.FAILED -> workspaces.filter { ws -> ws.id in failedIds }
     }
 }
 

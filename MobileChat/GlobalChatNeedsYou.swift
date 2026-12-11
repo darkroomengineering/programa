@@ -60,6 +60,7 @@ struct GlobalChatNeedsYou: View {
     @State private var isExpanded = false
     @State private var selectedTab: QueueTab = .needsYou
     @State private var listHeight: CGFloat = 0
+    @State private var expandedProofEntryIDs: Set<String> = []
 
     #if os(iOS)
     private static let rowHeight: CGFloat = 44
@@ -134,6 +135,7 @@ struct GlobalChatNeedsYou: View {
         let seatName: String?
         let verdict: UltronProofVerdict
         let topReceipt: UltronProofReceipt?
+        let receipts: [UltronProofReceipt]
     }
 
     private enum OutcomeTone {
@@ -190,7 +192,9 @@ struct GlobalChatNeedsYou: View {
         let cardEntries = buildPendingCardEntries()
         let limitEntries = buildUsageLimitEntries()
         let proofAttentionEntries = buildProofAttentionEntries()
+        let proofAttentionIDs = Set(proofAttentionEntries.map(\.id))
         let proofAttentionWorkspaceIDs = Set(proofAttentionEntries.map(\.workspaceID))
+        let verifiedProofEntries = buildVerifiedProofEntries(excluding: proofAttentionIDs)
         let readyItems = (Self.groups(workspaces).first(where: { $0.kind == .ready })?.items ?? [])
             .filter { !proofAttentionWorkspaceIDs.contains($0.workspaceID) }
         let inProgressEntries = buildInProgressEntries()
@@ -201,7 +205,7 @@ struct GlobalChatNeedsYou: View {
             $0.needsYou > 0 || $0.inProgress > 0 || $0.done > 0
                 || ($0.unverifiedDone ?? 0) > 0 || ($0.failedProofs ?? 0) > 0
         } ?? false
-        let shouldShow = pendingCount > 0 || hasDigestActivity || !resolvedEntries.isEmpty
+        let shouldShow = pendingCount > 0 || hasDigestActivity || !verifiedProofEntries.isEmpty || !resolvedEntries.isEmpty
 
         let singleWaitingHasInlineActions = waitingEntries.count == 1
             && waitingEntries[0].prompt != nil
@@ -211,6 +215,7 @@ struct GlobalChatNeedsYou: View {
             && cardEntries.isEmpty
             && limitEntries.isEmpty
             && proofAttentionEntries.isEmpty
+            && verifiedProofEntries.isEmpty
             && !singleWaitingHasInlineActions
             && (waitingEntries.count + readyItems.count) == 1
 
@@ -221,6 +226,7 @@ struct GlobalChatNeedsYou: View {
             limitEntries.count,
             readyItems.count,
             proofAttentionEntries.count,
+            verifiedProofEntries.count,
             inProgressEntries.count,
             resolvedEntries.count,
             digest?.needsYou ?? -1,
@@ -243,6 +249,7 @@ struct GlobalChatNeedsYou: View {
                         limitCount: limitEntries.count,
                         readyCount: readyItems.count,
                         proofAttentionCount: proofAttentionEntries.count,
+                        verifiedProofCount: verifiedProofEntries.count,
                         inProgressCount: inProgressEntries.count,
                         resolvedCount: resolvedEntries.count
                     )
@@ -254,6 +261,7 @@ struct GlobalChatNeedsYou: View {
                             limitEntries: limitEntries,
                             readyItems: readyItems,
                             proofAttentionEntries: proofAttentionEntries,
+                            verifiedProofEntries: verifiedProofEntries,
                             inProgressEntries: inProgressEntries,
                             resolvedEntries: resolvedEntries
                         )
@@ -271,6 +279,7 @@ struct GlobalChatNeedsYou: View {
             #endif
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isExpanded)
             .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy, value: selectedTab)
+            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy, value: expandedProofEntryIDs)
             .animation(reduceMotion ? nil : .snappy, value: animationSignature)
             .animation(reduceMotion ? nil : .snappy, value: listHeight)
             .frame(maxWidth: 720)
@@ -296,13 +305,14 @@ struct GlobalChatNeedsYou: View {
         limitCount: Int,
         readyCount: Int,
         proofAttentionCount: Int,
+        verifiedProofCount: Int,
         inProgressCount: Int,
         resolvedCount: Int
     ) -> some View {
         let pendingNeedsCount = waitingCount + cardCount + limitCount
         let totalPendingCount = pendingNeedsCount + readyCount + proofAttentionCount
         Button {
-            if !isExpanded, totalPendingCount == 0, inProgressCount == 0, resolvedCount > 0 {
+            if !isExpanded, totalPendingCount == 0, inProgressCount == 0, verifiedProofCount == 0, resolvedCount > 0 {
                 selectedTab = .resolved
             } else if !isExpanded, totalPendingCount > 0 {
                 selectedTab = .needsYou
@@ -530,6 +540,7 @@ struct GlobalChatNeedsYou: View {
         limitEntries: [LimitEntry],
         readyItems: [Item],
         proofAttentionEntries: [ProofDoneEntry],
+        verifiedProofEntries: [ProofDoneEntry],
         inProgressEntries: [InProgressEntry],
         resolvedEntries: [ResolvedEntry]
     ) -> some View {
@@ -565,6 +576,7 @@ struct GlobalChatNeedsYou: View {
                             limitEntries: limitEntries,
                             readyItems: readyItems,
                             proofAttentionEntries: proofAttentionEntries,
+                            verifiedProofEntries: verifiedProofEntries,
                             inProgressEntries: inProgressEntries
                         )
                     case .resolved:
@@ -590,10 +602,12 @@ struct GlobalChatNeedsYou: View {
         limitEntries: [LimitEntry],
         readyItems: [Item],
         proofAttentionEntries: [ProofDoneEntry],
+        verifiedProofEntries: [ProofDoneEntry],
         inProgressEntries: [InProgressEntry]
     ) -> some View {
         let isEmpty = waitingEntries.isEmpty && cardEntries.isEmpty && limitEntries.isEmpty
-            && readyItems.isEmpty && proofAttentionEntries.isEmpty && inProgressEntries.isEmpty
+            && readyItems.isEmpty && proofAttentionEntries.isEmpty && verifiedProofEntries.isEmpty
+            && inProgressEntries.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
             if isEmpty {
                 Text(String(localized: "global.needsYou.allClear", defaultValue: "All clear — nothing needs your input right now."))
@@ -634,6 +648,16 @@ struct GlobalChatNeedsYou: View {
                         tint: hasFailed ? .red : .orange
                     )
                     ForEach(proofAttentionEntries) { entry in
+                        proofDoneRow(entry)
+                    }
+                }
+                if !verifiedProofEntries.isEmpty {
+                    sectionHeader(
+                        String(localized: "global.needsYou.verifiedDone", defaultValue: "Verified"),
+                        symbol: "checkmark.seal.fill",
+                        tint: .green
+                    )
+                    ForEach(verifiedProofEntries) { entry in
                         proofDoneRow(entry)
                     }
                 }
@@ -996,6 +1020,8 @@ struct GlobalChatNeedsYou: View {
 
     private func proofDoneRow(_ entry: ProofDoneEntry) -> some View {
         let style = Self.proofVerdictStyle(entry.verdict)
+        let hasReceipts = !entry.receipts.isEmpty
+        let isRowExpanded = hasReceipts && expandedProofEntryIDs.contains(entry.id)
         let summaryText: String? = {
             if let receipt = entry.topReceipt {
                 let trimmed = receipt.summary.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1008,58 +1034,193 @@ struct GlobalChatNeedsYou: View {
             let detail = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines)
             return (detail?.isEmpty == false) ? detail : nil
         }()
-        return Button {
-            isExpanded = false
-            open(Item(
-                id: "proof/\(entry.id)",
-                kind: .ready,
-                workspaceID: entry.workspaceID,
-                surfaceID: entry.surfaceID,
-                title: entry.title,
-                detail: entry.detail
-            ))
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Image(systemName: style.symbol)
-                        .foregroundStyle(style.tint)
-                        .accessibilityHidden(true)
-                    Text(verbatim: entry.title)
-                        .foregroundStyle(.primary)
-                        .fontWeight(.medium)
-                    if let seatName = entry.seatName, !seatName.isEmpty {
-                        Text(verbatim: "@\(seatName)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if hasReceipts {
+                    if expandedProofEntryIDs.contains(entry.id) {
+                        expandedProofEntryIDs.remove(entry.id)
+                    } else {
+                        expandedProofEntryIDs.insert(entry.id)
                     }
-                    Spacer(minLength: 4)
-                    Text(verbatim: style.label)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(style.tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(style.tint.opacity(0.14), in: Capsule())
-                        .lineLimit(1)
+                } else {
+                    openProofEntry(entry)
                 }
-                if let summaryText {
-                    Text(verbatim: summaryText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Image(systemName: style.symbol)
+                            .foregroundStyle(style.tint)
+                            .accessibilityHidden(true)
+                        Text(verbatim: entry.title)
+                            .foregroundStyle(.primary)
+                            .fontWeight(.medium)
+                        if let seatName = entry.seatName, !seatName.isEmpty {
+                            Text(verbatim: "@\(seatName)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                        Spacer(minLength: 4)
+                        Text(verbatim: style.label)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(style.tint)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(style.tint.opacity(0.14), in: Capsule())
+                            .lineLimit(1)
+                        if hasReceipts {
+                            Image(systemName: isRowExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    if !isRowExpanded, let summaryText {
+                        HStack(spacing: 6) {
+                            Text(verbatim: summaryText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if entry.receipts.count > 1 {
+                                Text(String(
+                                    localized: "global.proof.receiptCount",
+                                    defaultValue: "\(entry.receipts.count) checks"
+                                ))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                            }
+                        }
                         .padding(.leading, 24)
+                    }
+                }
+                .font(.callout)
+                .lineLimit(1)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(
+                hasReceipts
+                    ? (isRowExpanded
+                        ? String(localized: "global.proof.collapseReceipts", defaultValue: "Hides proof receipts.")
+                        : String(localized: "global.proof.expandReceipts", defaultValue: "Shows all proof receipts."))
+                    : ""
+            )
+
+            if isRowExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(entry.receipts) { receipt in
+                        proofReceiptCard(receipt)
+                    }
+                    HStack {
+                        actionChip(
+                            String(localized: "global.proof.openWorkspace", defaultValue: "Open Workspace"),
+                            prominent: false
+                        ) {
+                            openProofEntry(entry)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.leading, 24)
+                .padding(.bottom, 4)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func openProofEntry(_ entry: ProofDoneEntry) {
+        isExpanded = false
+        open(Item(
+            id: "proof/\(entry.id)",
+            kind: .ready,
+            workspaceID: entry.workspaceID,
+            surfaceID: entry.surfaceID,
+            title: entry.title,
+            detail: entry.detail
+        ))
+    }
+
+    private func proofReceiptCard(_ receipt: UltronProofReceipt) -> some View {
+        let style = Self.proofVerdictStyle(receipt.verdict)
+        let kindLabel = Self.proofKindLabel(receipt.kind)
+        let summary = receipt.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = receipt.command?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artifactPath = receipt.artifactPath?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                HStack(spacing: 3) {
+                    Image(systemName: style.symbol)
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(verbatim: receipt.verdict.rawValue)
+                        .font(.caption2.weight(.semibold).monospaced())
+                }
+                .foregroundStyle(style.tint)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(style.tint.opacity(0.14), in: Capsule())
+
+                Text(verbatim: kindLabel)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+
+                Text(verbatim: style.label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let exitCode = receipt.exitCode {
+                    let exitTint: Color = exitCode == 0 ? .green : .red
+                    Text(verbatim: "exit \(exitCode)")
+                        .font(.caption2.weight(.medium).monospaced())
+                        .foregroundStyle(exitTint)
                 }
             }
-            .font(.callout)
-            .lineLimit(1)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
-            .contentShape(Rectangle())
+
+            if !summary.isEmpty {
+                Text(verbatim: summary)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let command, !command.isEmpty {
+                Text(verbatim: "$ \(command)")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let artifactPath, !artifactPath.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "doc.text")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                    Text(verbatim: artifactPath)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -1366,7 +1527,8 @@ struct GlobalChatNeedsYou: View {
 
         func appendEntry(_ entry: GlobalChatDigestEntry, verdict: UltronProofVerdict) {
             guard seenIDs.insert(entry.id).inserted else { return }
-            let topReceipt = entry.proofReceipts?.first(where: { $0.verdict == verdict }) ?? entry.proofReceipts?.first
+            let receipts = entry.proofReceipts ?? []
+            let topReceipt = receipts.first(where: { $0.verdict == verdict }) ?? receipts.first
             result.append(ProofDoneEntry(
                 id: entry.id,
                 workspaceID: entry.workspaceID,
@@ -1375,7 +1537,8 @@ struct GlobalChatNeedsYou: View {
                 detail: entry.detail,
                 seatName: entry.seatName,
                 verdict: verdict,
-                topReceipt: topReceipt
+                topReceipt: topReceipt,
+                receipts: receipts
             ))
         }
 
@@ -1389,6 +1552,42 @@ struct GlobalChatNeedsYou: View {
             appendEntry(entry, verdict: verdict)
         }
         return result
+    }
+
+    private func buildVerifiedProofEntries(excluding excludedIDs: Set<String>) -> [ProofDoneEntry] {
+        guard let digest else { return [] }
+        var seenIDs = excludedIDs
+        var result: [ProofDoneEntry] = []
+        for entry in digest.doneEntries ?? [] {
+            guard entry.proofVerdict == .pass,
+                  let receipts = entry.proofReceipts, !receipts.isEmpty,
+                  seenIDs.insert(entry.id).inserted else {
+                continue
+            }
+            result.append(ProofDoneEntry(
+                id: entry.id,
+                workspaceID: entry.workspaceID,
+                surfaceID: entry.surfaceID,
+                title: entry.title,
+                detail: entry.detail,
+                seatName: entry.seatName,
+                verdict: .pass,
+                topReceipt: receipts.first,
+                receipts: receipts
+            ))
+        }
+        return result
+    }
+
+    private static func proofKindLabel(_ kind: UltronProofKind) -> String {
+        switch kind {
+        case .build: String(localized: "global.proof.kind.build", defaultValue: "Build")
+        case .test: String(localized: "global.proof.kind.test", defaultValue: "Test")
+        case .browsee: String(localized: "global.proof.kind.browsee", defaultValue: "Browser")
+        case .ax: String(localized: "global.proof.kind.ax", defaultValue: "AX")
+        case .ci: String(localized: "global.proof.kind.ci", defaultValue: "CI")
+        case .command: String(localized: "global.proof.kind.command", defaultValue: "Command")
+        }
     }
 
     private static func proofVerdictStyle(_ verdict: UltronProofVerdict) -> (label: String, symbol: String, tint: Color) {

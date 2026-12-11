@@ -157,6 +157,9 @@ final class UltronPhase3MemoryAndPrefixTests: XCTestCase {
         XCTAssertTrue(first.text.contains("docs_search"))
         XCTAssertTrue(first.text.contains("skills_search"))
         XCTAssertTrue(first.text.contains("memory_recall"))
+        XCTAssertTrue(first.text.contains("memory_append"))
+        XCTAssertTrue(first.text.contains("SOUL.md"))
+        XCTAssertTrue(first.text.contains("BODY.md"))
         XCTAssertTrue(first.text.contains(soul))
 
         // Changing SOUL.md updates text, sha256, and soulSHA256.
@@ -169,7 +172,7 @@ final class UltronPhase3MemoryAndPrefixTests: XCTestCase {
         XCTAssertNotEqual(first.sha256, modified.sha256)
         XCTAssertNotEqual(first.soulSHA256, modified.soulSHA256)
 
-        // Missing or blank SOUL.md yields nil soulSHA256 while preserving search-never-list instructions.
+        // Missing or blank SOUL.md yields nil soulSHA256 while preserving search-never-list instructions by default.
         let withoutSoul = UltronSessionPromptBuilder.buildFrozenPrefix(
             persona: .neutral,
             identity: identity,
@@ -180,6 +183,58 @@ final class UltronPhase3MemoryAndPrefixTests: XCTestCase {
         XCTAssertTrue(withoutSoul.text.contains("docs_search"))
         XCTAssertTrue(withoutSoul.text.contains("skills_search"))
         XCTAssertTrue(withoutSoul.text.contains("memory_recall"))
+        XCTAssertTrue(withoutSoul.text.contains("memory_append"))
+    }
+
+    func testBuildFrozenPrefixOmitsMCPToolInstructionsWhenMCPUnavailable() {
+        let identity = GlobalChatIdentity(name: "Ultron", emoji: nil)
+        let soul = "Keep reports concise."
+
+        for access in [GlobalProviderAccess.readOnly, GlobalProviderAccess.toolless] {
+            let prefix = UltronSessionPromptBuilder.buildFrozenPrefix(
+                persona: .neutral,
+                identity: identity,
+                access: access,
+                soulMarkdown: soul,
+                mcpAvailable: false
+            )
+            XCTAssertFalse(prefix.text.contains("docs_search"))
+            XCTAssertFalse(prefix.text.contains("skills_search"))
+            XCTAssertFalse(prefix.text.contains("memory_recall"))
+            XCTAssertFalse(prefix.text.contains("memory_append"))
+            XCTAssertFalse(prefix.text.contains("On-Demand Context Retrieval"))
+            XCTAssertTrue(prefix.text.contains(soul))
+            XCTAssertNotNil(prefix.soulSHA256)
+
+            let withMCP = UltronSessionPromptBuilder.buildFrozenPrefix(
+                persona: .neutral,
+                identity: identity,
+                access: access,
+                soulMarkdown: soul,
+                mcpAvailable: true
+            )
+            XCTAssertNotEqual(prefix.sha256, withMCP.sha256)
+            XCTAssertEqual(prefix.soulSHA256, withMCP.soulSHA256)
+        }
+    }
+
+    func testBodyAppendAndRecallRoundTripLeavesSoulUntouched() throws {
+        let store = UltronMemoryStore(directory: tempDir)
+        let soulContent = "# User Rules\nNever touch SOUL.md from tools.\n"
+        try soulContent.write(to: store.soulURL, atomically: true, encoding: .utf8)
+
+        let timestamp = Date(timeIntervalSince1970: 1_750_000_000)
+        try store.appendBodyNote(
+            heading: "MCP Capability Tier",
+            content: "Ultron defaults to collaborate tier so focus tools stay blocked.",
+            now: timestamp
+        )
+
+        XCTAssertEqual(try String(contentsOf: store.soulURL, encoding: .utf8), soulContent)
+        let hits = store.recallBody(query: "collaborate focus", limit: 3)
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertTrue(hits[0].heading.contains("MCP Capability Tier"))
+        XCTAssertTrue(hits[0].snippet.contains("collaborate tier"))
     }
 
     func testBuildVolatileTurnPromptExcludesSoulAndIncludesDigestAndBodyPrefix() {

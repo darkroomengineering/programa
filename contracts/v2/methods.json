@@ -2802,6 +2802,50 @@
       },
       "threading": "main"
     },
+    "race.open": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Open a Race Comparison split panel for a recorded race session (or reuse an existing RacePanel for that session in the target workspace) without stealing macOS app focus.",
+      "errors": [
+        "internal_error",
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2RaceOpen",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "right",
+              "down",
+              "left",
+              "up"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "review.comment.add": {
       "auth_required": true,
       "debug_only": false,

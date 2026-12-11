@@ -206,10 +206,11 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
     /// Explicit tier table covering every tool in `ToolCatalog.all` (107 socket tools),
     /// `DocsSearchTool`, and known local/Phase 5 tools.
     private static let explicitMinimumTiers: [String: MCPCapabilityTier] = [
-        // Local read-only tools
+        // Local search & memory tools
         "docs_search": .observe,
         "skills_search": .observe,
         "memory_recall": .observe,
+        "memory_append": .collaborate,
 
         // SystemTools (all read-only)
         "system_ping": .observe,
@@ -369,6 +370,7 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
         "send",
         "create",
         "add",
+        "append",
         "put",
         "post",
         "patch",
