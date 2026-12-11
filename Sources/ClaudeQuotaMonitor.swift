@@ -200,11 +200,26 @@ extension ProviderUsageFetching {
 
         var seen: Set<String> = []
         for candidate in candidates where seen.insert(candidate).inserted {
+            if isBundledProgramaWrapper(candidate, executableName: name) {
+                continue
+            }
             if fileManager.isExecutableFile(atPath: candidate) {
                 return URL(fileURLWithPath: candidate)
             }
         }
         return nil
+    }
+
+    /// Skips Programa's own bundled `Contents/Resources/bin/<name>` wrapper scripts (including
+    /// symlinks pointing to them) so background usage probes execute the real CLI directly
+    /// instead of re-entering hooks.
+    static func isBundledProgramaWrapper(_ path: String, executableName: String) -> Bool {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        if let bundleBin = Bundle.main.resourceURL?.appendingPathComponent("bin", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path,
+           resolved == "\(bundleBin)/\(executableName)" {
+            return true
+        }
+        return resolved.contains("/Programa") && resolved.hasSuffix(".app/Contents/Resources/bin/\(executableName)")
     }
 }
 
@@ -296,7 +311,11 @@ final class ProviderUsageStore: ObservableObject {
 }
 
 enum ClaudeUsageSnapshotParser {
-    static func parse(data: Data) -> ProviderUsageResult {
+    static func parse(
+        data: Data,
+        now: Date? = nil,
+        summary: ProviderUsageSummary? = nil
+    ) -> ProviderUsageResult {
         guard let snapshot = ClaudeQuotaSnapshotParser.parse(data: data) else {
             return .failed(
                 .claude,
@@ -307,35 +326,55 @@ enum ClaudeUsageSnapshotParser {
             )
         }
 
+        let keepWindow: (ClaudeQuotaWindow) -> Bool = { window in
+            guard let now else { return true }
+            return window.resetsAt > now
+        }
+
+        let windows: [ProviderUsageWindow] = [
+            snapshot.fiveHour.flatMap { window -> ProviderUsageWindow? in
+                guard keepWindow(window) else { return nil }
+                return ProviderUsageWindow(
+                    id: "claude.five_hour",
+                    label: String(
+                        localized: "sidebar.usage.window.currentSession",
+                        defaultValue: "Current session"
+                    ),
+                    usedPercent: window.usedPercent,
+                    resetsAt: window.resetsAt,
+                    durationMinutes: 300
+                )
+            },
+            snapshot.sevenDay.flatMap { window -> ProviderUsageWindow? in
+                guard keepWindow(window) else { return nil }
+                return ProviderUsageWindow(
+                    id: "claude.seven_day",
+                    label: String(
+                        localized: "sidebar.usage.window.weekly",
+                        defaultValue: "Weekly"
+                    ),
+                    usedPercent: window.usedPercent,
+                    resetsAt: window.resetsAt,
+                    durationMinutes: 10_080
+                )
+            },
+        ].compactMap { $0 }
+
+        guard !windows.isEmpty else {
+            return .failed(
+                .claude,
+                String(
+                    localized: "sidebar.usage.error.claudeNoActiveWindow",
+                    defaultValue: "Signed in to Claude Code. Start a Claude turn to refresh usage."
+                )
+            )
+        }
+
         return .available(
             ProviderUsageSnapshot(
                 provider: .claude,
-                windows: [
-                    snapshot.fiveHour.map {
-                        ProviderUsageWindow(
-                            id: "claude.five_hour",
-                            label: String(
-                                localized: "sidebar.usage.window.currentSession",
-                                defaultValue: "Current session"
-                            ),
-                            usedPercent: $0.usedPercent,
-                            resetsAt: $0.resetsAt,
-                            durationMinutes: 300
-                        )
-                    },
-                    snapshot.sevenDay.map {
-                        ProviderUsageWindow(
-                            id: "claude.seven_day",
-                            label: String(
-                                localized: "sidebar.usage.window.weekly",
-                                defaultValue: "Weekly"
-                            ),
-                            usedPercent: $0.usedPercent,
-                            resetsAt: $0.resetsAt,
-                            durationMinutes: 10_080
-                        )
-                    },
-                ].compactMap { $0 }
+                windows: windows,
+                summary: summary
             )
         )
     }
@@ -371,7 +410,9 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
 
     private static let maximumCacheBytes = 1_048_576
     private static let maximumAuthResponseBytes = 65_536
-    private static let maximumCacheAge: TimeInterval = 3_600
+    /// A weekly rate-limit window remains active for up to 7 days after the last Claude turn.
+    /// Individual windows whose `resetsAt` has already passed are filtered out in `ClaudeUsageSnapshotParser`.
+    private static let maximumCacheAge: TimeInterval = 7 * 24 * 3_600
 
     func fetch() async -> ProviderUsageResult {
         guard let executableURL = Self.resolveExecutable(named: "claude") else {
@@ -393,15 +434,15 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         timeout: TimeInterval,
         now: Date
     ) async -> ProviderUsageResult {
-        // DECISION D2: usage numbers come only from the statusline cache file, which only some
-        // setups write. Without it there is nothing to show, so report the provider as
-        // unavailable (the footer omits it) without spawning `claude auth status`.
-        guard FileManager.default.fileExists(atPath: cacheURL.path) else {
-            return .unavailable(.claude)
-        }
         switch await authStatus(executableURL: executableURL, timeout: timeout) {
         case .loggedOut:
-            return .unavailable(.claude)
+            return .failed(
+                .claude,
+                String(
+                    localized: "sidebar.usage.error.claudeSignedOut",
+                    defaultValue: "Claude Code is signed out. Run `claude auth login` to view usage."
+                )
+            )
         case .failed:
             return .failed(
                 .claude,
@@ -410,27 +451,65 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
                     defaultValue: "Claude usage could not be read."
                 )
             )
-        case .loggedIn:
-            return await fetchCache(fileURL: cacheURL, now: now)
+        case let .loggedIn(plan):
+            let summary = plan.map { ProviderUsageSummary(plan: $0, credits: nil, resetCreditsAvailable: nil) }
+            return await fetchCache(fileURL: cacheURL, now: now, summary: summary)
         }
     }
 
-    private static func fetchCache(fileURL: URL, now: Date) async -> ProviderUsageResult {
+    private static func fetchCache(
+        fileURL: URL,
+        now: Date,
+        summary: ProviderUsageSummary?
+    ) async -> ProviderUsageResult {
         await Task.detached(priority: .utility) {
-            guard let data = readSafeCache(at: fileURL),
-                  let snapshot = ClaudeQuotaSnapshotParser.parse(data: data),
-                  snapshot.updatedAt <= now.addingTimeInterval(60),
-                  now.timeIntervalSince(snapshot.updatedAt) <= maximumCacheAge else {
+            switch readSafeCache(at: fileURL) {
+            case .missing:
+                return .failed(
+                    .claude,
+                    String(
+                        localized: "sidebar.usage.error.claudeNoActiveWindow",
+                        defaultValue: "Signed in to Claude Code. Start a Claude turn to refresh usage."
+                    )
+                )
+            case .unsafe:
+                // Never read through symlinks, directories, or oversized files.
                 return .unavailable(.claude)
+            case let .data(data):
+                guard let snapshot = ClaudeQuotaSnapshotParser.parse(data: data),
+                      snapshot.updatedAt <= now.addingTimeInterval(60) else {
+                    return .failed(
+                        .claude,
+                        String(
+                            localized: "sidebar.usage.error.claudeInvalid",
+                            defaultValue: "Claude usage data is invalid."
+                        )
+                    )
+                }
+                guard now.timeIntervalSince(snapshot.updatedAt) <= maximumCacheAge else {
+                    return .failed(
+                        .claude,
+                        String(
+                            localized: "sidebar.usage.error.claudeNoActiveWindow",
+                            defaultValue: "Signed in to Claude Code. Start a Claude turn to refresh usage."
+                        )
+                    )
+                }
+                return ClaudeUsageSnapshotParser.parse(data: data, now: now, summary: summary)
             }
-            return ClaudeUsageSnapshotParser.parse(data: data)
         }.value
     }
 
     private enum AuthStatus {
-        case loggedIn
+        case loggedIn(plan: String?)
         case loggedOut
         case failed
+    }
+
+    private enum SafeCacheReadResult {
+        case missing
+        case unsafe
+        case data(Data)
     }
 
     private actor BoundedCapture {
@@ -551,6 +630,7 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         let exitWaiter = ProcessExitWaiter()
         process.executableURL = executableURL
         process.arguments = ["auth", "status", "--json"]
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { _ in
@@ -611,12 +691,17 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
               let loggedIn = object["loggedIn"] as? Bool else {
             return .failed
         }
-        return loggedIn ? .loggedIn : .loggedOut
+        guard loggedIn else { return .loggedOut }
+        let rawPlan = (object["subscriptionType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plan = (rawPlan?.isEmpty == false) ? rawPlan : nil
+        return .loggedIn(plan: plan)
     }
 
-    private static func readSafeCache(at url: URL) -> Data? {
+    private static func readSafeCache(at url: URL) -> SafeCacheReadResult {
         let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { return nil }
+        if descriptor < 0 {
+            return errno == ENOENT ? .missing : .unsafe
+        }
         defer { Darwin.close(descriptor) }
 
         var metadata = stat()
@@ -624,7 +709,7 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
               metadata.st_mode & S_IFMT == S_IFREG,
               metadata.st_size >= 0,
               metadata.st_size <= maximumCacheBytes else {
-            return nil
+            return .unsafe
         }
 
         var data = Data()
@@ -633,10 +718,10 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
         while true {
             let count = Darwin.read(descriptor, &buffer, buffer.count)
             if count == 0 { break }
-            guard count > 0, data.count + count <= maximumCacheBytes else { return nil }
+            guard count > 0, data.count + count <= maximumCacheBytes else { return .unsafe }
             data.append(buffer, count: count)
         }
-        return data
+        return .data(data)
     }
 
     #if DEBUG

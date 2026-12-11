@@ -198,7 +198,13 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         guard case let .failed(.claude, message) = result else {
             return XCTFail("A signed-out installed Claude CLI must surface a clear sign-in state without exposing stale cache data, got \(result)")
         }
-        XCTAssertTrue(message.localizedCaseInsensitiveContains("signed out"))
+        XCTAssertEqual(
+            message,
+            String(
+                localized: "sidebar.usage.error.claudeSignedOut",
+                defaultValue: "Claude Code is signed out. Run `claude auth login` to view usage."
+            )
+        )
         XCTAssertEqual(
             try fixture.invocations(),
             ["auth status --json"],
@@ -224,7 +230,13 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         guard case let .failed(.claude, message) = result else {
             return XCTFail("The official CLI exits 1 when signed out; a parseable answer must surface sign-in guidance, got \(result)")
         }
-        XCTAssertTrue(message.localizedCaseInsensitiveContains("signed out"))
+        XCTAssertEqual(
+            message,
+            String(
+                localized: "sidebar.usage.error.claudeSignedOut",
+                defaultValue: "Claude Code is signed out. Run `claude auth login` to view usage."
+            )
+        )
     }
 
     func testLoggedInClaudeWithAFreshRegularBoundedCacheIsAvailable() async throws {
@@ -319,6 +331,69 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
             return XCTFail("Missing cache while signed in must surface a clear status instead of vanishing, got \(missingResult)")
         }
         XCTAssertFalse(missingMessage.isEmpty)
+    }
+
+    func testFreshSnapshotDropsWindowWhoseResetHasAlreadyPassed() {
+        let now = Date(timeIntervalSince1970: 1_796_997_480)
+        let fiveMinutesAgoMs = Int((now.timeIntervalSince1970 - 300) * 1_000)
+        let passedFiveHourReset = Int(now.timeIntervalSince1970 - 60)
+        let liveSevenDayReset = Int(now.timeIntervalSince1970 + 86_400)
+
+        let result = ClaudeUsageSnapshotParser.parse(
+            data: payload(
+                fiveHourPercent: "100",
+                fiveHourResets: "\"\(passedFiveHourReset)\"",
+                sevenDayPercent: "42",
+                sevenDayResets: "\"\(liveSevenDayReset)\"",
+                updatedAt: String(fiveMinutesAgoMs)
+            ),
+            now: now
+        )
+
+        guard case let .available(snapshot) = result else {
+            return XCTFail("Expected live weekly window to remain available after 5h reset passed, got \(result)")
+        }
+        XCTAssertEqual(snapshot.windows.map(\.id), ["claude.seven_day"])
+        XCTAssertEqual(snapshot.windows.map(\.usedPercent), [42])
+    }
+
+    func testBundledProgramaWrapperDetectorSkipsAppWrapperAndSymlinkToWrapper() throws {
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Applications/Programa.app/Contents/Resources/bin/claude",
+                executableName: "claude"
+            )
+        )
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Users/test/DerivedData/Programa DEV.app/Contents/Resources/bin/claude",
+                executableName: "claude"
+            )
+        )
+        XCTAssertFalse(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                "/Users/test/.local/bin/claude",
+                executableName: "claude"
+            )
+        )
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-wrapper-symlink-\(UUID().uuidString)", isDirectory: true)
+        let wrapperBin = tempDir.appendingPathComponent("Programa DEV.app/Contents/Resources/bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: wrapperBin, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: tempDir) }
+
+        let wrapperFile = wrapperBin.appendingPathComponent("claude")
+        try Data("#!/bin/sh\n".utf8).write(to: wrapperFile)
+        let symlinkURL = tempDir.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: wrapperFile)
+
+        XCTAssertTrue(
+            ClaudeProviderUsageFetcher.isBundledProgramaWrapper(
+                symlinkURL.path,
+                executableName: "claude"
+            )
+        )
     }
 
     func testClaudeAuthProcessDetachesStandardInputFromParentTTY() async throws {

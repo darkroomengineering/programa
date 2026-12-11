@@ -20,6 +20,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Side-by-side Race comparison panel:** Compare parallel `programa race` attempts in a native comparison pane or from `programa race list` and `programa race compare`, inspect commits, diff stats, and usage side by side, jump into Review, and pick a winner.
 
 ### Fixed
+- **Claude stays visible in the sidebar Provider Usage monitor:** Claude no longer disappears after an hour of idle time while its 5-hour or weekly usage window is still active, now shows your Claude plan badge, and surfaces a clear message when Claude Code is signed out or waiting for its first turn instead of silently vanishing.
 - **Consistent `Cmd+V` pasting across Codex, Claude Code, and Antigravity:** Multi-line pastes now normalize line endings cleanly and stay fast for plain text, images copied to your clipboard attach natively across all three coding agents (while keeping automatic temp-image paths in normal shells and editors), and modern terminal apps can read rich clipboard formats like images and file lists directly.
 - **Smoother multi-line pasting and terminal stability:** Updated the built-in terminal engine to the latest Ghostty release (fixing rare resize/scroll crashes and unsafe links) and made bracketed pastes arrive in one piece so multi-line pastes don't submit early in coding agents.
 - **Faster Claude and Antigravity usage timeout recovery:** Timed-out usage status checks now cancel immediately instead of waiting for background processes to exit on their own.

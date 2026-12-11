@@ -31280,6 +31280,38 @@
           }
         }
       }
+    },
+    "sidebar.usage.error.claudeSignedOut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code is signed out. Run `claude auth login` to view usage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code からサインアウトしています。使用状況を見るには `claude auth login` を実行してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.error.claudeNoActiveWindow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in to Claude Code. Start a Claude turn to refresh usage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code にサインイン済みです。使用状況を更新するには Claude を一度実行してください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -67,6 +67,9 @@ struct SidebarQuotaFooter: View {
                         }
 
                         ForEach(presentation.failures) { failure in
+                            if !presentation.availableSnapshots.isEmpty || failure.provider != presentation.failures.first?.provider {
+                                Divider()
+                            }
                             failureSection(provider: failure.provider, message: failure.message)
                         }
 
