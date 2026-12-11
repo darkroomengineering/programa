@@ -662,6 +662,33 @@ extension CommandPaletteView {
         )
         contributions.append(
             CommandPaletteCommandContribution(
+                commandId: "palette.jumpToPreviousLandmark",
+                title: constant(String(localized: "command.jumpToPreviousLandmark.title", defaultValue: "Jump to Previous Landmark")),
+                subtitle: terminalPanelSubtitle,
+                keywords: ["terminal", "scrollback", "landmark", "jump", "previous", "prompt", "command", "up"],
+                when: { $0.bool(CommandPaletteContextKeys.panelIsTerminal) }
+            )
+        )
+        contributions.append(
+            CommandPaletteCommandContribution(
+                commandId: "palette.jumpToNextLandmark",
+                title: constant(String(localized: "command.jumpToNextLandmark.title", defaultValue: "Jump to Next Landmark")),
+                subtitle: terminalPanelSubtitle,
+                keywords: ["terminal", "scrollback", "landmark", "jump", "next", "prompt", "command", "down"],
+                when: { $0.bool(CommandPaletteContextKeys.panelIsTerminal) }
+            )
+        )
+        contributions.append(
+            CommandPaletteCommandContribution(
+                commandId: "palette.jumpToLastRead",
+                title: constant(String(localized: "command.jumpToLastRead.title", defaultValue: "Jump to New Since Marker")),
+                subtitle: terminalPanelSubtitle,
+                keywords: ["terminal", "scrollback", "landmark", "jump", "new", "since", "last", "read", "unread", "marker"],
+                when: { $0.bool(CommandPaletteContextKeys.panelIsTerminal) }
+            )
+        )
+        contributions.append(
+            CommandPaletteCommandContribution(
                 commandId: "palette.terminalSplitRight",
                 title: constant(String(localized: "command.terminalSplitRight.title", defaultValue: "Split Right")),
                 subtitle: constant(String(localized: "command.terminalSplitRight.subtitle", defaultValue: "Terminal Layout")),
@@ -1109,6 +1136,27 @@ extension CommandPaletteView {
         }
         registry.register(commandId: "palette.terminalUseSelectionForFind") {
             tabManager.searchSelection()
+        }
+        registry.register(commandId: "palette.jumpToPreviousLandmark") {
+            guard let terminalPanel = tabManager.selectedTerminalPanel,
+                  terminalPanel.hostedView.jumpToPreviousLandmark() else {
+                NSSound.beep()
+                return
+            }
+        }
+        registry.register(commandId: "palette.jumpToNextLandmark") {
+            guard let terminalPanel = tabManager.selectedTerminalPanel,
+                  terminalPanel.hostedView.jumpToNextLandmark() else {
+                NSSound.beep()
+                return
+            }
+        }
+        registry.register(commandId: "palette.jumpToLastRead") {
+            guard let terminalPanel = tabManager.selectedTerminalPanel,
+                  terminalPanel.hostedView.jumpToNewSinceLandmark() else {
+                NSSound.beep()
+                return
+            }
         }
         registry.register(commandId: "palette.terminalSplitRight") {
             tabManager.createSplit(direction: .right)

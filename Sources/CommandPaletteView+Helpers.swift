@@ -665,6 +665,12 @@ extension CommandPaletteView {
             return .sendFeedback
         case "palette.openReviewPanel":
             return .openReview
+        case "palette.jumpToPreviousLandmark":
+            return .jumpToPreviousLandmark
+        case "palette.jumpToNextLandmark":
+            return .jumpToNextLandmark
+        case "palette.jumpToLastRead":
+            return .jumpToLastRead
         default:
             return nil
         }

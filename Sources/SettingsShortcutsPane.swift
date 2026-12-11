@@ -93,7 +93,8 @@ enum ShortcutGroup: CaseIterable, Identifiable {
             .interface
         case .nextSurface, .prevSurface, .selectSurfaceByNumber, .nextSidebarTab, .prevSidebarTab,
              .selectWorkspaceByNumber, .renameTab, .renameWorkspace, .editWorkspaceDescription, .closeTab,
-             .closeOtherTabsInPane, .closeWorkspace, .reopenClosedTerminal, .newSurface, .toggleTerminalCopyMode:
+             .closeOtherTabsInPane, .closeWorkspace, .reopenClosedTerminal, .newSurface, .toggleTerminalCopyMode,
+             .jumpToPreviousLandmark, .jumpToNextLandmark, .jumpToLastRead:
             .navigation
         case .focusLeft, .focusRight, .focusUp, .focusDown, .splitRight, .splitDown, .toggleSplitZoom:
             .panes

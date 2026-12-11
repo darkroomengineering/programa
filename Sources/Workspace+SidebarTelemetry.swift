@@ -116,6 +116,19 @@ extension Workspace {
         if state == .commandRunning, interruptedAgentPanels[panelId] == .shellAlive {
             interruptedAgentPanels.removeValue(forKey: panelId)
         }
+        if state == .commandRunning,
+           let terminalPanel = panels[panelId] as? TerminalPanel {
+            let trimmedTitle = terminalPanel.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail: String? = (!trimmedTitle.isEmpty && trimmedTitle != "Terminal") ? trimmedTitle : nil
+            terminalPanel.surface.scrollbackLandmarks.record(
+                kind: .userPrompt,
+                title: String(
+                    localized: "scrollback.landmark.commandStarted",
+                    defaultValue: "Command started"
+                ),
+                detail: detail
+            )
+        }
 #if DEBUG
         dlog(
             "surface.shellState workspace=\(id.uuidString.prefix(5)) " +
@@ -421,6 +434,17 @@ extension Workspace {
         )
         notePromptGate(panelId: panelId, state: state, promptKind: promptKind, reporter: reporter)
         noteReviewNudgeTurnEdge(panelId: panelId, previous: current?.state, next: state, at: now)
+        if current?.state != state || current?.programState != programState {
+            recordAgentScrollbackLandmark(
+                panelId: panelId,
+                previousState: current?.state,
+                nextState: state,
+                programState: programState,
+                promptKind: promptKind,
+                provider: resolvedSessionKey?.provider ?? resolvedInferredAgent,
+                at: now
+            )
+        }
         // Event-driven half of surface.wait's `agent_state` condition (#166 task 2) and
         // agent.prompt's internal working/idle watch (#166 task 3) -- see
         // AgentStateWaitRegistry's doc comment in TerminalController+SurfaceWait.swift for why
@@ -446,6 +470,69 @@ extension Workspace {
             "panel=\(panelId.uuidString.prefix(5)) state=\(state.rawValue) source=\(source.rawValue)"
         )
 #endif
+    }
+
+    private func recordAgentScrollbackLandmark(
+        panelId: UUID,
+        previousState: AgentActivityState?,
+        nextState: AgentActivityState,
+        programState: ProgramStatusState?,
+        promptKind: ProgramStatusKind?,
+        provider: String?,
+        at now: Date
+    ) {
+        guard let terminalPanel = panels[panelId] as? TerminalPanel else { return }
+        let rawMsg = terminalPanel.programStatus.root?.msg?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let statusMsg = (rawMsg?.isEmpty == false) ? rawMsg : nil
+        let rawProvider = (provider ?? terminalPanel.programStatus.root?.app)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedProvider = (rawProvider?.isEmpty == false) ? rawProvider : nil
+
+        let kind: ScrollbackLandmarkKind
+        let title: String
+        let detail: String?
+
+        switch nextState {
+        case .working:
+            kind = .agentWorking
+            title = String(
+                localized: "scrollback.landmark.agentWorking",
+                defaultValue: "Agent working"
+            )
+            detail = statusMsg ?? resolvedProvider
+        case .blocked:
+            kind = .agentWaitingForHuman
+            title = String(
+                localized: "scrollback.landmark.agentWaitingForHuman",
+                defaultValue: "Needs input"
+            )
+            detail = statusMsg ?? promptKind?.rawValue
+        case .idle:
+            if programState == .error {
+                kind = .agentFailed
+                title = String(
+                    localized: "scrollback.landmark.agentFailed",
+                    defaultValue: "Agent error"
+                )
+                detail = statusMsg
+            } else if programState == .done || previousState == .working || previousState == .blocked {
+                kind = .agentDone
+                title = String(
+                    localized: "scrollback.landmark.agentDone",
+                    defaultValue: "Agent finished"
+                )
+                detail = statusMsg
+            } else {
+                return
+            }
+        }
+
+        terminalPanel.surface.scrollbackLandmarks.record(
+            kind: kind,
+            title: title,
+            detail: detail,
+            now: now
+        )
     }
 
     /// Whether a trusted view says the panel's agent is stopped for input: the route view, or a
