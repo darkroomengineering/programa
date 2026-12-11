@@ -19,26 +19,64 @@ private func programaRuntimeReadClipboardCallback(
     GhosttyApp.runtimeReadClipboardCallback(userdata, location, state, mimes, mimeCount, list)
 }
 
-private func completeTextClipboardRequest(
+private func completeClipboardRequest(
     _ surface: ghostty_surface_t,
-    text: String,
+    contents: [(mime: String, data: Data)],
+    available: [String],
     state: UnsafeMutableRawPointer,
-    confirmed: Bool
+    confirmed: Bool,
+    remember: Bool = false
 ) {
-    "text/plain".withCString { mime in
-        text.withCString { data in
-            var content = ghostty_clipboard_content_s(mime: mime, data: data, len: text.utf8.count)
-            withUnsafePointer(to: &content) { contents in
-                var complete = ghostty_clipboard_complete_s(
-                    contents: contents,
-                    contents_len: 1,
-                    available: nil,
-                    available_len: 0,
-                    confirmed: confirmed,
-                    remember: false
-                )
-                ghostty_surface_complete_clipboard_request(surface, &complete, state)
+    var cStrings: [UnsafeMutablePointer<CChar>] = []
+    var cDatas: [UnsafeMutableRawPointer] = []
+    defer {
+        cStrings.forEach { free($0) }
+        cDatas.forEach { $0.deallocate() }
+    }
+
+    var cContents: [ghostty_clipboard_content_s] = []
+    cContents.reserveCapacity(contents.count)
+    for entry in contents {
+        guard let mime = strdup(entry.mime) else { continue }
+        cStrings.append(mime)
+        let buf = UnsafeMutableRawPointer.allocate(
+            byteCount: max(entry.data.count, 1),
+            alignment: 1
+        )
+        cDatas.append(buf)
+        entry.data.withUnsafeBytes { src in
+            if let base = src.baseAddress {
+                buf.copyMemory(from: base, byteCount: src.count)
             }
+        }
+        cContents.append(
+            ghostty_clipboard_content_s(
+                mime: mime,
+                data: buf.assumingMemoryBound(to: CChar.self),
+                len: entry.data.count
+            )
+        )
+    }
+
+    var cAvailable: [UnsafePointer<CChar>] = []
+    cAvailable.reserveCapacity(available.count)
+    for mime in available {
+        guard let str = strdup(mime) else { continue }
+        cStrings.append(str)
+        cAvailable.append(UnsafePointer(str))
+    }
+
+    cContents.withUnsafeBufferPointer { contentsBuf in
+        cAvailable.withUnsafeBufferPointer { availableBuf in
+            var complete = ghostty_clipboard_complete_s(
+                contents: contentsBuf.isEmpty ? nil : contentsBuf.baseAddress,
+                contents_len: contentsBuf.count,
+                available: availableBuf.isEmpty ? nil : availableBuf.baseAddress,
+                available_len: availableBuf.count,
+                confirmed: confirmed,
+                remember: remember
+            )
+            ghostty_surface_complete_clipboard_request(surface, &complete, state)
         }
     }
 }
@@ -499,17 +537,22 @@ class GhosttyApp {
     ) {
         let identity = surface.map { UInt(bitPattern: $0) }
         if let identity, let pending = clipboardConfirmations[identity] {
-            // A program can send OSC 52 in a loop; replacing the sheet on every request would
-            // keep it out from under the user's click, so later requests are denied instead.
-            if kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ {
+            // A program can send OSC 52 / Kitty clipboard requests in a loop; replacing the
+            // sheet on every request would keep it out from under the user's click, so later
+            // requests are denied instead.
+            if kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE
+                || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                || kind == GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ {
                 if let denial { denial() } else { completion("") }
                 return
             }
             pending.finish(allow: false)
         }
         guard let window, let kind,
-              kind == GHOSTTY_CLIPBOARD_REQUEST_PASTE || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
-                || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE else {
+              kind == GHOSTTY_CLIPBOARD_REQUEST_PASTE
+                || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                || kind == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE
+                || kind == GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ else {
             if let denial { denial() } else { completion("") }
             return
         }
@@ -541,7 +584,7 @@ class GhosttyApp {
         _ mimeCount: Int,
         _ list: Bool
     ) -> ghostty_clipboard_read_result_e {
-        guard !list, (0..<mimeCount).contains(where: { String(cString: mimes[$0]) == "text/plain" }) else {
+        guard location == GHOSTTY_CLIPBOARD_STANDARD || location == GHOSTTY_CLIPBOARD_SELECTION else {
             return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
         }
         // Only value fields are read here, off-main -- see GhosttySurfaceCallbackContext's
@@ -553,6 +596,7 @@ class GhosttyApp {
         }
         let callbackSurfaceId = callbackContext.surfaceId
         let callbackTabId = callbackContext.tabId
+        let requestedMimes = (0..<mimeCount).map { String(cString: mimes[$0]) }
 
         DispatchQueue.main.async {
             MainActor.assumeIsolated { () -> Void in
@@ -569,49 +613,53 @@ class GhosttyApp {
                 ) else { return }
                 let requestSurfaceIdentity = GhosttyRuntimeSurfaceIdentity(requestSurface)
 
-                func completeClipboardRequest(with text: String) {
-                    let finish = {
-                        MainActor.assumeIsolated { () -> Void in
-                            guard let currentSurface = Self.resolveLiveSurface(
-                                tabId: callbackTabId,
-                                surfaceId: callbackSurfaceId,
-                                reason: "clipboard.complete"
-                            ) else { return }
-                            let currentSurfaceIdentity = GhosttyRuntimeSurfaceIdentity(currentSurface)
-                            guard currentSurfaceIdentity == requestSurfaceIdentity else {
-                                return
-                            }
-                            GhosttyClipboardRequestIdentityRegistry.withIdentity(
-                                state: requestState,
-                                identity: currentSurfaceIdentity
-                            ) {
-                                completeTextClipboardRequest(
-                                    currentSurface,
-                                    text: text,
-                                    state: requestState.pointer,
-                                    confirmed: false
-                                )
-                            }
-                        }
+                @MainActor
+                func finishClipboardRead(
+                    contents: [(mime: String, data: Data)],
+                    available: [String],
+                    confirmed: Bool = false
+                ) {
+                    guard let currentSurface = Self.resolveLiveSurface(
+                        tabId: callbackTabId,
+                        surfaceId: callbackSurfaceId,
+                        reason: "clipboard.complete"
+                    ) else { return }
+                    let currentSurfaceIdentity = GhosttyRuntimeSurfaceIdentity(currentSurface)
+                    guard currentSurfaceIdentity == requestSurfaceIdentity else {
+                        return
                     }
-                    if Thread.isMainThread {
-                        finish()
-                    } else {
-                        DispatchQueue.main.async(execute: finish)
+                    GhosttyClipboardRequestIdentityRegistry.withIdentity(
+                        state: requestState,
+                        identity: currentSurfaceIdentity
+                    ) {
+                        completeClipboardRequest(
+                            currentSurface,
+                            contents: contents,
+                            available: available,
+                            state: requestState.pointer,
+                            confirmed: confirmed
+                        )
                     }
                 }
 
                 guard let pasteboard = GhosttyPasteboardHelper.pasteboard(for: location) else {
-                    completeClipboardRequest(with: "")
+                    finishClipboardRead(contents: [], available: [], confirmed: true)
                     return
                 }
 
-                switch TerminalPasteboardPlanner.plan(pasteboard: pasteboard, mode: .paste) {
-                case .reject:
-                    completeClipboardRequest(with: "")
-                case .insertText(let text):
-                    completeClipboardRequest(with: text)
+                let result = GhosttyPasteboardHelper.readClipboardRepresentations(
+                    from: pasteboard,
+                    requestedMimes: requestedMimes,
+                    list: list
+                )
+                if result.contents.isEmpty && !list {
+                    // Complete with empty contents and confirmed: true so Ghostty frees the
+                    // async request state and responds as unavailable (no prompt, no false
+                    // EPERM for Kitty reads, clean no-op for paste).
+                    finishClipboardRead(contents: [], available: [], confirmed: true)
+                    return
                 }
+                finishClipboardRead(contents: result.contents, available: result.available)
             }
         }
 
@@ -736,8 +784,10 @@ class GhosttyApp {
             guard let callbackContext = GhosttyApp.callbackContext(from: userdata) else { return }
             let callbackSurfaceId = callbackContext.surfaceId
             let callbackTabId = callbackContext.tabId
-            if kind != GHOSTTY_CLIPBOARD_REQUEST_PASTE && kind != GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
-                && kind != GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE {
+            if kind != GHOSTTY_CLIPBOARD_REQUEST_PASTE
+                && kind != GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                && kind != GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE
+                && kind != GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ {
                 let userdataIdentity = userdata.map { UInt(bitPattern: $0) }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
@@ -754,16 +804,24 @@ class GhosttyApp {
             guard let originatingSurfaceIdentity = GhosttyClipboardRequestIdentityRegistry.identity(
                 for: requestState
             ) else { return }
-            // Snapshot the borrowed text while it is valid. Recognized provenance comes
+            // Snapshot all borrowed representations while valid. Recognized provenance comes
             // only from our main-actor completion above: pinned Ghostty invokes
             // confirmation synchronously before that completion returns.
-            let representations = content.pointee.contents.map {
-                UnsafeBufferPointer(start: $0, count: content.pointee.contents_len)
-            }
-            let text = representations?.first { String(cString: $0.mime) == "text/plain" }
-            let contentString = text.map {
-                String(decoding: UnsafeRawBufferPointer(start: $0.data, count: $0.len), as: UTF8.self)
-            } ?? ""
+            let copiedContents: [(mime: String, data: Data)] = content.pointee.contents.map { base in
+                UnsafeBufferPointer(start: base, count: content.pointee.contents_len).map { item in
+                    let mime = String(cString: item.mime)
+                    let data = item.len > 0 ? Data(bytes: item.data, count: item.len) : Data()
+                    return (mime: mime, data: data)
+                }
+            } ?? []
+            let copiedAvailable: [String] = content.pointee.available.map { base in
+                UnsafeBufferPointer(start: base, count: content.pointee.available_len).map {
+                    String(cString: $0)
+                }
+            } ?? []
+            let contentString = copiedContents.first(where: { $0.mime == "text/plain" })
+                .flatMap { String(data: $0.data, encoding: .utf8) }
+                ?? copiedContents.map { "\($0.mime) (\($0.data.count) bytes)" }.joined(separator: "\n")
 
             MainActor.assumeIsolated { () -> Void in
                 guard let terminalSurface = GhosttyApp.resolveTerminalSurface(
@@ -779,10 +837,11 @@ class GhosttyApp {
                     window: terminalSurface.hostedView.window,
                     surface: surface,
                     denial: { ghostty_surface_deny_clipboard_request(surface, requestState.pointer) }
-                ) { confirmedContent in
-                    completeTextClipboardRequest(
+                ) { _ in
+                    completeClipboardRequest(
                         surface,
-                        text: confirmedContent,
+                        contents: copiedContents,
+                        available: copiedAvailable,
                         state: requestState.pointer,
                         confirmed: true
                     )

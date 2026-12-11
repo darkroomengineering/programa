@@ -9,6 +9,78 @@ import Bonsplit
 // actions, and the typing-latency-critical key path (performKeyEquivalent,
 // keyDown, keyUp, flagsChanged, and their key-encoding helpers).
 //
+/// Routing policy for image-only `Cmd+V` pastes into a terminal surface.
+/// Coding agents with native clipboard-image attachment flows on `Ctrl+V`
+/// receive `Ctrl+V` directly instead of saving a temporary PNG path.
+enum TerminalImagePasteRouter {
+    static let nativeImageCtrlVAgents: Set<String> = [
+        "claude",
+        "claude-code",
+        "codex",
+        "antigravity",
+        "agy",
+    ]
+
+    /// Generic script runtimes that may host an npm/bun-installed agent CLI whose
+    /// `p_comm` is the runtime rather than the agent binary name.
+    private static let genericAgentHostRuntimes: Set<String> = [
+        "node",
+        "bun",
+        "deno",
+        "electron",
+        "python",
+        "python3",
+    ]
+
+    static func shouldSendCtrlVForImagePaste(
+        isImageOnly: Bool,
+        activeAgent: String?,
+        foregroundCommands: [String],
+        manifests: [AgentManifest]
+    ) -> Bool {
+        guard isImageOnly else { return false }
+
+        if !foregroundCommands.isEmpty {
+            if let manifest = AgentProcessRecognition.manifest(
+                forCommands: foregroundCommands,
+                in: manifests
+            ), isNativeImageCtrlVAgent(manifest.agent) {
+                return true
+            }
+
+            if foregroundCommands.contains(where: isNativeImageCtrlVAgent) {
+                return true
+            }
+
+            // When live foreground processes are known, do not let stale cached agent
+            // presence override a shell/editor in the foreground; only trust cached
+            // presence when a generic script runtime hosts the foreground job.
+            let hasRuntimeHost = foregroundCommands.contains { command in
+                genericAgentHostRuntimes.contains(
+                    command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                )
+            }
+            if hasRuntimeHost, let activeAgent, isNativeImageCtrlVAgent(activeAgent) {
+                return true
+            }
+            return false
+        }
+
+        if let activeAgent, isNativeImageCtrlVAgent(activeAgent) {
+            return true
+        }
+        return false
+    }
+
+    private static func isNativeImageCtrlVAgent(_ identifier: String) -> Bool {
+        let normalized = identifier
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        return nativeImageCtrlVAgents.contains(normalized)
+    }
+}
+
 extension GhosttyNSView {
     @discardableResult
     func ensureSurfaceReadyForInput() -> ghostty_surface_t? {
@@ -271,9 +343,58 @@ extension GhosttyNSView {
     // consumed binding first. Clipboard callbacks in GhosttyApp are not hooked: OSC 52 read
     // replies use them too, and those are not the person's input.
     @IBAction func paste(_ sender: Any?) {
+        if routeImageOnlyPasteAsCtrlV(timestamp: ProcessInfo.processInfo.systemUptime) {
+            return
+        }
         if performBindingAction("paste_from_clipboard") {
             terminalSurface?.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime))
         }
+    }
+
+    private func routeImageOnlyPasteAsCtrlV(timestamp: TimeInterval) -> Bool {
+        guard GhosttyPasteboardHelper.isImageOnlyPasteboard(.general),
+              let terminalSurface else {
+            return false
+        }
+        let (activeAgent, foregroundCommands) = resolveImagePasteAgentContext(for: terminalSurface)
+        guard TerminalImagePasteRouter.shouldSendCtrlVForImagePaste(
+            isImageOnly: true,
+            activeAgent: activeAgent,
+            foregroundCommands: foregroundCommands,
+            manifests: AgentManifestLoader.shared.allManifests()
+        ) else {
+            return false
+        }
+        // `sendNamedKey("ctrl+v")` sends Ctrl+V through Ghostty's key encoder so both
+        // legacy (0x16) and Kitty keyboard protocol (CSI 118;5 u) TUIs handle it natively.
+        _ = terminalSurface.sendNamedKey("ctrl+v")
+        terminalSurface.noteDraftEvent(.typed(at: timestamp))
+        return true
+    }
+
+    private func resolveImagePasteAgentContext(
+        for terminalSurface: TerminalSurface
+    ) -> (activeAgent: String?, foregroundCommands: [String]) {
+        let appDelegate = AppDelegate.shared
+        let manager = appDelegate?.tabManagerFor(tabId: terminalSurface.tabId) ?? appDelegate?.tabManager
+        let workspace = manager?.tabs.first(where: { $0.id == terminalSurface.tabId })
+        let panelId = terminalSurface.id
+
+        let presence = workspace?.panelAgentPresence[panelId]
+        let activeAgent = presence?.sessionKey?.provider
+            ?? presence?.inferredAgent
+            ?? (presence?.source == .program ? workspace?.terminalPanel(for: panelId)?.programStatus.root?.app : nil)
+
+        guard let ttyName = workspace?.surfaceTTYNames[panelId],
+              let processTable = PortScanner.processTable() else {
+            return (activeAgent, [])
+        }
+        let pidToTTY = PortScanner.pidsByTTY(processTable: processTable, ttyNames: [ttyName])
+        let commands = AgentProcessRecognition.foregroundCommands(
+            processTable: processTable,
+            pidToTTY: pidToTTY
+        )[ttyName] ?? []
+        return (activeAgent, commands)
     }
 
     /// Pastes clipboard text as plain text, stripping any rich formatting.
@@ -409,7 +530,10 @@ extension GhosttyNSView {
             // action a key event triggered, match paste_from_clipboard instead.
             if isPerformable,
                event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
-               event.charactersIgnoringModifiers == "v" {
+               event.charactersIgnoringModifiers?.lowercased() == "v" {
+                if routeImageOnlyPasteAsCtrlV(timestamp: event.timestamp) {
+                    return true
+                }
                 terminalSurface?.noteDraftEvent(.typed(at: event.timestamp))
             }
             keyDown(with: event)

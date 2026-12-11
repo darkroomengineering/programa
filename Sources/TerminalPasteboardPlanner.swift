@@ -71,7 +71,7 @@ enum TerminalPasteboardPlanner {
         }
 
         if let string = pasteboard.string(forType: .string), !string.isEmpty {
-            return .insertText(string)
+            return .insertText(GhosttyPasteboardHelper.normalizeLineEndings(string))
         }
 
         return .reject
