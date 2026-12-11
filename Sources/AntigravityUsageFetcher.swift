@@ -242,7 +242,11 @@ struct AntigravityProviderUsageFetcher: ProviderUsageFetching {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
         _ = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
-            await reader.value
+            await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
             return true
         }
         var snapshot = await capture.snapshot()

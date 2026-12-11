@@ -132,6 +132,17 @@ enum GhosttyPasteboardHelper {
         }
     }
 
+    static func normalizeLineEndings(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\u{2028}" || $0 == "\u{2029}" }) else {
+            return text
+        }
+        return text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
+            .replacingOccurrences(of: "\u{2029}", with: "\n")
+    }
+
     static func stringContents(from pasteboard: NSPasteboard) -> String? {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL],
            !urls.isEmpty {
@@ -140,29 +151,212 @@ enum GhosttyPasteboardHelper {
                 .joined(separator: " ")
         }
 
-        let htmlText = attributedStringContents(from: pasteboard, type: .html, documentType: .html)
-        let rtfText = attributedStringContents(from: pasteboard, type: .rtf, documentType: .rtf)
-        let rtfdText = attributedStringContents(from: pasteboard, type: .rtfd, documentType: .rtfd)
-
-        if hasImageData(in: pasteboard),
-           let html = pasteboard.string(forType: .html),
-           htmlHasNoVisibleText(html) {
+        if hasImageData(in: pasteboard) {
+            if let html = pasteboard.string(forType: .html),
+               htmlHasNoVisibleText(html) {
+                return nil
+            }
+            if let richText = richTextContents(from: pasteboard) {
+                return normalizeLineEndings(richText)
+            }
             return nil
         }
 
-        if hasImageData(in: pasteboard) {
-            if let htmlText { return htmlText }
-            if let rtfText { return rtfText }
-            return rtfdText
-        }
-
         if let value = plainTextContents(from: pasteboard) {
-            return value
+            return normalizeLineEndings(value)
         }
 
-        if let htmlText { return htmlText }
-        if let rtfText { return rtfText }
-        return rtfdText
+        if let richText = richTextContents(from: pasteboard) {
+            return normalizeLineEndings(richText)
+        }
+        return nil
+    }
+
+    static func isImageOnlyPasteboard(_ pasteboard: NSPasteboard) -> Bool {
+        guard hasImageData(in: pasteboard) else { return false }
+        if !fileURLs(from: pasteboard).isEmpty {
+            return false
+        }
+        return stringContents(from: pasteboard) == nil
+    }
+
+    static func pasteboardType(forMime mime: String) -> NSPasteboard.PasteboardType? {
+        guard !mime.isEmpty else { return nil }
+        if mime == "text/plain" {
+            return .string
+        }
+        if let utType = UTType(mimeType: mime), !utType.isDynamic {
+            return NSPasteboard.PasteboardType(utType.identifier)
+        }
+        return NSPasteboard.PasteboardType(mime)
+    }
+
+    private static func normalizedMime(for type: NSPasteboard.PasteboardType) -> String? {
+        if let mime = UTType(type.rawValue)?.preferredMIMEType {
+            return mime == "text/plain;charset=utf-8" ? "text/plain" : mime
+        }
+        // Preserve custom literal MIME types written directly as PasteboardType rawValues
+        // (e.g. "application/x-programa-custom"), matching `pasteboardType(forMime:)`.
+        let raw = type.rawValue
+        if raw.contains("/"),
+           !raw.hasPrefix("/"),
+           !raw.hasSuffix("/"),
+           !raw.contains(where: \.isWhitespace) {
+            return raw
+        }
+        return nil
+    }
+
+    private static func availableMimeEntries(
+        in pasteboard: NSPasteboard
+    ) -> [(mime: String, concreteType: NSPasteboard.PasteboardType?)] {
+        var result: [(mime: String, concreteType: NSPasteboard.PasteboardType?)] = []
+        var seen = Set<String>()
+        let availableTypes = pasteboard.types ?? []
+
+        let hasFileURL = availableTypes.contains(.fileURL)
+        let hasTextSource = hasFileURL || availableTypes.contains { type in
+            isPlainTextType(type)
+                || type == .html
+                || type == .rtf
+                || type == .rtfd
+                || normalizedMime(for: type) == "text/plain"
+        }
+        if hasTextSource {
+            result.append((mime: "text/plain", concreteType: nil))
+            seen.insert("text/plain")
+        }
+
+        if hasFileURL {
+            result.append((mime: "text/uri-list", concreteType: nil))
+            seen.insert("text/uri-list")
+        }
+
+        for type in availableTypes {
+            guard let mime = normalizedMime(for: type),
+                  seen.insert(mime).inserted else { continue }
+            result.append((mime: mime, concreteType: type))
+        }
+
+        return result
+    }
+
+    static func availableMimes(in pasteboard: NSPasteboard) -> [String] {
+        availableMimeEntries(in: pasteboard).map(\.mime)
+    }
+
+    static func clipboardData(
+        forMime mime: String,
+        from pasteboard: NSPasteboard,
+        allowTempImagePathFallback: Bool = false
+    ) -> Data? {
+        let concreteType = availableMimeEntries(in: pasteboard)
+            .first(where: { $0.mime == mime })?
+            .concreteType
+        return clipboardData(
+            forMime: mime,
+            from: pasteboard,
+            concreteType: concreteType,
+            allowTempImagePathFallback: allowTempImagePathFallback
+        )
+    }
+
+    private static func clipboardData(
+        forMime mime: String,
+        from pasteboard: NSPasteboard,
+        concreteType: NSPasteboard.PasteboardType?,
+        allowTempImagePathFallback: Bool
+    ) -> Data? {
+        switch mime {
+        case "text/plain":
+            if allowTempImagePathFallback {
+                switch TerminalPasteboardPlanner.plan(pasteboard: pasteboard, mode: .paste) {
+                case .insertText(let text):
+                    return Data(text.utf8)
+                case .reject:
+                    return nil
+                }
+            }
+            if let text = stringContents(from: pasteboard), !text.isEmpty {
+                return Data(text.utf8)
+            }
+            if let rawURL = pasteboard.string(forType: .URL), !rawURL.isEmpty {
+                return Data(escapeForShell(rawURL).utf8)
+            }
+            return nil
+        case "text/uri-list":
+            let urls = fileURLs(from: pasteboard)
+            guard !urls.isEmpty else { return nil }
+            return Data(urls.map { $0.absoluteString + "\r\n" }.joined().utf8)
+        default:
+            if let concreteType, let data = pasteboard.data(forType: concreteType) {
+                return data
+            }
+            guard let type = pasteboardType(forMime: mime) else { return nil }
+            return pasteboard.data(forType: type)
+        }
+    }
+
+    static func readClipboardRepresentations(
+        from pasteboard: NSPasteboard,
+        requestedMimes: [String],
+        list: Bool
+    ) -> (contents: [(mime: String, data: Data)], available: [String]) {
+        // Only synthesize a temporary PNG path when handling a plain single-MIME
+        // text paste (e.g. Cmd+V in a shell/editor). Multi-MIME and DEC mode 5522
+        // reads expect raw representations (like image/png) without creating temp files.
+        let allowTempImagePathFallback = !list
+            && requestedMimes.count == 1
+            && requestedMimes.first == "text/plain"
+        let mimeEntries = availableMimeEntries(in: pasteboard)
+        let concreteTypeByMime = Dictionary(
+            mimeEntries.compactMap { entry in
+                entry.concreteType.map { (entry.mime, $0) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var contents: [(mime: String, data: Data)] = []
+        var seen = Set<String>()
+        for mime in requestedMimes {
+            guard seen.insert(mime).inserted else { continue }
+            guard let data = clipboardData(
+                forMime: mime,
+                from: pasteboard,
+                concreteType: concreteTypeByMime[mime],
+                allowTempImagePathFallback: allowTempImagePathFallback
+            ) else { continue }
+            contents.append((mime: mime, data: data))
+        }
+        let available = list ? mimeEntries.map(\.mime) : []
+        return (contents: contents, available: available)
+    }
+
+    private static func richTextContents(from pasteboard: NSPasteboard) -> String? {
+        if let htmlText = attributedStringContents(from: pasteboard, type: .html, documentType: .html) {
+            return htmlText
+        }
+        if let rtfText = attributedStringContents(from: pasteboard, type: .rtf, documentType: .rtf) {
+            return rtfText
+        }
+        return attributedStringContents(from: pasteboard, type: .rtfd, documentType: .rtfd)
+    }
+
+    private static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        let itemURLs = (pasteboard.pasteboardItems ?? []).compactMap { item -> URL? in
+            guard let plist = item.propertyList(forType: .fileURL),
+                  let url = NSURL(pasteboardPropertyList: plist, ofType: .fileURL) as URL?,
+                  url.isFileURL else {
+                return nil
+            }
+            return url
+        }
+        if !itemURLs.isEmpty {
+            return itemURLs
+        }
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] else {
+            return []
+        }
+        return urls.filter(\.isFileURL)
     }
 
     static func hasString(for location: ghostty_clipboard_e) -> Bool {

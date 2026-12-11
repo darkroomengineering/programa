@@ -94,6 +94,7 @@
 			CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */; };
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
+			UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UCVP000002 /* UnifiedCmdVPasteTests.swift */; };
 		GCDT000001 /* GlobalChatDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCDT000002 /* GlobalChatDispatchTests.swift */; };
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
@@ -740,6 +741,7 @@
 			CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaSnapshotParserTests.swift; sourceTree = "<group>"; };
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
+			UCVP000002 /* UnifiedCmdVPasteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedCmdVPasteTests.swift; sourceTree = "<group>"; };
 		GCDT000002 /* GlobalChatDispatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatchTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
@@ -1876,6 +1878,7 @@
 					CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */,
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
+					UCVP000002 /* UnifiedCmdVPasteTests.swift */,
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
@@ -2493,6 +2496,7 @@
 					CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */,
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
+					UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */,
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,

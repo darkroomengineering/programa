@@ -4,8 +4,12 @@
 //! focus are named `focus_…` instead. Input schemas come from the v2 contract
 //! (contracts/v2/methods.json), and the tool list from the running app's `system.capabilities`.
 
+#[path = "tier.rs"]
+mod tier;
 #[path = "transport.rs"]
 mod transport;
+
+use tier::Tier;
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -29,6 +33,22 @@ const FOCUS_TOOLS: &[(&str, &str)] = &[
 const MAX_LINES: u64 = 10_000;
 
 fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let tier = match tier::resolve(&arguments, std::env::var(tier::ENV).ok()) {
+        Ok((tier, origin)) => {
+            eprintln!(
+                "programa-mcp: capability tier {} (via {origin})",
+                tier.name()
+            );
+            tier
+        }
+        Err(message) => {
+            eprintln!(
+                "programa-mcp: {message}\nUsage: programa-mcp [--tier observe|collaborate|full]"
+            );
+            std::process::exit(2);
+        }
+    };
     let path = socket_path(&|key| std::env::var(key).ok());
     eprintln!("programa-mcp: control pipe {path}");
     let contract: Value = serde_json::from_str(CONTRACT).unwrap_or_default();
@@ -39,7 +59,7 @@ fn main() {
             continue;
         }
         let response = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => handle(&message, &contract, &|method, params| {
+            Ok(message) => handle(&message, &contract, tier, &|method, params| {
                 request(&path, method, params)
             }),
             Err(_) => Some(
@@ -57,7 +77,7 @@ fn main() {
 type Caller<'a> = &'a dyn Fn(&str, Value) -> Result<Value, String>;
 
 /// One JSON-RPC message in, its response out (none for a notification).
-fn handle(message: &Value, contract: &Value, call: Caller) -> Option<Value> {
+fn handle(message: &Value, contract: &Value, tier: Tier, call: Caller) -> Option<Value> {
     let id = message.get("id").cloned();
     let method = message
         .get("method")
@@ -72,8 +92,8 @@ fn handle(message: &Value, contract: &Value, call: Caller) -> Option<Value> {
             "instructions": "Drives the Programa terminal this agent runs in: workspaces, splits, terminals (send and read text), notifications, worktrees, reviews and layouts. Tools named focus_ move the user's focus; use them only when asked. Read programa://tree first to find ids.",
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools(&methods(contract, call), contract)})),
-        "tools/call" => Ok(call_tool(&params, contract, call)),
+        "tools/list" => Ok(json!({"tools": tools(&methods(contract, call), contract, tier)})),
+        "tools/call" => Ok(call_tool(&params, contract, tier, call)),
         "resources/list" => Ok(json!({"resources": [{
             "uri": "programa://tree", "name": "tree", "mimeType": "application/json",
             "description": "Every window with its workspaces and surfaces. Start here to find ids.",
@@ -134,10 +154,15 @@ fn tool_name(method: &str) -> String {
         .unwrap_or_else(|| method.replace('.', "_"))
 }
 
-fn tools(methods: &[String], contract: &Value) -> Vec<Value> {
+/// The methods exposed as tools at all, whatever the tier.
+fn exposed(method: &str) -> bool {
+    !EXCLUDED.contains(&method) && !method.starts_with("debug.")
+}
+
+fn tools(methods: &[String], contract: &Value, tier: Tier) -> Vec<Value> {
     methods
         .iter()
-        .filter(|method| !EXCLUDED.contains(&method.as_str()) && !method.starts_with("debug."))
+        .filter(|method| exposed(method) && tier.allows(&tool_name(method), Some(method)))
         .map(|method| {
             let spec = contract
                 .get("methods")
@@ -167,7 +192,7 @@ fn tools(methods: &[String], contract: &Value) -> Vec<Value> {
         .collect()
 }
 
-fn call_tool(params: &Value, contract: &Value, call: Caller) -> Value {
+fn call_tool(params: &Value, contract: &Value, tier: Tier, call: Caller) -> Value {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -178,10 +203,30 @@ fn call_tool(params: &Value, contract: &Value, call: Caller) -> Value {
         .unwrap_or_else(|| json!({}));
     let Some(method) = methods(contract, call)
         .into_iter()
-        .find(|method| tool_name(method) == name && !EXCLUDED.contains(&method.as_str()))
+        .find(|method| tool_name(method) == name && exposed(method))
     else {
         return json!({"content": [{"type": "text", "text": format!("unknown tool: {name}")}], "isError": true});
     };
+    // A tool the tier hides is refused before anything reaches the app.
+    if !tier.allows(name, Some(&method)) {
+        let required = tier::minimum_tier(name, Some(&method));
+        let message = format!(
+            "Tool '{name}' requires MCP capability tier '{}' (current tier: '{}').",
+            required.name(),
+            tier.name()
+        );
+        return json!({
+            "content": [{"type": "text", "text": message}],
+            "structuredContent": {
+                "code": "capability_tier_denied",
+                "message": message,
+                "tool": name,
+                "required_tier": required.name(),
+                "current_tier": tier.name(),
+            },
+            "isError": true,
+        });
+    }
     if method == "worktree.create" {
         if let Some(arguments) = arguments.as_object_mut() {
             arguments.remove("focus");
@@ -305,7 +350,7 @@ mod tests {
             "surface.resume_agent",
         ]
         .map(str::to_owned);
-        let tools = tools(&methods, &contract());
+        let tools = tools(&methods, &contract(), Tier::Full);
         let names: Vec<&str> = tools
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
@@ -342,25 +387,33 @@ mod tests {
             }
         };
         let message = |name: &str| json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": {"surface_id": "s"}}});
-        let read = handle(&message("surface_read_text"), &contract(), &call).unwrap();
+        let read = handle(
+            &message("surface_read_text"),
+            &contract(),
+            Tier::Full,
+            &call,
+        )
+        .unwrap();
         assert!(read["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
             .contains("read \\\"s\\\""));
-        let failed = handle(&message("focus_window"), &contract(), &call).unwrap();
+        let failed = handle(&message("focus_window"), &contract(), Tier::Full, &call).unwrap();
         assert_eq!(failed["result"]["isError"], json!(true));
-        let unknown = handle(&message("markdown_open"), &contract(), &call).unwrap();
+        let unknown = handle(&message("markdown_open"), &contract(), Tier::Full, &call).unwrap();
         assert_eq!(unknown["result"]["isError"], json!(true));
         // A notification gets no answer; an unknown request gets a JSON-RPC error.
         assert!(handle(
             &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
             &contract(),
+            Tier::Full,
             &call
         )
         .is_none());
         let missing = handle(
             &json!({"jsonrpc": "2.0", "id": 1, "method": "nope"}),
             &contract(),
+            Tier::Full,
             &call,
         )
         .unwrap();
@@ -383,5 +436,54 @@ mod tests {
         );
         assert_eq!(surface_text_uri("programa://surface//text"), None);
         assert_eq!(surface_text_uri("programa://tree"), None);
+    }
+
+    #[test]
+    fn a_lower_tier_hides_tools_and_refuses_them_without_calling_the_app() {
+        let methods = [
+            "surface.read_text",
+            "surface.send_text",
+            "surface.close",
+            "window.focus",
+        ]
+        .map(str::to_owned);
+        let names = |tier| {
+            tools(&methods, &contract(), tier)
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(Tier::Observe), ["surface_read_text"]);
+        assert_eq!(
+            names(Tier::Collaborate),
+            ["surface_read_text", "surface_send_text"]
+        );
+        assert_eq!(names(Tier::Full).len(), 4);
+
+        let called = std::cell::RefCell::new(Vec::new());
+        let call = |method: &str, _: Value| -> Result<Value, String> {
+            called.borrow_mut().push(method.to_owned());
+            match method {
+                "system.capabilities" => Ok(json!({"methods": methods})),
+                _ => Ok(json!({})),
+            }
+        };
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "surface_send_text", "arguments": {"text": "rm -rf /"}}});
+        let denied = handle(&message, &contract(), Tier::Observe, &call).unwrap();
+        let result = &denied["result"];
+        assert_eq!(result["isError"], json!(true));
+        assert_eq!(
+            result["structuredContent"]["code"],
+            json!("capability_tier_denied")
+        );
+        assert_eq!(
+            result["structuredContent"]["required_tier"],
+            json!("collaborate")
+        );
+        assert_eq!(
+            result["structuredContent"]["current_tier"],
+            json!("observe")
+        );
+        assert_eq!(*called.borrow(), ["system.capabilities"]);
     }
 }
