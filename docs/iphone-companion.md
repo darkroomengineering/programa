@@ -5,9 +5,9 @@ the conversation and runs the selected Codex or Claude Code CLI using its local 
 iPhone can reconnect over cellular through an Iroh relay. The connection is encrypted between
 the iPhone and Mac. The relay sees routing metadata such as IP addresses and timing.
 
-Programa on Windows pairs too: **Settings → iPhone Companion** has the same pairing, sharing and
-removal controls, and Global behaves as below with “PC” for “Mac”. Starting isolated tasks from
-the iPhone inbox needs a Mac for now. See [windows/README.md](../windows/README.md).
+On Windows, open **Settings → Integrations → Mobile Access**. After pairing your phone,
+turn on **Enable Mobile Remote Control** to share workspaces and control terminals.
+Starting isolated tasks from the iPhone inbox requires a Mac. See [Windows setup](../windows/README.md).
 
 ## Build the pilot
 
@@ -26,12 +26,12 @@ New turns from either device use this selection.
 
 1. Open **Global** above Workspaces on the Mac. Choose Codex or Claude Code. Before switching,
    review and edit the handoff text the next provider will receive.
-2. On the Mac, open **Settings → Integrations → iPhone Companion**. Turn on iPhone access and
-   generate a pairing code. The code expires after five minutes and enrolls one phone.
-3. Scan the QR code on the iPhone. On the Mac, enable **Share Global Chat** to give that phone
-   access to the conversation and terminals across your open workspaces. Messages from that phone
-   reach the agents in those workspaces. You can turn sharing off or revoke the phone in the same
-   settings.
+2. On the Mac, open **Settings → Integrations → Mobile Access**. Choose **Turn On Mobile Access**
+   and **Pair a Phone…**. The code expires after five minutes and enrolls one phone.
+3. Review **Settings → Integrations → Task Access** before scanning the QR code. On first pairing,
+   the Mac enables mobile remote control if you have no saved sharing choices. Your paired phone can
+   see workspaces, approve requests, type in terminals and launch tasks. Turn off **Enable Mobile
+   Remote Control** to pause access, or choose **Remove Access** to unpair the phone.
 4. Ask Global what is running, or tell it what a workspace's agent should do next. Global sends
    your message to that agent and posts the agent's reply.
 
@@ -249,7 +249,7 @@ out.
 
 ## Start an isolated task from Inbox
 
-1. On the Mac, open **Settings → Integrations**. Under **iPhone Companion**, choose
+1. On the Mac, open **Settings → Integrations → Task Access**. Choose
    **Use Open Workspaces** to grant access to your open Git workspaces, or choose one repository.
    Confirm the Claude Code executable.
 2. Start a task with **New Task**. Start a second conversation for independent work. Replies in
@@ -257,8 +257,8 @@ out.
 3. After a reply appears, use the conversation's workspace link to find the worktree on the
    Mac. In that workspace, choose **Open Review Panel** from the command palette for the diff.
 
-To see workspaces you already have open on the Mac, turn on **Share Open Workspaces** in
-**Settings → Integrations**. The iPhone inbox shows workspace names and agent status across
+To see open Mac workspaces, turn on **Enable Mobile Remote Control** in
+**Settings → Integrations → Mobile Access**. The iPhone inbox shows workspace names and agent status across
 Mac windows. Pull down to refresh immediately. Swipe left on an idle companion-created workspace
 to close it on the Mac and keep its conversation and worktrees.
 

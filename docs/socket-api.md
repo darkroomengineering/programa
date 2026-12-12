@@ -56,8 +56,13 @@ Rules that follow from the diagram:
 
 ### Mesinyer agent status
 
-**Share Programa agent status with Mesinyer** in **Settings → Integrations → Darkroom Apps**
-is off by default. It opens a separate owner-only socket at
+The Mac release enables **Share agent status with Mesinyer** in
+**Settings → Integrations → Apps** by default. Mesinyer subscribes only when
+you turn on **Show activity counts** in its Integrations settings. It uses the
+workspace and pane IDs in each update to count agents by state. Messages,
+terminal output, folder paths and workspace names stay out of this feed.
+
+Programa opens a separate owner-only socket at
 `/tmp/programa-agent-status-v1-<effective UID>/status.sock` (directory mode `0700`, socket
 mode `0600`). Admission requires the same effective user and a running Mesinyer process
 signed by the Darkroom team with identifier `engineering.darkroom.mesinyer`. Turning off
