@@ -181,6 +181,24 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(discovery.statuses.mapValues(\.state), previous.mapValues(\.state))
     }
 
+    func testCompanionStatusProbeLimitsArgumentsAndEnvironment() throws {
+        let helper = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let home = URL.homeDirectory.path.replacingOccurrences(of: "'", with: "'\\''")
+        let script = """
+        #!/bin/bash -p
+        [[ $# == 1 && $1 == --app-link-status && $HOME == '\(home)' && $PATH == /usr/bin:/bin ]] || exit 1
+        names=$(compgen -e) || exit 1
+        for name in $names; do
+            case "$name" in HOME|PATH|PWD|OLDPWD|SHLVL|_) ;; *) exit 1 ;; esac
+        done
+        printf ok
+        """
+        try Data(script.utf8).write(to: helper, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: helper) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        XCTAssertEqual(DarkroomPeer.runProbe(helper), Data("ok".utf8))
+    }
+
     func testSearchFindsKeyboardShortcutActionsInTheShortcutsCategory() {
         let results = SettingsSearchIndex.search("split right", in: SettingsSearchIndex.entries())
         let entry = results.first { $0.id == SettingsItem.shortcutAnchor(for: .splitRight) }
