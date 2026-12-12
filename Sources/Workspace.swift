@@ -196,8 +196,7 @@ final class Workspace: Identifiable, ObservableObject {
     var panelAgentStateSources: [UUID: AgentStateSource] {
         panelAgentPresence.mapValues(\.source)
     }
-    /// Panels whose agent died without a clean SessionEnd; each shows the interrupted-agent
-    /// banner. See AgentInterruptedBanner.swift.
+    /// Unresolved interruptions by panel. See `interruptedAgentBannerState` for visibility.
     @Published var interruptedAgentPanels: [UUID: InterruptedAgentState] = [:]
     @Published var surfaceListeningPorts: [UUID: [Int]] = [:]
     @Published var trackedJobs: [TrackedJob] = []

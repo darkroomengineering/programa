@@ -114,8 +114,15 @@ extension Workspace {
         panelAgentPresence[panelId] == nil && panelShellActivityStates[panelId] == .promptIdle
     }
 
+    /// A process or screen match can be transient. Hide the banner while an agent is
+    /// present without discarding the interruption.
+    func interruptedAgentBannerState(panelId: UUID) -> InterruptedAgentState? {
+        guard let state = interruptedAgentPanels[panelId], panelAgentPresence[panelId] == nil else { return nil }
+        return state
+    }
+
     func handleInterruptedAgentAction(_ action: AgentInterruptedBannerAction, panelId: UUID) {
-        guard let state = interruptedAgentPanels[panelId] else { return }
+        guard let state = interruptedAgentBannerState(panelId: panelId) else { return }
         switch (action, state) {
         case (.resume, .shellAlive):
             guard let terminalPanel = terminalPanel(for: panelId),

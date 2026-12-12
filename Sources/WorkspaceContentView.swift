@@ -90,7 +90,7 @@ struct WorkspaceContentView: View {
                     isSplit: isSplit,
                     appearance: appearance,
                     hasUnreadNotification: showsNotificationRing,
-                    interruptedAgentState: workspace.interruptedAgentPanels[panel.id],
+                    interruptedAgentState: workspace.interruptedAgentBannerState(panelId: panel.id),
                     onInterruptedAgentAction: { action in
                         workspace.handleInterruptedAgentAction(action, panelId: panel.id)
                     },
