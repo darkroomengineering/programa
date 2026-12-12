@@ -1,0 +1,10 @@
+{
+  "locale": "ja",
+  "name": "Programa Remote",
+  "subtitle": "自分のサーバーに接続するSSHターミナル",
+  "description": "利用権限のあるサーバーにSSHで接続し、Macから操作できます。ホスト名、ポート番号、ユーザー名を入力し、管理者など信頼できる相手から入手したホスト鍵のSHA256フィンガープリントを指定します。\n\nPrograma Remoteは認証の前にフィンガープリントを照合します。一致しない場合は接続を中止します。認証にはパスワードまたは暗号化されていないOpenSSH形式のEd25519秘密鍵ファイルを使えます。\n\nターミナルに直接入力したり、テキストを貼り付けたりできます。改行やエスケープ文字を含むテキストを貼り付けると、送信前に確認画面が表示されます。\n\n接続可能なSSHサーバーと、そのサーバーのアカウントが必要です。ローカルシェルの起動とiPhone版とのペアリングには対応していません。",
+  "keywords": "シェル,リモート,コンソール,コマンド,ネットワーク,ホスト鍵,開発者",
+  "supportUrl": "https://programa.sh/support",
+  "privacyPolicyUrl": "https://programa.sh/privacy",
+  "marketingUrl": "https://programa.sh/"
+}
