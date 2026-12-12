@@ -1,3 +1,5 @@
+using Darkroom.AppLink.Windows;
+
 namespace Programa;
 
 /// <summary>The Settings window's categories, as the macOS sidebar (Sources/SettingsNavigation.swift): three groups,
@@ -37,7 +39,7 @@ internal static class SettingsCatalog
         SettingsCategory.General => "SettingsGeneral",
         SettingsCategory.Appearance => "SettingsAppearance",
         SettingsCategory.Terminal => "Terminal",
-        SettingsCategory.Shortcuts => "SettingsShortcutsTab",
+        SettingsCategory.Shortcuts => "SettingsShortcuts",
         SettingsCategory.Agents => "SettingsAgents",
         SettingsCategory.Integrations => "SettingsIntegrations",
         SettingsCategory.Notifications => "Notifications",
@@ -46,6 +48,10 @@ internal static class SettingsCatalog
     };
 
     internal static string SummaryKey(SettingsCategory category) => "SettingsSummary" + category;
+
+    internal const string AppsRow = "integrations.darkroomApps";
+    internal const string TaskAccessRow = "integrations.taskAccess";
+    internal const string MobileRow = "integrations.iphoneConnection";
 
     /// <summary>The rows settings.open can name, by their settings.json key (or category.name for a row with
     /// none), and the category each is in.</summary>
@@ -76,6 +82,9 @@ internal static class SettingsCatalog
         ["globalChat.persona"] = SettingsCategory.Agents,
         ["globalChat.name"] = SettingsCategory.Agents,
         ["globalChat.emoji"] = SettingsCategory.Agents,
+        [AppsRow] = SettingsCategory.Integrations,
+        [TaskAccessRow] = SettingsCategory.Integrations,
+        [MobileRow] = SettingsCategory.Integrations,
         ["worktrees.directory"] = SettingsCategory.Storage,
         ["worktrees.autoRemoveMerged"] = SettingsCategory.Storage,
         ["worktrees.autoRemoveAfterHours"] = SettingsCategory.Storage,
@@ -107,11 +116,31 @@ internal static class SettingsCatalog
 
     /// <summary>Whether a row's text matches what was typed in the search or filter box: every word of the query,
     /// in any order and case. An empty query matches everything.</summary>
-    internal static bool Matches(string query, string text)
+    internal static bool Matches(string query, string text, string? row = null)
     {
+        // The app list loads only when its page opens. Search must work before the first check.
+        text += row switch
+        {
+            AppsRow => " darkroom apps darkroom アプリ browsee mesinyer notetaker connections connected apps refresh website 更新 ウェブサイト",
+            MobileRow => " iphone connection iphone companion mobile companion pair a phone iphone接続 iphoneコンパニオン モバイルコンパニオン ペアリング",
+            _ => string.Empty,
+        };
         foreach (var word in query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             if (!text.Contains(word, StringComparison.CurrentCultureIgnoreCase)) return false;
         return true;
+    }
+
+    internal static Uri? Website(CompanionDiscovery.Peer peer)
+    {
+        if (peer is not { State: "not_installed", Present: false, Verified: false, Running: false,
+            Access: "unknown", Distribution: null, Version: null, Capabilities.Length: 0 }) return null;
+        return peer.App switch
+        {
+            "browsee" => new Uri("https://browsee.app/"),
+            "mesinyer" => new Uri("https://mesinyer.darkroom.engineering/"),
+            "notetaker" => new Uri("https://notetaker.darkroom.engineering/"),
+            _ => null,
+        };
     }
 
     internal static string TitleKey(ShortcutGroup group) => "ShortcutGroup" + group;

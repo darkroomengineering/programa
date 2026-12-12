@@ -162,7 +162,7 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
             verified: install?.verified ?? false, running: install?.runningPIDs.isEmpty == false,
             version: install?.version, path: install?.url.path, state: install == nil ? .notInstalled : .incompatible)
         guard let install, install.advertisesStatus, let helper = install.entryPoint else { return result }
-        guard let data = Self.readCommand(helper, arguments: ["--app-link-status"]) else {
+        guard let data = Self.runProbe(helper) else {
             result.state = .unavailable
             return result
         }
@@ -200,11 +200,25 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
         return state
     }
 
-    static func readCommand(_ helper: URL, arguments: [String], byteLimit: Int = 16_384) -> Data? {
+    static func runProbe(_ helper: URL) -> Data? {
+        readCommand(
+            helper,
+            arguments: ["--app-link-status"],
+            environment: ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin"]
+        )
+    }
+
+    static func readCommand(
+        _ helper: URL,
+        arguments: [String],
+        byteLimit: Int = 16_384,
+        environment: [String: String]? = nil
+    ) -> Data? {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = helper
         process.arguments = arguments
+        if let environment { process.environment = environment }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice

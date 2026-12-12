@@ -94,6 +94,43 @@ public sealed class GlobalChatShipTests
     }
 
     [TestMethod]
+    public void RevokingOrReplacingThePhoneWhileGitHubAnswersCannotType()
+    {
+        var access = new Access();
+        var delayed = new Queue<Action>();
+        var ships = new GlobalChatShips(access, delayed.Enqueue, offThread: work => Task.FromResult(work()));
+        ships.Reconcile();
+        var id = ships.Cards.Single().Id;
+        var prepared = 0;
+        GlobalChatAction? Capture(Guid workspace, Guid surface, string text)
+        {
+            prepared++;
+            return Prepare(workspace, surface, text);
+        }
+
+        using var previous = new CancellationTokenSource();
+        using var replacement = new CancellationTokenSource();
+        var canType = true;
+        Assert.AreEqual(GlobalChatShips.Choice.Started,
+            ships.Ship(id, Capture, Deliver, _recorded.Add, previous.Token, () => canType));
+        previous.Cancel();
+        delayed.Dequeue()();
+        Assert.IsFalse(ships.InFlight(id));
+        Assert.AreEqual(0, prepared);
+        Assert.AreEqual(GlobalChatShips.Choice.Started,
+            ships.Ship(id, Capture, Deliver, _recorded.Add, replacement.Token, () => canType));
+        canType = false;
+        delayed.Dequeue()();
+        Assert.AreEqual(0, prepared);
+        Assert.AreEqual(0, _typed.Count);
+        Assert.AreEqual(0, _recorded.Count);
+        Assert.AreEqual(GlobalChatShips.Choice.Started, Press(ships, id));
+        delayed.Dequeue()();
+        Assert.AreEqual(1, _typed.Count);
+        Assert.AreEqual(1, _recorded.Count);
+    }
+
+    [TestMethod]
     public void ShipTypesThePinnedMergeRequestAndTheCardFollowsTheMerge()
     {
         var access = new Access();

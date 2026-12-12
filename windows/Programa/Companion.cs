@@ -15,7 +15,7 @@ internal static partial class Companion
 {
     internal enum State { Stopped, Starting, Unpaired, Preparing, Inviting, Paired, Stopping }
 
-    internal enum Problem { Start, Invitation, Revoke }
+    internal enum Problem { Start, Invitation, Revoke, Save }
 
     internal sealed record Invitation(string Url, string Token, int Width, bool[] Dark, DateTimeOffset Expires);
 
@@ -25,12 +25,31 @@ internal static partial class Companion
         public bool? ShareOpenWorkspaces { get; set; }
         public bool? ShareGlobalChat { get; set; }
         public bool? ShareTerminalControl { get; set; }
+        public bool? ShareTaskRepositories { get; set; }
+        public string? PairingId { get; set; }
+
+        internal void Bind(Peer? peer, bool hasRepositories)
+        {
+            if (peer is { EnrollmentId: null } && PairingId is null && ShareTaskRepositories is null)
+            {
+                // On Windows, the paired phone's repository list follows its terminal control permission.
+                ShareTaskRepositories = ShareGlobalChat == true && ShareTerminalControl == true && hasRepositories;
+            }
+            else if (peer is null || peer.PairingId != PairingId)
+            {
+                ShareOpenWorkspaces = ShareGlobalChat = ShareTerminalControl = ShareTaskRepositories = false;
+            }
+            if (!hasRepositories) ShareTaskRepositories = false;
+            PairingId = peer?.PairingId;
+        }
     }
 
     internal sealed class Peer
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
+        public Guid? EnrollmentId { get; set; }
+        internal string PairingId => EnrollmentId?.ToString("D") ?? Id;
     }
 
     internal sealed class Identity
@@ -48,11 +67,13 @@ internal static partial class Companion
     private static CompanionTransport? _transport;
     private static Invitation? _invitation;
     private static DispatcherQueueTimer? _expiry;
+    private static volatile CancellationTokenSource _accessRevision = new();
 
     internal static State Current { get; private set; } = State.Stopped;
     internal static Problem? Issue { get; private set; }
     internal static Invitation? Code => Current == State.Inviting ? _invitation : null;
     internal static string? PairedName => _identity?.Peer?.Name;
+    internal static string? PairedId => _identity?.Peer?.PairingId;
     internal static bool IsOptedIn => _configuration.Enabled;
     internal static bool HasPairedPhone => Current == State.Paired;
 
@@ -66,12 +87,13 @@ internal static partial class Companion
 
     internal static bool ShareOpenWorkspaces
     {
-        get => _configuration.ShareOpenWorkspaces == true;
+        get => _configuration.ShareOpenWorkspaces == true && HasPairedPhone;
         set
         {
             if (!HasPairedPhone) return;
             _configuration.ShareOpenWorkspaces = value;
             Save();
+            Changed?.Invoke();
         }
     }
 
@@ -81,29 +103,45 @@ internal static partial class Companion
         set
         {
             if (!HasPairedPhone) return;
+            if (!value || !ShareGlobalChat) _configuration.ShareTerminalControl = false;
             _configuration.ShareGlobalChat = value;
             Save();
+            Changed?.Invoke();
         }
     }
 
-    /// <summary>Whether the paired phone may type into terminals and launch tasks, a grant of its own as on macOS:
-    /// Global chat sharing alone lets it read terminals and message agents, not type in a shell.</summary>
-    internal static bool ShareTerminalControl => _configuration.ShareTerminalControl == true && ShareGlobalChat;
-
-    /// <summary>Enable Mobile Remote Control, as macOS's single switch: open workspaces, the Global chat and typing
-    /// into terminals and launching tasks, all on or all off.</summary>
-    internal static bool RemoteControlEnabled
+    internal static bool ShareTerminalControl
     {
-        get => ShareOpenWorkspaces && ShareTerminalControl;
+        get => _configuration.ShareTerminalControl == true && ShareGlobalChat;
         set
         {
-            if (!HasPairedPhone) return;
-            _configuration.ShareOpenWorkspaces = value;
-            _configuration.ShareGlobalChat = value;
+            if (!ShareGlobalChat) return;
             _configuration.ShareTerminalControl = value;
             Save();
             Changed?.Invoke();
         }
+    }
+
+    internal static bool ShareTaskRepositories
+    {
+        get => HasPairedPhone && _configuration.ShareTaskRepositories == true && TaskAccess.Shared.Repositories.Count > 0;
+        set
+        {
+            if (!HasPairedPhone || (value && TaskAccess.Shared.Repositories.Count == 0)) return;
+            _configuration.ShareTaskRepositories = value;
+            Save();
+            Changed?.Invoke();
+        }
+    }
+
+    private static void RepositoriesChanged()
+    {
+        if (TaskAccess.Shared.Repositories.Count == 0 && _configuration.ShareTaskRepositories == true)
+        {
+            _configuration.ShareTaskRepositories = false;
+            Save();
+        }
+        Changed?.Invoke();
     }
 
     /// <summary>At launch: reads the settings and starts the connection when it was on.</summary>
@@ -111,6 +149,11 @@ internal static partial class Companion
     {
         _dispatcher = dispatcher;
         _configuration = Load() ?? new Configuration();
+        TaskAccess.Shared.Changed += RepositoriesChanged;
+        TaskAccess.Shared.Removed += () =>
+        {
+            if (ShareTaskRepositories) InvalidateAccess();
+        };
         if (_configuration.Enabled) _ = EnableAsync();
     }
 
@@ -131,12 +174,7 @@ internal static partial class Companion
             _identity = identity;
             _transport = transport;
             transport.SetPolicy(identity.Peer?.Id, false);
-            if (identity.Peer is null)
-            {
-                _configuration.ShareOpenWorkspaces = null;
-                _configuration.ShareGlobalChat = null;
-                _configuration.ShareTerminalControl = null;
-            }
+            _configuration.Bind(identity.Peer, TaskAccess.Shared.Repositories.Count > 0);
             _configuration.Enabled = true;
             Save();
             Current = identity.Peer is null ? State.Unpaired : State.Paired;
@@ -155,9 +193,7 @@ internal static partial class Companion
     {
         if (Current is State.Starting or State.Stopping || (Current == State.Stopped && !_configuration.Enabled)) return;
         Current = State.Stopping;
-        _configuration.ShareOpenWorkspaces = null;
-        _configuration.ShareGlobalChat = null;
-        _configuration.ShareTerminalControl = null;
+        _configuration.Bind(null, hasRepositories: false);
         Save();
         Changed?.Invoke();
         var transport = _transport;
@@ -243,10 +279,10 @@ internal static partial class Companion
     {
         if (Current != State.Paired || _identity is not { } identity) return;
         var previous = identity.Peer;
-        _configuration.ShareOpenWorkspaces = null;
-        _configuration.ShareGlobalChat = null;
-        _configuration.ShareTerminalControl = null;
+        Current = State.Stopping;
+        _configuration.Bind(null, hasRepositories: false);
         Save();
+        Changed?.Invoke();
         _transport?.SetPolicy(null, false);
         try
         {
@@ -259,6 +295,8 @@ internal static partial class Companion
         catch (Exception)
         {
             _transport?.SetPolicy(previous?.Id, false);
+            _configuration.Bind(previous, TaskAccess.Shared.Repositories.Count > 0);
+            Current = State.Paired;
             Issue = Problem.Revoke;
         }
         Changed?.Invoke();
@@ -268,27 +306,51 @@ internal static partial class Companion
     private static void Received(ulong request, string peer, byte[] bytes)
     {
         var transport = _transport;
+        var identity = _identity;
+        var revision = _accessRevision;
+        bool SameConnection() => transport == _transport && identity == _identity;
+        bool SamePairing() => SameConnection() && IsPairedPeer(peer);
+        byte[]? Rejection() => SameConnection() && revision == _accessRevision
+            ? null : AccessChanged(bytes, SamePairing(), ShareGlobalChat);
         if (_dispatcher?.TryEnqueue(async () =>
             {
+                if (Rejection() is { } rejection)
+                {
+                    transport?.Respond(request, rejection);
+                    return;
+                }
                 // A push or live terminal stream stays open, written by its own loop.
                 if (OpenStream(transport, request, peer, bytes)) return;
                 byte[] answer;
-                try { answer = await AnswerAsync(peer, bytes); }
-                catch (Exception) { answer = CompanionWire.Failed(CompanionWire.Failure.Unavailable); }
+                try { answer = await AnswerAsync(peer, bytes, SamePairing); }
+                catch (Exception) { answer = Rejection() ?? CompanionWire.Failed(CompanionWire.Failure.Unavailable); }
                 transport?.Respond(request, answer);
             }) != true)
             transport?.Respond(request, CompanionWire.Failed(CompanionWire.Failure.Unavailable));
     }
 
+    // Unauthorized drops the pairing on the phone. Disabled clears its entire Global conversation.
+    internal static byte[] AccessChanged(byte[] bytes, bool samePairing, bool shareGlobalChat)
+    {
+        if (!samePairing) return UnauthorizedAnswer;
+        return CompanionWire.Decode(bytes) is CompanionWire.Request.Global
+            ? CompanionWire.Global(new GlobalChatResponse.Failure(shareGlobalChat ? GlobalChatIssue.Unavailable : GlobalChatIssue.Disabled))
+            : CompanionWire.Failed(CompanionWire.Failure.Unavailable);
+    }
+
     /// <summary>The phone's diff and its review actions run git, so they are answered once it is done, off the UI
     /// thread; everything else at once.</summary>
-    private static async Task<byte[]> AnswerAsync(string peer, byte[] bytes)
+    private static async Task<byte[]> AnswerAsync(string peer, byte[] bytes, Func<bool> samePairing)
     {
-        if (Current == State.Paired && _identity?.Peer?.Id == peer && CompanionWire.Decode(bytes) is CompanionWire.Request.Global { Value: var global }
+        if (samePairing() && CompanionWire.Decode(bytes) is CompanionWire.Request.Global { Value: var global }
             && MainWindow.IsDiffRequest(global))
-            return CompanionWire.Global(ShareGlobalChat
-                ? await MainWindow.HandleDiffAsync(global, () => ShareGlobalChat, () => ShareTerminalControl)
-                : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled));
+        {
+            var revision = _accessRevision;
+            bool Authorized() => revision == _accessRevision && samePairing() && ShareGlobalChat;
+            if (!Authorized()) return CompanionWire.Global(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled));
+            var response = await MainWindow.HandleDiffAsync(global, Authorized, () => Authorized() && ShareTerminalControl);
+            return Authorized() ? CompanionWire.Global(response) : AccessChanged(bytes, samePairing(), ShareGlobalChat);
+        }
         return Answer(peer, bytes);
     }
 
@@ -303,25 +365,29 @@ internal static partial class Companion
             if (identity.Peer is not null || Current != State.Inviting || _invitation is not { } invitation
                 || invitation.Expires <= DateTimeOffset.Now || !CompanionWire.SameToken(invitation.Token, pair.Code))
                 return CompanionWire.Failed(CompanionWire.Failure.Unauthorized);
-            var replacement = new Identity { Secret = identity.Secret, Peer = new Peer { Id = peer, Name = name } };
+            var replacement = new Identity { Secret = identity.Secret, Peer = new Peer { Id = peer, Name = name, EnrollmentId = Guid.NewGuid() } };
             try { IdentityStore.Save(IdentityPath, replacement); }
             catch (Exception) { return CompanionWire.Failed(CompanionWire.Failure.Storage); }
             _identity = replacement;
+            _configuration.Bind(replacement.Peer, TaskAccess.Shared.Repositories.Count > 0);
+            Save();
             EndInvitation();
             _transport?.SetPolicy(peer, false);
             Current = State.Paired;
             Changed?.Invoke();
             return CompanionWire.Paired();
         }
-        if (identity.Peer?.Id != peer) return CompanionWire.Failed(CompanionWire.Failure.Unauthorized);
+        if (!IsPairedPeer(peer)) return CompanionWire.Failed(CompanionWire.Failure.Unauthorized);
+        var revision = _accessRevision;
         return request switch
         {
             null => CompanionWire.Failed(CompanionWire.Failure.InvalidRequest),
             CompanionWire.Request.Global global => CompanionWire.Global(ShareGlobalChat
-                ? MainWindow.GlobalChat.Handle(global.Value)
+                ? MainWindow.GlobalChat.Handle(global.Value, () => revision == _accessRevision && ShareGlobalChat && ShareTaskRepositories,
+                    globalAccess: revision.Token)
                 : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled)),
             CompanionWire.Request.List => CompanionWire.Snapshot(ShareOpenWorkspaces ? OpenWorkspaces() : null,
-                ShareTerminalControl ? TaskAccess.Shared.Repositories : null),
+                ShareTaskRepositories ? TaskAccess.Shared.Repositories : null),
             _ => CompanionWire.Failed(CompanionWire.Failure.Unavailable),
         };
     }
@@ -350,14 +416,31 @@ internal static partial class Companion
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
+    private static void InvalidateAccess()
+    {
+        var previous = _accessRevision;
+        _accessRevision = new();
+        previous.Cancel();
+        previous.Dispose();
+    }
+
     private static void Save()
     {
+        InvalidateAccess();
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
-            File.WriteAllBytes(ConfigurationPath, JsonSerializer.SerializeToUtf8Bytes(_configuration));
+            var staged = ConfigurationPath + ".new";
+            File.WriteAllBytes(staged, JsonSerializer.SerializeToUtf8Bytes(_configuration));
+            File.Move(staged, ConfigurationPath, overwrite: true);
+            if (Issue == Problem.Save) Issue = null;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _configuration.Bind(null, hasRepositories: false);
+            _configuration.PairingId = PairedId;
+            Issue = Problem.Save;
+        }
     }
 
     /// <summary>The endpoint's secret key and the paired phone, encrypted for this Windows user

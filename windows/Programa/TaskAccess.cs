@@ -23,6 +23,10 @@ internal sealed class TaskAccess(string file)
 
     /// <summary>Raised after a change, so Settings and the chat show it.</summary>
     internal event Action? Changed;
+    internal event Action? Removed;
+
+    internal bool Contains(TaskRepository repository) =>
+        Repositories.Any(item => item.Id == repository.Id && Worktrees.SamePath(item.Checkout, repository.Checkout));
 
     internal IReadOnlyList<TaskRepository> Repositories => _repositories ??= Load();
 
@@ -43,7 +47,7 @@ internal sealed class TaskAccess(string file)
     internal void Remove(Guid id)
     {
         var kept = Repositories.Where(item => item.Id != id).ToList();
-        if (kept.Count != Repositories.Count) Save(kept);
+        if (kept.Count != Repositories.Count && Save(kept)) Removed?.Invoke();
     }
 
     private List<TaskRepository> Load()

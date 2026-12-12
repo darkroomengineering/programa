@@ -3,6 +3,27 @@ import Foundation
 import os
 import UniformTypeIdentifiers
 
+/// Global runs one turn at a time. Revoking a phone's access also stops its in-flight provider and tools.
+@MainActor
+final class GlobalProviderAuthorization {
+    private enum State {
+        case current(Task<Void, Never>?)
+        case revoked
+    }
+    private var state = State.current(nil)
+
+    func track(_ worker: Task<Void, Never>) {
+        guard case .current = state else { worker.cancel(); return }
+        state = .current(worker)
+    }
+
+    func revoke() {
+        guard case .current(let worker) = state else { return }
+        state = .revoked
+        worker?.cancel()
+    }
+}
+
 @MainActor
 final class GlobalChatController {
     static let shared = GlobalChatController()
@@ -233,7 +254,9 @@ final class GlobalChatController {
     /// before it forwards the message to an agent.
     func handle(
         _ request: GlobalChatRequest, isAuthorized: @escaping GlobalChatAuthorization = { true },
-        allowsTyping: @escaping @MainActor () -> Bool = { true }
+        allowsTyping: @escaping @MainActor () -> Bool = { true },
+        allowsTasks: @escaping @MainActor () -> Bool = { true },
+        globalAccess: GlobalProviderAuthorization? = nil
     ) async -> GlobalChatResponse {
         if storage.gatesRequests { return .failure(.storage) }
         switch request {
@@ -253,8 +276,8 @@ final class GlobalChatController {
         case let .liveScreen(workspaceID, surfaceID):
             return .liveTerminal(workspaces.liveScreen(workspaceID: workspaceID, surfaceID: surfaceID))
         case let .launchTask(id, repositoryID, title, prompt, provider):
-            guard await isAuthorized(), allowsTyping() else { return .failure(.disabled) }
-            return launchDirectTask(id: id, repositoryID: repositoryID, title: title, prompt: prompt, provider: provider)
+            guard await isAuthorized(), allowsTyping(), allowsTasks() else { return .failure(.unavailable) }
+            return launchDirectTask(id: id, repositoryID: repositoryID, title: title, prompt: prompt, provider: provider, allowsTasks: allowsTasks)
         case let .terminalInput(workspaceID, surfaceID, input, id):
             // Checked on the main actor right before the keystrokes, like Ship's.
             guard await isAuthorized(), allowsTyping(),
@@ -327,10 +350,11 @@ final class GlobalChatController {
         case let .send(id, text, workspaceID, providerRevision, excerpt):
             return send(
                 id: id, text: text, workspaceID: workspaceID, providerRevision: providerRevision, excerpt: excerpt,
-                isAuthorized: isAuthorized, allowsTyping: allowsTyping
+                isAuthorized: isAuthorized, allowsTyping: allowsTyping, allowsTasks: allowsTasks, globalAccess: globalAccess
             )
         case let .dismiss(actionID):
             let priorCard = cards.card(actionID)
+            if case .task = priorCard?.content, !allowsTasks() { return .failure(.unavailable) }
             let priorLimit = GlobalChatUsageLimits.shared.actions.first { $0.id == actionID }
             let settledCard = cards.settle(actionID, as: .dismissed)
             GlobalChatUsageLimits.shared.dismiss(actionID)
@@ -467,8 +491,9 @@ final class GlobalChatController {
             guard let card = cards.card(actionID), card.state.isPending else { return .failure(.stale) }
             switch card.content {
             case let .task(task):
+                guard allowsTasks() else { return .failure(.unavailable) }
                 guard case .granted = task.source else { return updateRequired(task) }
-                return start(task)
+                return start(task, allowsTasks: allowsTasks)
             case let .ship(ship):
                 let result = await cards.ship(
                     actionID, isAuthorized: isAuthorized, allowsTyping: allowsTyping,
@@ -492,12 +517,13 @@ final class GlobalChatController {
             case .ask, .unsupported: return .failure(.stale)
             }
         case let .startTask(actionID, source):
+            guard allowsTasks() else { return .failure(.unavailable) }
             if let delivery = history.deliveries[actionID] {
                 return delivery == .sent ? .snapshot(snapshot()) : .failure(.stale)
             }
             guard !history.operations.contains(actionID), let card = cards.card(actionID), card.state.isPending,
                   case let .task(task) = card.content, task.source == source else { return .failure(.stale) }
-            return start(task)
+            return start(task, allowsTasks: allowsTasks)
         }
         return .snapshot(snapshot())
     }
@@ -604,7 +630,8 @@ final class GlobalChatController {
 
     private func send(
         id: UUID, text: String, workspaceID: UUID?, providerRevision: UUID, excerpt: GlobalChatExcerpt?,
-        isAuthorized: @escaping GlobalChatAuthorization, allowsTyping: @escaping @MainActor () -> Bool
+        isAuthorized: @escaping GlobalChatAuthorization, allowsTyping: @escaping @MainActor () -> Bool,
+        allowsTasks: @escaping @MainActor () -> Bool, globalAccess: GlobalProviderAuthorization?
     ) -> GlobalChatResponse {
         let parts = excerpt.flatMap { $0.split(text) }
         if excerpt != nil, parts == nil { return .failure(.invalid) }
@@ -714,7 +741,7 @@ final class GlobalChatController {
             }
         }
 
-        let repositories = MobileChatCompanionModel.shared.taskRepositories
+        let repositories = allowsTasks() ? MobileChatCompanionModel.shared.taskRepositories : []
         let provider = history.provider
         let canFallBack = Self.canFallBack(history)
         let sessionID = history.sessionID
@@ -731,7 +758,7 @@ final class GlobalChatController {
             catalog: current
         ) ?? hintedTarget?.forwardTarget
         let readable = repositories.map(\.checkout)
-        let access: GlobalProviderAccess = allowsTyping() ? .operatorMode : .readOnly
+        let access: GlobalProviderAccess = allowsTyping() && allowsTasks() ? .operatorMode : .readOnly
         let mcpAvailable = access == .operatorMode && GlobalChatProviderRunner.programaMCPExecutable() != nil
         let memoryAppendAvailable = mcpAvailable && GlobalChatProviderRunner.ultronMCPTier() != "observe"
         let promptAccess: GlobalProviderAccess = mcpAvailable ? .operatorMode : .readOnly
@@ -744,6 +771,9 @@ final class GlobalChatController {
                     if !saved { self.storage.saveFailed() }
                     self.turn = .idle(nil)
                 }
+            }
+            @MainActor func checkAccess() async throws {
+                guard await isAuthorized(), self.isRunning(id), !Task.isCancelled else { throw CancellationError() }
             }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -784,6 +814,7 @@ final class GlobalChatController {
                 var usedPrefix = activePrefix
                 let reply: GlobalProviderReply
                 do {
+                    try await checkAccess()
                     reply = try await GlobalChatProviderRunner.run(
                         provider: provider, access: access, prompt: prompt, sessionID: sessionID, directory: directory,
                         readable: readable, systemPrompt: activePrefix.text
@@ -807,6 +838,7 @@ final class GlobalChatController {
                     // was stopped reports that instead.
                     let primary = error
                     do {
+                        try await checkAccess()
                         reply = try await GlobalChatProviderRunner.run(
                             provider: used, access: access, prompt: prompt, sessionID: nil, directory: directory,
                             readable: readable, systemPrompt: usedPrefix.text
@@ -817,11 +849,11 @@ final class GlobalChatController {
                         throw primary
                     }
                 }
-                guard self.isRunning(id) else { return }
+                try await checkAccess()
                 let answer = Self.parseAnswer(reply.text)
                 // Checking a repository outside Task Access runs git and gh, so it stays off the main actor. Stop
                 // cancels it, and it gives up at its deadline, so it never holds the turn open for long.
-                let proposed = answer?.task
+                let proposed = allowsTasks() ? answer?.task : nil
                 let ownerWords = parts.map { "\($0.before)\n\($0.after)" } ?? text
                 let discovery = Task.detached(priority: .userInitiated) {
                     let deadline = GlobalChatTaskRepositories.Deadline.after(GlobalChatTaskRepositories.discoveryLimit)
@@ -830,20 +862,21 @@ final class GlobalChatController {
                     }
                 }
                 let task = await withTaskCancellationHandler { await discovery.value } onCancel: { discovery.cancel() }
-                // The turn can outlast the phone's access, so a forward asks again before typing.
-                let authorized = answer?.followUp == nil ? false : await isAuthorized()
-                guard self.isRunning(id) else { return }
+                try await checkAccess()
                 self.complete(
-                    id, provider: used, reply: reply, frozenPrefix: usedPrefix, answer: answer, task: task?.proposal,
-                    github: task?.github, current: current, selectedWorkspace: workspaceID, ownerText: text,
-                    attachedOutput: parts != nil, pinned: pinned, mayType: { authorized && allowsTyping() }
+                    id, provider: used, reply: reply, frozenPrefix: usedPrefix, answer: answer, task: allowsTasks() ? task?.proposal : nil,
+                    github: allowsTasks() ? task?.github : nil, current: current, selectedWorkspace: workspaceID, ownerText: text,
+                    attachedOutput: parts != nil, pinned: pinned, mayType: { allowsTyping() }
                 )
+            } catch is CancellationError {
+                self.fail(id, issue: nil)
             } catch GlobalProviderRunError.timedOut {
                 self.fail(id, issue: nil, notice: String(localized: "global.timedOut", defaultValue: "That took longer than 5 minutes, so I stopped it. Ask again, or ask a workspace’s agent to look into it."))
             } catch {
                 self.fail(id, issue: (error as? GlobalProviderRunError) == .authenticationRequired ? .signInRequired : .providerUnavailable)
             }
         }
+        globalAccess?.track(worker)
         turn = .running(id, stop: worker)
         return .snapshot(snapshot())
     }
@@ -1340,7 +1373,8 @@ final class GlobalChatController {
 
     /// Launches a real Programa workspace directly from Mission Control without an LLM proposal turn.
     private func launchDirectTask(
-        id: UUID, repositoryID: UUID, title: String, prompt: String, provider: GlobalChatProvider?
+        id: UUID, repositoryID: UUID, title: String, prompt: String, provider: GlobalChatProvider?,
+        allowsTasks: @escaping @MainActor () -> Bool
     ) -> GlobalChatResponse {
         if history.operations.contains(id) { return .snapshot(snapshot()) }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1362,12 +1396,12 @@ final class GlobalChatController {
         remember(id, in: &updated)
         updated.deliveries[id] = .sent
         guard store(updated) else { return .failure(.storage) }
-        Task { await self.run(task, github: nil, providerOverride: provider) }
+        Task { await self.run(task, github: nil, providerOverride: provider, allowsTasks: allowsTasks) }
         return .snapshot(snapshot())
     }
 
     /// The owner pressed Start. The workspace opens in the background; what happens arrives as messages.
-    private func start(_ task: GlobalChatTaskProposal) -> GlobalChatResponse {
+    private func start(_ task: GlobalChatTaskProposal, allowsTasks: @escaping @MainActor () -> Bool) -> GlobalChatResponse {
         let granted = MobileChatCompanionModel.shared.taskRepositories
         let missing = switch task.source {
         case let .granted(repositoryID): !granted.contains { $0.id == repositoryID }
@@ -1396,7 +1430,7 @@ final class GlobalChatController {
             resolvedBy: .companion
         )
         let github = cloneIdentities.removeValue(forKey: task.id)
-        Task { await self.run(task, github: github) }
+        Task { await self.run(task, github: github, allowsTasks: allowsTasks) }
         return .snapshot(snapshot())
     }
 
@@ -1406,15 +1440,18 @@ final class GlobalChatController {
     private func run(
         _ task: GlobalChatTaskProposal,
         github: GlobalChatTaskRepositories.GitHubRepository?,
-        providerOverride: GlobalChatProvider? = nil
+        providerOverride: GlobalChatProvider? = nil,
+        allowsTasks: @MainActor () -> Bool
     ) async {
+        guard allowsTasks() else { return }
         let title = task.title
         let provider = providerOverride ?? history.provider
         postTaskMessage(String(localized: "global.task.starting", defaultValue: "Starting “\(title)”…"), reference: nil)
         var repository: MobileChatRepositoryConfiguration?
         var tree: MobileChatJobs.Worktree?
         do {
-            let granted = try await grantedRepository(for: task, github: github)
+            let granted = try await grantedRepository(for: task, github: github, allowsTasks: allowsTasks)
+            guard allowsTasks() else { return }
             repository = granted
             let checkout = granted.checkout
             let branch = "programa-mobile/\(task.id.uuidString.lowercased())"
@@ -1424,7 +1461,7 @@ final class GlobalChatController {
             }.value
             tree = prepared
             // Task Access can change while git runs.
-            guard MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == granted.id && $0.checkout.path == checkout.path }),
+            guard allowsTasks(), MobileChatCompanionModel.shared.taskRepositories.contains(where: { $0.id == granted.id && $0.checkout.path == checkout.path }),
                   let promptFile = try? writeTaskPrompt("\(title)\n\n\(task.prompt)") else { throw TaskError.unavailable }
             defer { try? FileManager.default.removeItem(at: promptFile) }
             guard let line = GlobalChatTaskLaunch.line(provider: provider, promptFile: promptFile),
@@ -1456,11 +1493,12 @@ final class GlobalChatController {
             } else {
                 postTaskMessage(String(localized: "global.task.timedOutOpen", defaultValue: "\(provider.title) hasn’t reported running in the workspace for “\(title)” after 60 seconds. Something is still running there, so I left it open for you to check. Press Start below to try again in a new workspace."), reference: opened.reference)
             }
-            offerRetry(task, repository: granted, github: github)
+            if allowsTasks() { offerRetry(task, repository: granted, github: github) }
         } catch TaskError.reported {
             return
         } catch {
             if let tree { _ = await discardTaskWorkspace(nil, tree: tree) }
+            guard allowsTasks() else { return }
             postTaskMessage(String(localized: "global.task.openFailed", defaultValue: "I couldn’t start “\(title)”. Check Task Access in Settings > Integrations, then press Start below to try again."), reference: nil)
             offerRetry(task, repository: repository, github: github)
         }
@@ -1544,7 +1582,8 @@ final class GlobalChatController {
     /// The Task Access grant the task starts in. An ungranted checkout is found or cloned first, then granted the way
     /// Settings grants one. Throws `TaskError.reported` after posting why it couldn't.
     private func grantedRepository(
-        for task: GlobalChatTaskProposal, github: GlobalChatTaskRepositories.GitHubRepository?
+        for task: GlobalChatTaskProposal, github: GlobalChatTaskRepositories.GitHubRepository?,
+        allowsTasks: @MainActor () -> Bool
     ) async throws -> MobileChatRepositoryConfiguration {
         let model = MobileChatCompanionModel.shared
         let title = task.title
@@ -1580,6 +1619,7 @@ final class GlobalChatController {
             let current = await Task.detached(priority: .userInitiated, operation: {
                 GlobalChatTaskRepositories.githubRepository(slug)
             }).value
+            guard allowsTasks() else { throw TaskError.reported }
             guard let github, let current, current == github else {
                 postTaskMessage(String(localized: "global.task.cloneChanged", defaultValue: "\(slug) changed on GitHub after I showed its card, or I couldn’t check it, so “\(title)” didn’t start. Ask me again to see it as it is now."), reference: nil)
                 throw TaskError.reported
@@ -1604,6 +1644,10 @@ final class GlobalChatController {
                 postTaskMessage(detail.isEmpty ? lead : "\(lead)\n\n\(detail)", reference: nil)
                 throw TaskError.reported
             }
+        }
+        guard allowsTasks() else {
+            if let cloned { await Task.detached(priority: .userInitiated) { cloned.remove() }.value }
+            throw TaskError.reported
         }
         let grant = await model.grantTaskRepository(checkout)
         if case let .granted(repository) = grant { return repository }

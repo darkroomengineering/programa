@@ -1,6 +1,9 @@
 # Windows companion discovery
 
-In a Programa terminal, run `programa apps status --json`, or open Settings → Integrations. Browsee and Mesinyer also expose the same inventory for their peers in Settings → Integrations. Each app excludes itself before probing. Each check resolves the current installation again, including after updates, moves or restarts. The CLI can run while Programa’s main window is closed.
+In a Programa terminal, run `programa apps status --json`, or open **Settings → Integrations → Apps**.
+Programa lists Browsee, Mesinyer and NoteTaker. Choose **Refresh** to check after an update,
+move or restart. **Website** opens the product page for a missing app. Each app excludes itself
+before checking its peers. The CLI can run while Programa’s main window is closed.
 
 - Direct installers use their exact Velopack IDs and main executable paths from [windows-apps.json](windows-apps.json). Velopack records the install root under the ID's Windows uninstall key, including custom install directories. Programa reads the root and checks the expected executable under `current`. The registry entry alone provides an unverified installation hint. A verified direct install requires matching signed PE product metadata, Windows Authenticode validation and an enrolled SHA-256 pair containing the validating publisher’s DER subject name and its issuing CA’s DER SubjectPublicKeyInfo. [Velopack 1.2.161 registration source](https://raw.githubusercontent.com/velopack/velopack/1.2.161/src/bins/src/windows/registry.rs)
 - Store installs require an exact enrolled package family and relative executable path, an active registration for the current Windows user, and Windows' Store signature classification. A running process must match the selected executable and, for a Store package, its full package name. [PackageManager](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager) · [Package identity APIs](https://learn.microsoft.com/en-us/windows/win32/appxpkg/functions)

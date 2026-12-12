@@ -2461,7 +2461,7 @@ struct GlobalChatScreen: View {
 extension GlobalChatIssue {
     var globalLabel: String {
         switch self {
-        case .disabled: String(localized: "global.disabled", defaultValue: "Enable Mobile Remote Control in Programa Settings on your Mac.")
+        case .disabled: String(localized: "global.disabled", defaultValue: "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat.")
         case .invalid: String(localized: "global.invalid", defaultValue: "Programa couldn’t use that request.")
         case .busy: String(localized: "global.busy", defaultValue: "Still working on the last request.")
         case .stale: String(localized: "global.stale", defaultValue: "The terminal changed. Review the current state and try again.")

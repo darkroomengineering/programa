@@ -23,7 +23,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,13 +56,18 @@ data class CompanionUiState(
     val supportsClosingWorkspaces: Boolean = false,
     val supportsGlobalChat: Boolean = false,
     val supportsPush: Boolean = false,
-    val supportsLiveTerminal: Boolean = false,
-    val supportsDirectTaskLaunch: Boolean = false,
-    val allowsTerminalControl: Boolean? = null,
+    val listSupportsLiveTerminal: Boolean = false,
     val globalSnapshot: GlobalChatSnapshot? = null,
     val globalIssue: GlobalChatIssue? = null,
     val streaming: Boolean = false
-)
+) {
+    val supportsLiveTerminal: Boolean
+        get() = globalSnapshot != null && (globalSnapshot.supportsLiveTerminal ?: listSupportsLiveTerminal)
+    val supportsDirectTaskLaunch: Boolean get() = globalSnapshot?.supportsDirectTaskLaunch == true
+    val allowsTerminalControl: Boolean? get() = globalSnapshot?.allowsTerminalControl
+    val canLaunchTask: Boolean
+        get() = supportsDirectTaskLaunch && allowsTerminalControl == true && repositories.isNotEmpty()
+}
 
 class CompanionStore(
     private val transport: CompanionTransport,
@@ -79,6 +86,7 @@ class CompanionStore(
     private var pushEpoch: String? = null
     private var pushSequence: Long = 0L
     private var globalSequence: Long = -1L
+    private var globalGeneration = 0
     private var pushJob: Job? = null
 
     suspend fun launch() {
@@ -212,35 +220,59 @@ class CompanionStore(
         title: String,
         prompt: String,
         provider: GlobalChatProvider?
-    ): GlobalChatResponse = global(
-        GlobalChatRequest.LaunchTask(
-            id = MobileChatWire.newUuid(),
-            repositoryID = repositoryID,
-            title = title,
-            prompt = prompt,
-            provider = provider
+    ): GlobalChatResponse {
+        val state = _state.value
+        if (!state.supportsGlobalChat || state.globalIssue == GlobalChatIssue.DISABLED) {
+            return GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+        }
+        if (!state.canLaunchTask || state.repositories.none { it.id == repositoryID }) {
+            return GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
+        }
+        return global(
+            GlobalChatRequest.LaunchTask(
+                id = MobileChatWire.newUuid(),
+                repositoryID = repositoryID,
+                title = title,
+                prompt = prompt,
+                provider = provider
+            )
         )
-    )
+    }
+
+    // Starting a poll doesn't supersede an in-flight reply. Accepting its snapshot does.
+    private var globalRequestOrder = 0L
+    private var acceptedSnapshotOrder = 0L
 
     suspend fun global(command: GlobalChatRequest): GlobalChatResponse {
         if (!_state.value.supportsGlobalChat) {
-            if (command is GlobalChatRequest.Snapshot) {
-                _state.update { it.copy(globalIssue = GlobalChatIssue.DISABLED) }
-            }
-            return GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+            val disabled = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+            if (command is GlobalChatRequest.Snapshot) applyGlobalCapabilities(disabled)
+            return disabled
         }
+        val generation = globalGeneration
+        val order = ++globalRequestOrder
+        fun superseded() = generation != globalGeneration || order < acceptedSnapshotOrder
         return try {
             val response = request(MobileChatRequest.Global(command))
             val globalResp = (response as? MobileChatResponse.Global)?.response
                 ?: GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
-            when (globalResp) {
-                is GlobalChatResponse.Snapshot -> applyGlobalCapabilities(globalResp)
-                is GlobalChatResponse.Failure -> {
-                    if (command is GlobalChatRequest.Snapshot) {
-                        _state.update { it.copy(globalIssue = globalResp.issue) }
-                    }
+            if (superseded()) {
+                val current = _state.value
+                val snapshot = current.globalSnapshot
+                    ?: return GlobalChatResponse.Failure(current.globalIssue ?: GlobalChatIssue.STALE)
+                return when {
+                    command is GlobalChatRequest.Snapshot || globalResp is GlobalChatResponse.Snapshot ->
+                        GlobalChatResponse.Snapshot(snapshot)
+                    globalResp is GlobalChatResponse.Failure && globalResp.issue == GlobalChatIssue.DISABLED ->
+                        GlobalChatResponse.Failure(GlobalChatIssue.STALE)
+                    else -> globalResp
                 }
-                else -> Unit
+            }
+            if (globalResp is GlobalChatResponse.Snapshot || command is GlobalChatRequest.Snapshot ||
+                (globalResp is GlobalChatResponse.Failure && globalResp.issue == GlobalChatIssue.DISABLED)
+            ) {
+                if (globalResp is GlobalChatResponse.Snapshot) acceptedSnapshotOrder = order
+                applyGlobalCapabilities(globalResp)
             }
             globalResp
         } catch (e: CompanionIssue.Refused) {
@@ -249,15 +281,15 @@ class CompanionStore(
             } else {
                 GlobalChatIssue.UNAVAILABLE
             }
-            if (command is GlobalChatRequest.Snapshot) {
-                _state.update { it.copy(globalIssue = issue) }
+            if (!superseded() && command is GlobalChatRequest.Snapshot) {
+                applyGlobalCapabilities(GlobalChatResponse.Failure(issue))
             }
             GlobalChatResponse.Failure(issue)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            if (command is GlobalChatRequest.Snapshot) {
-                _state.update { it.copy(globalIssue = GlobalChatIssue.UNAVAILABLE) }
+            if (!superseded() && command is GlobalChatRequest.Snapshot) {
+                applyGlobalCapabilities(GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE))
             }
             GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
         }
@@ -285,14 +317,17 @@ class CompanionStore(
 
     private suspend fun streamPushes() {
         var pauseMs = 1_000L
+        val generation = pairingGeneration
         try {
-            while (scope.isActive) {
+            while (scope.isActive && generation == pairingGeneration) {
                 val current = _state.value
                 val mac = current.connection.mac
                 if (!current.supportsPush || mac == null) break
                 try {
                     transport.pushes(pushEpoch, if (pushEpoch != null) pushSequence else null, mac)
                         .collect { push ->
+                            currentCoroutineContext().ensureActive()
+                            if (generation != pairingGeneration) throw CancellationException()
                             _state.update { it.copy(streaming = true) }
                             pauseMs = 1_000L
                             receivePush(push)
@@ -307,7 +342,7 @@ class CompanionStore(
                 pauseMs = (pauseMs * 2).coerceAtMost(30_000L)
             }
         } finally {
-            _state.update { it.copy(streaming = false) }
+            if (pushJob == currentCoroutineContext()[Job]) _state.update { it.copy(streaming = false) }
         }
     }
 
@@ -320,6 +355,9 @@ class CompanionStore(
         pushSequence = maxOf(known, push.sequence)
 
         when {
+            push.response is MobileChatResponse.Failure && push.response.failure == MobileChatFailure.UNAUTHORIZED -> {
+                _state.value.connection.mac?.let { denyAccess(it) }
+            }
             push.topic == MobileChatPush.Topic.LIST && push.response is MobileChatResponse.Snapshot -> {
                 snapshotGeneration += 1
                 applySnapshot(push.response.snapshot)
@@ -331,6 +369,7 @@ class CompanionStore(
             push.topic == MobileChatPush.Topic.GLOBAL && push.response is MobileChatResponse.Global -> {
                 if (push.sequence < globalSequence) return
                 globalSequence = push.sequence
+                globalGeneration += 1
                 applyGlobalCapabilities(push.response.response)
             }
         }
@@ -339,6 +378,7 @@ class CompanionStore(
     private fun applySnapshot(snapshot: MobileChatSnapshot) {
         val globalSupported = snapshot.supportsGlobalChat == true
         keystore.setBoolean(KEY_SUPPORTS_GLOBAL_CHAT, globalSupported)
+        if (!globalSupported) globalGeneration += 1
         _state.update {
             it.copy(
                 repositories = snapshot.repositories,
@@ -348,7 +388,8 @@ class CompanionStore(
                 supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true,
                 supportsGlobalChat = globalSupported,
                 supportsPush = snapshot.supportsPush == true,
-                supportsLiveTerminal = snapshot.supportsLiveTerminal == true,
+                listSupportsLiveTerminal = snapshot.supportsLiveTerminal == true,
+                globalSnapshot = if (globalSupported) it.globalSnapshot else null,
                 globalIssue = if (!globalSupported) GlobalChatIssue.DISABLED else it.globalIssue
             )
         }
@@ -362,19 +403,35 @@ class CompanionStore(
                     current.copy(
                         globalSnapshot = snapshot,
                         globalIssue = null,
-                        supportsPush = current.supportsPush || snapshot.supportsPush == true,
-                        supportsLiveTerminal = current.supportsLiveTerminal || snapshot.supportsLiveTerminal == true,
-                        supportsDirectTaskLaunch = current.supportsDirectTaskLaunch || snapshot.supportsDirectTaskLaunch == true,
-                        allowsTerminalControl = snapshot.allowsTerminalControl ?: current.allowsTerminalControl
+                        supportsPush = current.supportsPush || snapshot.supportsPush == true
                     )
                 }
                 startPushStreamIfSupported()
             }
             is GlobalChatResponse.Failure -> {
-                _state.update { it.copy(globalIssue = response.issue) }
+                val denied = response.issue == GlobalChatIssue.DISABLED
+                if (denied) globalGeneration += 1
+                _state.update {
+                    it.copy(globalIssue = response.issue, globalSnapshot = if (denied) null else it.globalSnapshot)
+                }
             }
             else -> Unit
         }
+    }
+
+    private fun denyAccess(mac: PairedMac) {
+        pairingGeneration = MobileChatWire.newUuid()
+        globalGeneration += 1
+        snapshotGeneration += 1
+        stopPushStream()
+        pushEpoch = null
+        pushSequence = 0L
+        globalSequence = -1L
+        _state.value = CompanionUiState(
+            connection = ConnectionState.Offline(mac, CompanionIssue.Refused(MobileChatFailure.UNAUTHORIZED)),
+            supportsGlobalChat = _state.value.supportsGlobalChat,
+            globalIssue = GlobalChatIssue.DISABLED
+        )
     }
 
     private suspend fun request(request: MobileChatRequest): MobileChatResponse {
@@ -392,15 +449,7 @@ class CompanionStore(
             val issue = CompanionIssue.from(e)
             when (issue) {
                 is CompanionIssue.Refused -> {
-                    if (issue.failure == MobileChatFailure.UNAUTHORIZED) {
-                        snapshotGeneration += 1
-                        _state.update {
-                            it.copy(
-                                openWorkspaces = null,
-                                connection = ConnectionState.Offline(mac, issue)
-                            )
-                        }
-                    }
+                    if (issue.failure == MobileChatFailure.UNAUTHORIZED) denyAccess(mac)
                 }
                 CompanionIssue.Unreachable, CompanionIssue.UnexpectedReply -> {
                     snapshotGeneration += 1

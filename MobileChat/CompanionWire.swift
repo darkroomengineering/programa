@@ -291,6 +291,37 @@ nonisolated enum GlobalChatIssue: String, Codable, Sendable {
     case disabled, invalid, busy, stale, unavailable, providerUnavailable, signInRequired, storage
 }
 
+/// A connection failure can leave last-known content visible. A denial must clear it immediately.
+nonisolated enum GlobalChatCache: Sendable {
+    case empty
+    case shared(GlobalChatSnapshot)
+    case unavailable(GlobalChatIssue, lastKnown: GlobalChatSnapshot?)
+
+    init() { self = .empty }
+
+    var snapshot: GlobalChatSnapshot? {
+        switch self {
+        case .empty: nil
+        case .shared(let value): value
+        case .unavailable(_, let lastKnown): lastKnown
+        }
+    }
+
+    var issue: GlobalChatIssue? {
+        guard case .unavailable(let issue, _) = self else { return nil }
+        return issue
+    }
+
+    mutating func receive(_ response: GlobalChatResponse) {
+        switch response {
+        case .snapshot(let value): self = .shared(value)
+        case .failure(.disabled): self = .unavailable(.disabled, lastKnown: nil)
+        case .failure(let issue): self = .unavailable(issue, lastKnown: snapshot)
+        default: break
+        }
+    }
+}
+
 nonisolated struct GlobalChatTerminal: Codable, Sendable {
     let workspaceID: UUID
     let surfaceID: UUID

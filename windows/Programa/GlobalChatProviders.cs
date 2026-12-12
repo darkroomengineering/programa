@@ -50,7 +50,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
     private static async Task<GlobalProviderReply> RunClaudeAsync(string executable, string directory, string prompt, string? sessionId, CancellationToken token)
     {
         var requested = ValidatedSessionId(sessionId) ?? Guid.NewGuid();
-        using (var account = ProviderProcess.Start(executable, ["auth", "status", "--json"], directory))
+        using (var account = ProviderProcess.Start(executable, ["auth", "status", "--json"], directory, token))
         {
             account.CloseInput();
             var status = await account.ReadToEndAsync(token);
@@ -68,7 +68,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
             "--print", "--input-format", "text", "--output-format", "json", "--safe-mode", "--restricted",
             "--tools", "", "--strict-mcp-config", "--mcp-config", mcpConfig,
             "--permission-prompts", "none", sessionId is null ? "--session-id" : "--resume", id,
-        ], directory);
+        ], directory, token);
         await worker.WriteAsync(Encoding.UTF8.GetBytes(prompt), token);
         worker.CloseInput();
         var output = await worker.ReadToEndAsync(token);
@@ -191,7 +191,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
 
         internal static async Task<CodexClient> StartAsync(string executable, IReadOnlyList<string> arguments, string directory, CancellationToken token)
         {
-            var client = new CodexClient(ProviderProcess.Start(executable, arguments, directory));
+            var client = new CodexClient(ProviderProcess.Start(executable, arguments, directory, token));
             try
             {
                 await client.RequestAsync("initialize", 0, new JsonObject
@@ -320,7 +320,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
 
         private ProviderProcess(Process process) => _process = process;
 
-        internal static ProviderProcess Start(string executable, IEnumerable<string> arguments, string directory)
+        internal static ProviderProcess Start(string executable, IEnumerable<string> arguments, string directory, CancellationToken token)
         {
             var script = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
             var start = new ProcessStartInfo(script ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : executable)
@@ -336,6 +336,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
             foreach (var name in KeptVariables)
                 if (inherited.GetValueOrDefault(name) is { } value) start.Environment[name] = value;
             Process process;
+            token.ThrowIfCancellationRequested();
             try { process = Process.Start(start) ?? throw new GlobalProviderException(GlobalProviderRunError.ExecutableUnavailable); }
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -349,6 +350,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
 
         internal async Task WriteAsync(byte[] bytes, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             await _process.StandardInput.BaseStream.WriteAsync(bytes, token);
             await _process.StandardInput.BaseStream.FlushAsync(token);
         }

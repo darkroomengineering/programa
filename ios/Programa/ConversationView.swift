@@ -212,7 +212,7 @@ struct ConversationView: View {
                     }
                 }
             case let .loaded(page):
-                transcript(page)
+                if job != nil { transcript(page) }
             }
         }
         .navigationTitle(job?.title ?? String(localized: "thread.title", defaultValue: "Conversation"))
@@ -239,7 +239,7 @@ struct ConversationView: View {
         .task(id: RefreshActivity(scene: scenePhase, newReplies: newReplies)) {
             if scenePhase == .active { await watch() }
         }
-        .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+        .safeAreaBar(edge: .bottom, spacing: 0) { if job != nil { composer } }
         .sensoryFeedback(.success, trigger: replySentCount)
     }
 
@@ -448,10 +448,14 @@ struct ConversationView: View {
 
     private func watch() async {
         await refresh()
-        while !Task.isCancelled, let job, job.state.isActive {
-            let delay: Duration = if case .offline = store.connection { .seconds(8) } else { .seconds(2) }
+        while !Task.isCancelled, let job {
+            let delay: Duration
+            if case .offline = store.connection { delay = .seconds(8) }
+            else if job.state.isActive { delay = .seconds(2) }
+            else { delay = .seconds(store.streaming ? 30 : 10) }
             do { try await Task.sleep(for: delay) } catch { return }
-            await refresh()
+            if job.state.isActive { await refresh() }
+            else { await store.refresh() }
         }
     }
 
@@ -478,7 +482,8 @@ struct ConversationView: View {
         } catch is CancellationError {
             return
         } catch {
-            if case .loaded = history { return }
+            if case CompanionIssue.refused(.unavailable) = error { await store.refresh() }
+            if job != nil, case .loaded = history { return }
             history = .failed(CompanionIssue(error))
         }
     }

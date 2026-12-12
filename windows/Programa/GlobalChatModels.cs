@@ -120,8 +120,9 @@ internal sealed record GlobalChatSnapshot(
     internal GlobalChatTaskProposal? PendingTask { get; init; }
     /// <summary>Agents' ask cards, live and settled, then the open follow-up and task cards, in date order.</summary>
     internal IReadOnlyList<GlobalChatCard> Cards { get; init; } = [];
-    /// <summary>Whether the paired phone may type into terminals and launch tasks (Mobile Remote Control).</summary>
+    /// <summary>Whether the paired phone may type into live terminals.</summary>
     internal bool AllowsTerminalControl { get; init; }
+    internal bool SupportsDirectTaskLaunch { get; init; } = true;
     /// <summary>Ship cards whose GitHub check is running; their Ship button waits.</summary>
     internal IReadOnlyList<Guid> Shipping { get; init; } = [];
     /// <summary>Agents stopped at their usage limit, each offered or scheduled to resume.</summary>
@@ -167,7 +168,7 @@ internal abstract record GlobalChatRequest
     internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision) : GlobalChatRequest;
     internal sealed record LaunchTask(Guid Id, Guid RepositoryId, string Title, string Prompt, GlobalChatProvider? Provider) : GlobalChatRequest;
     /// <summary>Types into one terminal from the phone's live view (macOS terminalInput), once per id, only while the
-    /// owner allows Mobile Remote Control.</summary>
+    /// owner permits terminal typing.</summary>
     internal sealed record TerminalInput(Guid WorkspaceId, Guid SurfaceId, LiveTerminalInput Typed, Guid Id) : GlobalChatRequest;
 }
 

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Programa;
@@ -162,7 +163,13 @@ public sealed partial class MainWindow
         };
         var editors = new Dictionary<string, Button>(StringComparer.Ordinal);
         var rowIds = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
-        T Row<T>(string id, T row) where T : FrameworkElement { rowIds[id] = row; return row; }
+        T Row<T>(string id, T row) where T : FrameworkElement
+        {
+            rowIds[id] = row;
+            if (string.IsNullOrEmpty(AutomationProperties.GetAutomationId(row)))
+                AutomationProperties.SetAutomationId(row, id);
+            return row;
+        }
         var (shortcutPanel, shortcutRows, shortcutFilter) = ShortcutsPage(editors, rowIds);
 
         // The macOS categories, grouped as its sidebar; a sub-heading where a category holds several sections.
@@ -187,9 +194,9 @@ public sealed partial class MainWindow
             ],
             [SettingsCategory.Integrations] =
             [
-                SubHeading("CompanionTitle"), new CompanionSettingsView(),
-                SubHeading("TaskAccessTitle"), new TaskAccessSettingsView(() => WinRT.Interop.WindowNative.GetWindowHandle(this)),
-                SubHeading("SettingsDarkroomApps"), CompanionSettings(),
+                Row(SettingsCatalog.AppsRow, CompanionSettings()),
+                Row(SettingsCatalog.TaskAccessRow, IntegrationSection("TaskAccessTitle", new TaskAccessSettingsView(() => WinRT.Interop.WindowNative.GetWindowHandle(this)))),
+                Row(SettingsCatalog.MobileRow, IntegrationSection("CompanionTitle", new CompanionSettingsView())),
             ],
             [SettingsCategory.Notifications] = [Row("notifications.sound", soundRow), Row("notifications.usageWarning", usageWarning), usageWarningNote, Row("notifications.desktopNotifications", notifications)],
             [SettingsCategory.Storage] =

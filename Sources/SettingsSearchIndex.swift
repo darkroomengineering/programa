@@ -70,10 +70,10 @@ enum SettingsItem: String, CaseIterable, Sendable {
     case trustedDirectories = "customCommands.trustedDirectories"
 
     // Integrations
+    case discoveredApps = "integrations.darkroomApps"
     case taskAccess = "integrations.taskAccess"
     case iphoneConnection = "integrations.iphoneConnection"
     case installIntegrations = "integrations.install"
-    case discoveredApps = "integrations.darkroomApps"
 
     // Shortcuts
     case shortcutChords = "shortcuts.bindings"
@@ -200,8 +200,8 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .socketPassword: String(localized: "settings.automation.socketPassword", defaultValue: "Socket Password", bundle: bundle, locale: locale)
         case .trustedDirectories: String(localized: "settings.customCommands.trustedDirectories", defaultValue: "Trusted Directories", bundle: bundle, locale: locale)
         case .taskAccess: String(localized: "mobileChat.section.taskAccess", defaultValue: "Task Access", bundle: bundle, locale: locale)
-        case .iphoneConnection: String(localized: "mobileChat.section.connection", defaultValue: "iPhone Connection", bundle: bundle, locale: locale)
-        case .discoveredApps: String(localized: "settings.apps.heading", defaultValue: "Darkroom Apps", bundle: bundle, locale: locale)
+        case .iphoneConnection: String(localized: "mobileChat.section.connection", defaultValue: "Mobile Access", bundle: bundle, locale: locale)
+        case .discoveredApps: String(localized: "settings.apps.heading", defaultValue: "Apps", bundle: bundle, locale: locale)
         case .installIntegrations: String(localized: "settings.integrations.installers", defaultValue: "Advanced Setup", bundle: bundle, locale: locale)
         case .shortcutChords: String(localized: "settings.shortcuts.chords", defaultValue: "Shortcut Chords", bundle: bundle, locale: locale)
         }
@@ -260,9 +260,9 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .socketControlMode: String(localized: "settings.automation.socketMode.help", defaultValue: "Who can control Programa through its local socket.", bundle: bundle, locale: locale)
         case .socketPassword: String(localized: "settings.automation.socketPassword.help", defaultValue: "Clients must send this password before they can use the socket.", bundle: bundle, locale: locale)
         case .trustedDirectories: String(localized: "settings.customCommands.trustedDirectories.subtitle", defaultValue: "Commands from programa.json in these directories run without confirmation. One path per line.", bundle: bundle, locale: locale)
-        case .taskAccess: String(localized: "mobileChat.useOpenWorkspaces.detail", defaultValue: "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now.", bundle: bundle, locale: locale)
-        case .iphoneConnection: String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to run jobs from your iPhone.", bundle: bundle, locale: locale)
-        case .discoveredApps: String(localized: "settings.apps.help", defaultValue: "Check which Darkroom apps are installed and available.", bundle: bundle, locale: locale)
+        case .taskAccess: String(localized: "mobileChat.useOpenWorkspaces.detail", defaultValue: "Let tasks from your phone use separate copies of the Git repositories open in Programa.", bundle: bundle, locale: locale)
+        case .iphoneConnection: String(localized: "mobileChat.keepOpen", defaultValue: "Keep Programa open and this Mac awake to connect from your phone.", bundle: bundle, locale: locale)
+        case .discoveredApps: String(localized: "settings.apps.help", defaultValue: "Find installed apps and manage access in their settings.", bundle: bundle, locale: locale)
         case .installIntegrations: String(localized: "settings.integrations.installers.help", defaultValue: "Install agent integrations or review manual Browsee connections.", bundle: bundle, locale: locale)
         case .shortcutChords: String(localized: "settings.shortcuts.chords.subtitle", defaultValue: "Add tmux-style multi-step shortcuts in settings.json, for example [\"ctrl+b\", \"c\"].", bundle: bundle, locale: locale)
         }
@@ -278,7 +278,12 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: ["hooks", "claude"]
         case .socketControlMode, .socketPassword: ["socket", "api", "cli"]
         case .trustedDirectories: ["programa.json", "custom commands"]
-        case .discoveredApps: ["browsee", "mesinyer", "notetaker", "mcp", "connections", "access"]
+        case .discoveredApps:
+            ["darkroom apps", "darkroom アプリ", "browsee", "mesinyer", "notetaker", "mcp", "connections",
+             "connected apps", "manage access", "refresh", "website", "share agent status", "更新", "ウェブサイト"]
+        case .iphoneConnection:
+            ["iphone connection", "iphone companion", "mobile companion", "pair a phone", "iphone接続",
+             "iphoneコンパニオン", "モバイルコンパニオン", "ペアリング"]
         case .installIntegrations: ["install integrations", "claude code", "codex", "opencode", "browsee", "mcp"]
         case .windowGlass, .tabBarGlass, .overlayGlass: ["liquid glass", "transparency", "blur"]
         case .selectionColor, .notificationBadgeColor, .sidebarTint: ["color", "colour"]
