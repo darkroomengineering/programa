@@ -19,7 +19,9 @@ accounts. No project, transcript, credentials, plan, balance or model list is ex
 - `observedAt` is Unix time in milliseconds from the Claude cache or the time
   Programa read the Codex or Antigravity response. Saving preserves that time.
   Unknown windows, missing or future observations and elapsed windows are omitted.
-  An invalid reset time excludes the Antigravity snapshot from the export.
+- If a provider reports any percentage outside 0–100, Programa omits that
+  provider's entire reading from the export. The sidebar still displays clamped
+  percentages. An invalid reset time also excludes the Antigravity reading.
 
 Follow [Engine audit routing](https://github.com/darkroomengineering/engine/blob/main/docs/engine-routing.md)
 to prepare approved model and project settings. Set `"capacitySource": "programa"`
