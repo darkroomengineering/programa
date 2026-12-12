@@ -371,6 +371,9 @@
   <data name="CompanionRefreshed" xml:space="preserve"><value>アプリの確認が完了しました。</value></data>
   <data name="CompanionWebsite" xml:space="preserve"><value>ウェブサイト</value></data>
   <data name="CompanionWebsiteLabel" xml:space="preserve"><value>ブラウザーで {0} のウェブサイトを開く</value></data>
+  <data name="CompanionManageAccess" xml:space="preserve"><value>アクセスを管理…</value></data>
+  <data name="CompanionManageAccessLabel" xml:space="preserve"><value>{0} のアクセスを管理</value></data>
+  <data name="CompanionManageFailed" xml:space="preserve"><value>アクセス設定を開けませんでした。「更新」を選んでやり直してください。</value></data>
   <data name="CompanionChecking" xml:space="preserve"><value>確認中…</value></data>
   <data name="CompanionAccessUnknown" xml:space="preserve"><value>アクセス状態は不明</value></data>
   <data name="CompanionNotFound" xml:space="preserve"><value>未インストール</value></data>

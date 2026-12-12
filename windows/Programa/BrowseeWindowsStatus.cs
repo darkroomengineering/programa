@@ -16,10 +16,10 @@ internal static class BrowseeWindowsStatus
     private const uint QueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
 
-    internal static Task<Report> ReadAsync()
+    internal static Task<Report> ReadAsync(CompanionAccess? settings = null)
     {
         var platform = new WindowsCompanionPlatform();
-        return CompanionDiscovery.ReadAsync(platform, "programa", (identity, candidate) =>
+        return CompanionDiscovery.ReadAsync(settings is null ? platform : settings, "programa", (identity, candidate) =>
             ReadBrowsee(platform, identity, candidate).GetAwaiter().GetResult());
     }
 
