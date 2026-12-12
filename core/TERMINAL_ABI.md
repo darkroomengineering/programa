@@ -153,8 +153,9 @@ and supports the kitty keyboard protocol flag stack (`CSI > u`, `CSI < u`,
 
 Write sends raw bytes to the PTY. Paste sends text; when bracketed is true and
 the program has enabled bracketed paste, the text is wrapped in ESC[200~ and
-ESC[201~ and every C0 control byte except tab, CR, and LF (including ESC) is
-removed first, so pasted text cannot close the bracket. Without bracketing the
+ESC[201~, each line break (CRLF, a lone CR, U+2028 or U+2029) becomes one LF,
+and every other C0 control byte except tab (including ESC) is removed, so pasted
+text cannot close the bracket. Without bracketing the
 bytes are sent unchanged. Both calls return a scrolled-back view to the bottom. A zero
 length is valid and a null data pointer is accepted only with length 0.
 
