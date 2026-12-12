@@ -1,0 +1,266 @@
+import Darwin
+import SwiftUI
+import XCTest
+
+#if canImport(Programa_DEV)
+@testable import Programa_DEV
+#elseif canImport(Programa)
+@testable import Programa
+#endif
+
+final class EngineRecommendationTests: XCTestCase {
+    private let example = """
+    {"version":1,"project":"demo","revision":"r1","profile":"approved-cloud",
+     "asOf":1000000,"expiresAt":9007199254740991,"performance":false,"outcome":"review",
+     "options":[{"stage":"director","harness":"codex","model":"gpt-6.3-astra","account":"current",
+       "pool":"codex","status":"selected","capacity":"fresh","observedAt":999999,"remaining":8.5}],
+     "blocked":[]}
+    """
+
+    private func parse(_ value: String) -> EngineRecommendation? {
+        EngineRecommendation.parse(Data(value.utf8), now: 1_000_000)
+    }
+
+    func testRejectsAmbiguousOrMisleadingReports() {
+        for (original, altered) in [
+            (#""version":1"#, #""version":1,"version":1"#),
+            (#""revision""#, #""revison""#),
+            (#""remaining""#, #""remainder""#),
+            ("demo", "de\u{202E}mo"),
+            ("gpt-6.3-astra", "gpt-6.2-sol"),
+            ("codex", "claude"),
+            ("current", "other"),
+            ("approved-cloud", "restricted"),
+            ("8.5", "100.1"),
+            ("999999", "1000001"),
+            ("999999", "1"),
+            ("selected", "eligible"),
+            ("9007199254740991", "999999"),
+        ] {
+            XCTAssertNil(parse(example.replacingOccurrences(of: original, with: altered)), original)
+        }
+        let named = example.replacingOccurrences(of: "current", with: "work")
+            .replacingOccurrences(of: "review", with: "preview-only")
+        XCTAssertEqual(parse(named)?.outcome, .previewOnly)
+    }
+
+    func testRejectsHiddenCharactersInDisplayIdentifiers() {
+        let preview = example.replacingOccurrences(of: "review", with: "preview-only")
+        for hidden in ["\u{2800}", "\u{1D159}", "\u{FFFC}", " "] {
+            XCTAssertNil(parse(example.replacingOccurrences(of: "demo", with: hidden)))
+            XCTAssertNil(parse(example.replacingOccurrences(of: "r1", with: "r" + hidden + "1")))
+            XCTAssertNil(parse(preview.replacingOccurrences(of: "current", with: hidden)))
+        }
+    }
+
+    func testAnUnsupportedRequestIsTheOnlyResultForItsStage() {
+        let unsupported = #"{"stage":"director","model":"unsupported","reason":"unsupported"}"#
+        XCTAssertNil(parse(example.replacingOccurrences(of: "[]", with: "[\(unsupported)]")))
+
+        let missing = unsupported.replacingOccurrences(of: "director", with: "performance")
+        let partial = example.replacingOccurrences(of: "false", with: "true")
+            .replacingOccurrences(of: "review", with: "manual")
+            .replacingOccurrences(of: "[]", with: "[\(missing)]")
+        XCTAssertEqual(parse(partial)?.options.first?.stage, .director)
+        let denied = #"{"stage":"performance","model":"gpt-6.2-sol","reason":"denied"}"#
+        XCTAssertNil(parse(partial.replacingOccurrences(of: missing, with: "\(denied),\(missing)")))
+    }
+
+    func testSharedReadingsAndBlockersMustAgreeAcrossStagesAndAccounts() {
+        let extra = """
+        ,{"stage":"performance","harness":"codex","model":"gpt-6.2-sol","account":"current",
+        "pool":"codex","status":"selected","capacity":"fresh","observedAt":999999,"remaining":8.5}
+        """
+        let both = example.replacingOccurrences(of: "false", with: "true")
+            .replacingOccurrences(of: "}],", with: "}" + extra + "],")
+        XCTAssertEqual(parse(both)?.options.count, 2)
+        XCTAssertNil(parse(both.replacingOccurrences(of: extra, with: extra.replacingOccurrences(of: "8.5", with: "9"))))
+
+        let exhausted = example.replacingOccurrences(of: "review", with: "manual")
+            .replacingOccurrences(of: "selected", with: "exhausted")
+            .replacingOccurrences(of: "fresh", with: "exhausted")
+            .replacingOccurrences(of: "8.5", with: "0")
+        XCTAssertNil(parse(exhausted))
+        let block = #"[{"stage":"director","model":"gpt-6.3-astra","reason":"exhausted"}]"#
+        XCTAssertEqual(parse(exhausted.replacingOccurrences(of: "[]", with: block))?.outcome, .manual)
+        let eligible = extra.replacingOccurrences(of: "performance", with: "director")
+            .replacingOccurrences(of: "gpt-6.2-sol", with: "gpt-6.3-astra")
+            .replacingOccurrences(of: "current", with: "work")
+            .replacingOccurrences(of: "selected", with: "eligible")
+        let twoSeats = example.replacingOccurrences(of: "}],", with: "}" + eligible + "],")
+        XCTAssertEqual(parse(twoSeats)?.options.count, 2)
+        XCTAssertNil(parse(twoSeats.replacingOccurrences(of: "[]", with: block.replacingOccurrences(of: "exhausted", with: "denied"))))
+    }
+
+    func testOldZeroIsNotEvidenceOfExhaustion() throws {
+        let seat = try XCTUnwrap(parse(example)?.options.first)
+        XCTAssertFalse(seat.stale(at: 1_599_999))
+        XCTAssertTrue(seat.stale(at: 1_600_000))
+        let old = example.replacingOccurrences(of: "fresh", with: "stale")
+            .replacingOccurrences(of: "999999", with: "1")
+            .replacingOccurrences(of: "8.5", with: "0")
+        XCTAssertEqual(parse(old)?.options.first?.status, .selected)
+        XCTAssertEqual(parse(old)?.display(at: 1_000_000), .staleCapacity)
+    }
+
+    func testZeroTimestampsAreValidWithoutRelaxingBounds() throws {
+        let first = example.replacingOccurrences(of: "1000000", with: "0")
+            .replacingOccurrences(of: "999999", with: "0")
+        let report = try XCTUnwrap(EngineRecommendation.parse(Data(first.utf8), now: 0))
+        XCTAssertEqual(report.asOf, 0)
+        XCTAssertEqual(report.options.first?.observedAt, 0)
+        XCTAssertEqual(report.nextChange(after: 0), 600_001)
+        let expired = """
+        {"version":1,"project":"demo","revision":"r1","profile":"approved-cloud","asOf":0,
+         "expiresAt":0,"performance":false,"outcome":"manual","options":[],
+         "blocked":[{"stage":"director","model":"gpt-6.3-astra","reason":"expired-policy"}]}
+        """
+        XCTAssertEqual(parse(expired)?.display(at: 0), .expired)
+        XCTAssertNil(parse(expired.replacingOccurrences(of: #""expiresAt":0"#, with: #""expiresAt":-1"#)))
+        XCTAssertNil(parse(expired.replacingOccurrences(of: #""asOf":0"#, with: #""asOf":-1"#)))
+        XCTAssertNil(parse(first.replacingOccurrences(of: #""observedAt":0"#, with: #""observedAt":-1"#)))
+        XCTAssertNil(parse(first.replacingOccurrences(of: #""observedAt":0,"#, with: "")))
+        XCTAssertNil(parse(first.replacingOccurrences(of: #""observedAt":0"#, with: #""observedAt":1"#)))
+        XCTAssertNil(parse(example.replacingOccurrences(of: "1000000", with: "1000001")))
+        XCTAssertNil(parse(example.replacingOccurrences(of: "9007199254740991", with: "253402300800000")))
+    }
+
+    func testOnlyFreshSnapshotsDisplayTheirSavedChoice() throws {
+        let report = try XCTUnwrap(parse(example))
+        XCTAssertEqual(report.display(at: 999_999), .future)
+        XCTAssertEqual(report.nextChange(after: 999_999), 1_000_000)
+        XCTAssertEqual(report.display(at: 1_599_999), .current(.review))
+        XCTAssertEqual(report.nextChange(after: 1_599_999), 1_600_000)
+        XCTAssertEqual(report.display(at: 1_600_000), .staleCapacity)
+        XCTAssertEqual(report.nextChange(after: 1_600_000), 1_600_001)
+        XCTAssertEqual(report.display(at: 1_600_001), .old)
+        XCTAssertNil(report.nextChange(after: 1_600_001))
+        let unknown = try XCTUnwrap(parse(example.replacingOccurrences(of: "fresh", with: "unknown")
+            .replacingOccurrences(of: "999999", with: "null").replacingOccurrences(of: "8.5", with: "null")))
+        XCTAssertEqual(unknown.display(at: 1_600_000), .current(.review))
+        XCTAssertEqual(unknown.nextChange(after: 1_000_000), 1_600_001)
+        let expiring = try XCTUnwrap(parse(example.replacingOccurrences(of: "9007199254740991", with: "1000001")))
+        XCTAssertEqual(expiring.display(at: 1_000_000), .current(.review))
+        XCTAssertEqual(expiring.nextChange(after: 1_000_000), 1_000_001)
+        XCTAssertEqual(expiring.display(at: 1_000_001), .expired)
+        for state in [EngineRecommendation.Display.future, .expired, .old, .staleCapacity] {
+            XCTAssertEqual(state.outcome, .manual)
+            XCTAssertFalse(state.showsChoices)
+        }
+        XCTAssertEqual(expiring.outcome, .review)
+    }
+
+    func testAnAlternativeReadingAgesIndependently() throws {
+        let alternative = """
+        ,{"stage":"director","harness":"codex","model":"gpt-6.3-astra","account":"work",
+        "pool":"codex","status":"eligible","capacity":"fresh","observedAt":500000,"remaining":12}
+        """
+        let report = try XCTUnwrap(parse(example.replacingOccurrences(of: "}],", with: "}" + alternative + "],")))
+        XCTAssertEqual(report.nextChange(after: report.asOf), 1_100_001)
+        XCTAssertTrue(report.options[1].stale(at: 1_100_001))
+        XCTAssertEqual(report.display(at: 1_100_001), .current(.review))
+        XCTAssertEqual(report.nextChange(after: 1_100_001), 1_600_000)
+    }
+
+    func testStaleZeroRetiresTheModelBlockWithoutSelectingAnotherAccount() throws {
+        let zero = """
+        ,{"stage":"director","harness":"claude","model":"claude-opus-5-5","account":"current",
+        "pool":"claude","status":"exhausted","capacity":"exhausted","observedAt":400000,"remaining":0}
+        """
+        let other = zero.replacingOccurrences(of: "current", with: "work").replacingOccurrences(of: "400000", with: "500000")
+        let block = #"[{"stage":"director","model":"claude-opus-5-5","reason":"exhausted"}]"#
+        let text = example.replacingOccurrences(of: "}],", with: "}" + zero + other + "],")
+            .replacingOccurrences(of: "[]", with: block)
+        let report = try XCTUnwrap(parse(text))
+        XCTAssertEqual(report.visibleBlocks(for: .director, at: 1_000_000), report.blocked)
+        XCTAssertEqual(report.nextChange(after: 1_000_000), 1_000_001)
+        let current = report.display(at: 1_000_001)
+        XCTAssertEqual(current, .current(.review))
+        XCTAssertEqual(current.status(of: report.options[0], at: 1_000_001), .selected)
+        XCTAssertNil(current.status(of: report.options[1], at: 1_000_001))
+        XCTAssertEqual(current.status(of: report.options[2], at: 1_000_001), .exhausted)
+        XCTAssertTrue(report.visibleBlocks(for: .director, at: 1_000_001).isEmpty)
+        XCTAssertEqual(report.blocked.first?.reason, "exhausted")
+        let expired = try XCTUnwrap(parse(text.replacingOccurrences(of: "9007199254740991", with: "1000001")
+            .replacingOccurrences(of: "400000", with: "500000")))
+        for time: Int64 in [999_999, 1_000_001, 1_600_001] {
+            let snapshot = time == 1_000_001 ? expired : report
+            XCTAssertTrue(snapshot.visibleBlocks(for: .director, at: time).isEmpty)
+            XCTAssertTrue(snapshot.options.allSatisfy { snapshot.display(at: time).status(of: $0, at: time) == nil })
+        }
+    }
+
+    @MainActor
+    func testRefreshAfterSleepClockChangeReplacementAndClose() throws {
+        let report = try XCTUnwrap(parse(example))
+        let shorter = try XCTUnwrap(parse(example.replacingOccurrences(of: "9007199254740991", with: "1000500")))
+        var now: Int64 = 1_000_000
+        var timers: [Timer] = []
+        let clock = EngineRecommendationClock(readTime: { now }, schedule: { timers.append($0) })
+        clock.start(report)
+        let original = try XCTUnwrap(timers.last)
+        clock.start(shorter)
+        XCTAssertFalse(original.isValid)
+        let expiry = try XCTUnwrap(timers.last)
+        XCTAssertEqual(expiry.fireDate.timeIntervalSince1970, 1000.5, accuracy: 0.0001)
+        now = 1_000_499
+        expiry.fire()
+        XCTAssertEqual(shorter.display(at: clock.now), .current(.review))
+        now = 1_000_500
+        timers.last?.fire()
+        XCTAssertEqual(shorter.display(at: clock.now), .expired)
+        now = 999_999
+        clock.refresh()
+        XCTAssertEqual(shorter.display(at: clock.now), .future)
+        now = 1_000_000
+        timers.last?.fire()
+        XCTAssertEqual(shorter.display(at: clock.now), .current(.review))
+        now = 2_000_000
+        clock.refresh()
+        XCTAssertEqual(shorter.display(at: clock.now), .expired)
+        now = 1_000_000
+        clock.refresh()
+        let pending = try XCTUnwrap(timers.last)
+        clock.stop()
+        XCTAssertFalse(pending.isValid)
+        now = 2_000_000
+        pending.fire()
+        clock.refresh()
+        XCTAssertEqual(clock.now, 1_000_000)
+    }
+
+    func testImportOnlyReadsSmallRegularJSONFiles() throws {
+        // Foundation can return /var even after resolving symlinks. The reader rejects links in any component.
+        let physicalRoot = try XCTUnwrap(realpath(FileManager.default.temporaryDirectory.path, nil))
+        defer { free(physicalRoot) }
+        let folder = URL(fileURLWithPath: String(cString: physicalRoot)).appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "sample.json")
+        let link = folder.appending(path: "link.json")
+        try Data(example.utf8).write(to: file)
+        XCTAssertEqual(EngineRecommendation.read(file)?.outcome, .review)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertNil(EngineRecommendation.read(link))
+        let directoryLink = folder.appending(path: "alias")
+        try FileManager.default.createSymbolicLink(at: directoryLink, withDestinationURL: folder)
+        XCTAssertNil(EngineRecommendation.read(directoryLink.appending(path: "sample.json")))
+        try Data((example + String(repeating: " ", count: 65536)).utf8).write(to: file)
+        XCTAssertNil(EngineRecommendation.read(file))
+    }
+
+    @MainActor
+    func testExpiredManualReportRendersWithoutAnyAccounts() throws {
+        let expired = """
+        {"version":1,"project":"demo","revision":"r1","profile":"approved-cloud","asOf":1000000,
+         "expiresAt":1000000,"performance":false,"outcome":"manual","options":[],
+         "blocked":[{"stage":"director","model":"gpt-6.3-astra","reason":"expired-policy"}]}
+        """
+        let report = try XCTUnwrap(parse(expired))
+        XCTAssertEqual(report.outcome, .manual)
+        let host = NSHostingController(rootView: EngineRecommendationDetails(report: report).frame(width: 470))
+        host.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.view.fittingSize.width, 470, accuracy: 1)
+        XCTAssertGreaterThan(host.view.fittingSize.height, 0)
+    }
+}

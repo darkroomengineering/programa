@@ -84,6 +84,48 @@
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
+  <data name="EngineRecommendation" xml:space="preserve"><value>Engine recommendation</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>Review a saved JSON preview for a public audit. Programa won’t start an agent, contact a provider or change permissions.</value></data>
+  <data name="EngineOpen" xml:space="preserve"><value>Open saved preview…</value></data>
+  <data name="EngineReading" xml:space="preserve"><value>Reading the saved preview…</value></data>
+  <data name="EngineUnverified" xml:space="preserve"><value>Unverified preview. This file grants no permissions.</value></data>
+  <data name="EngineInvalid" xml:space="preserve"><value>Choose a valid Engine preview saved on this PC as a JSON file up to 64 KB.</value></data>
+  <data name="EngineReview" xml:space="preserve"><value>Review required. A public audit needs separate confirmation in Engine.</value></data>
+  <data name="EnginePreviewOnly" xml:space="preserve"><value>Preview only. The policy or selected account prevents a public run.</value></data>
+  <data name="EngineManual" xml:space="preserve"><value>No complete recommendation. Check the reasons below.</value></data>
+  <data name="EngineOld" xml:space="preserve"><value>This preview is over 10 minutes old. Check the latest usage before deciding.</value></data>
+  <data name="EngineExpired" xml:space="preserve"><value>The saved policy has expired. Get a new preview before deciding.</value></data>
+  <data name="EngineSaved" xml:space="preserve"><value>{0} · Saved {1}</value></data>
+  <data name="EngineCloud" xml:space="preserve"><value>Cloud</value></data>
+  <data name="EngineRestricted" xml:space="preserve"><value>Restricted use</value></data>
+  <data name="EngineLocal" xml:space="preserve"><value>Local use only</value></data>
+  <data name="EngineDisabled" xml:space="preserve"><value>AI use turned off</value></data>
+  <data name="EngineNoPolicy" xml:space="preserve"><value>No project profile in the file</value></data>
+  <data name="EnginePolicy" xml:space="preserve"><value>Saved profile · {0} · Revision {1}</value></data>
+  <data name="EngineExpiry" xml:space="preserve"><value>Saved expiry · {0}</value></data>
+  <data name="EngineNoExpiry" xml:space="preserve"><value>No expiry listed</value></data>
+  <data name="EngineDirector" xml:space="preserve"><value>Audit direction and final report</value></data>
+  <data name="EnginePerformance" xml:space="preserve"><value>Performance analysis</value></data>
+  <data name="EngineNoChoice" xml:space="preserve"><value>No selection for this step</value></data>
+  <data name="EngineAlternatives" xml:space="preserve"><value>Other options</value></data>
+  <data name="EngineCurrent" xml:space="preserve"><value>Current account</value></data>
+  <data name="EngineUnknown" xml:space="preserve"><value>Usage unknown</value></data>
+  <data name="EngineFresh" xml:space="preserve"><value>{0}% left · Checked {1}</value></data>
+  <data name="EngineStale" xml:space="preserve"><value>Old reading · {0}% left at {1}</value></data>
+  <data name="EngineSeat_eligible" xml:space="preserve"><value>Available</value></data>
+  <data name="EngineSeat_unavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="EngineSeat_exhausted" xml:space="preserve"><value>Limit reached</value></data>
+  <data name="EngineBlock_missing-policy" xml:space="preserve"><value>No policy was provided</value></data>
+  <data name="EngineBlock_project-mismatch" xml:space="preserve"><value>The policy belongs to another project</value></data>
+  <data name="EngineBlock_revision-changed" xml:space="preserve"><value>The policy changed</value></data>
+  <data name="EngineBlock_policy-not-effective" xml:space="preserve"><value>The policy is not yet active</value></data>
+  <data name="EngineBlock_expired-policy" xml:space="preserve"><value>Policy expired</value></data>
+  <data name="EngineBlock_ai-disabled" xml:space="preserve"><value>The project does not allow AI</value></data>
+  <data name="EngineBlock_no-local-planner" xml:space="preserve"><value>No local planner is available</value></data>
+  <data name="EngineBlock_unsupported" xml:space="preserve"><value>Requested model unsupported</value></data>
+  <data name="EngineBlock_denied" xml:space="preserve"><value>Not allowed by project policy</value></data>
+  <data name="EngineBlock_unavailable" xml:space="preserve"><value>Unavailable on this account or device</value></data>
+  <data name="EngineBlock_exhausted" xml:space="preserve"><value>Usage limit reached</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>1 helper running</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>{0} helpers running</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>1 helper finished</value></data>
