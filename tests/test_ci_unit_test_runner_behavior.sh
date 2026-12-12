@@ -58,6 +58,9 @@ case "${TEST_SCENARIO:?}" in
     ;;
   ordinary-xctest-failure)
     log_call "$0"
+    echo "Test case 'SampleTests.testFailure()' failed on 'runner' (1.0 seconds)"
+    echo "Test Case '-[SampleTests testOther]' failed (0.2 seconds)."
+    echo "Unexpected assertion payload"
     echo "Executed 1 test, with 1 failure (1 unexpected) in 0.001 seconds"
     exit 65
     ;;
@@ -101,6 +104,7 @@ run_scenario() {
   TEST_SCENARIO="$scenario" \
   TEST_CALL_COUNT="$case_dir/calls" \
   TEST_ARGUMENT_LOG="$case_dir/arguments" \
+  GITHUB_STEP_SUMMARY="$case_dir/summary" \
   PROGRAMA_UNIT_TEST_SCOPE="$unit_scope" \
   PROGRAMA_UNIT_TEST_SHARD="$shard" \
   PROGRAMA_UNIT_TEST_SHARD_COUNT="$shard_count" \
@@ -132,6 +136,9 @@ test_retries_one_real_swiftpm_resolution_failure() {
 
 test_does_not_retry_ordinary_xctest_failure() {
   run_scenario ordinary-xctest-failure
+  if [[ "$(cat "$SCENARIO_DIR/summary")" != $'### Failed tests (first 50)\n\n    SampleTests.testFailure()\n    -[SampleTests testOther]' ]]; then
+    fail "summary should list only the failing test identifiers"
+  fi
   if [[ "$SCENARIO_STATUS" -eq 0 ]]; then
     fail "ordinary XCTest failure was reported as success"
   fi
