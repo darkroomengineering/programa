@@ -1558,7 +1558,12 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconGeminiCLI"))
 
         workspace.clearPanelAgentState(panelId: panelId)
+        workspace.clearPanelAgentState(panelId: panelId)
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "aider")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAider"))
+
+        workspace.clearPanelAgentState(panelId: panelId)
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "agent-without-logo")
         XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
@@ -1622,7 +1627,7 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let mapped = ["fancy": "com.example.mapped"]
         let nothingInstalled = makeIconLookup(paths: [7: "/Applications/Gone.app/Contents/MacOS/gone"])
         XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: 7, lookup: nothingInstalled, appBundleIdentifiers: mapped))
-        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["aider"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["agent-without-logo"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
         XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: [], pid: nil, lookup: nothingInstalled, appBundleIdentifiers: mapped))
     }
 
