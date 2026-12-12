@@ -4179,6 +4179,326 @@
         }
       }
     },
+    "sample.try": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Offline Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフラインのサンプルを試す"
+          }
+        }
+      }
+    },
+    "sample.intro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explore fictional workspaces and answer a question without connecting to a computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピュータに接続せずに、架空のワークスペースを開いて質問に答えてみましょう。"
+          }
+        }
+      }
+    },
+    "sample.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフラインサンプル"
+          }
+        }
+      }
+    },
+    "sample.exit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンプルを終了"
+          }
+        }
+      }
+    },
+    "sample.local": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These conversations stay on this iPhone until you exit the sample."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話はこのiPhone内にのみ保存され、サンプルを終了すると消えます。"
+          }
+        }
+      }
+    },
+    "sample.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Another Answer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の回答を試す"
+          }
+        }
+      }
+    },
+    "sample.trail.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Guide"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登山ガイド"
+          }
+        }
+      }
+    },
+    "sample.trail.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make the trail list easier to browse before a hike."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハイキングの前に登山道の一覧を見やすくして。"
+          }
+        }
+      }
+    },
+    "sample.trail.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each trail now shows its length and elevation gain. How should I sort the list?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各登山道に距離と累積標高を表示しました。一覧はどの順序に並べますか？"
+          }
+        }
+      }
+    },
+    "sample.trail.nearby": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nearest first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近い順"
+          }
+        }
+      }
+    },
+    "sample.trail.nearbyReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pine Ridge is first. It starts 2 km from the visitor center."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビジターセンターから2 kmの地点に入口がある松の尾根が先頭です。"
+          }
+        }
+      }
+    },
+    "sample.trail.shortest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortest first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短い順"
+          }
+        }
+      }
+    },
+    "sample.trail.shortestReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lake Loop is first. The full circuit is 1.4 km."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全長1.4 kmの湖畔周回コースが先頭です。"
+          }
+        }
+      }
+    },
+    "sample.notes.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Field Notes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "観察ノート"
+          }
+        }
+      }
+    },
+    "sample.notes.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a way to find my sketches from last summer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去年の夏のスケッチを探せるようにして。"
+          }
+        }
+      }
+    },
+    "sample.notes.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I added a date filter. Should the results show thumbnails or a list of titles?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日付フィルターを追加しました。検索結果はサムネイルとタイトル一覧のどちらで表示しますか？"
+          }
+        }
+      }
+    },
+    "sample.notes.thumbnails": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show thumbnails"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サムネイルを表示"
+          }
+        }
+      }
+    },
+    "sample.notes.thumbnailsReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The gallery now shows a preview of each sketch with its date underneath."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各スケッチのプレビューの下に日付を表示するギャラリーにしました。"
+          }
+        }
+      }
+    },
+    "sample.notes.titles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List titles"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タイトルを一覧表示"
+          }
+        }
+      }
+    },
+    "sample.notes.titlesReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each row now shows the sketch title and date. Tap a title to open the drawing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各行にスケッチのタイトルと日付を表示しました。タイトルをタップすると絵が開きます。"
+          }
+        }
+      }
+    },
     "task.new": {
       "localizations": {
         "en": {

@@ -58,6 +58,19 @@ struct PairMacView: View {
             if case let .unpaired(issue?) = store.connection {
                 Text(issue.label).foregroundStyle(.secondary)
             }
+
+            Section {
+                Button(action: store.startSample) {
+                    Label(
+                        String(localized: "sample.try", defaultValue: "Try Offline Sample"),
+                        systemImage: "bubble.left.and.bubble.right"
+                    )
+                    .frame(minHeight: 44)
+                }
+            } footer: {
+                Text(String(localized: "sample.intro", defaultValue: "Explore fictional workspaces and answer a question without connecting to a computer."))
+            }
+            .disabled(isPairing)
         }
         .sheet(isPresented: $scanner) {
             PairingScanner { code in

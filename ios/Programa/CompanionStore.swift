@@ -5,6 +5,7 @@ import Observation
     enum Connection {
         case loading
         case unpaired(CompanionIssue?)
+        case sample
         case pairing
         case forgetting
         case online(PairedMac)
@@ -13,7 +14,7 @@ import Observation
         var mac: PairedMac? {
             switch self {
             case let .online(mac), let .offline(mac, _): mac
-            case .loading, .unpaired, .pairing, .forgetting: nil
+            case .loading, .unpaired, .sample, .pairing, .forgetting: nil
             }
         }
     }
@@ -31,6 +32,7 @@ import Observation
         }
     }
 
+    let notifications = NotificationBridge()
     private(set) var connection: Connection = .loading
     var accessDenied: Bool {
         if case .offline(_, .refused(.unauthorized)) = connection { return true }
@@ -70,7 +72,7 @@ import Observation
     private var globalSequence: Int64 = -1
     private var acknowledged: [UUID: MobileChatMessage] = [:]
     private let client = CompanionClient()
-    private var pairingGeneration = UUID()
+    private(set) var pairingGeneration = UUID()
     private var jobsGeneration = 0
     private var snapshotGeneration = 0
     private var subscriptionID: UUID?
@@ -87,15 +89,28 @@ import Observation
 
     func launch() async {
         guard case .loading = connection else { return }
+        let restored: Connection
         do {
-            if let mac = try await client.savedMac() {
-                connection = .online(mac)
-            } else {
-                connection = .unpaired(nil)
-            }
+            let saved = try await client.savedMac()
+            restored = saved.map(Connection.online) ?? .unpaired(nil)
         } catch {
-            connection = .unpaired(CompanionIssue(error))
+            restored = .unpaired(CompanionIssue(error))
         }
+        // A notification or a link can start restoration alongside the first scene.
+        guard case .loading = connection else { return }
+        connection = restored
+    }
+
+    func startSample() {
+        guard case .unpaired = connection else { return }
+        pairingGeneration = UUID()
+        notifications.clearRoute()
+        connection = .sample
+    }
+
+    func exitSample() {
+        guard case .sample = connection else { return }
+        connection = .unpaired(nil)
     }
 
     func pair(_ code: String, deviceName: String) async -> Bool {
@@ -115,10 +130,11 @@ import Observation
 
     func forgetMac() async {
         guard let mac = connection.mac else { return }
-        _ = try? await client.request(.registerPush(token: "", sandbox: NotificationBridge.usesSandbox), on: mac)
         pairingGeneration = UUID()
         connection = .forgetting
+        notifications.clearRoute()
         workspaceSnapshot = .unavailable
+        _ = try? await client.request(.registerPush(token: "", sandbox: NotificationBridge.usesSandbox), on: mac)
         do {
             try await client.forget()
             clearSharedContent()

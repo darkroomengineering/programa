@@ -23,7 +23,7 @@ struct SettingsView: View {
         switch store.connection {
         case .online:
             return (String(localized: "settings.connection.online", defaultValue: "Online"), .green)
-        case .offline:
+        case .offline, .sample:
             return (String(localized: "settings.connection.offline", defaultValue: "Offline"), .orange)
         case .loading, .pairing, .forgetting, .unpaired:
             return (String(localized: "settings.connection.reconnecting", defaultValue: "Reconnecting…"), .secondary)
