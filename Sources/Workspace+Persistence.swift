@@ -600,9 +600,8 @@ extension Workspace {
             if resumeInput != nil {
                 restoreRunningAgentPresence(snapshot, toPanelId: terminalPanel.id)
             }
-            // This old session's WAL has now been given its one chance to be
-            // read as a restore fallback; the new panel above has its own fresh
-            // WAL directory going forward, so the old one is dead weight.
+            // The new panel owns a fresh WAL. Discard consumed history
+            // without losing an outstanding claim or its tombstone.
             SessionWALStore.shared.discardOrphanedSession(sessionId: snapshot.id.uuidString)
             return terminalPanel.id
         case .markdown:
@@ -746,9 +745,7 @@ extension Workspace {
         guard !SessionMachineryGate.isUnitTesting else { return nil }
         let oldSessionId = sessionId
         guard let meta = SessionWALStore.shared.readMeta(sessionId: oldSessionId),
-              meta.escrowed == true,
-              let socketPath = meta.escrowSocketPath,
-              let tokenHex = meta.escrowToken,
+              case .held(let socketPath, let tokenHex) = meta.escrowClaim,
               let childPID = meta.childPID else {
             dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) outcome=fallback reason=not_escrowed")
             return nil
@@ -762,14 +759,16 @@ extension Workspace {
         case .granted(let fd):
             masterFD = fd
         case .denied(.unknownSession):
-            // Only this explicit denial proves the holder no longer owns the session (token
-            // errors do not). Clear the claim
-            // so later launches stop counting the dir as an escrowed orphan and rebuilding a
-            // recovery window for it until the 24h sweep.
+            // Only this denial proves the session was absent. The holder
+            // may have accepted another deposit while the reply was in flight.
             if let paths = SessionWALPaths.make(sessionId: oldSessionId) {
-                _ = try? SessionWALCore.clearEscrowClaim(at: paths, ifSocketMatches: socketPath)
+                do {
+                    try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: meta.escrowClaim)
+                } catch {
+                    dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) clear_failed error=\(error)")
+                }
             }
-            dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) outcome=fallback reason=denied_permanent claim=cleared")
+            dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) outcome=fallback reason=denied_permanent")
             return nil
         case .denied, .failed:
             dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) outcome=fallback reason=retrieve_failed")
