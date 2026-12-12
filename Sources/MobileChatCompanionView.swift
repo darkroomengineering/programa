@@ -89,6 +89,7 @@ final class MobileChatCompanionModel {
         // Legacy pending jobs have no ID and can resume only under the uninterrupted legacy grant.
         var taskGrantID: UUID?
         var pairingID: String?
+        var writeID: UUID?
 
         mutating func bind(_ pairing: MobileChatPairing?) {
             let legacy = pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && shareTaskRepositories == nil
@@ -804,7 +805,10 @@ final class MobileChatCompanionModel {
     }
 
     private func persist(_ value: Configuration) -> Bool {
-        guard let domain, let data = try? JSONEncoder().encode(value) else { return false }
+        // A dropped write can leave the same grants in the persistent domain from an earlier save.
+        var record = value
+        record.writeID = UUID()
+        guard let domain, let data = try? JSONEncoder().encode(record) else { return false }
         defaults.set(data, forKey: Self.defaultsKey)
         return defaults.synchronize() && defaults.persistentDomain(forName: domain)?[Self.defaultsKey] as? Data == data
     }
