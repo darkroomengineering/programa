@@ -42,6 +42,26 @@ public struct BrowseeRuntimeManifest: Codable, Sendable, Equatable {
     }
 }
 
+/// Where a bridge registers per-seat cleanups. The default is the seat's own `SeatScope`; a
+/// `SeatPlugin` swaps in its plugin scope so unloading the plugin also releases what it holds.
+public struct SeatScopeResolver: Sendable {
+    public let scope: @Sendable (_ seatId: String) -> SeatScope
+    public let existingScope: @Sendable (_ seatId: String) -> SeatScope?
+
+    public init(
+        scope: @escaping @Sendable (_ seatId: String) -> SeatScope,
+        existingScope: @escaping @Sendable (_ seatId: String) -> SeatScope?
+    ) {
+        self.scope = scope
+        self.existingScope = existingScope
+    }
+
+    public static let seatRegistry = SeatScopeResolver(
+        scope: { SeatScopeRegistry.shared.scope(forSeatId: $0) },
+        existingScope: { SeatScopeRegistry.shared.existingScope(forSeatId: $0) }
+    )
+}
+
 public final class BrowseeRuntimeBridge: @unchecked Sendable {
     public static let shared = BrowseeRuntimeBridge()
 
@@ -55,8 +75,14 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
     private let leaseLock = NSLock()
     private var leasedTabsBySeat: [String: Set<String>] = [:]
     private var leaseTokens: [LeaseKey: UUID] = [:]
+    private var _scopeResolver: SeatScopeResolver = .seatRegistry
 
     public init() {}
+
+    public var scopeResolver: SeatScopeResolver {
+        get { leaseLock.withLock { _scopeResolver } }
+        set { leaseLock.withLock { _scopeResolver = newValue } }
+    }
 
     public func manifestURL() -> URL {
         if let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]?
@@ -175,7 +201,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
         leaseTokens[key] = leaseToken
         leaseLock.unlock()
 
-        let scope = SeatScopeRegistry.shared.scope(forSeatId: seatId)
+        let scope = scopeResolver.scope(seatId)
         scope.registerBrowseeTabLease(tabId: tabId) { [weak self] in
             self?.releaseTrackedLeaseOffMain(tabId: tabId, seatId: seatId, expectedToken: leaseToken)
         }
@@ -256,7 +282,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
             removeTrackedLease(tabId: tabId, seatId: seatId)
         }
 
-        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+        if let scope = scopeResolver.existingScope(seatId) {
             scope.unregister(id: tabId, kind: .browseeTabLease)
         }
     }
@@ -273,7 +299,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
         }
         leaseLock.unlock()
 
-        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
+        if let scope = scopeResolver.existingScope(seatId) {
             for tabId in tabIds {
                 scope.unregister(id: tabId, kind: .browseeTabLease)
             }
