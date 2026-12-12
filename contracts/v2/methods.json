@@ -4164,6 +4164,10 @@
           "name": {
             "type": "string"
           },
+          "pid": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "state": {
             "enum": [
               "running",

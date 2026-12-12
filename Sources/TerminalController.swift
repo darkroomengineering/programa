@@ -1125,6 +1125,8 @@ class TerminalController {
             AgentScreenDetectionEngine.shared.noteForegroundCommands(
                 workspaceId: workspaceId, panelId: panelId, commands: commands, processIDs: processIDs
             )
+            // Every scan, so a `run-job` wrapper that died without its final report is noticed.
+            AppDelegate.shared?.workspaceFor(tabId: workspaceId)?.reapAbandonedTrackedJobs()
         }
         PortScanner.shared.onAgentPortsUpdated = { [weak self] workspaceId, ports in
             guard let self, let tabManager = self.tabManager else { return }
