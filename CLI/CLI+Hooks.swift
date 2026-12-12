@@ -1335,7 +1335,7 @@ extension ProgramaCLI {
         var compact: [String: Any] = [:]
 
         for key in [
-            "tool_name",
+            "tool_name", "tool_use_id",
             "agent_id",
             "agent_type",
             "last_assistant_message",
