@@ -1360,6 +1360,18 @@ final class TerminalTabAgentIconTests: XCTestCase {
             "opencode": "AgentIconOpenCode",
             "antigravity": "AgentIconAntigravity",
             "agy": "AgentIconAntigravity",
+            "aider": "AgentIconAider",
+            "amp": "AgentIconAmp",
+            "cline": "AgentIconCline",
+            "droid": "AgentIconDroid",
+            "goose": "AgentIconGoose",
+            "grok": "AgentIconGrok",
+            "kiro": "AgentIconKiro",
+            "kiro-cli": "AgentIconKiro",
+            "letta": "AgentIconLetta",
+            "pi": "AgentIconPi",
+            "qwen-code": "AgentIconQwen",
+            "qwen": "AgentIconQwen",
         ]
         for (identifier, asset) in expected {
             XCTAssertEqual(TerminalTabAgentIconResolver.assetName(forAgent: identifier), asset, identifier)
@@ -1368,10 +1380,29 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertEqual(TerminalTabAgentIconResolver.assetName(forAgent: "CODEX"), "AgentIconCodex")
     }
 
-    func testResolverReturnsNilForAiderUnknownAndEmpty() {
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: "aider"))
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: "unknown"))
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: ""))
+    func testEveryBundledManifestAgentHasALogoThatLoadsFromTheAppBundle() {
+        for agent in AgentManifestLoader.bundledAgentIds {
+            let asset = TerminalTabAgentIconResolver.assetName(forAgent: agent)
+            XCTAssertNotNil(asset, "no logo mapped for bundled agent \(agent)")
+            if let asset {
+                XCTAssertNotNil(AgentIconImageResolver.image(for: .asset(asset)), "\(asset) missing from the asset catalog")
+            }
+        }
+    }
+
+    func testResolverReturnsNilForUnknownShellCommandsAndEmpty() {
+        for identifier in ["unknown", "", "agent", "pip", "ping", "amplify", "git", "zsh", "node"] {
+            XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: identifier), identifier)
+        }
+    }
+
+    func testUnknownAgentWithoutAppFallsBackToNoIcon() {
+        let lookup = TerminalTabAgentIconResolver.Lookup(
+            executablePath: { _ in "/usr/local/bin/some-new-agent" },
+            appExists: { _ in true },
+            excludedAppPath: nil
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["some-new-agent"], pid: 42, lookup: lookup))
     }
 
     func testTabIconAssetFollowsHookPresenceAndClearsWhenAgentLeaves() throws {

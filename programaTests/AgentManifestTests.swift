@@ -164,6 +164,101 @@ final class AgentManifestTests: XCTestCase {
         XCTAssertNil(agent([]))
     }
 
+    func testProcessNamesRecognizeTheExpandedAgentCatalog() {
+        let manifests = AgentManifestLoader.shared.allManifests()
+        let expected: [String: String] = [
+            "amp": "amp",
+            "cline": "cline",
+            "cursor-agent": "cursor-agent",
+            "droid": "droid",
+            "gemini": "gemini-cli",
+            "grok": "grok",
+            "kiro-cli": "kiro",
+            "opencode": "opencode",
+            "pi": "pi",
+            "qwen": "qwen-code",
+            "aider": "aider",
+        ]
+        for (command, agent) in expected {
+            XCTAssertEqual(
+                AgentProcessRecognition.manifest(forCommands: ["zsh", command], in: manifests)?.agent,
+                agent,
+                command
+            )
+        }
+    }
+
+    func testShortAndSharedCommandNamesDoNotFalsePositive() {
+        let manifests = AgentManifestLoader.shared.allManifests()
+        let shellCommands = [
+            "pip", "ping", "pico", "pipx", "amplify", "ampy", "agent", "ssh-agent", "gpg-agent",
+            "copilot", "goose", "letta", "kiro", "droidcam", "groke", "clinev", "qwenx",
+            "zsh", "bash", "node", "python3", "git", "vim", "ls", "make",
+        ]
+        for command in shellCommands {
+            XCTAssertNil(
+                AgentProcessRecognition.manifest(forCommands: [command], in: manifests)?.agent,
+                "\(command) must not mark a terminal as an agent terminal"
+            )
+        }
+    }
+
+    func testAmbiguousProcessNamesCountOnlyForTheScreenConfirmedAgent() {
+        let manifests = AgentManifestLoader.shared.allManifests()
+        func agent(_ command: String, confirmed: String?) -> String? {
+            AgentProcessRecognition.manifest(forCommands: [command], in: manifests, confirmedAgent: confirmed)?.agent
+        }
+        XCTAssertEqual(agent("agent", confirmed: "cursor-agent"), "cursor-agent")
+        XCTAssertEqual(agent("copilot", confirmed: "copilot-cli"), "copilot-cli")
+        XCTAssertEqual(agent("goose", confirmed: "goose"), "goose")
+        XCTAssertEqual(agent("kiro", confirmed: "kiro"), "kiro")
+        XCTAssertEqual(agent("letta", confirmed: "letta"), "letta")
+        XCTAssertNil(agent("agent", confirmed: nil))
+        XCTAssertNil(agent("agent", confirmed: "codex"))
+        XCTAssertNil(agent("goose", confirmed: "cursor-agent"))
+        // An unambiguous name still wins whatever the screen recognized.
+        XCTAssertEqual(agent("droid", confirmed: "goose"), "droid")
+    }
+
+    func testPIDLookupIncludesAmbiguousProcessNames() throws {
+        let manifest = try XCTUnwrap(AgentManifestLoader.shared.manifest(forAgent: "cursor-agent"))
+        XCTAssertEqual(AgentProcessRecognition.pid(for: manifest, in: ["agent": 77]), 77)
+        XCTAssertEqual(AgentProcessRecognition.pid(for: manifest, in: ["cursor-agent": 5, "agent": 77]), 5)
+        XCTAssertNil(AgentProcessRecognition.pid(for: manifest, in: ["node": 9]))
+    }
+
+    func testAmbiguousProcessNamesDecodeAndDefaultToEmpty() throws {
+        let withField = """
+        {"version": 1, "agent": "x", "display_name": "X",
+         "recognize": {"process_names": [], "ambiguous_process_names": ["Agent"], "screen_patterns": []},
+         "states": []}
+        """
+        let decoded = try JSONDecoder().decode(AgentManifest.self, from: Data(withField.utf8))
+        XCTAssertEqual(decoded.recognize.ambiguousProcessNames, ["Agent"])
+        XCTAssertEqual(
+            AgentProcessRecognition.manifest(forCommands: ["agent"], in: [decoded], confirmedAgent: "x")?.agent,
+            "x"
+        )
+
+        let withoutField = try JSONDecoder().decode(AgentManifest.self, from: Data(Self.scaffoldShapedJSON.utf8))
+        XCTAssertEqual(withoutField.recognize.ambiguousProcessNames, [])
+    }
+
+    func testNewAgentScreenPatternsRecognizeTheirUIAndIgnorePlainShellOutput() throws {
+        let loader = AgentManifestLoader.shared
+        let goose = try XCTUnwrap(loader.manifest(forAgent: "goose"))
+        XCTAssertTrue(goose.recognizes(text: "starting session\n( O)> "))
+        XCTAssertEqual(goose.classify(text: "logging to ~/.goose\n( O)> ")?.bucket, "idle")
+        XCTAssertTrue(try XCTUnwrap(loader.manifest(forAgent: "letta")).recognizes(text: "Letta Code v0.4"))
+        XCTAssertTrue(try XCTUnwrap(loader.manifest(forAgent: "qwen-code")).recognizes(text: "Qwen Code"))
+
+        let shell = "~/project $ ls\nREADME.md  Package.swift\n~/project $ pip install goose\n"
+        for agent in ["amp", "cline", "droid", "goose", "grok", "kiro", "letta", "pi", "qwen-code"] {
+            let manifest = try XCTUnwrap(loader.manifest(forAgent: agent), agent)
+            XCTAssertFalse(manifest.recognizes(text: shell), agent)
+        }
+    }
+
     // MARK: - `programa agent-detection scaffold` output shape
     //
     // The CLI target can't import `AgentManifest` (separate target), so its scaffold generator
