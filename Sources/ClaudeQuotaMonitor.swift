@@ -5,8 +5,8 @@ import Foundation
 
 /// One rate-limit window ("5h" or "7d") read from `~/.claude/tmp/rate-limits.json`.
 struct ClaudeQuotaWindow: Equatable {
-    /// Percent of the window's quota already USED (0-100), not remaining.
-    let usedPercent: Int
+    let reportedPercent: Int
+    var usedPercent: Int { min(max(reportedPercent, 0), 100) }
     let resetsAt: Date
 }
 
@@ -70,9 +70,8 @@ enum ClaudeQuotaSnapshotParser {
             return nil
         }
 
-        let clampedPercent = min(max(usedPercentage, 0), 100)
         return ClaudeQuotaWindow(
-            usedPercent: clampedPercent,
+            reportedPercent: usedPercentage,
             resetsAt: Date(timeIntervalSince1970: resetsAtEpochSeconds)
         )
     }
@@ -153,17 +152,21 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
     let windows: [ProviderUsageWindow]
     let summary: ProviderUsageSummary?
     let observedAt: Date?
+    /// Engine needs the original range check, before the sidebar rounds or clamps a percentage.
+    let percentagesInRange: Bool
 
     init(
         provider: ProviderUsageProvider,
         windows: [ProviderUsageWindow],
         summary: ProviderUsageSummary? = nil,
-        observedAt: Date? = nil
+        observedAt: Date? = nil,
+        percentagesInRange: Bool = true
     ) {
         self.provider = provider
         self.windows = windows
         self.summary = summary
         self.observedAt = observedAt
+        self.percentagesInRange = percentagesInRange && windows.allSatisfy { (0...100).contains($0.usedPercent) }
     }
 }
 
@@ -181,24 +184,26 @@ struct EngineCapacityExport: Encodable, Sendable {
 
     init(snapshots: [ProviderUsageSnapshot], now: Date) {
         capacity = snapshots.flatMap { snapshot -> [Reading] in
-            guard let observed = snapshot.observedAt, observed <= now,
+            guard snapshot.percentagesInRange,
+                  let observed = snapshot.observedAt, observed <= now,
                   let milliseconds = Int64(exactly: (observed.timeIntervalSince1970 * 1000).rounded()),
                   milliseconds >= 0 else { return [] }
             var remaining: [String: Int] = [:]
             for window in snapshot.windows {
-                guard (0...100).contains(window.usedPercent) else { continue }
                 if let reset = window.resetsAt {
                     guard reset > now else { continue }
                 } else if snapshot.provider != .antigravity || window.usedPercent != 0 {
                     continue
                 }
                 let pool: String
-                switch (snapshot.provider, window.id) {
-                case (.claude, "claude.five_hour"), (.claude, "claude.seven_day"): pool = "claude"
-                case (.codex, "codex.primary"), (.codex, "codex.secondary"): pool = "codex"
-                case (.antigravity, "antigravity.gemini-5h"), (.antigravity, "antigravity.gemini-weekly"):
+                switch (snapshot.provider, window.id, window.durationMinutes) {
+                case (.claude, "claude.five_hour", _), (.claude, "claude.seven_day", _): pool = "claude"
+                case (.codex, "codex.primary", _), (.codex, "codex.secondary", _): pool = "codex"
+                case (.antigravity, "antigravity.gemini-5h", 300),
+                     (.antigravity, "antigravity.gemini-weekly", 10_080):
                     pool = "agy-gemini"
-                case (.antigravity, "antigravity.3p-5h"), (.antigravity, "antigravity.3p-weekly"):
+                case (.antigravity, "antigravity.3p-5h", 300),
+                     (.antigravity, "antigravity.3p-weekly", 10_080):
                     pool = "agy-claude"
                 default: continue
                 }
@@ -450,7 +455,10 @@ enum ClaudeUsageSnapshotParser {
                 provider: .claude,
                 windows: windows,
                 summary: summary,
-                observedAt: snapshot.updatedAt
+                observedAt: snapshot.updatedAt,
+                percentagesInRange: [snapshot.fiveHour, snapshot.sevenDay].compactMap { $0 }.allSatisfy {
+                    (0...100).contains($0.reportedPercent)
+                }
             )
         )
     }
@@ -868,11 +876,14 @@ enum CodexUsageSnapshotParser {
             return failure()
         }
         var windows: [ProviderUsageWindow] = []
+        var percentagesInRange = true
         for (name, rawWindow) in [("primary", primary), ("secondary", secondary)] {
             guard let rawWindow else { continue }
-            guard let window = parseWindow(rawWindow, id: "codex.\(name)") else {
+            guard let percent = finiteNumber(rawWindow["usedPercent"]),
+                  let window = parseWindow(rawWindow, id: "codex.\(name)", usedPercentNumber: percent) else {
                 return failure()
             }
+            if !(0...100).contains(percent) { percentagesInRange = false }
             windows.append(window)
         }
 
@@ -884,7 +895,8 @@ enum CodexUsageSnapshotParser {
                 provider: .codex,
                 windows: windows,
                 summary: parseSummary(aggregate: aggregate, rateResult: rateResult),
-                observedAt: Date()
+                observedAt: Date(),
+                percentagesInRange: percentagesInRange
             )
         )
     }
@@ -902,10 +914,10 @@ enum CodexUsageSnapshotParser {
 
     private static func parseWindow(
         _ raw: [String: Any],
-        id: String
+        id: String,
+        usedPercentNumber: Double
     ) -> ProviderUsageWindow? {
         guard
-            let usedPercentNumber = finiteNumber(raw["usedPercent"]),
             let durationNumber = finiteNumber(raw["windowDurationMins"]),
             let resetsAt = finiteNumber(raw["resetsAt"])
         else {
