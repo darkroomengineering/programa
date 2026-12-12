@@ -42,17 +42,20 @@ Programa as `transcript_path`, next to `session_id` and `cwd`.
   - `type: "event_msg"` lines with `payload.type: "token_count"` carry
     `payload.info.total_token_usage` (running total for the thread) and
     `payload.info.last_token_usage`. `payload.info` can be null.
-  - Each usage object has `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`,
-    `output_tokens`, `reasoning_output_tokens` and `total_tokens`.
-- **Field meaning:** `input_tokens` includes `cached_input_tokens`, and `total_tokens` equals
-  `input_tokens + output_tokens`. `output_tokens` includes `reasoning_output_tokens`.
-  `cache_write_input_tokens` is 0 in every record observed, so whether `input_tokens` also
-  includes it is not visible in the data.
-- **Dedupe:** count each `token_usage_record` `response_id` once. `token_count` events repeat
-  (the same running total is often emitted twice) and the running total can drop after a
-  resume, so summing `last_token_usage` double-counts and the last `total_token_usage` can
-  undercount. The record sum matches the largest `total_token_usage` in most files; when a file
-  has no records, the largest `total_token_usage` is the fallback.
+  - A usable observation has both `input_tokens` and `output_tokens`. Counts must be
+    nonnegative whole numbers. Missing cache and reasoning counts default to zero.
+- **Field meaning:** `input_tokens` includes `cached_input_tokens`. `output_tokens` includes
+  `reasoning_output_tokens`. Programa skips observations where cached reads exceed input
+  or reasoning exceeds output. It reports `cache_write_input_tokens` separately and includes
+  them in the displayed total.
+- **Dedupe:** count each nonempty `response_id` once. Rank responses by the sum of input and
+  output tokens, ignoring the reported `total_tokens`. Keep the largest observation and the
+  first on a tie. Cache writes do not affect the ranking.
+- **Fallback:** if no valid responses exist, use the largest valid `total_token_usage` from
+  `token_count` events, keeping the first on a tie. A running counter's `total_tokens` must
+  equal `input_tokens + output_tokens` when present. If absent, Programa computes that sum.
+  Running counts can repeat or drop after a resume, so taking only the last count can
+  undercount and summing `last_token_usage` can double-count.
 - **Cost:** none. `token_count` also carries `payload.rate_limits` (plan usage percentages and a
   credit balance), which is account-wide, not per session.
 - **Hook payload:** every Codex hook input (`SessionStart`, `UserPromptSubmit`, `Stop`,
@@ -93,8 +96,9 @@ with four token counts per session and a total per workspace:
   iterations.
 - A session recorded without a transcript path is looked up by id under `$CLAUDE_CONFIG_DIR`
   (default `~/.claude`) or `$CODEX_HOME` (default `~/.codex`).
-- Sessions whose transcript is missing or unreadable are skipped. The text output ends with how
-  many; `--json` lists them under `skipped`.
+- Programa skips missing or unreadable transcripts. It also skips a Codex session if its
+  response counts overflow when added together. The text output shows how many sessions
+  it skipped. `--json` lists them under `skipped`.
 - A workspace that is no longer open is shown by its id, marked closed.
 - There is no cost column: neither agent records a cost per session, and Programa does not keep
   a price table.
