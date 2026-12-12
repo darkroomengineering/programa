@@ -12,7 +12,8 @@ import Foundation
 enum TerminalTabAgentIconResolver {
     /// Detected agent identifier -> asset name. Identifiers are the screen-manifest ids
     /// (`Resources/AgentDetection/*.json`), the hook provider names, and the short names an agent
-    /// goes by in its own CLI. Aider is absent because Lobe Icons ships no Aider mark.
+    /// goes by in its own CLI. Aider, Factory Droid, Letta and Pi have no published mark, so they
+    /// use monogram assets drawn for Programa (`Assets.xcassets/AgentIcons/ATTRIBUTIONS.md`).
     private static let assetNamesByIdentifier: [String: String] = [
         "claude-code": "AgentIconClaudeCode",
         "claude": "AgentIconClaudeCode",
@@ -27,6 +28,21 @@ enum TerminalTabAgentIconResolver {
         "opencode": "AgentIconOpenCode",
         "antigravity": "AgentIconAntigravity",
         "agy": "AgentIconAntigravity",
+        "aider": "AgentIconAider",
+        "amp": "AgentIconAmp",
+        "cline": "AgentIconCline",
+        "droid": "AgentIconDroid",
+        "factory-droid": "AgentIconDroid",
+        "goose": "AgentIconGoose",
+        "grok": "AgentIconGrok",
+        "grok-build": "AgentIconGrok",
+        "kiro": "AgentIconKiro",
+        "kiro-cli": "AgentIconKiro",
+        "letta": "AgentIconLetta",
+        "letta-code": "AgentIconLetta",
+        "pi": "AgentIconPi",
+        "qwen-code": "AgentIconQwen",
+        "qwen": "AgentIconQwen",
     ]
 
     /// Detected agent identifier -> bundle identifier of the macOS app that is the agent, for

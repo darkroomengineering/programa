@@ -1360,6 +1360,18 @@ final class TerminalTabAgentIconTests: XCTestCase {
             "opencode": "AgentIconOpenCode",
             "antigravity": "AgentIconAntigravity",
             "agy": "AgentIconAntigravity",
+            "aider": "AgentIconAider",
+            "amp": "AgentIconAmp",
+            "cline": "AgentIconCline",
+            "droid": "AgentIconDroid",
+            "goose": "AgentIconGoose",
+            "grok": "AgentIconGrok",
+            "kiro": "AgentIconKiro",
+            "kiro-cli": "AgentIconKiro",
+            "letta": "AgentIconLetta",
+            "pi": "AgentIconPi",
+            "qwen-code": "AgentIconQwen",
+            "qwen": "AgentIconQwen",
         ]
         for (identifier, asset) in expected {
             XCTAssertEqual(TerminalTabAgentIconResolver.assetName(forAgent: identifier), asset, identifier)
@@ -1368,10 +1380,29 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertEqual(TerminalTabAgentIconResolver.assetName(forAgent: "CODEX"), "AgentIconCodex")
     }
 
-    func testResolverReturnsNilForAiderUnknownAndEmpty() {
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: "aider"))
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: "unknown"))
-        XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: ""))
+    func testEveryBundledManifestAgentHasALogoThatLoadsFromTheAppBundle() {
+        for agent in AgentManifestLoader.bundledAgentIds {
+            let asset = TerminalTabAgentIconResolver.assetName(forAgent: agent)
+            XCTAssertNotNil(asset, "no logo mapped for bundled agent \(agent)")
+            if let asset {
+                XCTAssertNotNil(AgentIconImageResolver.image(for: .asset(asset)), "\(asset) missing from the asset catalog")
+            }
+        }
+    }
+
+    func testResolverReturnsNilForUnknownShellCommandsAndEmpty() {
+        for identifier in ["unknown", "", "agent", "pip", "ping", "amplify", "git", "zsh", "node"] {
+            XCTAssertNil(TerminalTabAgentIconResolver.assetName(forAgent: identifier), identifier)
+        }
+    }
+
+    func testUnknownAgentWithoutAppFallsBackToNoIcon() {
+        let lookup = TerminalTabAgentIconResolver.Lookup(
+            executablePath: { _ in "/usr/local/bin/some-new-agent" },
+            appExists: { _ in true },
+            excludedAppPath: nil
+        )
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["some-new-agent"], pid: 42, lookup: lookup))
     }
 
     func testTabIconAssetFollowsHookPresenceAndClearsWhenAgentLeaves() throws {
@@ -1527,7 +1558,12 @@ final class TerminalTabAgentIconTests: XCTestCase {
         XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconGeminiCLI"))
 
         workspace.clearPanelAgentState(panelId: panelId)
+        workspace.clearPanelAgentState(panelId: panelId)
         workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "aider")
+        XCTAssertEqual(workspace.bonsplitController.tab(tabId)?.agentIcon, .asset("AgentIconAider"))
+
+        workspace.clearPanelAgentState(panelId: panelId)
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "agent-without-logo")
         XCTAssertNil(workspace.bonsplitController.tab(tabId)?.agentIcon)
     }
 
@@ -1591,7 +1627,7 @@ final class TerminalTabAgentIconTests: XCTestCase {
         let mapped = ["fancy": "com.example.mapped"]
         let nothingInstalled = makeIconLookup(paths: [7: "/Applications/Gone.app/Contents/MacOS/gone"])
         XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["fancy"], pid: 7, lookup: nothingInstalled, appBundleIdentifiers: mapped))
-        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["aider"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
+        XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: ["agent-without-logo"], pid: 99, lookup: nothingInstalled, appBundleIdentifiers: [:]))
         XCTAssertNil(TerminalTabAgentIconResolver.icon(forAgents: [], pid: nil, lookup: nothingInstalled, appBundleIdentifiers: mapped))
     }
 

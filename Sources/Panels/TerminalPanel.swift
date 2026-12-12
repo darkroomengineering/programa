@@ -143,6 +143,7 @@ final class TerminalPanel: Panel, ObservableObject {
         // Detach from the window portal on real close so stale hosted views
         // cannot remain above other panes after split close.
         surface.beginPortalCloseLifecycle(reason: "panel.close")
+        AgentSupervisionRegistry.shared.cancelClaims(surfaceId: id)
 #if DEBUG
         let frame = String(format: "%.1fx%.1f", hostedView.frame.width, hostedView.frame.height)
         let bounds = String(format: "%.1fx%.1f", hostedView.bounds.width, hostedView.bounds.height)
