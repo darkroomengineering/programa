@@ -199,8 +199,16 @@ final class UltronSeatPluginTests: XCTestCase {
         host.dispatch(UltronEventEnvelope(source: "test", kind: .healthChange, title: "attach"))
         XCTAssertEqual(plugin.attachedSeats.map(\.seatId), [SeatPluginHost.hostSeatId])
 
+        let seat = seatId()
+        registry.openScope(forSeatId: seat)
         XCTAssertEqual(host.stop(), 1)
         XCTAssertEqual(plugin.disposedSeatIds, [SeatPluginHost.hostSeatId])
+
+        // A stopped host delivers nothing, even to a seat that is still live.
+        let eventsBefore = plugin.events.count
+        host.dispatch(UltronEventEnvelope(source: "test", kind: .seatState, title: "late", links: ["surfaceId": seat]))
+        XCTAssertEqual(plugin.events.count, eventsBefore)
+        XCTAssertFalse(plugin.attachedSeats.map(\.seatId).contains(seat))
     }
 
     // MARK: - Built-in plugins
@@ -248,10 +256,10 @@ final class UltronSeatPluginTests: XCTestCase {
         XCTAssertEqual(first, [pack])
         XCTAssertEqual(second, [pack])
         XCTAssertEqual(counter.count, 1)
-        XCTAssertEqual(plugin.cachedSeatIds, [seat])
+        XCTAssertEqual(plugin.cachedRunCount, 1)
 
         registry.reap(seatId: seat, reason: "seat.done")
-        XCTAssertTrue(plugin.cachedSeatIds.isEmpty)
+        XCTAssertEqual(plugin.cachedRunCount, 0)
         let afterClose = await plugin.contextPacks(forSeatId: seat)
         XCTAssertTrue(afterClose.isEmpty)
         XCTAssertEqual(counter.count, 1)

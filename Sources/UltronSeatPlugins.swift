@@ -24,16 +24,10 @@ final class BrowseeTabLeaseSeatPlugin: SeatPlugin {
     init(bridge: BrowseeRuntimeBridge = .shared, host: SeatPluginHost) {
         self.bridge = bridge
         let pluginId = Self.pluginId
-        // Once the plugin is unloaded, leases fall back to the seat's own scope.
-        bridge.scopeResolver = SeatScopeResolver(
-            scope: { [weak host] seatId in
-                host?.scope(forPluginId: pluginId, seatId: seatId) ?? SeatScopeResolver.seatRegistry.scope(seatId)
-            },
-            existingScope: { [weak host] seatId in
-                host?.existingScope(forPluginId: pluginId, seatId: seatId)
-                    ?? SeatScopeResolver.seatRegistry.existingScope(seatId)
-            }
-        )
+        // Once the plugin is unloaded, new leases fall back to the seat's own scope.
+        bridge.leaseScope = { [weak host] seatId in
+            host?.scope(forPluginId: pluginId, seatId: seatId) ?? SeatScopeRegistry.shared.scope(forSeatId: seatId)
+        }
     }
 
     func onAttach(seat: SeatPluginSeat, scope: SeatScope) {}
@@ -43,6 +37,7 @@ final class BrowseeTabLeaseSeatPlugin: SeatPlugin {
 
 /// Fetches Shared Brain context packs once per seat run and keeps them in the plugin's seat
 /// scope: closing the seat or unloading the plugin cancels an in-flight fetch and drops the cache.
+/// The cache is keyed by the run's scope, so a reopened seat never shares or cancels an old fetch.
 final class BackboneContextPackSeatPlugin: SeatPlugin, @unchecked Sendable {
     static let pluginId = "backbone"
     let id = BackboneContextPackSeatPlugin.pluginId
@@ -50,7 +45,7 @@ final class BackboneContextPackSeatPlugin: SeatPlugin, @unchecked Sendable {
     private weak var host: SeatPluginHost?
     private let fetch: @Sendable () async -> [BackboneContextPack]
     private let lock = NSLock()
-    private var fetches: [String: Task<[BackboneContextPack], Never>] = [:]
+    private var fetches: [ObjectIdentifier: Task<[BackboneContextPack], Never>] = [:]
 
     init(
         host: SeatPluginHost,
@@ -63,34 +58,35 @@ final class BackboneContextPackSeatPlugin: SeatPlugin, @unchecked Sendable {
     }
 
     func onAttach(seat: SeatPluginSeat, scope: SeatScope) {
-        let seatId = seat.seatId
+        let run = ObjectIdentifier(scope)
         scope.register(id: "backbone.context-packs", kind: .custom) { [weak self] in
-            self?.drop(seatId: seatId)
+            self?.drop(run: run)
         }
     }
 
     /// The seat's context packs, fetched on first request in the seat run. Empty for a closed seat.
     func contextPacks(forSeatId seatId: String) async -> [BackboneContextPack] {
         guard let scope = host?.scope(forPluginId: id, seatId: seatId), !scope.isClosed else { return [] }
+        let run = ObjectIdentifier(scope)
         let task: Task<[BackboneContextPack], Never> = lock.withLock {
-            if let existing = fetches[seatId] { return existing }
+            if let existing = fetches[run] { return existing }
             let fetch = self.fetch
             let created = Task { await fetch() }
-            fetches[seatId] = created
+            fetches[run] = created
             return created
         }
         // The seat may have closed between the check and the insert; never leave a cache behind it.
-        if scope.isClosed { drop(seatId: seatId) }
+        if scope.isClosed { drop(run: run) }
         let packs = await task.value
         return task.isCancelled ? [] : packs
     }
 
-    var cachedSeatIds: Set<String> {
-        lock.withLock { Set(fetches.keys) }
+    var cachedRunCount: Int {
+        lock.withLock { fetches.count }
     }
 
-    private func drop(seatId: String) {
-        let task = lock.withLock { fetches.removeValue(forKey: seatId) }
+    private func drop(run: ObjectIdentifier) {
+        let task = lock.withLock { fetches.removeValue(forKey: run) }
         task?.cancel()
     }
 }
