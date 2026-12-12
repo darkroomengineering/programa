@@ -123,6 +123,8 @@ public sealed partial class MainWindow
         }
         foreach (var result in failed)
         {
+            // As on macOS, a divider sets each failure apart from whatever section came before it.
+            if (available.Count > 0 || result != failed[0]) body.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
             var section = new StackPanel { Spacing = 4 };
             section.Children.Add(new TextBlock { Text = ProviderName(result.Provider), FontSize = 12, FontWeight = FontWeights.SemiBold });
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -131,6 +133,8 @@ public sealed partial class MainWindow
             {
                 "claudeInvalid" => "UsageErrorClaudeInvalid",
                 "claudeRead" => "UsageErrorClaudeRead",
+                "claudeSignedOut" => "UsageErrorClaudeSignedOut",
+                "claudeNoActiveWindow" => "UsageErrorClaudeNoActiveWindow",
                 "codexInvalid" => "UsageErrorCodexInvalid",
                 "antigravityRead" => "UsageErrorAntigravityRead",
                 _ => "UsageErrorCodexRead",

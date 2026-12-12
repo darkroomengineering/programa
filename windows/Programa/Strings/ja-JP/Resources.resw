@@ -79,6 +79,8 @@
   <data name="UsageResetCredits" xml:space="preserve"><value>リセットクレジット {0}件</value></data>
   <data name="UsageErrorClaudeInvalid" xml:space="preserve"><value>Claudeの使用量データが無効です。</value></data>
   <data name="UsageErrorClaudeRead" xml:space="preserve"><value>Claudeの使用量を読み込めませんでした。</value></data>
+  <data name="UsageErrorClaudeSignedOut" xml:space="preserve"><value>Claude Code からサインアウトしています。使用状況を見るには `claude auth login` を実行してください。</value></data>
+  <data name="UsageErrorClaudeNoActiveWindow" xml:space="preserve"><value>Claude Code にサインイン済みです。使用状況を更新するには Claude を一度実行してください。</value></data>
   <data name="UsageErrorCodexInvalid" xml:space="preserve"><value>OpenAIから無効な使用量データが返されました。</value></data>
   <data name="UsageErrorCodexRead" xml:space="preserve"><value>OpenAIの使用量を読み込めませんでした。</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>サイドバー</value></data>
