@@ -66,6 +66,12 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         XCTAssertLessThan(fiveHour.resetsAt, sevenDay.resetsAt)
     }
 
+    func testRejectsBooleanQuotaFieldsEvenWithAValidSibling() {
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(fiveHourPercent: "false")))
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(sevenDayPercent: "true")))
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(updatedAt: "true")))
+    }
+
     func testReturnsNilForMalformedJSON() {
         XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: Data("{not json".utf8)))
     }

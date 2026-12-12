@@ -41,13 +41,18 @@ final class AntigravityUsageTests: XCTestCase {
     }
 
     func testEngineOmitsMalformedResetTimesWithoutHidingDisplayedUsage() throws {
+        let live = Self.report.replacingOccurrences(of: "2026-", with: "2099-")
         for report in [
-            Self.report.replacingOccurrences(of: "2026-12-08T18:45:20Z", with: "malformed"),
-            Self.report.replacingOccurrences(of: "1970-01-01T00:00:00Z", with: "malformed"),
-            Self.report.replacingOccurrences(of: "2026-12-08T18:45:20Z", with: "1970-01-01T00:00:00Z"),
+            live.replacingOccurrences(of: "2099-12-08T18:45:20Z", with: "malformed"),
+            live.replacingOccurrences(of: "1970-01-01T00:00:00Z", with: "malformed"),
+            live.replacingOccurrences(of: "2099-12-08T18:45:20Z", with: "1970-01-01T00:00:00Z"),
+            live.replacingOccurrences(of: "18:45:20Z", with: "18:45:20Zjunk"),
+            live.replacingOccurrences(of: "0.51356440782547", with: "1.4"),
+            live.replacingOccurrences(of: "0.51356440782547", with: "-0.2"),
         ] {
             let snapshot = try snapshot(report)
             XCTAssertEqual(snapshot.windows.count, 4)
+            XCTAssertNil(snapshot.observedAt)
             XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.isEmpty)
         }
     }
