@@ -46,8 +46,11 @@ extension ProgramaCLI {
             "job_id": UUID().uuidString,
             "name": args[0],
             "state": "running",
+            // The app marks the job exited once this pid is gone, even with no final report.
+            "pid": Int(getpid()),
         ]
         _ = try ctx.client.sendV2(method: V2MethodNames.surfaceReportJob, params: report)
+        report.removeValue(forKey: "pid")
 
         let result = Self.waitForTrackedCommand(Array(args.dropFirst(2)))
         report.removeValue(forKey: "name")
@@ -84,7 +87,20 @@ extension ProgramaCLI {
         sigaddset(&defaults, SIGHUP)
         let signalError = posix_spawnattr_setsigdefault(&attributes, &defaults)
         guard signalError == 0 else { return ("failed", 126, signalError) }
-        let flagsError = posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF))
+        // Hold SIGTERM and SIGHUP from before their handlers exist until the child pid is
+        // published, so one that arrives during spawn is forwarded instead of dropped.
+        var forwarded = sigset_t()
+        sigemptyset(&forwarded)
+        sigaddset(&forwarded, SIGTERM)
+        sigaddset(&forwarded, SIGHUP)
+        var previousMask = sigset_t()
+        let blockError = sigprocmask(SIG_BLOCK, &forwarded, &previousMask) == 0 ? 0 : errno
+        guard blockError == 0 else { return ("failed", 126, blockError) }
+        defer { sigprocmask(SIG_SETMASK, &previousMask, nil) }
+        // The child inherits the mask the wrapper was started with, not the temporary block.
+        let maskError = posix_spawnattr_setsigmask(&attributes, &previousMask)
+        guard maskError == 0 else { return ("failed", 126, maskError) }
+        let flagsError = posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         guard flagsError == 0 else { return ("failed", 126, flagsError) }
         signal(SIGINT, SIG_IGN)
         signal(SIGQUIT, SIG_IGN)
@@ -94,8 +110,9 @@ extension ProgramaCLI {
 
         var child: pid_t = 0
         let spawnError = posix_spawnp(&child, command[0], nil, &attributes, &argv, environ)
+        if spawnError == 0 { trackedChildPid = child }
+        sigprocmask(SIG_SETMASK, &previousMask, nil)
         guard spawnError == 0 else { return ("failed", spawnError == ENOENT ? 127 : 126, spawnError) }
-        trackedChildPid = child
 
         var status: Int32 = 0
         while waitpid(child, &status, 0) == -1 {

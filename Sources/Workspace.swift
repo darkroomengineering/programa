@@ -599,6 +599,10 @@ final class Workspace: Identifiable, ObservableObject {
         let sourceWorkspaceId: UUID
         /// Agent presence carried across the move so the destination keeps the agent's state.
         let agentPresence: AgentPresence?
+        /// Jobs reported from this terminal, so a `run-job` final report still lands after the move.
+        let trackedJobs: [TrackedJob]
+        /// Whether a command was running, so the destination keeps rescanning for late ports.
+        let shellActivityState: PanelShellActivityState?
         private var state: State = .pending
 
         init(
@@ -618,7 +622,9 @@ final class Workspace: Identifiable, ObservableObject {
             customTitle: String?,
             manuallyUnread: Bool,
             sourceWorkspaceId: UUID,
-            agentPresence: AgentPresence?
+            agentPresence: AgentPresence?,
+            trackedJobs: [TrackedJob] = [],
+            shellActivityState: PanelShellActivityState? = nil
         ) {
             self.panelId = panelId
             self.panel = panel
@@ -637,6 +643,8 @@ final class Workspace: Identifiable, ObservableObject {
             self.manuallyUnread = manuallyUnread
             self.sourceWorkspaceId = sourceWorkspaceId
             self.agentPresence = agentPresence
+            self.trackedJobs = trackedJobs
+            self.shellActivityState = shellActivityState
         }
 
         fileprivate var isPending: Bool {
@@ -1481,10 +1489,17 @@ final class Workspace: Identifiable, ObservableObject {
             _ = setSidebarTTYName(panelId: detached.panelId, ttyName: ttyName)
             // Port tracking is keyed by workspace; the source unregistered this panel on detach.
             PortScanner.shared.registerTTY(workspaceId: id, panelId: detached.panelId, ttyName: ttyName)
+            if detached.shellActivityState == .commandRunning {
+                PortScanner.shared.noteCommandState(workspaceId: id, panelId: detached.panelId, running: true)
+            }
             PortScanner.shared.kick(workspaceId: id, panelId: detached.panelId)
         } else {
             surfaceTTYNames.removeValue(forKey: detached.panelId)
         }
+        if let shellActivityState = detached.shellActivityState {
+            panelShellActivityStates[detached.panelId] = shellActivityState
+        }
+        restoreTrackedJobs(detached.trackedJobs)
         if let cachedTitle = detached.cachedTitle {
             panelTitles[detached.panelId] = cachedTitle
         }
@@ -1532,6 +1547,8 @@ final class Workspace: Identifiable, ObservableObject {
             manualUnreadPanelIds.remove(detached.panelId)
             manualUnreadMarkedAt.removeValue(forKey: detached.panelId)
             panelSubscriptions.removeValue(forKey: detached.panelId)
+            panelShellActivityStates.removeValue(forKey: detached.panelId)
+            trackedJobs.removeAll { $0.surfaceId == detached.panelId }
 #if DEBUG
             dlog(
                 "split.attach.fail ws=\(id.uuidString.prefix(5)) panel=\(detached.panelId.uuidString.prefix(5)) " +
