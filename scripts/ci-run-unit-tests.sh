@@ -155,12 +155,14 @@ run_unit_tests() {
       xcode_args+=("-skip-testing:${STATEFUL_TEST_CLASS}")
       xcode_args+=("-parallel-testing-enabled" "YES")
       ;;
-    parallel-shard)
-      xcode_args+=("-parallel-testing-enabled" "YES")
-      local shard_class
-      for shard_class in $(shard_classes); do
-        xcode_args+=("-only-testing:programaTests/${shard_class}")
-      done
+    timed-shard|parallel-shard)
+      if [[ "$mode" == "timed-shard" ]]; then
+        xcode_args+=("-parallel-testing-enabled" "NO" "${timed_filters[@]}")
+      else
+        xcode_args+=("-parallel-testing-enabled" "YES" "${parallel_filters[@]}")
+      fi
+      # Fail a hung test while XCTest can still write its diagnostics to the result bundle.
+      xcode_args+=("-test-timeouts-enabled" "YES" "-default-test-execution-time-allowance" "300")
       ;;
     stateful)
       xcode_args+=("-only-testing:${STATEFUL_TEST_CLASS}")
@@ -237,13 +239,46 @@ run_suite() {
 
   if [[ "$exit_code" -ne 0 ]]; then
     echo "${label} failed with exit code $exit_code"
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$OUTPUT_FILE" ]]; then
+      # Publish only test identifiers. Assertion output may include fixture data.
+      awk -F"'" '
+        /^Test [Cc]ase / && $3 ~ /^ failed/ && $2 ~ /^[a-zA-Z0-9_ .:()\/\[\]-]+$/ && !seen[$2]++ {
+          if (!count) print "### Failed tests (first 50)\n"
+          if (++count <= 50) print "    " $2
+        }
+      ' "$OUTPUT_FILE" | tee -a "$GITHUB_STEP_SUMMARY" | sed -n 's/^    /::error::/p' \
+        || echo "Could not summarize failed tests" >&2
+    fi
     exit "$exit_code"
   fi
 }
 
 if [[ "$TEST_SCOPE" == "split-stateful" ]]; then
   if [[ -n "$SHARD" && "$SHARD_COUNT" -gt 1 ]]; then
-    run_suite parallel-shard "Stateful-free unit tests (shard ${SHARD}/${SHARD_COUNT})"
+    # An empty filter runs the entire target. Reject failed or empty discovery before starting XCTest.
+    if ! assigned_classes="$(shard_classes)" || [[ -z "$assigned_classes" ]]; then
+      echo "Could not select unit tests for shard ${SHARD}/${SHARD_COUNT}" >&2
+      exit 1
+    fi
+
+    # Keep the weighted assignment. Give subprocess deadlines and WebKit startup a fresh
+    # host before parallel clones compete for the same runner.
+    timed_filters=()
+    parallel_filters=()
+    while IFS= read -r class; do
+      case "$class" in
+        CodexUsageSnapshotParserTests|MermaidDiagramViewSecurityTests)
+          timed_filters+=("-only-testing:programaTests/$class") ;;
+        *) parallel_filters+=("-only-testing:programaTests/$class") ;;
+      esac
+    done <<< "$assigned_classes"
+
+    if (( ${#timed_filters[@]} )); then
+      run_suite timed-shard "Timing-sensitive unit tests (shard ${SHARD}/${SHARD_COUNT})"
+    fi
+    if (( ${#parallel_filters[@]} )); then
+      run_suite parallel-shard "Parallel unit tests (shard ${SHARD}/${SHARD_COUNT})"
+    fi
     if [[ "$SHARD" == "1" ]]; then
       run_suite stateful "Stateful unit tests"
     fi

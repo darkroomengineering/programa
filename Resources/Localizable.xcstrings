@@ -669,19 +669,104 @@
         }
       }
     },
-    "settings.apps.open": {
+    "settings.apps.launch": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open %@"
+            "value": "Open"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ を開く"
+            "value": "開く"
+          }
+        }
+      }
+    },
+    "settings.apps.sessions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Sessions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションを開く"
+          }
+        }
+      }
+    },
+    "settings.apps.manage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Access…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセスを管理…"
+          }
+        }
+      }
+    },
+    "settings.apps.sessionsOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens sessions without sharing notes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートを共有せずにセッションを開きます"
+          }
+        }
+      }
+    },
+    "settings.apps.mesinyer.shareAgentStatus": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share agent status with Mesinyer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントの状態を Mesinyer と共有"
+          }
+        }
+      }
+    },
+    "settings.apps.mesinyer.shareAgentStatus.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show whether agents are working, blocked, or idle without sharing their messages."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを共有せずに、エージェントが作業中、ブロック中、待機中のいずれかを表示します。"
           }
         }
       }
@@ -692,47 +777,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not found"
+            "value": "Not installed"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "見つかりません"
-          }
-        }
-      }
-    },
-    "settings.apps.unverifiedPresence": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unverified installation"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名を確認できないインストール"
-          }
-        }
-      }
-    },
-    "settings.apps.incompatible": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Incompatible version"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "非対応のバージョン"
+            "value": "未インストール"
           }
         }
       }
@@ -822,23 +873,6 @@
         }
       }
     },
-    "settings.apps.accessDenied": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Access denied"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アクセスが拒否されました"
-          }
-        }
-      }
-    },
     "settings.apps.accessDisabled": {
       "extractionState": "manual",
       "localizations": {
@@ -852,23 +886,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "アクセスが無効です"
-          }
-        }
-      }
-    },
-    "settings.apps.accessUnknown": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Access unknown"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アクセスの状態は不明です"
           }
         }
       }
@@ -890,36 +907,19 @@
         }
       }
     },
-    "settings.apps.install": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refresh after installing the app."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アプリをインストールしてから更新してください。"
-          }
-        }
-      }
-    },
     "settings.apps.update": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update the app to a release that supports Darkroom app discovery."
+            "value": "Update the app to connect it to Programa."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom アプリの検出に対応するバージョンに更新してください。"
+            "value": "Programa に接続するにはアプリをアップデートしてください。"
           }
         }
       }
@@ -930,13 +930,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Browsee Settings, open Access and review “Let other apps control my tabs”."
+            "value": "Tab access is off. Review Permissions in Browsee."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Browsee の設定で「Access」を開き、他のアプリによるタブの操作を許可する設定を確認してください。"
+            "value": "タブへのアクセスがオフです。Browsee の「Permissions」を確認してください。"
           }
         }
       }
@@ -947,13 +947,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Mesinyer, open Settings → AI Tools and review access for the workspace."
+            "value": "Review workspace access in Mesinyer’s AI Tools settings."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mesinyer の「設定」→「AI ツール」で、ワークスペースへのアクセスを確認してください。"
+            "value": "Mesinyer の「AI ツール」設定でワークスペースへのアクセスを確認してください。"
           }
         }
       }
@@ -1899,13 +1899,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set up Claude Code, Codex and OpenCode or review existing Browsee registrations."
+            "value": "Install agent integrations or review manual Browsee connections."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code、Codex、OpenCode を設定したり、既存の Browsee の登録を確認したりします。"
+            "value": "エージェント連携のインストールや、手動で設定した Browsee 接続の確認ができます。"
           }
         }
       }
@@ -6532,13 +6532,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install Integrations"
+            "value": "Advanced Setup"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "連携をインストール"
+            "value": "詳細設定"
           }
         }
       }

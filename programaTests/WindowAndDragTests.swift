@@ -349,10 +349,15 @@ final class WindowGlassEffectTests: XCTestCase {
             XCTAssertEqual(newTabPanes, [otherPane, focusedPane])
             try button(labeled: splitRight, in: otherAnchor).performClick(nil)
             XCTAssertEqual(splitPanes, [otherPane], "An unfocused pane's split acts on that pane")
-            XCTAssertTrue(
-                bridge.nativeGlassViewsForTesting().allSatisfy { $0.isHiddenOrHasHiddenAncestor },
-                "A pane's only tab renders as a plain header, not a glass pill"
-            )
+            let glass = bridge.nativeGlassViewsForTesting()
+            let visible = glass.filter { !$0.isHiddenOrHasHiddenAncestor }
+            XCTAssertEqual(visible.count, 2, "Each pane keeps its trailing controls capsule")
+            XCTAssertEqual(glass.filter { $0.isHiddenOrHasHiddenAncestor }.count, 2)
+            for capsule in visible {
+                XCTAssertEqual(visibleButtons(labeled: newTab).filter { $0.isDescendant(of: capsule) }.count, 1)
+            }
+            XCTAssertTrue(visible.allSatisfy { $0.contentView != nil && !($0.contentView is NSControl) },
+                          "A pane's only tab renders as a plain header, not a glass pill")
             return
         }
         #endif
