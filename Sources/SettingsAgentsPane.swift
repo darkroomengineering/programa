@@ -117,27 +117,27 @@ struct SettingsIntegrationsPane: View {
             MobileChatCompanionSettings()
 
             Section {
-                installer("Claude Code", actionLabel: String(localized: "integration.installClaude", defaultValue: "Install Claude Code Integration…")) {
-                    $0.openClaudeIntegrationInstaller(debugSource: "settings.installClaudeIntegration")
+                DisclosureGroup {
+                    installer("Claude Code", actionLabel: String(localized: "integration.installClaude", defaultValue: "Install Claude Code Integration…")) {
+                        $0.openClaudeIntegrationInstaller(debugSource: "settings.installClaudeIntegration")
+                    }
+                    installer("Codex", actionLabel: String(localized: "integration.installCodex", defaultValue: "Install Codex Integration…")) {
+                        $0.openCodexIntegrationInstaller(debugSource: "settings.installCodexIntegration")
+                    }
+                    installer("OpenCode", actionLabel: String(localized: "integration.installOpenCode", defaultValue: "Install OpenCode Integration…")) {
+                        $0.openOpenCodeIntegrationInstaller(debugSource: "settings.installOpenCodeIntegration")
+                    }
+                    installer(
+                        "Browsee MCP",
+                        actionLabel: String(localized: "settings.apps.browsee.registrationLabel", defaultValue: "Review Browsee MCP registrations"),
+                        buttonTitle: String(localized: "settings.apps.browsee.registration", defaultValue: "Review registration…")
+                    ) {
+                        $0.openBrowseeMCPRegistrationStatus(debugSource: "settings.reviewBrowseeMCP")
+                    }
+                } label: {
+                    SettingsItem.installIntegrations.label
                 }
-                installer("Codex", actionLabel: String(localized: "integration.installCodex", defaultValue: "Install Codex Integration…")) {
-                    $0.openCodexIntegrationInstaller(debugSource: "settings.installCodexIntegration")
-                }
-                installer("OpenCode", actionLabel: String(localized: "integration.installOpenCode", defaultValue: "Install OpenCode Integration…")) {
-                    $0.openOpenCodeIntegrationInstaller(debugSource: "settings.installOpenCodeIntegration")
-                }
-                installer(
-                    "Browsee MCP",
-                    actionLabel: String(localized: "settings.apps.browsee.registrationLabel", defaultValue: "Review Browsee MCP registrations"),
-                    buttonTitle: String(localized: "settings.apps.browsee.registration", defaultValue: "Review registration…")
-                ) {
-                    $0.openBrowseeMCPRegistrationStatus(debugSource: "settings.reviewBrowseeMCP")
-                }
-            } header: {
-                Text(SettingsItem.installIntegrations.title())
-                    .settingsRow(anchor: SettingsItem.installIntegrations.rawValue, managedKeys: [])
-            } footer: {
-                Text(SettingsItem.installIntegrations.help())
+                .settingsRow(anchor: SettingsItem.installIntegrations.rawValue, managedKeys: [])
             }
         }
     }
