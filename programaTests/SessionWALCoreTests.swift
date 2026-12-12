@@ -402,19 +402,27 @@ final class SessionWALCoreTests: XCTestCase {
     func testLegacyEscrowRecordsRoundTripWithoutRetainingRevokedCredentials() throws {
         var revoked = heldFields
         revoked["escrowed"] = false
-        for (fields, expected) in [
-            ([:], nil), (heldFields, true), (revoked, false),
-            (["escrowed": true, "escrowSocketPath": "/tmp/holder.sock"], nil),
-            (["escrowed": true, "escrowToken": "aabb"], nil)
-        ] as [([String: Any], Bool?)] {
+        let fixtures: [([String: Any], EscrowClaim)] = [
+            ([:], .none),
+            (heldFields, .held(socketPath: "/tmp/holder.sock", token: "aabb")),
+            (revoked, .cleared),
+            (["escrowed": true, "escrowSocketPath": "/tmp/holder.sock"], .none),
+            (["escrowed": true, "escrowToken": "aabb"], .none),
+            (["escrowSocketPath": "/tmp/holder.sock", "escrowToken": "aabb"], .none)
+        ]
+        for (fields, expected) in fixtures {
             let paths = makePaths()
             let legacy = try legacyMeta(at: paths, fields: fields)
+            XCTAssertEqual(legacy.escrowClaim, expected)
             try SessionWALCore.persistMeta(legacy, to: paths)
             let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
             XCTAssertEqual(saved.childPID, 4242)
-            XCTAssertEqual(saved.escrowed, expected)
-            XCTAssertEqual(saved.escrowSocketPath, expected == true ? "/tmp/holder.sock" : nil)
-            XCTAssertEqual(saved.escrowToken, expected == true ? "aabb" : nil)
+            XCTAssertEqual(saved.escrowClaim, expected)
+            let data = try Data(contentsOf: paths.metaURL)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(wire["escrowed"] as? Bool, expected == .none ? nil : expected.isHeld)
+            XCTAssertEqual(wire["escrowSocketPath"] as? String, expected.isHeld ? "/tmp/holder.sock" : nil)
+            XCTAssertEqual(wire["escrowToken"] as? String, expected.isHeld ? "aabb" : nil)
         }
     }
 
@@ -425,8 +433,8 @@ final class SessionWALCoreTests: XCTestCase {
             let cleared = try legacyMeta(at: paths, fields: ["escrowed": false])
             try SessionWALCore.persistMeta(clearFirst ? cleared : held, to: paths)
             let merged = try SessionWALCore.persistMeta(clearFirst ? held : cleared, to: paths)
-            XCTAssertEqual(merged.escrowed, false)
-            XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowed, false)
+            XCTAssertEqual(merged.escrowClaim, .cleared)
+            XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowClaim, .cleared)
         }
     }
 
@@ -435,16 +443,45 @@ final class SessionWALCoreTests: XCTestCase {
         let stale = try legacyMeta(at: paths, fields: heldFields)
         try SessionWALCore.persistMeta(stale, to: paths)
         try SessionWALCore.persistMeta(legacyMeta(at: paths), to: paths)
-        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowToken, "aabb")
-        try SessionWALCore.clearEscrowClaim(at: paths, ifSocketMatches: "/tmp/holder.sock")
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowClaim, stale.escrowClaim)
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: stale.escrowClaim)
         _ = try SessionWALCore.append(Data("rotate".utf8), to: paths, walCapBytes: 1, synchronize: true)
         try SessionWALCore.persistMeta(legacyMeta(at: paths), to: paths)
         try SessionWALCore.persistMeta(stale, to: paths)
         let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
         XCTAssertEqual(saved.walGeneration, 1)
-        XCTAssertEqual(saved.escrowed, false)
-        XCTAssertNil(saved.escrowSocketPath)
-        XCTAssertNil(saved.escrowToken)
+        XCTAssertEqual(saved.escrowClaim, .cleared)
+    }
+
+    func testFreshHolderRegistrationSurvivesDelayedDenialAndOldTokenAtSameSocket() throws {
+        let paths = makePaths()
+        let socket = "/tmp/holder.sock"
+        try SessionWALCore.registerEscrowClaim(at: paths, socketPath: socket, token: "aabb", childPID: 4242)
+        var old = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: old.escrowClaim)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowClaim, .cleared)
+
+        try SessionWALCore.registerEscrowClaim(at: paths, socketPath: socket, token: "ccdd", childPID: 4242)
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: old.escrowClaim)
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: .held(socketPath: "/tmp/other.sock", token: "ccdd"))
+        old.childPID = nil
+        try SessionWALCore.persistMeta(old, to: paths)
+        let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
+        XCTAssertEqual(saved.escrowClaim, .held(socketPath: socket, token: "ccdd"))
+        XCTAssertEqual(saved.childPID, 4242)
+    }
+
+    func testUndecodableMetadataCannotBeOverwrittenOrDiscardedAsAnAbsentClaim() throws {
+        let paths = makePaths()
+        let stale = try legacyMeta(at: paths, fields: heldFields)
+        try SessionWALCore.persistMeta(stale, to: paths)
+        let damaged = Data(#"{"escrowed":false,"#.utf8)
+        try damaged.write(to: paths.metaURL)
+
+        XCTAssertThrowsError(try SessionWALCore.persistMeta(stale, to: paths))
+        XCTAssertThrowsError(try SessionWALCore.append(Data("rotate".utf8), to: paths, walCapBytes: 1, synchronize: true))
+        XCTAssertThrowsError(try SessionWALCore.discardOrphanedSession(at: paths, force: false))
+        XCTAssertEqual(try Data(contentsOf: paths.metaURL), damaged)
     }
 
     func testFallbackCleanupKeepsTombstoneAgainstDelayedEscrowAcknowledgement() throws {
@@ -452,14 +489,24 @@ final class SessionWALCoreTests: XCTestCase {
         let paths = try XCTUnwrap(SessionWALPaths.make(sessionId: id, appSupportDirectory: temporaryRoot))
         let stale = try legacyMeta(at: paths, fields: heldFields)
         try SessionWALCore.persistMeta(stale, to: paths)
-        try SessionWALCore.clearEscrowClaim(at: paths, ifSocketMatches: "/tmp/holder.sock")
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: stale.escrowClaim)
+        try Data("consumed".utf8).write(to: paths.walURL)
+        try Data("frame".utf8).write(to: paths.frameURL)
         let discarded = expectation(description: "fallback cleanup completed")
         SessionWALStore.shared.discardOrphanedSession(sessionId: id, appSupportDirectory: temporaryRoot) {
             discarded.fulfill()
         }
         wait(for: [discarded], timeout: 5)
+        assertNoContent(at: paths)
         try SessionWALCore.persistMeta(stale, to: paths)
-        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowed, false)
+        let sessions = paths.sessionDirectory.deletingLastPathComponent()
+        let now = Date()
+        SessionWALStore.sweepOrphanedSessionDirectories(at: sessions, registeredSessionIDs: [], now: now)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowClaim, .cleared)
+        SessionWALStore.sweepOrphanedSessionDirectories(
+            at: sessions, registeredSessionIDs: [], now: now.addingTimeInterval(SessionWALPolicy.orphanDirectoryMaxAge + 1)
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.sessionDirectory.path))
     }
 
     func testDisabledPolicySuppressesContentButPreservesSessionMetadata() throws {
@@ -568,10 +615,7 @@ final class SessionWALCoreTests: XCTestCase {
             ptyPath: nil,
             workingDirectory: "/tmp",
             lastHeartbeatAt: Date(timeIntervalSince1970: 1_700_000_000),
-            walGeneration: generation,
-            escrowed: nil,
-            escrowSocketPath: nil,
-            escrowToken: nil
+            walGeneration: generation
         )
         try SessionWALCore.persistMeta(meta, to: paths)
     }
@@ -609,6 +653,27 @@ final class SessionWALCoreTests: XCTestCase {
 // (escrowed/socketPath/token/childPID) — a missing one degrades to
 // "not_escrowed" and the agent dies at the next update.
 final class SessionWALDeferredReviveEscrowTests: XCTestCase {
+    func testDelayedWriterAcknowledgementsCannotReviveAClearedClaim() throws {
+        let store = SessionWALStore.shared
+        let id = UUID().uuidString
+        let paths = try XCTUnwrap(SessionWALPaths.make(sessionId: id))
+        defer { try? FileManager.default.removeItem(at: paths.sessionDirectory) }
+        let socket = "/tmp/test-escrow.sock"
+        try SessionWALCore.registerEscrowClaim(at: paths, socketPath: socket, token: "aabb", childPID: 4242)
+        try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: .held(socketPath: socket, token: "aabb"))
+
+        store.stampDeferredReviveEscrow(
+            surfaceId: id, socketPath: socket, token: "aabb", childPID: 4242, workingDirectory: "/tmp"
+        )
+        store.markEscrowed(surfaceId: id, socketPath: socket, token: "aabb")
+        let drained = expectation(description: "both acknowledgements processed")
+        store.unregister(surface: nil, surfaceId: id) { drained.fulfill() }
+        wait(for: [drained], timeout: 5)
+
+        XCTAssertEqual(store.readMeta(sessionId: id)?.escrowClaim, .cleared)
+        XCTAssertFalse(store.escrowedSessionIds(excluding: []).contains { $0.sessionId == id })
+    }
+
     func testStampWritesRetrievableEscrowMetaWithoutFullRegistration() {
         let store = SessionWALStore.shared
         let sessionId = UUID().uuidString
@@ -627,13 +692,14 @@ final class SessionWALDeferredReviveEscrowTests: XCTestCase {
         var meta: SessionWALMeta?
         while Date() < deadline {
             meta = store.readMeta(sessionId: sessionId)
-            if meta?.escrowed == true { break }
+            if meta?.escrowClaim.isHeld == true { break }
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
 
-        XCTAssertEqual(meta?.escrowed, true, "stamp must persist escrowed=true without a prior register()")
-        XCTAssertEqual(meta?.escrowSocketPath, "/tmp/test-escrow.sock")
-        XCTAssertEqual(meta?.escrowToken, "deadbeefcafe")
+        XCTAssertEqual(
+            meta?.escrowClaim, .held(socketPath: "/tmp/test-escrow.sock", token: "deadbeefcafe"),
+            "stamp must persist the complete claim without a prior register()"
+        )
         XCTAssertEqual(meta?.childPID, 4242, "reattach's guard requires childPID; the stamp must record it")
     }
 }
@@ -666,13 +732,13 @@ final class SessionWALTeardownRetentionTests: XCTestCase {
         wait(for: [shutdownCompleted, deinitCompleted], timeout: 5.0)
 
         XCTAssertEqual(
-            SessionWALStore.shared.readMeta(sessionId: shutdownSession.id)?.escrowToken,
-            shutdownSession.token,
+            SessionWALStore.shared.readMeta(sessionId: shutdownSession.id)?.escrowClaim,
+            shutdownSession.claim,
             "an update restart must retain the claim token needed to reconnect the running terminal"
         )
         XCTAssertEqual(
-            SessionWALStore.shared.readMeta(sessionId: deinitSession.id)?.escrowToken,
-            deinitSession.token,
+            SessionWALStore.shared.readMeta(sessionId: deinitSession.id)?.escrowClaim,
+            deinitSession.claim,
             "deallocation without a finalized close must leave the terminal recoverable"
         )
     }
@@ -723,13 +789,15 @@ final class SessionWALTeardownRetentionTests: XCTestCase {
         )
     }
 
-    private func makeEscrowedSession() throws -> (id: String, token: String, paths: SessionWALPaths) {
+    private func makeEscrowedSession() throws -> (id: String, claim: EscrowClaim, paths: SessionWALPaths) {
         let id = UUID().uuidString
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let socketPath = "/tmp/programa-test-escrow.sock"
+        let claim = EscrowClaim.held(socketPath: socketPath, token: token)
         let paths = try XCTUnwrap(SessionWALPaths.make(sessionId: id))
         SessionWALStore.shared.stampDeferredReviveEscrow(
             surfaceId: id,
-            socketPath: "/tmp/programa-test-escrow.sock",
+            socketPath: socketPath,
             token: token,
             childPID: 4242,
             workingDirectory: "/tmp"
@@ -737,13 +805,13 @@ final class SessionWALTeardownRetentionTests: XCTestCase {
 
         let deadline = Date().addingTimeInterval(3)
         while Date() < deadline {
-            if SessionWALStore.shared.readMeta(sessionId: id)?.escrowToken == token {
-                return (id, token, paths)
+            if SessionWALStore.shared.readMeta(sessionId: id)?.escrowClaim == claim {
+                return (id, claim, paths)
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         XCTFail("escrow fixture metadata was not persisted before teardown")
-        return (id, token, paths)
+        return (id, claim, paths)
     }
 }
 
@@ -774,36 +842,35 @@ final class SessionWALEscrowedSessionIdsTests: XCTestCase {
         let excludedEscrowedId = UUID().uuidString
         fixtureSessionIds = [escrowedId, notEscrowedId, missingEscrowedId, excludedEscrowedId]
 
-        try seedEscrowMeta(sessionId: escrowedId, escrowed: true)
-        try seedEscrowMeta(sessionId: notEscrowedId, escrowed: false)
-        try seedEscrowMeta(sessionId: missingEscrowedId, escrowed: nil)
-        try seedEscrowMeta(sessionId: excludedEscrowedId, escrowed: true)
+        let held = EscrowClaim.held(socketPath: "/tmp/test-escrow.sock", token: "deadbeefcafe")
+        try seedEscrowMeta(sessionId: escrowedId, claim: held)
+        try seedEscrowMeta(sessionId: notEscrowedId, claim: .cleared)
+        try seedEscrowMeta(sessionId: missingEscrowedId, claim: .none)
+        try seedEscrowMeta(sessionId: excludedEscrowedId, claim: held)
 
         let result = SessionWALStore.shared.escrowedSessionIds(excluding: [excludedEscrowedId])
         let resultById = Dictionary(uniqueKeysWithValues: result.map { ($0.sessionId, $0.meta) })
 
         XCTAssertTrue(resultById.keys.contains(escrowedId), "a true-escrowed, non-excluded session must be returned")
-        XCTAssertEqual(resultById[escrowedId]?.escrowed, true)
+        XCTAssertEqual(resultById[escrowedId]?.escrowClaim, held)
         XCTAssertFalse(resultById.keys.contains(notEscrowedId), "escrowed=false must be filtered out")
         XCTAssertFalse(resultById.keys.contains(missingEscrowedId), "escrowed=nil (missing) must be filtered out")
         XCTAssertFalse(resultById.keys.contains(excludedEscrowedId), "an excluded id must be filtered out even though it's escrowed=true")
     }
 
-    private func seedEscrowMeta(sessionId: String, escrowed: Bool?) throws {
+    private func seedEscrowMeta(sessionId: String, claim: EscrowClaim) throws {
         guard let paths = SessionWALPaths.make(sessionId: sessionId) else {
             XCTFail("could not build SessionWALPaths for fixture session")
             return
         }
         let meta = SessionWALMeta(
             sessionId: sessionId,
-            childPID: escrowed == true ? 4242 : nil,
+            childPID: claim.isHeld ? 4242 : nil,
             ptyPath: nil,
             workingDirectory: "/tmp",
             lastHeartbeatAt: Date(),
             walGeneration: 0,
-            escrowed: escrowed,
-            escrowSocketPath: escrowed == true ? "/tmp/test-escrow-\(sessionId).sock" : nil,
-            escrowToken: escrowed == true ? "deadbeefcafe" : nil
+            escrowClaim: claim
         )
         _ = try SessionWALCore.persistMeta(meta, to: paths)
     }

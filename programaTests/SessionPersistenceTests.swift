@@ -3268,9 +3268,10 @@ final class SessionEscrowReattachRegressionTests: XCTestCase {
             workingDirectory: nil,
             lastHeartbeatAt: Date(),
             walGeneration: 0,
-            escrowed: true,
-            escrowSocketPath: "/tmp/example-holder.sock",
-            escrowToken: String(repeating: "ab", count: EscrowWireFormat.tokenSize)
+            escrowClaim: .held(
+                socketPath: "/tmp/example-holder.sock",
+                token: String(repeating: "ab", count: EscrowWireFormat.tokenSize)
+            )
         )
         _ = try SessionWALCore.persistMeta(meta, to: paths)
 
@@ -3309,10 +3310,7 @@ final class SessionEscrowReattachRegressionTests: XCTestCase {
             ptyPath: nil,
             workingDirectory: nil,
             lastHeartbeatAt: Date(),
-            walGeneration: 0,
-            escrowed: nil,
-            escrowSocketPath: nil,
-            escrowToken: nil
+            walGeneration: 0
         )
         _ = try SessionWALCore.persistMeta(meta, to: paths)
 
@@ -3346,9 +3344,10 @@ final class SessionEscrowReattachRegressionTests: XCTestCase {
             workingDirectory: nil,
             lastHeartbeatAt: Date(),
             walGeneration: 0,
-            escrowed: true,
-            escrowSocketPath: "/tmp/example-holder.sock",
-            escrowToken: String(repeating: "ab", count: EscrowWireFormat.tokenSize)
+            escrowClaim: .held(
+                socketPath: "/tmp/example-holder.sock",
+                token: String(repeating: "ab", count: EscrowWireFormat.tokenSize)
+            )
         )
         _ = try SessionWALCore.persistMeta(meta, to: paths)
 

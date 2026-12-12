@@ -1081,7 +1081,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
         let ownedSocket = SessionEscrowClient.escrowSocketPath()
         let orphans = SessionWALStore.shared.escrowedSessionIds(excluding: known).filter {
-            $0.meta.escrowSocketPath == ownedSocket
+            guard case .held(let socketPath, _) = $0.meta.escrowClaim else { return false }
+            return socketPath == ownedSocket
         }
         guard !orphans.isEmpty else {
             dilog("escrow.reconcile", "found=0")

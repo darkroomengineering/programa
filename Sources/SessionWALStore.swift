@@ -137,12 +137,9 @@ import Bonsplit
 /// - A finalized user close deletes its session directory. Shutdown and
 ///   deallocation preserve the directory because it contains the token needed
 ///   to reconnect any process retained by the escrow holder.
-/// - Once restore has consumed (or found empty) an old session's WAL as
-///   fallback, `Workspace+Persistence.swift` calls
-///   `SessionWALStore.shared.discardOrphanedSession(sessionId:)` to delete
-///   that specific old directory immediately. This is safe because it only
-///   runs after `createPanel(from:inPane:)` has already performed its one
-///   synchronous read of that directory's WAL tail.
+/// - After fallback restore, discard consumed scrollback. Keep live claims
+///   and their history intact, and retain cleared markers until the sweep
+///   so a delayed acknowledgement cannot recreate a claim.
 /// - Five seconds after the first registration each launch, a one-time sweep
 ///   considers deleting any session directory that has no live writer. This
 ///   is deliberately conservative: deleting every no-live-writer directory
@@ -331,10 +328,28 @@ final class SessionWALRingBuffer {
     }
 }
 
-/// Small, deliberately minimal fact file describing a session's PTY for
-/// crash recovery ("what was running with zero live processes"). See the
-/// file-level "Fact file" doc comment for how `childPID`/`ptyPath` are
-/// resolved. Issue #182 is expected to extend this; keep additions optional.
+enum EscrowClaim: Codable, Equatable {
+    case none
+    case held(socketPath: String, token: String)
+    case cleared
+
+    var isHeld: Bool {
+        if case .held = self { return true }
+        return false
+    }
+
+    /// A snapshot can supply the first claim, but a clear wins in either
+    /// order. Only a holder registering a fresh PTY can replace a decision.
+    func mergingSnapshot(_ proposed: Self) -> Self {
+        switch (self, proposed) {
+        case (.cleared, _), (_, .cleared): return .cleared
+        case (.held, _): return self
+        case (.none, _): return proposed
+        }
+    }
+}
+
+/// Durable PTY facts shared by the app and detached escrow holder.
 struct SessionWALMeta: Codable {
     var schemaVersion: Int = 1
     var sessionId: String
@@ -349,23 +364,55 @@ struct SessionWALMeta: Codable {
     /// still points into the current `wal.log` (see the file-level "Periodic
     /// frame capture" doc comment).
     var walGeneration: Int?
-    /// Issue #182 slice 1 (`Sources/SessionEscrow.swift`): true once this
-    /// session's PTY master fd has been successfully handed off to the
-    /// escrow holder via `SCM_RIGHTS`. Optional/nil for every session from
-    /// before this field existed, and for any session where escrow was
-    /// never attempted or failed (degrades silently, see
-    /// `SessionEscrowClient`) -- absence means "not escrowed", never
-    /// "unknown".
-    var escrowed: Bool?
-    /// The holder's Unix domain socket path at escrow time, so a later
-    /// slice's reattach path knows where to ask for the fd back.
-    var escrowSocketPath: String?
-    /// Hex-encoded capability token generated at escrow time. A later
-    /// slice's reattach path must present this back to the holder; the
-    /// holder never hands back an fd to a caller without it. This slice
-    /// never reads this field back itself -- see `Sources/SessionEscrow
-    /// .swift`'s "Token scheme" doc comment.
-    var escrowToken: String?
+    var escrowClaim: EscrowClaim = .none
+}
+
+// A detached holder can outlive an app update. Keep the flat v1 wire format:
+// missing means no claim, false is a tombstone even with leftover credentials.
+extension SessionWALMeta {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, sessionId, childPID, ptyPath, workingDirectory, lastHeartbeatAt, walGeneration
+        case escrowed, escrowSocketPath, escrowToken
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try fields.decode(Int.self, forKey: .schemaVersion)
+        sessionId = try fields.decode(String.self, forKey: .sessionId)
+        childPID = try fields.decodeIfPresent(Int32.self, forKey: .childPID)
+        ptyPath = try fields.decodeIfPresent(String.self, forKey: .ptyPath)
+        workingDirectory = try fields.decodeIfPresent(String.self, forKey: .workingDirectory)
+        lastHeartbeatAt = try fields.decode(Date.self, forKey: .lastHeartbeatAt)
+        walGeneration = try fields.decodeIfPresent(Int.self, forKey: .walGeneration)
+        switch try fields.decodeIfPresent(Bool.self, forKey: .escrowed) {
+        case nil: escrowClaim = .none
+        case false?: escrowClaim = .cleared
+        case true?:
+            if let path = try fields.decodeIfPresent(String.self, forKey: .escrowSocketPath), !path.isEmpty,
+               let token = try fields.decodeIfPresent(String.self, forKey: .escrowToken), !token.isEmpty {
+                escrowClaim = .held(socketPath: path, token: token)
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(schemaVersion, forKey: .schemaVersion)
+        try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encodeIfPresent(childPID, forKey: .childPID)
+        try fields.encodeIfPresent(ptyPath, forKey: .ptyPath)
+        try fields.encodeIfPresent(workingDirectory, forKey: .workingDirectory)
+        try fields.encode(lastHeartbeatAt, forKey: .lastHeartbeatAt)
+        try fields.encodeIfPresent(walGeneration, forKey: .walGeneration)
+        switch escrowClaim {
+        case .none: break
+        case .cleared: try fields.encode(false, forKey: .escrowed)
+        case .held(let socketPath, let token):
+            try fields.encode(true, forKey: .escrowed)
+            try fields.encode(socketPath, forKey: .escrowSocketPath)
+            try fields.encode(token, forKey: .escrowToken)
+        }
+    }
 }
 
 /// Sidecar recorded alongside `frame.vt`: the WAL byte offset and rotation
@@ -653,32 +700,20 @@ enum SessionWALCore {
             defer { if fd >= 0 { Darwin.close(fd) } }
 
             var currentSize = try fileSize(of: fd)
-            var meta = readMetaUnlocked(paths: paths)
-            var generation = meta?.walGeneration ?? 0
-            var didRotate = false
+            let didRotate = !data.isEmpty && currentSize + Int64(data.count) > walCapBytes
+            let generation: Int
 
-            if !data.isEmpty, currentSize + Int64(data.count) > walCapBytes {
+            if didRotate {
+                let now = Date()
+                var meta = try readMetaUnlocked(paths: paths) ?? SessionWALMeta(
+                    sessionId: paths.sessionDirectory.lastPathComponent, lastHeartbeatAt: now
+                )
                 // Sync the outgoing incarnation before its pathname changes.
                 guard fsync(fd) == 0 else { throw CoreError.cannotWriteWAL(posixError()) }
 
-                generation += 1
-                if meta == nil {
-                    meta = SessionWALMeta(
-                        sessionId: paths.sessionDirectory.lastPathComponent,
-                        childPID: nil,
-                        ptyPath: nil,
-                        workingDirectory: nil,
-                        lastHeartbeatAt: Date(),
-                        walGeneration: generation,
-                        escrowed: nil,
-                        escrowSocketPath: nil,
-                        escrowToken: nil
-                    )
-                } else {
-                    meta?.walGeneration = generation
-                    meta?.lastHeartbeatAt = Date()
-                }
-                guard let meta else { throw CoreError.cannotCommitMeta }
+                generation = (meta.walGeneration ?? 0) + 1
+                meta.walGeneration = generation
+                meta.lastHeartbeatAt = now
 
                 // Persisting first makes either crash ordering conservative:
                 // new generation + old WAL rejects the frame; old generation
@@ -701,7 +736,9 @@ enum SessionWALCore {
                 )
                 guard fd >= 0 else { throw CoreError.cannotOpenWAL }
                 currentSize = 0
-                didRotate = true
+            } else {
+                // An ordinary append can continue without rewriting metadata.
+                generation = (try? readMetaUnlocked(paths: paths))?.walGeneration ?? 0
             }
 
             if !data.isEmpty {
@@ -731,16 +768,17 @@ enum SessionWALCore {
     static func persistMeta(_ proposedMeta: SessionWALMeta, to paths: SessionWALPaths) throws -> SessionWALMeta {
         try withProcessLock(paths: paths) {
             var mergedMeta = proposedMeta
-            let current = readMetaUnlocked(paths: paths)
+            let current = try readMetaUnlocked(paths: paths)
             let onDiskGeneration = current?.walGeneration ?? 0
             mergedMeta.walGeneration = max(proposedMeta.walGeneration ?? 0, onDiskGeneration)
-            // Holder acknowledgement precedes the app's asynchronous escrow
-            // callback. A heartbeat with stale local facts cannot revoke the
-            // ownership that was just acknowledged durably.
-            if let current, current.escrowed == true, proposedMeta.escrowed != true {
-                mergedMeta.escrowed = true
-                mergedMeta.escrowSocketPath = current.escrowSocketPath
-                mergedMeta.escrowToken = current.escrowToken
+            if let current {
+                mergedMeta.escrowClaim = current.escrowClaim.mergingSnapshot(proposedMeta.escrowClaim)
+                // A late heartbeat must not make a fresh claim or clear
+                // eligible for the orphan sweep. Reattach also needs its PID.
+                mergedMeta.lastHeartbeatAt = max(current.lastHeartbeatAt, proposedMeta.lastHeartbeatAt)
+                if current.escrowClaim.isHeld, let childPID = current.childPID {
+                    mergedMeta.childPID = childPID
+                }
             }
             try persistMetaUnlocked(mergedMeta, paths: paths)
             return mergedMeta
@@ -755,15 +793,60 @@ enum SessionWALCore {
 
     static func readMeta(at paths: SessionWALPaths) -> SessionWALMeta? {
         try? withProcessLock(paths: paths) {
-            readMetaUnlocked(paths: paths)
+            try readMetaUnlocked(paths: paths)
         }
     }
 
-    static func clearEscrowClaim(at paths: SessionWALPaths, ifSocketMatches socketPath: String) throws {
+    /// After holder loss a live surface can deposit the same PTY under the
+    /// same session ID and socket with a new token. Only the holder taking
+    /// that fd can supersede a tombstone, before acknowledging the deposit.
+    static func registerEscrowClaim(
+        at paths: SessionWALPaths, socketPath: String, token: String, childPID: Int32
+    ) throws {
         try withProcessLock(paths: paths) {
-            guard var meta = readMetaUnlocked(paths: paths), meta.escrowSocketPath == socketPath else { return }
-            meta.escrowed = false
+            let now = Date()
+            var meta = try readMetaUnlocked(paths: paths) ?? SessionWALMeta(
+                sessionId: paths.sessionDirectory.lastPathComponent, lastHeartbeatAt: now, walGeneration: 0
+            )
+            meta.lastHeartbeatAt = now
+            meta.childPID = childPID
+            meta.escrowClaim = .held(socketPath: socketPath, token: token)
             try persistMetaUnlocked(meta, paths: paths)
+        }
+    }
+
+    /// An unknown-session reply only denies the specific claim we presented.
+    static func clearEscrowClaim(at paths: SessionWALPaths, ifMatching claim: EscrowClaim) throws {
+        try withProcessLock(paths: paths) {
+            guard case .held = claim, var meta = try readMetaUnlocked(paths: paths),
+                  meta.escrowClaim == claim else { return }
+            meta.escrowClaim = .cleared
+            meta.lastHeartbeatAt = Date()
+            try persistMetaUnlocked(meta, paths: paths)
+        }
+    }
+
+    static func discardOrphanedSession(at paths: SessionWALPaths, force: Bool) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: paths.sessionDirectory.path) else { return }
+        try withProcessLock(paths: paths) {
+            if !force, let meta = try readMetaUnlocked(paths: paths) {
+                switch meta.escrowClaim {
+                case .held:
+                    dilog("escrow.reattach", "preserve session=\(meta.sessionId.prefix(8)) reason=escrow_claim")
+                    return
+                case .cleared:
+                    // Drop the consumed history, keeping the lock and tombstone
+                    // for late writes until the ordinary orphan sweep.
+                    for url in [paths.walURL, paths.walRotatedURL, paths.frameURL, paths.frameNextURL, paths.frameMetaURL]
+                    where files.fileExists(atPath: url.path) {
+                        try files.removeItem(at: url)
+                    }
+                    return
+                case .none: break
+                }
+            }
+            try files.removeItem(at: paths.sessionDirectory)
         }
     }
 
@@ -781,7 +864,7 @@ enum SessionWALCore {
                   !frameData.isEmpty else {
                 return nil
             }
-            let currentGeneration = readMetaUnlocked(paths: paths)?.walGeneration ?? 0
+            let currentGeneration = try readMetaUnlocked(paths: paths)?.walGeneration ?? 0
             guard frameMeta.walGeneration == currentGeneration else { return nil }
 
             let frameText = String(decoding: frameData, as: UTF8.self)
@@ -989,7 +1072,7 @@ enum SessionWALCore {
                     sessionId: paths.sessionDirectory.lastPathComponent,
                     capturedAt: now,
                     walOffset: 0,
-                    walGeneration: readMetaUnlocked(paths: paths)?.walGeneration ?? 0
+                    walGeneration: try readMetaUnlocked(paths: paths)?.walGeneration ?? 0
                 )
                 try writeFrameUnlocked(truncated, meta: meta, paths: paths)
                 return true
@@ -1043,9 +1126,14 @@ enum SessionWALCore {
         return try body()
     }
 
-    private static func readMetaUnlocked(paths: SessionWALPaths) -> SessionWALMeta? {
-        guard let data = try? Data(contentsOf: paths.metaURL) else { return nil }
-        return try? metaDecoder.decode(SessionWALMeta.self, from: data)
+    /// Only a missing file is safe to initialize. A read or decode failure
+    /// could hide a live token or a tombstone from the next writer.
+    private static func readMetaUnlocked(paths: SessionWALPaths) throws -> SessionWALMeta? {
+        do {
+            return try metaDecoder.decode(SessionWALMeta.self, from: Data(contentsOf: paths.metaURL))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
     }
 
     private static func persistMetaUnlocked(_ meta: SessionWALMeta, paths: SessionWALPaths) throws {
@@ -1176,12 +1264,8 @@ private final class SessionWALWriter {
     var lastFrameCaptureBytes: Int64 = 0
     var lastFrameCaptureAttemptAt: Date = .distantPast
     var frameCaptureInFlight = false
-    /// Issue #182 slice 1 escrow state, set by `SessionWALStore
-    /// .markEscrowed` once `SessionEscrowClient` confirms a successful
-    /// hand-off. See `SessionWALMeta`'s matching fields for the contract.
-    var escrowed = false
-    var escrowSocketPath: String?
-    var escrowToken: String?
+    /// Last known durable claim, used to schedule heartbeats.
+    var escrowClaim: EscrowClaim = .none
 
     init(context: SessionWALStore.Context, paths: SessionWALPaths, workingDirectory: String?) {
         self.context = context
@@ -1342,14 +1426,10 @@ final class SessionWALStore {
                 )
             }
             guard let writer = self.writersBySurfaceId[surfaceId] else { return }
-            writer.escrowed = true
-            writer.escrowSocketPath = socketPath
-            writer.escrowToken = token
             if writer.childPID == nil, let childPID {
                 writer.childPID = childPID
             }
-            self.writeMeta(writer: writer, at: Date())
-            self.refreshTimers()
+            self.writeMeta(writer: writer, at: Date(), claim: .held(socketPath: socketPath, token: token))
         }
     }
 
@@ -1397,11 +1477,7 @@ final class SessionWALStore {
     func markEscrowed(surfaceId: String, socketPath: String, token: String) {
         writeQueue.async { [weak self] in
             guard let self, let writer = self.writersBySurfaceId[surfaceId] else { return }
-            writer.escrowed = true
-            writer.escrowSocketPath = socketPath
-            writer.escrowToken = token
-            self.writeMeta(writer: writer, at: Date())
-            self.refreshTimers()
+            self.writeMeta(writer: writer, at: Date(), claim: .held(socketPath: socketPath, token: token))
         }
     }
 
@@ -1434,8 +1510,7 @@ final class SessionWALStore {
     /// Issue #182 slice 2: synchronous, launch-time-only read of a
     /// session's `meta.json`, used by the reattach path
     /// (`Workspace+Persistence.swift`'s `createPanel(from:inPane:)`) to
-    /// check escrow bookkeeping (`escrowed`/`escrowSocketPath`
-    /// /`escrowToken`/`childPID`) before attempting `SessionEscrowClient
+    /// check the held claim and child PID before attempting `SessionEscrowClient
     /// .retrieve`. Same contract as `readFallbackScrollbackText` below --
     /// never call this from a keystroke-hot path.
     func readMeta(sessionId: String) -> SessionWALMeta? {
@@ -1445,7 +1520,7 @@ final class SessionWALStore {
     }
 
     /// Launch-time scan for session
-    /// directories that are still escrow-claimed (`meta.escrowed == true`)
+    /// directories that still have a held claim
     /// but weren't reattached by the coarse-snapshot restore that just ran.
     /// Mirrors `sweepOrphanedSessionDirectories`'s own
     /// `FileManager.contentsOfDirectory` listing idiom below, and `readMeta`
@@ -1464,7 +1539,7 @@ final class SessionWALStore {
         for entry in entries {
             let sessionId = entry.lastPathComponent
             guard !known.contains(sessionId) else { continue }
-            guard let meta = readMeta(sessionId: sessionId), meta.escrowed == true else { continue }
+            guard let meta = readMeta(sessionId: sessionId), meta.escrowClaim.isHeld else { continue }
             result.append((sessionId: sessionId, meta: meta))
         }
         return result
@@ -1522,27 +1597,9 @@ final class SessionWALStore {
         }
     }
 
-    /// Deletes one specific old session's directory once its restore
-    /// fallback has been consumed (or found empty). `sessionId` here is
-    /// always an OLD (pre-restore) surface id, distinct from any live
-    /// surface's freshly generated id.
-    ///
-    /// NOT safe to call unconditionally anymore (2026-08-10 mass-drain
-    /// fix): a directory whose `meta.json` records an escrow claim may
-    /// describe a child that is STILL ALIVE in the holder, and that
-    /// `meta.json` holds the only copy of the retrieval token -- deleting
-    /// it forecloses any reattach forever. Escrowed directories are
-    /// therefore preserved here UNCONDITIONALLY (no client-side freshness
-    /// check: the holder expires sessions from `drainingStartedAt` on its
-    /// own 30s reaper cadence, and mirroring that TTL here from the
-    /// different `lastHeartbeatAt` clock is exactly the two-clocks race
-    /// that would delete a live child's token near the boundary) and left
-    /// to the orphan sweep (`sweepOrphanedSessionDirectories`), which protects
-    /// snapshot-owned sessions and ages unowned directories for 24h, beyond
-    /// the holder's unowned-session TTL (1h). `force` bypasses preservation for
-    /// callers that KNOW the claim is consumed -- the revive-success path,
-    /// where the holder has already removed the session from its registry,
-    /// leaving `meta.json`'s escrow fields stale-but-live-looking.
+    /// Fallback cleanup must preserve a held token regardless of heartbeat
+    /// age. Only the holder knows when its drain TTL expires. A successful
+    /// retrieve consumes the claim and can force removal of the directory.
     func discardOrphanedSession(
         sessionId: String,
         appSupportDirectory: URL? = nil,
@@ -1555,14 +1612,11 @@ final class SessionWALStore {
                 sessionId: sessionId,
                 appSupportDirectory: appSupportDirectory
             ) else { return }
-            if !force,
-               let data = try? Data(contentsOf: paths.metaURL),
-               let meta = try? Self.metaDecoder.decode(SessionWALMeta.self, from: data),
-               meta.escrowed == true {
-                dilog("escrow.reattach", "preserve session=\(sessionId.prefix(8)) reason=escrow_claim")
-                return
+            do {
+                try SessionWALCore.discardOrphanedSession(at: paths, force: force)
+            } catch {
+                dilog("session.wal", "discard_failed session=\(sessionId.prefix(8)) error=\(error)")
             }
-            try? FileManager.default.removeItem(at: paths.sessionDirectory)
         }
     }
 
@@ -1596,9 +1650,7 @@ final class SessionWALStore {
         // the NEXT launch's reattach depends on reading them back.
         if let data = try? Data(contentsOf: paths.metaURL),
            let existing = try? Self.metaDecoder.decode(SessionWALMeta.self, from: data) {
-            writer.escrowed = existing.escrowed ?? false
-            writer.escrowSocketPath = existing.escrowSocketPath
-            writer.escrowToken = existing.escrowToken
+            writer.escrowClaim = existing.escrowClaim
             writer.childPID = existing.childPID
             writer.ptyPath = existing.ptyPath
         }
@@ -1657,7 +1709,7 @@ final class SessionWALStore {
         }
 
         let needsHeartbeat = hasWriters
-            && (capturePolicy.enabled || writersBySurfaceId.values.contains { $0.escrowed })
+            && (capturePolicy.enabled || writersBySurfaceId.values.contains { $0.escrowClaim.isHeld })
         if needsHeartbeat {
             if heartbeatTimer == nil {
                 // Wall-clock deadline: a monotonic timer does not count time
@@ -1679,7 +1731,7 @@ final class SessionWALStore {
 
     private func heartbeatAllWriters() {
         let now = Date()
-        for writer in writersBySurfaceId.values where capturePolicy.enabled || writer.escrowed {
+        for writer in writersBySurfaceId.values where capturePolicy.enabled || writer.escrowClaim.isHeld {
             writeMeta(writer: writer, at: now)
         }
     }
@@ -1899,7 +1951,9 @@ final class SessionWALStore {
         writer.totalBytesWrittenEver += Int64(data.count)
     }
 
-    private func writeMeta(writer: SessionWALWriter, at date: Date) {
+    /// Heartbeats and identity updates carry no claim. Replaying a cached
+    /// decision here could erase a fresh registration after holder loss.
+    private func writeMeta(writer: SessionWALWriter, at date: Date, claim: EscrowClaim = .none) {
         let meta = SessionWALMeta(
             sessionId: writer.context.surfaceId,
             childPID: writer.childPID,
@@ -1907,12 +1961,23 @@ final class SessionWALStore {
             workingDirectory: writer.workingDirectory,
             lastHeartbeatAt: date,
             walGeneration: writer.walGeneration,
-            escrowed: writer.escrowed ? true : nil,
-            escrowSocketPath: writer.escrowSocketPath,
-            escrowToken: writer.escrowToken
+            escrowClaim: claim
         )
-        guard let persisted = try? SessionWALCore.persistMeta(meta, to: writer.paths) else { return }
+        let persisted: SessionWALMeta
+        do {
+            persisted = try SessionWALCore.persistMeta(meta, to: writer.paths)
+        } catch {
+            dilog("session.wal", "meta_failed session=\(meta.sessionId.prefix(8)) error=\(error)")
+            // The holder commits before sending its acknowledgement. Even
+            // if this write fails, schedule heartbeats for that durable claim.
+            guard claim.isHeld, let current = SessionWALCore.readMeta(at: writer.paths) else { return }
+            persisted = current
+        }
         writer.walGeneration = persisted.walGeneration ?? writer.walGeneration
+        if writer.escrowClaim != persisted.escrowClaim {
+            writer.escrowClaim = persisted.escrowClaim
+            refreshTimers()
+        }
     }
 
     private func scheduleOrphanSweepIfNeeded() {
