@@ -5,9 +5,8 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Programa;
 
-/// <summary>Settings › iPhone Companion, as the macOS Settings › Integrations › iPhone Companion
-/// card: turn access on or off, pair a phone with a QR code, choose what the paired phone may see,
-/// and remove it. Its buttons act at once, not on Save, as on macOS.</summary>
+/// <summary>Settings › Integrations › Mobile Access. Pair a phone with a QR code,
+/// choose what it can do, and remove access. Changes take effect immediately.</summary>
 internal sealed class CompanionSettingsView : StackPanel
 {
     private readonly StackPanel _body = new() { Spacing = 12 };
