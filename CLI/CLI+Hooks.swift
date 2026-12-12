@@ -23,6 +23,10 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     /// tell a question from a tool-approval prompt.
     var pendingQuestion: String? = nil
     var pendingQuestionLabels: [String]? = nil
+    /// `ClaudePermissionRequest.owner` of the agent that asked; nil (an older record) is `main`.
+    var pendingQuestionOwner: String? = nil
+    /// The latest AskUserQuestion calls that finished, so a late async PreToolUse cannot reopen one.
+    var answeredQuestionToolUseIds: [String]? = nil
     /// The open tool approval, from its PermissionRequest until its Notification reads it.
     var pendingPermission: ClaudePendingPermission? = nil
     var startedAt: TimeInterval
@@ -83,8 +87,7 @@ final class ClaudeHookSessionStore {
         pid: Int? = nil,
         lastSubtitle: String? = nil,
         lastBody: String? = nil,
-        pendingQuestion: String? = nil,
-        pendingQuestionLabels: [String]? = nil,
+        pendingQuestion: (text: String, labels: [String]?, owner: String, toolUseId: String?)? = nil,
         transcriptPath: String? = nil
     ) throws {
         let normalized = normalizeSessionId(sessionId)
@@ -118,25 +121,18 @@ final class ClaudeHookSessionStore {
             if let body = normalizeOptional(lastBody) {
                 record.lastBody = body
             }
-            if let pendingQuestion = normalizeOptional(pendingQuestion) {
-                record.pendingQuestion = pendingQuestion
-                record.pendingQuestionLabels = pendingQuestionLabels
+            // Checked under the lock: the call's PostToolUse may have finished it while this PreToolUse ran.
+            if let pendingQuestion, let text = normalizeOptional(pendingQuestion.text),
+               !(pendingQuestion.toolUseId.map { record.answeredQuestionToolUseIds?.contains($0) == true } ?? false) {
+                record.pendingQuestion = text
+                record.pendingQuestionLabels = pendingQuestion.labels
+                record.pendingQuestionOwner = pendingQuestion.owner
             }
             if let transcriptPath = normalizeOptional(transcriptPath) {
                 record.transcriptPath = transcriptPath
             }
             record.updatedAt = now
             state.sessions[normalized] = record
-        }
-    }
-
-    func clearPendingQuestion(sessionId: String) throws {
-        let normalized = normalizeSessionId(sessionId)
-        guard !normalized.isEmpty else { return }
-        try withLockedState { state in
-            guard state.sessions[normalized] != nil else { return }
-            state.sessions[normalized]?.pendingQuestion = nil
-            state.sessions[normalized]?.pendingQuestionLabels = nil
         }
     }
 
@@ -399,7 +395,7 @@ extension ProgramaCLI {
                 }
             },
             notification: { parsed, session in
-                self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Claude"), session: session)
+                self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Claude"), session: session, parsed: parsed)
             },
             extraEvents: [
                 "pre-tool-use": { self.runClaudePreToolUse($0) },
@@ -436,7 +432,7 @@ extension ProgramaCLI {
                 )
             },
             notification: { parsed, session in
-                self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Codex"), session: session)
+                self.savedBodyNotification(self.summarizeAgentHookNotification(parsedInput: parsed, agentName: "Codex"), session: session, parsed: parsed)
             },
             extraEvents: ["post-tool-use": { self.runCodexPostToolUse($0) }]
         )
@@ -513,17 +509,19 @@ extension ProgramaCLI {
         )
     }
 
-    /// An open AskUserQuestion wins over whatever the notification says. Otherwise a generic
-    /// "needs your attention" notification takes the message the preceding hook saved, unless
-    /// the notification itself classified as a permission request.
+    /// An open AskUserQuestion wins over whatever the notification says, when it is the asking
+    /// agent's (`claudeQuestionIsNotifying`). Otherwise a generic "needs your attention"
+    /// notification takes the message the preceding hook saved, unless the notification itself
+    /// classified as a permission request.
     private func savedBodyNotification(
         _ summary: (subtitle: String, body: String),
-        session: ClaudeHookSessionRecord?
+        session: ClaudeHookSessionRecord?,
+        parsed: ClaudeHookParsedInput
     ) -> AgentHookNotification {
         var summary = summary
-        if let question = session?.pendingQuestion {
+        if let session, let question = session.pendingQuestion, claudeQuestionIsNotifying(session, parsed) {
             return AgentHookNotification(
-                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionLabels: session?.pendingQuestionLabels
+                subtitle: "Waiting", body: question, classifiedSubtitle: "Waiting", optionLabels: session.pendingQuestionLabels
             )
         } else if summary.subtitle != "Permission", let session,
            let savedBody = session.lastBody, !savedBody.isEmpty,
@@ -566,7 +564,7 @@ extension ProgramaCLI {
             rawInput: rawInput
         )
         if hook.provider == "claude-code", ["prompt-submit", "stop", "session-end"].contains(subcommand) {
-            forgetClaudeOpenApprovals(context)
+            forgetClaudeOpenApprovals(context, keepingHelpers: subcommand == "stop")
         }
 
         do {
@@ -613,9 +611,9 @@ extension ProgramaCLI {
     }
 
     private func agentHookPromptSubmit(_ hook: AgentHookProvider, _ ctx: AgentHookContext) throws {
-        let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
-        clearPendingQuestion(ctx, mapped)
+        clearClaudePendingQuestion(store: ctx.store, parsed: ctx.parsed, anyOwner: true)
         if let sessionId = ctx.parsed.sessionId { try? ctx.store.clearSavedMessage(sessionId: sessionId) }
+        let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
@@ -645,8 +643,8 @@ extension ProgramaCLI {
     private func agentHookStop(_ hook: AgentHookProvider, _ ctx: AgentHookContext) throws {
         // The turn ended, not the agent: keep the session and its pid. The Notification
         // hook handles user-facing attention; SessionEnd handles cleanup.
+        clearClaudePendingQuestion(store: ctx.store, parsed: ctx.parsed)
         let mapped = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
-        clearPendingQuestion(ctx, mapped)
         let workspaceId = try resolvePreferredWorkspaceIdForClaudeHook(
             preferred: mapped?.workspaceId, fallback: ctx.workspaceArg, client: ctx.client
         )
@@ -671,6 +669,8 @@ extension ProgramaCLI {
         if hook.refreshesAgentPid, let pid {
             setAgentPid(hook, ctx, workspaceId: workspaceId, sessionId: ctx.parsed.sessionId ?? mapped?.sessionId, pid: pid)
         }
+        // A background helper's approval outlives the main agent's turn; idle would end its stop for input.
+        if hook.provider == "claude-code", claudeHelperRequestOpen(rawInput: ctx.rawInput) { return }
         if let completion {
             _ = try? ctx.client.sendV2(method: V2MethodNames.notificationCreateForTarget, params: [
                 "workspace_id": workspaceId,
@@ -787,13 +787,6 @@ extension ProgramaCLI {
         }
     }
 
-    /// Claude resumed (next tool, prompt, or turn end), so its question dialog is closed
-    /// and a later `permission_prompt` is a real tool approval.
-    private func clearPendingQuestion(_ ctx: AgentHookContext, _ session: ClaudeHookSessionRecord?) {
-        guard session?.pendingQuestion != nil, let sessionId = ctx.parsed.sessionId else { return }
-        try? ctx.store.clearPendingQuestion(sessionId: sessionId)
-    }
-
     private func setAgentPid(
         _ hook: AgentHookProvider,
         _ ctx: AgentHookContext,
@@ -831,31 +824,9 @@ extension ProgramaCLI {
         guard let workspaceId = resolvedWorkspaceId else { return }
         let claudePid = mappedSession?.pid
 
-        // AskUserQuestion means Claude is about to ask the user something.
-        // Save question text in session so the Notification handler can use it
-        // instead of the generic "Claude Code needs your attention".
-        if let toolName = ctx.parsed.object?["tool_name"] as? String,
-           toolName == "AskUserQuestion",
-           let question = describeAskUserQuestion(ctx.parsed.object),
-           let sessionId = ctx.parsed.sessionId {
-            // Preserve the existing surfaceId from SessionStart; passing ""
-            // would overwrite it and cause notifications to target the wrong workspace.
-            let existingSurfaceId = ctx.store.lookup(sessionId: sessionId)?.surfaceId ?? ""
-            try? ctx.store.upsert(
-                sessionId: sessionId,
-                workspaceId: workspaceId,
-                surfaceId: existingSurfaceId,
-                cwd: ctx.parsed.cwd,
-                lastSubtitle: "Waiting",
-                lastBody: question,
-                pendingQuestion: question,
-                pendingQuestionLabels: askUserQuestionOptionLabels(ctx.parsed.object)
-            )
-            // Don't clear notifications or set status here.
-            // The Notification hook fires right after and will use the saved question.
-            return
-        }
-        clearPendingQuestion(ctx, mappedSession)
+        // The Notification hook fires right after and reads the saved question: nothing to clear or report.
+        if saveClaudePendingQuestion(ctx, workspaceId: workspaceId) { return }
+        clearClaudePendingQuestion(ctx)
 
         // Best-effort, not `try`: only the report needs a surface; the status update below is
         // workspace-scoped and must still run.
@@ -1364,7 +1335,7 @@ extension ProgramaCLI {
         var compact: [String: Any] = [:]
 
         for key in [
-            "tool_name",
+            "tool_name", "tool_use_id",
             "agent_id",
             "agent_type",
             "last_assistant_message",
@@ -1963,7 +1934,7 @@ extension ProgramaCLI {
 
     `race` only spawns the attempts. Comparing and merging is up to you: wait for each attempt (`programa wait-surface --workspace <ref> --agent-state idle --timeout 1800`), compare the branches (`git diff main...race/1`), merge the one you pick with normal git, and clean up the rest with `programa worktree remove <branch>`.
 
-    To divide work across race or worktree agents, publish tasks with `programa agent-task start <description>` and optionally `--depends-on <uuid,uuid,...>`. In each terminal, use `programa agent-task list`, claim a task with `programa agent-task claim <uuid>`, wait for its prerequisites with `programa agent-task wait <uuid>`, then report the outcome with `programa agent-task finish <uuid>`. A claim held by another surface returns a conflict. Check every dependency's final state before proceeding.
+    To divide work across race or worktree agents, publish tasks with `programa agent-task start <description>` and optionally `--depends-on <uuid,uuid,...>`. In each terminal, use `programa agent-task list`, capture `token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)`, wait for its prerequisites with `programa agent-task wait <uuid>`, then report the outcome with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`. A claim held by another surface returns a conflict. Check every dependency's final state before proceeding.
 
     ## Waiting on a server, a test run, or another agent
 

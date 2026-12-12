@@ -717,7 +717,7 @@ jobs:
 
       - name: Attest Windows release payloads
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: ./.github/actions/attest-release
         with:
           subject-path: |
             ${{ runner.temp }}/programa-windows-payload/programa-windows-${{ env.EFFECTIVE_BUILD }}.exe
@@ -993,7 +993,7 @@ jobs:
 
       - name: Attest combined release payloads
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: ./.github/actions/attest-release
         with:
           # The payload directory holds exactly the sealed payload files (4, or 6 with the
           # Windows pair), which is also what the reconciler verifies attestations for.
@@ -1001,7 +1001,7 @@ jobs:
 
       - name: Attest combined release candidate seal
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: ./.github/actions/attest-release
         with:
           subject-path: ${{ env.CANDIDATE_SEAL }}
 
