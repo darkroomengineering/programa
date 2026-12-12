@@ -9,7 +9,9 @@ import Bonsplit
 // drag-drop in `GhosttyNSView`. Terminal replies (DA1, DSR, OSC 11, focus reports) and socket
 // writes reach the PTY without passing through those sites, so they can never look like typing.
 // The prompt side moves on agent-state reports (`Workspace.updatePanelAgentState`): any report
-// can arm it, and only a report printed bytes could not have forged can close it.
+// can arm it, and only a report printed bytes could not have forged can close it. While a prompt
+// shows, the gate also keeps what the shell said since it armed (`ShellReturn`), so the evidence
+// moves with the surface when its pane changes workspace or window.
 
 /// Unsent person input. Times are `systemUptime` seconds, the clock `NSEvent.timestamp` uses.
 struct PersonDraft: Equatable {
@@ -30,6 +32,19 @@ enum PromptReporter: Equatable {
     case agent
 }
 
+/// What the shell said since the showing prompt armed. A printed prompt mark can be forged; the
+/// shell's own socket report (`PanelShellActivityState.promptIdle`) cannot, and proves the
+/// foreground program exited. Both together end the prompt, in either order: zsh reports before
+/// it prints the mark, bash and fish report in the background, so the report can land after it.
+enum ShellReturn: Equatable {
+    /// Nothing since the prompt armed, or the shell started a command since.
+    case unreported
+    /// The shell reported its prompt over the socket.
+    case reported
+    /// A prompt mark was printed before any socket report.
+    case marked
+}
+
 /// Whether a person has unsent typed input in one terminal surface, and whether the agent in it
 /// is showing a prompt the person has not answered yet.
 enum PersonDraftGate: Equatable {
@@ -39,8 +54,12 @@ enum PersonDraftGate: Equatable {
     /// The agent reported a prompt (nil kind: the reporter did not say which). `since` is
     /// `systemUptime` seconds. `draft` is input the person typed before the prompt appeared;
     /// it is still theirs once the prompt closes. `reportedBy` is `.screen` only while screen
-    /// detection is the one reporter that has reported it.
-    case promptShowing(ProgramStatusKind?, since: TimeInterval, draft: PersonDraft?, reportedBy: PromptReporter = .agent)
+    /// detection is the one reporter that has reported it. `shell` is what the shell said since
+    /// the prompt armed; a reporter repeating the prompt keeps it.
+    case promptShowing(
+        ProgramStatusKind?, since: TimeInterval, draft: PersonDraft?, reportedBy: PromptReporter = .agent,
+        shell: ShellReturn = .unreported
+    )
 
     /// A draft left alone this long stops holding writes. Without it, text typed and then
     /// erased with Backspace (DEL is not counted as typing) would hold the pane forever.
@@ -58,7 +77,9 @@ enum PersonDraftGate: Equatable {
             switch event {
             case .typed(let at): return .drafting(PersonDraft(since: at, lastKeyAt: at))
             case .agentPrompt(let kind, let at, let by): return .promptShowing(kind, since: at, draft: nil, reportedBy: by)
-            case .submitted, .cleared, .dismissed, .socketWriteDelivered, .agentPromptClosed, .expired: return .open
+            case .submitted, .cleared, .dismissed, .socketWriteDelivered, .agentPromptClosed, .expired,
+                 .shellReturned, .shellPromptMarked, .shellCommandStarted:
+                return .open
             }
         case .drafting(let draft):
             switch event {
@@ -70,11 +91,16 @@ enum PersonDraftGate: Equatable {
                 return .open
             case .agentPrompt(let kind, let at, let by):
                 return .promptShowing(kind, since: at, draft: draft, reportedBy: by)
-            case .dismissed, .socketWriteDelivered, .agentPromptClosed:
+            case .dismissed, .socketWriteDelivered, .agentPromptClosed,
+                 .shellReturned, .shellPromptMarked, .shellCommandStarted:
                 return state
             }
-        case .promptShowing(let kind, let since, let draft, let reporter):
+        case .promptShowing(let kind, let since, let draft, let reporter, let shell):
             switch event {
+            case .typed where !refusesWrites(kind):
+                // At a question or kindless prompt the person types into the input box, so the
+                // keys are a draft that holds socket writes like any other (INC-1248).
+                return next(draft.map { .drafting($0) } ?? .open, event)
             case .submitted where !refusesWrites(kind), .cleared where !refusesWrites(kind):
                 // At a question or kindless prompt the input box is the prompt, so Return sends
                 // the draft and Ctrl+C/Ctrl+U clears it.
@@ -84,17 +110,26 @@ enum PersonDraftGate: Equatable {
                 // the input box; a draft typed before it is still theirs.
                 return draft.map { .drafting($0) } ?? .open
             case .expired:
-                return .promptShowing(kind, since: since, draft: nil, reportedBy: reporter)
+                return .promptShowing(kind, since: since, draft: nil, reportedBy: reporter, shell: shell)
+            case .shellReturned:
+                return .promptShowing(kind, since: since, draft: draft, reportedBy: reporter, shell: .reported)
+            case .shellPromptMarked:
+                return .promptShowing(
+                    kind, since: since, draft: draft, reportedBy: reporter, shell: shell == .unreported ? .marked : shell
+                )
+            case .shellCommandStarted:
+                return .promptShowing(kind, since: since, draft: draft, reportedBy: reporter, shell: .unreported)
             case .agentPrompt(let newKind, let at, let by):
                 // Reporters repeat the same prompt; keep its age unless the kind changed. Any
                 // client can report `blocked` or `question`, so a kind that refuses writes is
                 // never replaced by one that doesn't; only an answer or a close ends it.
                 let resolved = PersonDraftGate.refusesWrites(kind) ? (newKind.flatMap { PersonDraftGate.refusesWrites($0) ? $0 : nil } ?? kind) : (newKind ?? kind)
                 // Once an agent reported the prompt, screen detection re-reporting it never
-                // lets screen detection end it.
+                // lets screen detection end it. A repeat can land after the shell returned (a late
+                // hook, a screen sample), so it keeps what the shell said; only a new command resets it.
                 return .promptShowing(
                     resolved, since: resolved == kind ? since : at, draft: draft,
-                    reportedBy: reporter == .screen ? by : .agent
+                    reportedBy: reporter == .screen ? by : .agent, shell: shell
                 )
             }
         }
@@ -105,8 +140,14 @@ enum PersonDraftGate: Equatable {
         switch self {
         case .open: return nil
         case .drafting(let draft): return draft
-        case .promptShowing(_, _, let draft, _): return draft
+        case .promptShowing(_, _, let draft, _, _): return draft
         }
+    }
+
+    /// What the shell said since the showing prompt armed, nil while no prompt shows.
+    var shellReturn: ShellReturn? {
+        guard case .promptShowing(_, _, _, _, let shell) = self else { return nil }
+        return shell
     }
 
     /// True while a draft holds socket writes at `now`.
@@ -126,7 +167,7 @@ enum PersonDraftGate: Equatable {
     fileprivate func isSameCase(as other: PersonDraftGate) -> Bool {
         switch (self, other) {
         case (.open, .open), (.drafting, .drafting): return true
-        case (.promptShowing(let kind, _, let draft, _), .promptShowing(let otherKind, _, let otherDraft, _)):
+        case (.promptShowing(let kind, _, let draft, _, _), .promptShowing(let otherKind, _, let otherDraft, _, _)):
             return kind == otherKind && (draft == nil) == (otherDraft == nil)
         default: return false
         }
@@ -136,7 +177,7 @@ enum PersonDraftGate: Equatable {
         switch self {
         case .open: return "open"
         case .drafting: return "drafting"
-        case .promptShowing(let kind, _, let draft, _):
+        case .promptShowing(let kind, _, let draft, _, _):
             return "promptShowing(\(kind?.rawValue ?? "unknown")\(draft == nil ? "" : ",draft"))"
         }
     }
@@ -159,6 +200,12 @@ enum PersonDraftEvent: Equatable {
     case agentPromptClosed
     /// The draft went `PersonDraftGate.idleExpiry` seconds without a keystroke.
     case expired
+    /// The shell reported its prompt over the socket (`PanelShellActivityState.promptIdle`).
+    case shellReturned
+    /// The shell printed a prompt mark, which printed bytes can forge.
+    case shellPromptMarked
+    /// The shell reported a command running (`PanelShellActivityState.commandRunning`).
+    case shellCommandStarted
 }
 
 /// Kill switch for the hold (`automation.holdAgentTextWhileTyping`). Tracking keeps running
@@ -211,7 +258,7 @@ extension TerminalSurface {
 
     /// The permission or sign-in prompt refusing socket writes at `now`, or nil.
     func activePromptHold(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> PersonPromptHold? {
-        guard case .promptShowing(let kind?, let since, _, _) = draftGate,
+        guard case .promptShowing(let kind?, let since, _, _, _) = draftGate,
               PersonDraftGate.refusesWrites(kind) else { return nil }
         return PersonPromptHold(kind: kind, ageMs: max(0, Int(((now - since) * 1000).rounded())))
     }
@@ -219,7 +266,7 @@ extension TerminalSurface {
     /// Who reported the showing prompt, of any kind, nil while none shows. A prompt can outlast a
     /// badge that left `blocked`: printed bytes move the badge but never close the gate.
     var promptReporter: PromptReporter? {
-        guard case .promptShowing(_, _, _, let reporter) = draftGate else { return nil }
+        guard case .promptShowing(_, _, _, let reporter, _) = draftGate else { return nil }
         return reporter
     }
 

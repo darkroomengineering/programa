@@ -39,7 +39,10 @@ final class PersonDraftGateTransitionTests: XCTestCase {
     }
 
     func testOpenStaysOpenForEveryOtherEvent() {
-        for event: PersonDraftEvent in [.submitted, .cleared, .dismissed, .socketWriteDelivered, .agentPromptClosed, .expired] {
+        for event: PersonDraftEvent in [
+            .submitted, .cleared, .dismissed, .socketWriteDelivered, .agentPromptClosed, .expired,
+            .shellReturned, .shellPromptMarked, .shellCommandStarted,
+        ] {
             XCTAssertEqual(next(.open, event), .open, "open + \(event)")
         }
     }
@@ -56,10 +59,12 @@ final class PersonDraftGateTransitionTests: XCTestCase {
         }
     }
 
-    /// Escape, a socket write that neither submits nor clears, and the agent leaving a prompt do
-    /// not touch the person's line.
-    func testDraftingIgnoresDismissDeliveredWriteAndPromptClosed() {
-        for event: PersonDraftEvent in [.dismissed, .socketWriteDelivered, .agentPromptClosed] {
+    /// Escape, a socket write that neither submits nor clears, the agent leaving a prompt and the
+    /// shell's own reports do not touch the person's line.
+    func testDraftingIgnoresDismissDeliveredWritePromptClosedAndShellReports() {
+        for event: PersonDraftEvent in [
+            .dismissed, .socketWriteDelivered, .agentPromptClosed, .shellReturned, .shellPromptMarked, .shellCommandStarted,
+        ] {
             XCTAssertEqual(next(drafting, event), drafting, "drafting + \(event)")
         }
     }
@@ -75,13 +80,16 @@ final class PersonDraftGateTransitionTests: XCTestCase {
 
     /// The person's first key at a prompt answers it, so it lifts the refusal; a draft typed
     /// before the prompt is theirs again. This replaced #567's rule that keys typed at a prompt
-    /// never draft (INC-695, intentional contract change).
+    /// never draft (INC-695, intentional contract change). A key at a question or kindless
+    /// prompt is typing into the input box instead (`testTypingAtAQuestionPromptStartsADraft`,
+    /// INC-1248, intentional contract change).
     func testAnswerEventsLeaveThePromptForTheEarlierDraftOrOpen() {
         let answers: [PersonDraftEvent] = [
             .typed(at: t0 + 1), .submitted, .cleared, .dismissed, .socketWriteDelivered, .agentPromptClosed,
         ]
         for kind in allKinds {
             for event in answers {
+                if case .typed = event, !PersonDraftGate.refusesWrites(kind) { continue }
                 XCTAssertEqual(next(prompt(kind), event), .open, "promptShowing(\(String(describing: kind))) + \(event)")
                 let submitsTheDraft = !PersonDraftGate.refusesWrites(kind) && (event == .submitted || event == .cleared)
                 XCTAssertEqual(next(prompt(kind, draft: draft), event), submitsTheDraft ? .open : drafting,
@@ -100,6 +108,64 @@ final class PersonDraftGateTransitionTests: XCTestCase {
         }
         XCTAssertEqual(next(prompt(.permission, draft: draft), .submitted), drafting)
         XCTAssertEqual(next(prompt(.auth, draft: draft), .cleared), drafting)
+    }
+
+    /// At a question or kindless prompt the person types into the agent's input box, so the first
+    /// key starts a draft that holds socket writes; it does not answer the prompt and let the next
+    /// write through (INC-1248).
+    func testTypingAtAQuestionPromptStartsADraft() {
+        for kind in [nil, ProgramStatusKind.question] {
+            XCTAssertEqual(next(prompt(kind), .typed(at: t0 + 1)), .drafting(PersonDraft(since: t0 + 1, lastKeyAt: t0 + 1)),
+                           "kind \(String(describing: kind))")
+            XCTAssertEqual(next(prompt(kind, draft: draft), .typed(at: t0 + 1)), .drafting(PersonDraft(since: t0, lastKeyAt: t0 + 1)),
+                           "kind \(String(describing: kind)), draft")
+        }
+    }
+
+    // MARK: shell return (INC-1249)
+
+    private func prompt(_ kind: ProgramStatusKind?, shell: ShellReturn, draft: PersonDraft? = nil) -> PersonDraftGate {
+        .promptShowing(kind, since: t0, draft: draft, reportedBy: .agent, shell: shell)
+    }
+
+    func testAPromptArmsWithNoShellReturn() {
+        for state in [PersonDraftGate.open, drafting] {
+            XCTAssertEqual(next(state, .agentPrompt(.permission, at: t0)).shellReturn, ShellReturn.unreported)
+        }
+        XCTAssertNil(PersonDraftGate.open.shellReturn)
+        XCTAssertNil(drafting.shellReturn)
+    }
+
+    /// The socket report always counts; a mark counts only before it, and a new command resets
+    /// both. The prompt, its age and any draft under it stay as they were.
+    func testShellEventsMoveOnlyTheShellReturn() {
+        let cases: [(ShellReturn, PersonDraftEvent, ShellReturn)] = [
+            (.unreported, .shellReturned, .reported), (.marked, .shellReturned, .reported), (.reported, .shellReturned, .reported),
+            (.unreported, .shellPromptMarked, .marked), (.marked, .shellPromptMarked, .marked), (.reported, .shellPromptMarked, .reported),
+            (.unreported, .shellCommandStarted, .unreported), (.marked, .shellCommandStarted, .unreported), (.reported, .shellCommandStarted, .unreported),
+        ]
+        for kind in allKinds {
+            for (from, event, to) in cases {
+                XCTAssertEqual(next(prompt(kind, shell: from, draft: draft), event), prompt(kind, shell: to, draft: draft),
+                               "\(String(describing: kind)) \(from) + \(event)")
+            }
+        }
+    }
+
+    /// A reporter repeating the prompt can land after the shell returned; it keeps what the
+    /// shell said, whether or not the kind changed.
+    func testARepeatedPromptKeepsTheShellReturn() {
+        for shell: ShellReturn in [.unreported, .reported, .marked] {
+            XCTAssertEqual(next(prompt(.permission, shell: shell), .agentPrompt(.permission, at: t0 + 9)).shellReturn, shell)
+            XCTAssertEqual(next(prompt(.question, shell: shell), .agentPrompt(.permission, at: t0 + 9)).shellReturn, shell)
+        }
+    }
+
+    /// Re-arming after an answer starts over: a report from before the prompt armed never counts.
+    func testRearmingAfterAnAnswerDropsTheShellReturn() {
+        let answered = next(prompt(.permission, shell: .reported), .typed(at: t0 + 1))
+        XCTAssertEqual(answered, .open)
+        XCTAssertEqual(next(answered, .agentPrompt(.permission, at: t0 + 2)).shellReturn, ShellReturn.unreported)
     }
 
     func testKeysAfterTheAnsweringKeyStartADraft() {
@@ -121,7 +187,7 @@ final class PersonDraftGateTransitionTests: XCTestCase {
         let shown = next(drafting, .agentPrompt(.permission, at: t0 + 5))
         let expired = next(shown, .expired)
         XCTAssertEqual(expired, .promptShowing(.permission, since: t0 + 5, draft: nil))
-        guard case .promptShowing(let kind, _, _, _) = expired else { return XCTFail("prompt lost on expiry: \(expired)") }
+        guard case .promptShowing(let kind, _, _, _, _) = expired else { return XCTFail("prompt lost on expiry: \(expired)") }
         XCTAssertTrue(PersonDraftGate.refusesWrites(kind))
     }
 

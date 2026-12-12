@@ -90,14 +90,21 @@ extension Workspace {
         let previousState = panelShellActivityStates[panelId] ?? .unknown
         guard previousState != state else { return false }
         panelShellActivityStates[panelId] = state
+        let surface = (panels[panelId] as? TerminalPanel)?.surface
         // The shell's own socket report, unlike a printed prompt mark, proves the foreground
         // program exited. zsh sends it before it prints the prompt mark, so while the route view
-        // still shows `blocked` it is remembered, and the mark's clear then ends the prompt
-        // (`clearPanelAgentState`). bash and fish send it in the background, so it can also land
-        // after the mark, whose clear then left a program presence with no record: end it here.
+        // still shows `blocked` the prompt gate remembers it, and the mark's clear then ends the
+        // prompt (`clearPanelAgentState`). bash and fish send it in the background, so it can also
+        // land after the mark, whose clear then left a program presence with no record, or a
+        // route view the mark could not end: end it here.
         if state == .promptIdle {
-            panelsShellReturnedSincePromptArmed.insert(panelId)
-            if panelAgentPresence[panelId]?.source == .program,
+            let markedFirst = surface?.draftGate.shellReturn == .marked
+            surface?.noteDraftEvent(.shellReturned)
+            if markedFirst {
+                // The pair is complete, as if the report had come first; the mark already dropped
+                // the program's own record, so this ends what it left, whoever reported it.
+                clearPanelAgentState(panelId: panelId, force: true)
+            } else if panelAgentPresence[panelId]?.source == .program,
                (panels[panelId] as? TerminalPanel)?.programStatus.root == nil {
                 clearPanelAgentState(panelId: panelId, source: .program, programClear: .shellPrompt)
             }
@@ -108,7 +115,7 @@ extension Workspace {
                 _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: panelId, in: self)
             }
         } else {
-            panelsShellReturnedSincePromptArmed.remove(panelId)
+            surface?.noteDraftEvent(.shellCommandStarted)
         }
         // The shell left its prompt, so the banner's Resume could no longer type its line.
         // Only on entering `.commandRunning`: the agent's exit can land while the shell still
@@ -558,9 +565,12 @@ extension Workspace {
         let now = Date()
         let closer: PromptReporter?
         if force || source == .hooks || programClear == .signed
-            || (programClear == .shellPrompt && panelsShellReturnedSincePromptArmed.contains(panelId)) {
+            || (programClear == .shellPrompt && shellReturnedSincePromptArmed(panelId)) {
             closer = .agent
         } else {
+            if programClear == .shellPrompt {
+                (panels[panelId] as? TerminalPanel)?.surface.noteDraftEvent(.shellPromptMarked)
+            }
             closer = source == .inferred ? .screen : nil
         }
         guard let current = panelAgentPresence[panelId] else {
@@ -702,6 +712,16 @@ extension Workspace {
         )
     }
 
+    /// Whether the shell reported its prompt over the socket since the showing prompt armed, with
+    /// no command since: only then may the printed prompt mark that follows close it. With no
+    /// prompt showing, whether the shell's last report is its prompt.
+    private func shellReturnedSincePromptArmed(_ panelId: UUID) -> Bool {
+        if let shell = (panels[panelId] as? TerminalPanel)?.surface.draftGate.shellReturn {
+            return shell == .reported
+        }
+        return panelShellActivityStates[panelId] == .promptIdle
+    }
+
     /// Who a report counts as for the prompt gate: nil for an unsigned program report, which
     /// printed bytes can forge.
     private static func promptReporter(source: AgentStateSource, programVerified: Bool) -> PromptReporter? {
@@ -718,7 +738,6 @@ extension Workspace {
         panelId: UUID, state: AgentActivityState, promptKind: ProgramStatusKind?, reporter: PromptReporter?
     ) {
         if state == .blocked {
-            panelsShellReturnedSincePromptArmed.remove(panelId)
             (panels[panelId] as? TerminalPanel)?.surface.noteAgentPrompt(promptKind, isBlocked: true, by: reporter ?? .agent)
         } else {
             closePromptGate(panelId: panelId, by: reporter)
@@ -1113,7 +1132,6 @@ extension Workspace {
         if panelShellActivityStates.keys.contains(where: { !validSurfaceIds.contains($0) }) {
             panelShellActivityStates = panelShellActivityStates.filter { validSurfaceIds.contains($0.key) }
         }
-        panelsShellReturnedSincePromptArmed.formIntersection(validSurfaceIds)
         if panelPullRequests.keys.contains(where: { !validSurfaceIds.contains($0) }) {
             panelPullRequests = panelPullRequests.filter { validSurfaceIds.contains($0.key) }
         }
