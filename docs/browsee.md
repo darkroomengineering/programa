@@ -10,10 +10,11 @@ of a Chrome extension.
 
 In a Programa terminal, the bundled Claude Code and Codex launchers discover and register
 the installed production browsee for that invocation. Custom browsee registrations keep
-their settings. In **Programa → Settings → Integrations → Darkroom Apps**, use the
-**Manage Access** button next to Browsee to open **Permissions**. Turn on **Let other apps
-control my tabs** to let the terminal’s agents connect. Programa checks access when
-you return.
+their settings. Open **Programa → Settings → Integrations → Apps**. Look for Browsee
+in the list. **Website** opens the product page if the app is missing. After installing
+Browsee, choose **Refresh**. Select **Manage Access…** beside Browsee to open
+**Permissions**. Turn on **Let other apps control my tabs** to let the terminal’s
+agents connect. Programa checks access when you return.
 
 ```bash
 programa apps status --json      # check Browsee, Mesinyer and NoteTaker availability

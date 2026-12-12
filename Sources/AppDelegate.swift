@@ -377,7 +377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
         if let settingsTarget = urls.compactMap({ AppReference.settingsNavigationTarget(from: $0) }).last {
             NSApp.activate(ignoringOtherApps: true)
-            SettingsWindowController.shared.show(navigationTarget: settingsTarget)
+            let settings = SettingsWindowController.shared
+            settings.navigation.openFromLink(settingsTarget)
+            settings.show()
         }
         if let reference = urls.compactMap({ AppReference.workspace.id(from: $0.absoluteString) }).last {
             pendingWorkspaceReference = reference
@@ -1081,7 +1083,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
         let ownedSocket = SessionEscrowClient.escrowSocketPath()
         let orphans = SessionWALStore.shared.escrowedSessionIds(excluding: known).filter {
-            $0.meta.escrowSocketPath == ownedSocket
+            guard case .held(let socketPath, _) = $0.meta.escrowClaim else { return false }
+            return socketPath == ownedSocket
         }
         guard !orphans.isEmpty else {
             dilog("escrow.reconcile", "found=0")

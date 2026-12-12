@@ -28,6 +28,61 @@ nonisolated enum GlobalProviderAccess: Sendable {
 }
 
 nonisolated enum GlobalChatProviderRunner {
+    struct BrowserScope: Sendable {
+        let grant: UUID
+        let revision: UUID
+        let workspace: UUID?
+
+        var session: String {
+            "programa-\(grant.uuidString)-\(revision.uuidString)-\(workspace?.uuidString ?? "global")"
+        }
+    }
+
+    struct BrowserPeer: Equatable, Sendable {
+        let bundle: URL
+        let helper: URL
+        let version: String
+        let pid: pid_t
+        let socket: String
+
+        static func snapshot(_ install: DarkroomPeer.Installation?) -> BrowserPeer? {
+            guard let install, install.verified, install.advertisesStatus, let helper = install.entryPoint else { return nil }
+            let pids = install.runningPIDs
+            guard pids.count == 1, let pid = pids.first, let socket = BrowseeSocket.endpoint(pids: pids) else { return nil }
+            return .init(bundle: install.url, helper: helper, version: install.version, pid: pid, socket: socket)
+        }
+    }
+
+    struct BrowserTools: Sendable {
+        let helper: URL
+        let arguments: [String]
+
+        init?(scope: BrowserScope, status: DarkroomPeer.Status, before: BrowserPeer?, after: BrowserPeer?) {
+            guard let peer = before, peer == after,
+                  status.app == DarkroomPeer.browsee.rawValue, status.bundleID == DarkroomPeer.browsee.bundleID,
+                  status.present, status.verified, status.running, status.state == .ready, status.access == .allowed,
+                  status.path == peer.bundle.path, !peer.version.isEmpty, status.version == peer.version,
+                  status.capabilities.contains("mcp.stdio"), peer.helper.isFileURL, peer.socket.hasPrefix("/"),
+                  safeArgument(peer.helper.path), safeArgument(peer.socket) else { return nil }
+            helper = peer.helper
+            arguments = ["--session", scope.session, "--socket", peer.socket]
+        }
+
+        static func current(_ scope: BrowserScope?, tier: String) -> BrowserTools? {
+            guard let scope, normalizedUltronMCPTier(tier) != "observe",
+                  let install = DarkroomPeer.browsee.installation(), let before = BrowserPeer.snapshot(install) else { return nil }
+            let status = DarkroomPeer.browsee.status(for: install)
+            // A restart or app replacement during discovery invalidates the earlier policy reply.
+            let after = BrowserPeer.snapshot(DarkroomPeer.browsee.installation())
+            return BrowserTools(scope: scope, status: status, before: before, after: after)
+        }
+
+        static func prompt(_ text: String, using browser: BrowserTools?) -> String {
+            guard browser != nil else { return text }
+            return "Before interacting with Browsee, acquire a tab lease and release it when finished.\n\n" + text
+        }
+    }
+
     /// Registers the quit handler that ends running providers. Call it before any provider can start.
     static func endProvidersOnQuit() {
         GlobalProviderProcesses.observeQuit()
@@ -36,23 +91,24 @@ nonisolated enum GlobalChatProviderRunner {
     /// `readable` are the folders a read-only turn may read besides `directory`.
     static func run(
         provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL,
-        readable: [URL] = [], systemPrompt: String? = nil
+        readable: [URL] = [], systemPrompt: String? = nil, browserScope: BrowserScope? = nil
     ) async throws -> GlobalProviderReply {
         let socketPath: String? = access == .operatorMode ? await resolveOperatorSocketPath() : nil
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             guard let executable = executable(for: provider) else { throw GlobalProviderRunError.executableUnavailable }
             let deadline = ContinuousClock.now + access.timeLimit
+            let scope = access == .operatorMode ? browserScope : nil
             switch provider {
             case .codex:
                 return try runCodex(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline, scope: scope
                 )
             case .claude:
                 return try runClaude(
                     executable: executable, access: access, directory: directory, readable: readable, prompt: prompt,
-                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline
+                    sessionID: sessionID, socketPath: socketPath, systemPrompt: systemPrompt, deadline: deadline, scope: scope
                 )
             }
         }
@@ -72,15 +128,12 @@ nonisolated enum GlobalChatProviderRunner {
     }
 
     static func programaMCPExecutable() -> URL? {
-        if let bundled = Bundle.main.url(forResource: "programa-mcp", withExtension: nil, subdirectory: "bin"),
-           FileManager.default.isExecutableFile(atPath: bundled.path) {
-            return bundled
-        }
-        let fallback = "/Applications/Programa.app/Contents/Resources/bin/programa-mcp"
-        if FileManager.default.isExecutableFile(atPath: fallback) {
-            return URL(fileURLWithPath: fallback)
-        }
-        return nil
+        let bundled = Bundle.main.bundleURL.resolvingSymlinksInPath()
+            .appendingPathComponent("Contents/Resources/bin/programa-mcp")
+        guard bundled.resolvingSymlinksInPath().path == bundled.path,
+              FileManager.default.isExecutableFile(atPath: bundled.path),
+              DarkroomPeer.verifiedCode(bundled, identifier: "programa-mcp") else { return nil }
+        return bundled
     }
 
     private static func executable(for provider: GlobalChatProvider) -> URL? {
@@ -109,7 +162,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runClaude(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant
+        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant, scope: BrowserScope?
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID) ?? UUID()
         let account = try GlobalProviderProcess(
@@ -123,6 +176,8 @@ nonisolated enum GlobalChatProviderRunner {
         }
         guard auth.loggedIn else { throw GlobalProviderRunError.authenticationRequired }
         let mcpExecutable = access == .operatorMode ? programaMCPExecutable() : nil
+        let tier = ultronMCPTier()
+        let browser = mcpExecutable == nil ? nil : BrowserTools.current(scope, tier: tier)
         let effectiveAccess: GlobalProviderAccess = (access == .operatorMode && mcpExecutable == nil) ? .readOnly : access
         let extraEnvironment: [String: String] = (effectiveAccess == .operatorMode ? socketPath : nil)
             .map { ["PROGRAMA_SOCKET_PATH": $0] } ?? [:]
@@ -135,14 +190,14 @@ nonisolated enum GlobalChatProviderRunner {
         let worker = try GlobalProviderProcess(
             executable: executable,
             arguments: ["--print", "--input-format", "text", "--output-format", "json"]
-                + claudePolicy(effectiveAccess, readable: readable, mcpExecutable: mcpExecutable)
+                + claudePolicy(effectiveAccess, readable: readable, mcpExecutable: mcpExecutable, mcpTier: tier, browser: browser)
                 + systemPromptArguments
                 + [sessionID == nil ? "--session-id" : "--resume", requestedID.uuidString.lowercased()],
             directory: directory,
             extraEnvironment: extraEnvironment,
             deadline: deadline
         )
-        try worker.write(Data(prompt.utf8))
+        try worker.write(Data(BrowserTools.prompt(prompt, using: browser).utf8))
         worker.closeInput()
         let output = try worker.readToEnd()
         guard try worker.exitStatus() == 0, let result = try? JSONDecoder().decode(ClaudeResult.self, from: output),
@@ -177,11 +232,10 @@ nonisolated enum GlobalChatProviderRunner {
 
     /// Claude's flags for each level. `--restricted` removes every tool that runs commands or code and confines the
     /// file tools to the working directory and `--add-dir`; `--tools` then leaves only reading and searching, and no
-    /// MCP server loads. In `operatorMode`, when `programa-mcp` is available, only the bundled `programa` MCP server
-    /// is registered alongside `Read,Glob,Grep`. Nothing prompts, so anything else is denied.
+    /// MCP server loads. Operator mode can attach the bundled terminal and a verified browser session.
     static func claudePolicy(
         _ access: GlobalProviderAccess, readable: [URL], mcpExecutable: URL? = programaMCPExecutable(),
-        mcpTier: String = ultronMCPTier()
+        mcpTier: String = ultronMCPTier(), browser: BrowserTools? = nil
     ) -> [String] {
         switch access {
         case .readOnly:
@@ -196,17 +250,17 @@ nonisolated enum GlobalChatProviderRunner {
                 "--permission-prompts", "none",
             ]
         case .operatorMode:
-            let browseeMCP = Self.liveBrowseeMCPExecutable()
+            let browser = normalizedUltronMCPTier(mcpTier) == "observe" ? nil : browser
             guard let mcpExecutable,
                   let mcpConfig = claudeMCPConfig(
                       executable: mcpExecutable,
-                      browseeExecutable: browseeMCP,
+                      browser: browser,
                       mcpTier: mcpTier
                   ) else {
                 return claudePolicy(.readOnly, readable: readable, mcpExecutable: nil)
             }
             let folders = readable.map(\.path).filter { $0.hasPrefix("/") }
-            let allowed = browseeMCP != nil
+            let allowed = browser != nil
                 ? "Read,Glob,Grep,mcp__programa__*,mcp__browsee__*"
                 : "Read,Glob,Grep,mcp__programa__*"
             return [
@@ -218,31 +272,27 @@ nonisolated enum GlobalChatProviderRunner {
         }
     }
 
-    private static func liveBrowseeMCPExecutable() -> URL? {
-        guard let manifest = BrowseeRuntimeBridge.shared.loadLiveManifest(),
-              let path = BrowseeRuntimeBridge.shared.mcpExecutablePath(from: manifest) else {
-            return nil
+    struct MCPCommand: Codable, Equatable {
+        let command: String
+        let args: [String]
+    }
+
+    static func operatorTools(executable: URL, tier: String, browser: BrowserTools?) -> [String: MCPCommand] {
+        let tier = normalizedUltronMCPTier(tier)
+        var tools = ["programa": MCPCommand(command: executable.path, args: ["--tier", tier])]
+        if let browser, tier != "observe" {
+            tools["browsee"] = MCPCommand(command: browser.helper.path, args: browser.arguments)
         }
-        return URL(fileURLWithPath: path)
+        return tools
     }
 
     static func claudeMCPConfig(
-        executable: URL,
-        browseeExecutable: URL? = nil,
-        mcpTier: String = ultronMCPTier()
+        executable: URL, browser: BrowserTools? = nil, mcpTier: String = ultronMCPTier()
     ) -> String? {
-        let tier = normalizedUltronMCPTier(mcpTier)
-        var servers: [String: Any] = [
-            "programa": [
-                "command": executable.path,
-                "args": ["--tier", tier],
-            ],
-        ]
-        if let browseeExecutable {
-            servers["browsee"] = ["command": browseeExecutable.path]
-        }
-        let payload: [String: Any] = ["mcpServers": servers]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+        let servers = operatorTools(executable: executable, tier: mcpTier, browser: browser)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(["mcpServers": servers]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
@@ -258,43 +308,31 @@ nonisolated enum GlobalChatProviderRunner {
 
     static func codexArguments(
         _ access: GlobalProviderAccess, profile: [String: String]? = nil, mcpExecutable: URL? = programaMCPExecutable(),
-        mcpTier: String = ultronMCPTier()
+        mcpTier: String = ultronMCPTier(), browser: BrowserTools? = nil, disabling: [String] = []
     ) -> [String] {
         var base = [
             "app-server", "--stdio", "-c", "model_provider=\"openai\"", "-c", "web_search=\"disabled\"",
             "-c", "sandbox_mode=\"read-only\"", "-c", "approval_policy=\"never\"",
         ] + disabledCodexFeatures(access).flatMap { ["--disable", $0] }
-        if access == .operatorMode, let mcpExecutable,
-           let table = programaMCPTable(
-               executable: mcpExecutable,
-               browseeExecutable: Self.liveBrowseeMCPExecutable(),
-               mcpTier: mcpTier
-           ) {
+        if access == .operatorMode, let mcpExecutable {
+            guard let table = programaMCPTable(
+                executable: mcpExecutable, browser: browser, mcpTier: mcpTier, disabling: disabling
+            ) else { return [] }
+            base += ["-c", table]
+        } else if !disabling.isEmpty {
+            guard let table = disabledMCPTable(for: disabling) else { return [] }
             base += ["-c", table]
         }
         guard let profile, let table = permissionsTable(profile) else { return base }
         return base + ["-c", "default_permissions=\"\(readProfile)\"", "-c", table]
     }
 
-    /// `mcp_servers={"programa"={...},"browsee"={...}}` as TOML.
-    /// Nil when the path holds a control character that a TOML basic string cannot carry.
+    /// A repeated mcp_servers override drops the earlier table. Include disabled peers in the same value.
     static func programaMCPTable(
-        executable: URL,
-        browseeExecutable: URL? = nil,
-        mcpTier: String = ultronMCPTier()
+        executable: URL, browser: BrowserTools? = nil, mcpTier: String = ultronMCPTier(), disabling: [String] = []
     ) -> String? {
-        let path = executable.path
-        guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
-        let tier = normalizedUltronMCPTier(mcpTier)
-        let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        var entries = ["\"programa\"={command=\"\(escaped)\",args=[\"--tier\",\"\(tier)\"],enabled=true,env_vars=[\"PROGRAMA_SOCKET_PATH\"]}"]
-        if let browseePath = browseeExecutable?.path,
-           browseePath.hasPrefix("/"),
-           !browseePath.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
-            let escapedBrowsee = browseePath.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            entries.append("\"browsee\"={command=\"\(escapedBrowsee)\",enabled=true}")
-        }
-        return "mcp_servers={\(entries.joined(separator: ","))}"
+        let commands = operatorTools(executable: executable, tier: mcpTier, browser: browser)
+        return disabledMCPTable(for: disabling, keeping: commands)
     }
 
     /// The permissions profile a read-only Codex turn runs under. Codex's `read-only` sandbox alone reads the whole
@@ -326,7 +364,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     private static func runCodex(
         executable: URL, access: GlobalProviderAccess, directory: URL, readable: [URL], prompt: String, sessionID: String?,
-        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant
+        socketPath: String?, systemPrompt: String?, deadline: ContinuousClock.Instant, scope: BrowserScope?
     ) throws -> GlobalProviderReply {
         let requestedID = try validatedSessionID(sessionID)
         let mcpExecutable = access == .operatorMode ? programaMCPExecutable() : nil
@@ -344,23 +382,28 @@ nonisolated enum GlobalChatProviderRunner {
         } else {
             profile = nil
         }
-        let arguments = codexArguments(effectiveAccess, profile: profile, mcpExecutable: mcpExecutable)
-        if profile != nil, !arguments.contains("default_permissions=\"\(readProfile)\"") { throw GlobalProviderRunError.policyConflict }
-        var client = try CodexClient(
-            executable: executable, arguments: arguments, access: effectiveAccess, profile: profile, directory: directory,
-            extraEnvironment: extraEnvironment, deadline: deadline
-        )
-        let allowedMCP: Set<String> = effectiveAccess == .operatorMode ? ["programa"] : []
-        let enabled = try client.enabledServers(in: directory).filter { !allowedMCP.contains($0) }
-        if !enabled.isEmpty {
-            guard let table = disabledMCPTable(for: enabled) else { throw GlobalProviderRunError.policyConflict }
-            client = try CodexClient(
-                executable: executable, arguments: arguments + ["-c", table], access: effectiveAccess, profile: profile,
-                directory: directory, extraEnvironment: extraEnvironment, deadline: deadline
-            )
-            guard try client.enabledServers(in: directory).filter({ !allowedMCP.contains($0) }).isEmpty else {
+        func start(_ arguments: [String]) throws -> CodexClient {
+            guard !arguments.isEmpty, profile == nil || arguments.contains("default_permissions=\"\(readProfile)\"") else {
                 throw GlobalProviderRunError.policyConflict
             }
+            return try CodexClient(
+                executable: executable, arguments: arguments, access: effectiveAccess, profile: profile, directory: directory,
+                extraEnvironment: extraEnvironment, deadline: deadline
+            )
+        }
+
+        // Inspect the user's effective registrations before overriding any reserved name for this turn.
+        var client = try start(codexArguments(effectiveAccess, profile: profile, mcpExecutable: nil))
+        let initial = try client.servers(in: directory)
+        let tier = ultronMCPTier()
+        let browser = mcpExecutable == nil ? nil : BrowserTools.current(scope, tier: tier)
+        let plan = try CodexTools(initial: initial, executable: mcpExecutable, tier: tier, browser: browser)
+        if !plan.commands.isEmpty || !plan.disabling.isEmpty {
+            client = try start(codexArguments(
+                effectiveAccess, profile: profile, mcpExecutable: mcpExecutable,
+                mcpTier: tier, browser: plan.browser, disabling: plan.disabling
+            ))
+            try plan.verify(client.servers(in: directory))
         }
         // Omitted environments select Codex's default execution environment; an empty list disables the shell.
         let settings = CodexThreadSettings(
@@ -391,19 +434,113 @@ nonisolated enum GlobalChatProviderRunner {
             )
         }
         let threadID = thread.thread.id.uuidString.lowercased()
-        let answer = try client.turn(threadID: threadID, prompt: prompt, environments: settings.environments)
+        let answer = try client.turn(
+            threadID: threadID, prompt: BrowserTools.prompt(prompt, using: plan.browser), environments: settings.environments
+        )
         client.settle()
         return try reply(answer, sessionID: threadID)
     }
 
-    static func disabledMCPTable(for names: [String]) -> String? {
-        // Codex merges tables recursively. Override each enabled server; an empty table leaves all of them enabled.
-        guard names.count <= 128, names.allSatisfy({ name in
+    private static func safeArgument(_ value: String) -> Bool {
+        !value.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
+    static func disabledMCPTable(for names: [String], keeping commands: [String: MCPCommand] = [:]) -> String? {
+        guard names.count <= 128, Set(names).isDisjoint(with: commands.keys), names.allSatisfy({ name in
             !name.isEmpty && name.utf8.count <= 100 && name.utf8.allSatisfy {
                 (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
             }
         }) else { return nil }
-        return "mcp_servers={\(names.sorted().map { "\"\($0)\"={enabled=false}" }.joined(separator: ","))}"
+        var entries = names.sorted().map { "\"\($0)\"={enabled=false}" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        for (name, tool) in commands.sorted(by: { $0.key < $1.key }) {
+            guard name == "programa" || name == "browsee", tool.command.hasPrefix("/"),
+                  ([tool.command] + tool.args).allSatisfy(safeArgument),
+                  let command = try? encoder.encode(tool.command), let args = try? encoder.encode(tool.args) else { return nil }
+            let environment = name == "programa" ? ",env_vars=[\"PROGRAMA_SOCKET_PATH\"]" : ""
+            entries.append("\"\(name)\"={command=\(String(decoding: command, as: UTF8.self)),args=\(String(decoding: args, as: UTF8.self)),enabled=true\(environment)}")
+        }
+        return "mcp_servers={\(entries.joined(separator: ","))}"
+    }
+
+    struct MCPServer: Decodable {
+        struct ToolRule: Decodable, Equatable {
+            let approval_mode: String?
+        }
+
+        let enabled: Bool
+        let command: String?
+        let args: [String]?
+        let env: [String: String]?
+        let env_vars: [String]?
+        let cwd: String?
+        let url: String?
+        let environment_id: String?
+        let enabled_tools: [String]?
+        let disabled_tools: [String]?
+        let default_tools_approval_mode: String?
+        let tools: [String: ToolRule]?
+
+        // An empty allowlist denies every tool. It cannot be treated as an absent allowlist.
+        func preservesAccess(of previous: MCPServer?) -> Bool {
+            enabled_tools == previous?.enabled_tools && disabled_tools == previous?.disabled_tools
+                && default_tools_approval_mode == previous?.default_tools_approval_mode && tools == previous?.tools
+        }
+
+        private var isLocal: Bool {
+            enabled && (env?.isEmpty ?? true)
+                && cwd == nil && url == nil && (environment_id == nil || environment_id == "local")
+        }
+
+        func matches(_ tool: MCPCommand, named name: String) -> Bool {
+            isLocal && command == tool.command && args == tool.args
+                && (env_vars ?? []) == (name == "programa" ? ["PROGRAMA_SOCKET_PATH"] : [])
+        }
+
+        // Accept the bare registrations written by the installers only on the first read.
+        func installedTerminal(_ terminal: MCPCommand) -> Bool {
+            isLocal && command == terminal.command && (args ?? []).isEmpty && (env_vars ?? []).isEmpty
+        }
+
+        func installedBrowser(_ browser: BrowserTools, terminal: URL) -> Bool {
+            guard isLocal, (env_vars ?? []).isEmpty else { return false }
+            if command == browser.helper.path { return (args ?? []).isEmpty || args == ["--session", "programa"] }
+            let cli = terminal.deletingLastPathComponent().appendingPathComponent("programa")
+            return command == cli.path && (args == ["browsee", "mcp"] || args == ["browsee", "mcp", "--session", "programa"])
+        }
+    }
+
+    struct CodexTools {
+        let browser: BrowserTools?
+        let commands: [String: MCPCommand]
+        let disabling: [String]
+        private let registrations: [String: MCPServer]
+
+        init(initial: [String: MCPServer], executable: URL?, tier: String, browser candidate: BrowserTools?) throws {
+            let browser = candidate.flatMap { browser -> BrowserTools? in
+                guard let executable else { return nil }
+                if let entry = initial["browsee"], !entry.installedBrowser(browser, terminal: executable) { return nil }
+                return browser
+            }
+            let commands = executable.map { operatorTools(executable: $0, tier: tier, browser: browser) } ?? [:]
+            if let terminal = commands["programa"], let registered = initial["programa"],
+               !registered.installedTerminal(terminal), !registered.matches(terminal, named: "programa") {
+                throw GlobalProviderRunError.policyConflict
+            }
+            self.browser = commands["browsee"] == nil ? nil : browser
+            self.commands = commands
+            registrations = initial.filter { commands[$0.key] != nil }
+            disabling = initial.compactMap { $0.value.enabled && commands[$0.key] == nil ? $0.key : nil }.sorted()
+        }
+
+        func verify(_ servers: [String: MCPServer]) throws {
+            let enabled = servers.filter { $0.value.enabled }
+            guard enabled.count == commands.count, commands.allSatisfy({ name, tool in
+                guard let server = enabled[name] else { return false }
+                return server.matches(tool, named: name) && server.preservesAccess(of: registrations[name])
+            }) else { throw GlobalProviderRunError.policyConflict }
+        }
     }
 
     private static func validatedSessionID(_ id: String?) throws -> UUID? {
@@ -470,7 +607,6 @@ nonisolated enum GlobalChatProviderRunner {
 
     private struct CodexConfigEnvelope: Decodable {
         struct Config: Decodable {
-            struct MCPServer: Decodable { let enabled: Bool }
             struct Profile: Decodable { let filesystem: [String: Loose]? }
             /// A string, or nil for any other value, such as the `glob_scan_max_depth` Codex lists among the paths.
             struct Loose: Decodable {
@@ -638,7 +774,7 @@ nonisolated enum GlobalChatProviderRunner {
             worker.settle()
         }
 
-        func enabledServers(in directory: URL) throws -> [String] {
+        func servers(in directory: URL) throws -> [String: MCPServer] {
             let response: CodexConfigEnvelope = try request("config/read", id: 1, params: ["cwd": directory.path])
             let config = response.config
             guard config.model_provider == "openai", config.approval_policy == "never", config.sandbox_mode == "read-only",
@@ -650,7 +786,7 @@ nonisolated enum GlobalChatProviderRunner {
                 let loaded = (config.permissions?[readProfile]?.filesystem ?? [:]).compactMapValues(\.value)
                 guard config.default_permissions == readProfile, loaded == profile else { throw GlobalProviderRunError.policyConflict }
             }
-            return (config.mcp_servers ?? [:]).compactMap { $0.value.enabled ? $0.key : nil }
+            return config.mcp_servers ?? [:]
         }
 
         func request<Params: Encodable, Result: Decodable>(_ method: String, id: Int, params: Params) throws -> Result {
@@ -811,6 +947,7 @@ nonisolated private final class GlobalProviderProcess {
             throw GlobalProviderRunError.failed
         }
         guard GlobalProviderProcesses.admitsNewProcesses else { throw GlobalProviderRunError.failed }
+        try Task.checkCancellation()
         do {
             try process.run()
         } catch {

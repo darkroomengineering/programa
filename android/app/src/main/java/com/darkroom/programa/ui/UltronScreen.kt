@@ -851,7 +851,7 @@ fun UltronScreen(
                                 }
                                 is GlobalChatResponse.Failure -> {
                                     providerSwitchError = when (response.issue) {
-                                        GlobalChatIssue.DISABLED -> "Enable Mobile Remote Control in Programa Settings on your Mac."
+                                        GlobalChatIssue.DISABLED -> "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
                                         GlobalChatIssue.BUSY -> "${identity.name} is busy. Try again in a moment."
                                         GlobalChatIssue.SIGN_IN_REQUIRED -> "Sign in to ${switchReq.targetProvider.title} on your Mac first."
                                         GlobalChatIssue.PROVIDER_UNAVAILABLE -> "${switchReq.targetProvider.title} is unavailable on your Mac."

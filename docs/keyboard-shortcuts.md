@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-The reference below describes macOS. Every shortcut is editable in `Settings → Shortcuts` and in `~/.config/programa/settings.json`. Settings groups the actions by area, filters them by name or keys (`cmd+d` or `⌘D`), warns when two actions share keys, and can reset or clear each one. `⌘ ⇧ P` opens the command palette, which lists every action.
+The reference below describes macOS. Every shortcut is editable in `Settings → Keyboard Shortcuts` and in `~/.config/programa/settings.json`. Settings groups the actions by area, filters them by name or keys (`cmd+d` or `⌘D`), warns when two actions share keys, and can reset or clear each one. `⌘ ⇧ P` opens the command palette, which lists every action.
 
 The defaults come from `KeyboardShortcutSettings.Action` in `Sources/KeyboardShortcutSettings.swift`. `scripts/check-settings-docs.py` fails when an action in that enum is missing from the [action id table](#action-ids-and-chord-syntax) below.
 
@@ -106,7 +106,7 @@ were open at quit from session data.
 
 | Shortcut | Action |
 |----------|--------|
-| (unbound by default) | Open review panel — set a custom shortcut in Settings → Shortcuts |
+| (unbound by default) | Open review panel — set a custom shortcut in Settings → Keyboard Shortcuts |
 
 The agent diff review panel (the pane header button, the sidebar link, the command palette or the shortcut above) shows the
 worktree diff for a terminal surface, with line comments you can send back into the agent's

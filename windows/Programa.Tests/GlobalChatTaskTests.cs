@@ -39,10 +39,16 @@ public sealed class GlobalChatTaskTests
     {
         internal readonly List<string> Prompts = [];
         internal string Reply = reply;
+        internal CancellationTokenSource? RevokeOnPrimary;
 
         public Task<GlobalProviderReply> RunAsync(GlobalChatProvider provider, string prompt, string? sessionId, string directory, CancellationToken token)
         {
             Prompts.Add(prompt);
+            if (RevokeOnPrimary is { } access && Prompts.Count == 1)
+            {
+                access.Cancel();
+                throw new GlobalProviderException(GlobalProviderRunError.AuthenticationRequired);
+            }
             return Task.FromResult(new GlobalProviderReply(Reply, null));
         }
     }
@@ -67,8 +73,9 @@ public sealed class GlobalChatTaskTests
             return (repository, null);
         }
 
-        public Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider)
+        public Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider, Func<bool> allowsTasks)
         {
+            Assert.IsTrue(allowsTasks());
             Started.Add((repository, branch, title, prompt, provider));
             return Task.FromResult(Outcome);
         }
@@ -114,11 +121,13 @@ public sealed class GlobalChatTaskTests
             _posted.Enqueue, tasks) { AllowsTyping = () => allowed };
         var id = Guid.NewGuid();
         var launch = new GlobalChatRequest.LaunchTask(id, repository.Id, "", "  Fix the login bug and add a test for it, then open a pull request.  ", GlobalChatProvider.Claude);
-        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled), controller.Handle(launch));
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable), controller.Handle(launch));
         Assert.IsFalse(Current(controller).AllowsTerminalControl);
 
         allowed = true;
         Assert.IsTrue(Current(controller).AllowsTerminalControl);
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable), controller.Handle(launch, allowsTasks: () => false));
+        Assert.AreEqual(0, tasks.Started.Count);
         Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Invalid), controller.Handle(launch with { RepositoryId = Guid.NewGuid() }));
         Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Invalid), controller.Handle(launch with { Prompt = "  " }));
         Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(controller.Handle(launch));
@@ -270,6 +279,38 @@ public sealed class GlobalChatTaskTests
     }
 
     [TestMethod]
+    public void MobileTaskCardsAndPendingGrantsRequireTheOriginalPermission()
+    {
+        var tasks = new Tasks();
+        var controller = Controller(new Runner(Answer("""{"repositoryID":null,"repository":"C:\\code\\web","title":"Add search","prompt":"Add a search box."}""")), tasks);
+        var card = Turn(controller).PendingTask!;
+        var hidden = controller.Handle(new GlobalChatRequest.Snapshot(), allowsTasks: () => false);
+        Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(hidden);
+        Assert.IsNull(((GlobalChatResponse.Snapshot)hidden).Value.PendingTask);
+        Assert.IsFalse(((GlobalChatResponse.Snapshot)hidden).Value.Cards.Any(item => item.Task is not null));
+        Assert.IsFalse(((GlobalChatResponse.Snapshot)hidden).Value.SupportsDirectTaskLaunch);
+        Assert.IsNotNull(Current(controller).PendingTask);
+        var start = new GlobalChatRequest.StartTask(card.Id, card.Source);
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable), controller.Handle(start, allowsTasks: () => false));
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable),
+            controller.Handle(new GlobalChatRequest.Deliver(card.Id), allowsTasks: () => false));
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable),
+            controller.Handle(new GlobalChatRequest.Dismiss(card.Id), allowsTasks: () => false));
+        Assert.AreEqual(card.Id, Current(controller).PendingTask?.Id);
+        var allowed = true;
+        var rechecked = false;
+        Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(controller.Handle(start, allowsTasks: () =>
+        {
+            if (!allowed) rechecked = true;
+            return allowed;
+        }));
+        allowed = false;
+        Pump(() => rechecked);
+        Assert.AreEqual(0, tasks.Grants.Count);
+        Assert.AreEqual(0, tasks.Started.Count);
+    }
+
+    [TestMethod]
     public void ATaskThatDoesNotStartIsOfferedAgain()
     {
         var tasks = new Tasks { Outcome = new GlobalTaskOutcome.Removed() };
@@ -281,6 +322,38 @@ public sealed class GlobalChatTaskTests
         StringAssert.StartsWith(after.Messages[^1].Text, "“Fix login” didn’t start: Codex hadn’t reported running in its new workspace after 60 seconds");
         Assert.AreNotEqual(card.Id, after.PendingTask!.Id);
         Assert.AreEqual((card.Title, card.Prompt, card.Source), (after.PendingTask.Title, after.PendingTask.Prompt, after.PendingTask.Source));
+    }
+
+    [TestMethod]
+    public void RemovingOneOfTwoRepositoriesInvalidatesItsPendingPromptEvenAfterRegrant()
+    {
+        var access = new TaskAccess(Path.Combine(_directory, "task-access.json"));
+        var api = access.Grant(Api, byUltra: false).Granted!;
+        var web = access.Grant(Web, byUltra: false).Granted!;
+        Assert.IsTrue(access.Contains(api));
+        Assert.IsFalse(access.Contains(api with { Checkout = Web }));
+        access.Remove(api.Id);
+        Assert.IsFalse(access.Contains(api));
+        Assert.IsTrue(access.Contains(web));
+        var replacement = access.Grant(Api, byUltra: false).Granted!;
+        Assert.IsTrue(access.Contains(replacement));
+        Assert.IsFalse(access.Contains(api));
+    }
+
+    [TestMethod]
+    public void GlobalOnlyCanSendButRevocationStopsFallbackAndFurtherSends()
+    {
+        using var access = new CancellationTokenSource();
+        var runner = new Runner(Answer("null")) { RevokeOnPrimary = access };
+        var controller = Controller(runner, new Tasks());
+        GlobalChatResponse Send() => controller.Handle(
+            new GlobalChatRequest.Send(Guid.NewGuid(), "Summarize.", null, Current(controller).ProviderRevision),
+            allowsTasks: () => false, globalAccess: access.Token);
+        Assert.IsInstanceOfType<GlobalChatResponse.Snapshot>(Send());
+        Pump(() => !Current(controller).Busy);
+        Assert.AreEqual(1, runner.Prompts.Count);
+        Assert.AreEqual(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled), Send());
+        Assert.AreEqual(1, runner.Prompts.Count);
     }
 
     [TestMethod]

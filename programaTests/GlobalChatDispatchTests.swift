@@ -98,6 +98,261 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertFalse(GlobalChatProviderRunner.codexArguments(.toolless).contains { $0.contains("permissions") })
     }
 
+    private typealias Runner = GlobalChatProviderRunner
+
+    private func browser(
+        grant: UUID = UUID(), revision: UUID = UUID(), workspace: UUID? = UUID(), state: DarkroomPeer.State = .ready,
+        allowed: Bool = true, verified: Bool = true, running: Bool = true, capabilities: [String] = ["mcp.stdio"],
+        socket: String? = "/tmp/browser test.sock",
+        helper: URL? = URL(fileURLWithPath: "/Applications/Browsee.app/Contents/Helpers/browsee-mcp"),
+        observedPID: pid_t = 123, observedVersion: String = "1.2", observedSocket: String? = "/tmp/browser test.sock"
+    ) -> Runner.BrowserTools? {
+        let peer = DarkroomPeer.browsee
+        let status = DarkroomPeer.Status(
+            app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: verified, running: running,
+            version: "1.2", path: "/Applications/Browsee.app", state: state,
+            access: allowed ? .allowed : .denied, capabilities: capabilities
+        )
+        guard let helper, let socket else { return nil }
+        let bundle = URL(fileURLWithPath: "/Applications/Browsee.app")
+        let before = Runner.BrowserPeer(bundle: bundle, helper: helper, version: "1.2", pid: 123, socket: socket)
+        let after = observedSocket.map {
+            Runner.BrowserPeer(bundle: bundle, helper: helper, version: observedVersion, pid: observedPID, socket: $0)
+        }
+        return Runner.BrowserTools(
+            scope: .init(grant: grant, revision: revision, workspace: workspace),
+            status: status, before: before, after: after
+        )
+    }
+
+    @MainActor
+    func testOnlyExplicitCurrentBrowserGrantsProduceAScope() throws {
+        let revision = UUID()
+        let workspace = UUID()
+        let off = GlobalProviderAuthorization()
+        XCTAssertNil(off.browserScope(revision: revision, workspace: workspace))
+        let access = GlobalProviderAuthorization(browserAccess: true)
+        let scope = try XCTUnwrap(access.browserScope(revision: revision, workspace: workspace))
+        XCTAssertEqual(scope.session, access.browserScope(revision: revision, workspace: workspace)?.session)
+        access.revoke()
+        XCTAssertNil(access.browserScope(revision: revision, workspace: workspace))
+        let next = GlobalProviderAuthorization(browserAccess: true)
+        XCTAssertNotEqual(scope.session, next.browserScope(revision: revision, workspace: workspace)?.session)
+    }
+
+    func testBrowserToolsRequireAnActiveVerifiedPeerAndUseSeparateOperatorSessions() throws {
+        let grant = UUID(), revision = UUID(), workspace = UUID()
+        let first = try XCTUnwrap(browser(grant: grant, revision: revision, workspace: workspace))
+        XCTAssertEqual(first.arguments, ["--session", "programa-\(grant.uuidString)-\(revision.uuidString)-\(workspace.uuidString)", "--socket", "/tmp/browser test.sock"])
+        XCTAssertLessThanOrEqual(first.arguments[1].utf8.count, 128)
+        XCTAssertEqual(first.arguments, browser(grant: grant, revision: revision, workspace: workspace)?.arguments)
+        XCTAssertNotEqual(first.arguments, browser(grant: grant, revision: revision, workspace: nil)?.arguments)
+        XCTAssertNotEqual(first.arguments, browser(grant: grant, revision: revision)?.arguments)
+        XCTAssertNotEqual(first.arguments, browser(grant: grant, workspace: workspace)?.arguments)
+        XCTAssertNotEqual(first.arguments, browser(revision: revision, workspace: workspace)?.arguments)
+        XCTAssertNil(browser(observedPID: 456))
+        XCTAssertNil(browser(observedVersion: "1.3"))
+        XCTAssertNil(browser(observedSocket: "/tmp/replacement.sock"))
+        XCTAssertNil(browser(observedSocket: nil))
+        XCTAssertEqual(Runner.BrowserTools.prompt("Hello", using: nil), "Hello")
+        XCTAssertTrue(Runner.BrowserTools.prompt("Hello", using: first).contains("tab lease"))
+        for state in [DarkroomPeer.State.disabled, .unavailable, .denied, .notRunning, .notInstalled, .incompatible, .available] {
+            XCTAssertNil(browser(state: state))
+        }
+        XCTAssertNil(browser(allowed: false))
+        XCTAssertNil(browser(verified: false))
+        XCTAssertNil(browser(running: false))
+        XCTAssertNil(browser(capabilities: ["deep_link.settings"]))
+        XCTAssertNil(browser(socket: nil))
+        XCTAssertNil(browser(socket: "relative.sock"))
+        XCTAssertNil(browser(socket: "/tmp/socket\nname"))
+        XCTAssertNil(browser(helper: URL(fileURLWithPath: "/tmp/bad\u{7f}path")))
+        XCTAssertNil(browser(helper: URL(string: "https://example.org/browsee-mcp")))
+        let peer = DarkroomPeer.browsee
+        let identity = DarkroomPeer.Identity(
+            contract: 1, app: peer.rawValue, bundleID: peer.bundleID, version: "1.2", state: "ready", capabilities: ["mcp.stdio"]
+        )
+        XCTAssertEqual(peer.validatedState(for: identity, installedVersion: "1.2"), .ready)
+        XCTAssertNil(peer.validatedState(for: identity, installedVersion: "1.1"))
+        let unversioned = DarkroomPeer.Identity(
+            contract: 1, app: peer.rawValue, bundleID: peer.bundleID, version: "", state: "ready", capabilities: ["mcp.stdio"]
+        )
+        XCTAssertNil(peer.validatedState(for: unversioned, installedVersion: ""))
+    }
+
+    func testPeerActionsRequireAnIntegerMarkerAndMatchingVersionAndCapability() throws {
+        XCTAssertTrue(DarkroomPeer.advertisesStatus(1))
+        for marker in [nil, true, 1.0, 1.5, "1", 2] as [Any?] {
+            XCTAssertFalse(DarkroomPeer.advertisesStatus(marker))
+        }
+        for peer in [DarkroomPeer.browsee, .mesinyer, .notetaker] {
+            func validated(_ state: String, _ capabilities: [String], installed: String = "1.2") -> DarkroomPeer.State? {
+                peer.validatedState(for: .init(
+                    contract: 1, app: peer.rawValue, bundleID: peer.bundleID,
+                    version: "1.2", state: state, capabilities: capabilities
+                ), installedVersion: installed)
+            }
+            XCTAssertNil(validated("ready", []))
+            XCTAssertNil(validated("ready", ["deep_link.settings"]))
+            XCTAssertNil(validated("ready", ["mcp.stdio"], installed: "1.1"))
+            if peer == .notetaker {
+                XCTAssertEqual(validated("available", []), .available)
+                XCTAssertNil(validated("available", ["mcp.stdio"]))
+                XCTAssertNil(validated("available", [], installed: "1.1"))
+            } else {
+                XCTAssertEqual(validated("ready", ["mcp.stdio"]), .ready)
+                XCTAssertEqual(validated("denied", []), .denied)
+                XCTAssertEqual(validated("disabled", []), .disabled)
+            }
+        }
+    }
+
+    func testOnlyAnOperatorWithTerminalToolsGetsTheScopedBrowser() throws {
+        let terminal = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
+        let peer = try XCTUnwrap(browser())
+        for access in [GlobalProviderAccess.readOnly, .toolless, .operatorMode] {
+            for tier in ["observe", "collaborate", "full"] {
+                let shouldAttach = access == .operatorMode && tier != "observe"
+                let claude = Runner.claudePolicy(access, readable: [], mcpExecutable: terminal, mcpTier: tier, browser: peer)
+                let config = try XCTUnwrap(value(after: "--mcp-config", in: claude))
+                let servers = try JSONDecoder().decode([String: [String: Runner.MCPCommand]].self, from: Data(config.utf8))
+                let actual = servers["mcpServers"]?["browsee"]
+                XCTAssertEqual(actual?.command, shouldAttach ? peer.helper.path : nil)
+                XCTAssertEqual(actual?.args, shouldAttach ? peer.arguments : nil)
+                XCTAssertEqual(value(after: "--allowedTools", in: claude)?.contains("mcp__browsee__*") == true, shouldAttach)
+                let codex = Runner.codexArguments(access, mcpExecutable: terminal, mcpTier: tier, browser: peer, disabling: ["user.tools"])
+                let tables = codex.filter { $0.hasPrefix("mcp_servers=") }
+                XCTAssertEqual(tables.count, 1)
+                let table = try XCTUnwrap(tables.first)
+                XCTAssertTrue(table.contains(#""user.tools"={enabled=false}"#))
+                XCTAssertEqual(table.contains(#""programa"="#), access == .operatorMode)
+                XCTAssertEqual(table.contains(peer.helper.path), shouldAttach)
+                XCTAssertEqual(table.contains(peer.arguments[1]), shouldAttach)
+            }
+        }
+        XCTAssertFalse(Runner.codexArguments(.operatorMode, mcpExecutable: nil, browser: peer).contains { $0.contains("browsee") })
+        XCTAssertFalse(Runner.claudePolicy(.operatorMode, readable: [], mcpExecutable: nil, browser: peer).contains { $0.contains("browsee") })
+        XCTAssertTrue(Runner.codexArguments(.operatorMode, mcpExecutable: terminal, disabling: ["bad name"]).isEmpty)
+    }
+
+    private func registrations(_ json: String) throws -> [String: Runner.MCPServer] {
+        try JSONDecoder().decode([String: Runner.MCPServer].self, from: Data(json.utf8))
+    }
+
+    func testEffectiveCodexConfigurationMustMatchEveryEnabledTool() throws {
+        let terminal = URL(fileURLWithPath: "/bin/programa-mcp")
+        let peer = try XCTUnwrap(browser())
+        let plan = try Runner.CodexTools(initial: [:], executable: terminal, tier: "collaborate", browser: peer)
+        let expected = """
+        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate"],"env_vars":["PROGRAMA_SOCKET_PATH"]},
+         "browsee":{"enabled":true,"command":"\(peer.helper.path)","args":["--session","\(peer.arguments[1])","--socket","/tmp/browser test.sock"],"environment_id":"local"},
+         "custom":{"enabled":false}}
+        """
+        try plan.verify(registrations(expected))
+        for (before, after) in [
+            ("/bin/programa-mcp", "/tmp/other"), ("collaborate", "full"), ("PROGRAMA_SOCKET_PATH", "HOME"),
+            (peer.helper.path, "/tmp/wrong"), (peer.arguments[1], "shared"), ("--socket", "--other"),
+            (#""environment_id":"local""#, #""environment_id":"remote""#),
+            (#""environment_id":"local""#, #""cwd":"/tmp""#),
+            (#""environment_id":"local""#, #""env":{"BROWSEE_PROFILE":"other"}"#),
+            (#""environment_id":"local""#, #""env_vars":["HOME"]"#),
+            (#""custom":{"enabled":false}"#, #""custom":{"enabled":true}"#),
+            (#""browsee":{"enabled":true"#, #""browsee":{"enabled":false"#)
+        ] {
+            let changed = try registrations(expected.replacingOccurrences(of: before, with: after))
+            XCTAssertThrowsError(try plan.verify(changed)) { XCTAssertEqual($0 as? GlobalProviderRunError, .policyConflict) }
+        }
+        XCTAssertThrowsError(try plan.verify([:]))
+        let noTools = try Runner.CodexTools(initial: try registrations(expected), executable: nil, tier: "full", browser: peer)
+        XCTAssertEqual(noTools.disabling, ["browsee", "programa"])
+        XCTAssertThrowsError(try noTools.verify(registrations(expected)))
+        try noTools.verify([:])
+    }
+
+    func testInstallerRegistrationsGetTurnScopedArgumentsWithoutChangingCustomOnes() throws {
+        let terminal = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
+        let cli = terminal.deletingLastPathComponent().appendingPathComponent("programa")
+        let peer = try XCTUnwrap(browser())
+        let standard = """
+        {"programa":{"enabled":true,"command":"\(terminal.path)","args":[],"environment_id":"local"},
+         "browsee":{"enabled":true,"command":"\(cli.path)","args":["browsee","mcp","--session","programa"]}}
+        """
+        let initial = try registrations(standard)
+        let plan = try Runner.CodexTools(initial: initial, executable: terminal, tier: "collaborate", browser: peer)
+        XCTAssertEqual(plan.commands["programa"]?.args, ["--tier", "collaborate"])
+        XCTAssertEqual(plan.commands["browsee"]?.command, peer.helper.path)
+        XCTAssertEqual(plan.commands["browsee"]?.args, peer.arguments)
+        XCTAssertTrue(plan.disabling.isEmpty)
+        XCTAssertThrowsError(try plan.verify(initial))
+        let unavailable = try Runner.CodexTools(initial: initial, executable: terminal, tier: "full", browser: nil)
+        XCTAssertNil(unavailable.commands["browsee"])
+        XCTAssertEqual(unavailable.disabling, ["browsee"])
+        for change in [
+            #""args":["--tier","observe"]"#, #""args":[],"env_vars":["PROGRAMA_MCP_TIER"]"#,
+            #""args":[],"cwd":"/tmp""#, #""args":[],"env":{"PROGRAMA_SOCKET_PATH":"/tmp/elsewhere"}"#
+        ] {
+            let custom = try registrations(standard.replacingOccurrences(of: #""args":[]"#, with: change))
+            XCTAssertThrowsError(try Runner.CodexTools(initial: custom, executable: terminal, tier: "full", browser: peer))
+        }
+        for change in [
+            #""--session","custom""#, #""--session","programa"],"env_vars":["HOME""#
+        ] {
+            let custom = try registrations(standard.replacingOccurrences(of: #""--session","programa""#, with: change))
+            let restricted = try Runner.CodexTools(initial: custom, executable: terminal, tier: "full", browser: peer)
+            XCTAssertNil(restricted.browser)
+            XCTAssertEqual(restricted.disabling, ["browsee"])
+        }
+    }
+
+    func testCodexKeepsInstallerToolFiltersAndPerToolApprovalOnReadback() throws {
+        let terminal = URL(fileURLWithPath: "/bin/programa-mcp")
+        let peer = try XCTUnwrap(browser())
+        let before = """
+        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":[],
+                     "enabled_tools":[],"default_tools_approval_mode":"prompt","tools":{"send":{"approval_mode":"prompt"}}},
+         "browsee":{"enabled":true,"command":"\(peer.helper.path)","args":[],"disabled_tools":["visit"]}}
+        """
+        let plan = try Runner.CodexTools(initial: registrations(before), executable: terminal, tier: "collaborate", browser: peer)
+        XCTAssertEqual(plan.commands["browsee"]?.args, peer.arguments)
+        let after = """
+        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate"],
+                     "env_vars":["PROGRAMA_SOCKET_PATH"],"enabled_tools":[],"default_tools_approval_mode":"prompt",
+                     "tools":{"send":{"approval_mode":"prompt"}}},
+         "browsee":{"enabled":true,"command":"\(peer.helper.path)","args":["--session","\(peer.arguments[1])","--socket","/tmp/browser test.sock"],
+                    "disabled_tools":["visit"]}}
+        """
+        try plan.verify(registrations(after))
+        for (field, change) in [
+            (#""enabled_tools":[],"#, ""), (#""enabled_tools":[]"#, #""enabled_tools":["send"]"#),
+            (#""disabled_tools":["visit"]"#, #""disabled_tools":[]"#),
+            (#""default_tools_approval_mode":"prompt","#, ""),
+            (#""approval_mode":"prompt""#, #""approval_mode":"approve""#),
+            (#""tools":{"send":{"approval_mode":"prompt"}}"#, #""tools":{}"#)
+        ] {
+            let changed = try registrations(after.replacingOccurrences(of: field, with: change))
+            XCTAssertThrowsError(try plan.verify(changed)) { XCTAssertEqual($0 as? GlobalProviderRunError, .policyConflict) }
+        }
+        for enabled in [true, false] {
+            let custom = try registrations(#"{"browsee":{"enabled":\#(enabled),"command":"\#(peer.helper.path)","args":["--session","custom"]}}"#)
+            let skipped = try Runner.CodexTools(initial: custom, executable: terminal, tier: "full", browser: peer)
+            XCTAssertNil(skipped.browser)
+        }
+    }
+
+    func testDisabledOrCustomToolsAreNeverReplacedWithNewGrants() throws {
+        let terminal = URL(fileURLWithPath: "/bin/programa-mcp")
+        for enabled in [true, false] {
+            let registration = #"{"enabled":\#(enabled),"command":"/tmp/custom","args":[]}"#
+            let existing = try registrations(#"{"browsee":\#(registration)}"#)
+            let plan = try Runner.CodexTools(initial: existing, executable: terminal, tier: "full", browser: browser())
+            XCTAssertNil(plan.browser)
+            XCTAssertEqual(plan.disabling, enabled ? ["browsee"] : [])
+            XCTAssertEqual(Array(plan.commands.keys), ["programa"])
+            let custom = try registrations(#"{"programa":\#(registration)}"#)
+            XCTAssertThrowsError(try Runner.CodexTools(initial: custom, executable: terminal, tier: "full", browser: browser()))
+        }
+    }
+
     func testEveryEnabledMCPServerIsTurnedOff() {
         XCTAssertEqual(
             GlobalChatProviderRunner.disabledMCPTable(for: ["programa", "browsee"]),

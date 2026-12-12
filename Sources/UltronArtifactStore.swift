@@ -260,6 +260,7 @@ nonisolated enum UltronArtifactStoreError: Error, Equatable, Sendable, Localized
 /// and `.programa/.gitignore`.
 nonisolated enum UltronArtifactStore {
     static let maxSlugLength = 128
+    private static let maxFileBytes = 2 * 1024 * 1024
 
     /// Validates a slug strictly against `[a-zA-Z0-9._-]`, rejecting path traversal (`..`, `/`, `\`)
     /// and hidden dotfile prefixes.
@@ -583,6 +584,57 @@ nonisolated enum UltronArtifactStore {
         }
 
         return manifestsBySlug.values.sorted { $0.slug < $1.slug }
+    }
+
+    enum CheckpointError: Error {
+        case invalidPin
+        case manifestMismatch
+        case contentMismatch
+    }
+
+    /// The caller must authorize the read and supply the pins independently of the workspace.
+    /// A checkpoint always names one version, never the latest mirror or a legacy recap.
+    static func readVerifiedCheckpoint(
+        repoRoot: URL,
+        slug rawSlug: String,
+        version: Int,
+        byteCount: Int,
+        sha256: String,
+        manifestSHA256: String
+    ) throws -> String {
+        func validDigest(_ value: String) -> Bool {
+            value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+
+        let slug = try validateSlug(rawSlug)
+        guard repoRoot.isFileURL, version > 0, (0...maxFileBytes).contains(byteCount),
+              validDigest(sha256), validDigest(manifestSHA256) else {
+            throw CheckpointError.invalidPin
+        }
+        let manifestText = try readRegularFileConfined(at: manifestURL(repoRoot: repoRoot, slug: slug), inside: repoRoot)
+        guard sha256Hex(of: manifestText) == manifestSHA256 else { throw CheckpointError.manifestMismatch }
+        let data = Data(manifestText.utf8)
+        // Require the store's exact encoding so duplicate JSON keys cannot select different entries.
+        guard let manifest = try? makeDecoder().decode(UltronArtifactManifest.self, from: data),
+              manifest.slug.utf8.elementsEqual(slug.utf8),
+              manifest.latestVersion == manifest.versions.count, version <= manifest.latestVersion,
+              try makeEncoder().encode(manifest) == data else {
+            throw CheckpointError.manifestMismatch
+        }
+        for (index, entry) in manifest.versions.enumerated() {
+            guard entry.version == index + 1, entry.filename == "v\(entry.version).md",
+                  entry.byteCount >= 0, validDigest(entry.sha256) else {
+                throw CheckpointError.manifestMismatch
+            }
+        }
+        let entry = manifest.versions[version - 1]
+        guard entry.byteCount == byteCount, entry.sha256 == sha256 else { throw CheckpointError.contentMismatch }
+        let file = versionURL(repoRoot: repoRoot, slug: slug, version: version)
+        let content = try readRegularFileConfined(at: file, inside: repoRoot, maxBytes: byteCount)
+        guard content.utf8.count == byteCount, sha256Hex(of: content) == sha256 else {
+            throw CheckpointError.contentMismatch
+        }
+        return content
     }
 
     /// Reads an artifact's manifest, selected version metadata (latest when `version == nil`),
@@ -928,7 +980,7 @@ nonisolated enum UltronArtifactStore {
     static func readRegularFileConfined(
         at url: URL,
         inside rootDir: URL,
-        maxBytes: Int = 2 * 1024 * 1024
+        maxBytes: Int = maxFileBytes
     ) throws -> String {
         guard maxBytes >= 0 else {
             throw UltronArtifactStoreError.unreadableContent(path: url.path)

@@ -91,6 +91,23 @@ public sealed class LiveTerminalTests
     }
 
     [TestMethod]
+    public void AReconnectionCanDeliverDisabledAfterAHigherGlobalSequence()
+    {
+        var previous = new PushStream();
+        var prior = Encoding.UTF8.GetBytes("""{"global":{"_0":{"snapshot":{}}}}""");
+        for (var index = 0; index < 5; index++) previous.Sent(CompanionWire.Topic.Global, prior, Start);
+        var high = Parse(previous.Heartbeat(Start + PushStream.HeartbeatInterval)!);
+        var replacement = new PushStream();
+        replacement.Sent(CompanionWire.Topic.List, "{}"u8.ToArray(), Start);
+        var disabled = CompanionWire.Global(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled));
+        var low = Parse(replacement.Change(CompanionWire.Topic.Global, disabled)!);
+        Assert.AreEqual(5L, high["sequence"]!.GetValue<long>());
+        Assert.AreEqual(2L, low["sequence"]!.GetValue<long>());
+        Assert.AreNotEqual(high["epoch"]!.GetValue<string>(), low["epoch"]!.GetValue<string>());
+        Assert.AreEqual("disabled", low["response"]!["global"]!["_0"]!["failure"]!["_0"]!.GetValue<string>());
+    }
+
+    [TestMethod]
     public void ASubscriptionSendsATopicOnlyWhenItChangedAndBeatsWhenQuiet()
     {
         var epoch = Guid.NewGuid();

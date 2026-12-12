@@ -99,6 +99,65 @@ final class ReviewCheckpointStoreTests: XCTestCase {
         XCTAssertEqual(try read("other.txt", in: repo), "after revert")
     }
 
+    func testSaveRacingTheRevertIsKept() throws {
+        let repo = try makeCommittedRepo(files: ["edited.txt": "before"])
+        let (turn, ref) = try beginTurn(in: repo)
+        try write("agent", to: "edited.txt", in: repo)
+        try write("agent", to: "created.txt", in: repo)
+        finish(turn)
+
+        let result = ReviewCheckpointStore.restore(
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId,
+            beforeReplacing: { path in try? self.write("racing save", to: path, in: repo) }
+        )
+        XCTAssertEqual(try resultError(result), .conflicts(["created.txt", "edited.txt"]))
+        XCTAssertEqual(try read("edited.txt", in: repo), "racing save")
+        XCTAssertEqual(try read("created.txt", in: repo), "racing save")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: repo).filter { $0.hasPrefix(".programa") }
+        XCTAssertEqual(leftovers, [])
+    }
+
+    func testUndoCheckpointRecordsOnlyRevertedPaths() throws {
+        let repo = try makeCommittedRepo(files: ["a.txt": "before", "b.txt": "before"])
+        let (turn, ref) = try beginTurn(in: repo)
+        try write("agent", to: "a.txt", in: repo)
+        try write("agent", to: "b.txt", in: repo)
+        finish(turn)
+
+        let result = ReviewCheckpointStore.restore(
+            ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId,
+            beforeReplacing: { path in
+                if path == "a.txt" { try? self.write("racing save", to: "b.txt", in: repo) }
+            }
+        )
+        XCTAssertEqual(try resultError(result), .conflicts(["b.txt"]))
+        XCTAssertEqual(try read("a.txt", in: repo), "before")
+        XCTAssertEqual(try read("b.txt", in: repo), "racing save")
+
+        let undo = try XCTUnwrap(ReviewCheckpointStore.list(directory: repo, workspaceId: workspaceId, surfaceId: surfaceId).first)
+        XCTAssertEqual(undo.kind, .beforeRevert)
+        XCTAssertNil(try resultError(ReviewCheckpointStore.restore(
+            ref: undo.ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId
+        )))
+        XCTAssertEqual(try read("a.txt", in: repo), "agent")
+        XCTAssertEqual(try read("b.txt", in: repo), "racing save")
+    }
+
+    func testDeletionIsRevertedWhenItsDirectoryChangedAfterTheTurn() throws {
+        let repo = try makeCommittedRepo(files: ["dir/gone.txt": "keep me\n", "dir/stays.txt": "x\n"])
+        let (turn, ref) = try beginTurn(in: repo)
+        try FileManager.default.removeItem(atPath: path("dir/gone.txt", in: repo))
+
+        let endedAt = Date()
+        try FileManager.default.setAttributes(
+            [.modificationDate: endedAt.addingTimeInterval(60)], ofItemAtPath: path("dir", in: repo)
+        )
+        XCTAssertTrue(ReviewCheckpointStore.queue.sync { turn.finish(at: endedAt) })
+        let result = ReviewCheckpointStore.restore(ref: ref, directory: repo, workspaceId: workspaceId, surfaceId: surfaceId)
+        XCTAssertNil(try resultError(result))
+        XCTAssertEqual(try read("dir/gone.txt", in: repo), "keep me\n")
+    }
+
     func testIncompleteCheckpointCannotOverwriteAnyFiles() throws {
         let repo = try makeCommittedRepo(files: ["file.txt": "before"])
         let (_, ref) = try beginTurn(in: repo)

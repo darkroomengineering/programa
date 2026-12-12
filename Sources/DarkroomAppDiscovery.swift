@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import Darwin
 import Foundation
 import Security
@@ -81,7 +82,7 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
             let installation = Installation(
                 url: url,
                 version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-                advertisesStatus: bundle.object(forInfoDictionaryKey: "DarkroomAppLinkVersion") as? Int == 1,
+                advertisesStatus: Self.advertisesStatus(bundle.object(forInfoDictionaryKey: "DarkroomAppLinkVersion")),
                 entryPoint: entryPoint,
                 verified: verified,
                 bundleID: bundleID
@@ -94,7 +95,12 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
         return firstIncompatible
     }
 
-    private static func verifiedCode(_ url: URL, identifier: String) -> Bool {
+    static func advertisesStatus(_ value: Any?) -> Bool {
+        guard let marker = value as? NSNumber, CFGetTypeID(marker) == CFNumberGetTypeID() else { return false }
+        return !CFNumberIsFloatType(marker) && marker == 1
+    }
+
+    static func verifiedCode(_ url: URL, identifier: String) -> Bool {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let flags = SecCSFlags(rawValue: 0)
@@ -156,13 +162,17 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
     }
 
     func status() -> Status {
-        let install = installation()
+        status(for: installation())
+    }
+
+    func status(for install: Installation?) -> Status {
         var result = Status(
             app: rawValue, bundleID: bundleID, present: install != nil,
             verified: install?.verified ?? false, running: install?.runningPIDs.isEmpty == false,
             version: install?.version, path: install?.url.path, state: install == nil ? .notInstalled : .incompatible)
-        guard let install, install.advertisesStatus, let helper = install.entryPoint else { return result }
-        guard let data = Self.readCommand(helper, arguments: ["--app-link-status"]) else {
+        guard let install, install.bundleID == bundleID, install.verified, install.advertisesStatus,
+              let helper = install.entryPoint else { return result }
+        guard let data = Self.runProbe(helper) else {
             result.state = .unavailable
             return result
         }
@@ -191,20 +201,34 @@ enum DarkroomPeer: String, CaseIterable, Sendable {
               let state = State(rawValue: identity.state), state != .notInstalled, state != .unavailable else {
             return nil
         }
+        guard !installedVersion.isEmpty, identity.version == installedVersion else { return nil }
         if self == .notetaker {
-            guard !installedVersion.isEmpty, identity.version == installedVersion,
-                  state == .available, identity.capabilities.isEmpty else { return nil }
-        } else if state == .available {
+            guard state == .available, identity.capabilities.isEmpty else { return nil }
+        } else if state == .available || (state == .ready && !identity.capabilities.contains("mcp.stdio")) {
             return nil
         }
         return state
     }
 
-    static func readCommand(_ helper: URL, arguments: [String], byteLimit: Int = 16_384) -> Data? {
+    static func runProbe(_ helper: URL) -> Data? {
+        readCommand(
+            helper,
+            arguments: ["--app-link-status"],
+            environment: ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin"]
+        )
+    }
+
+    static func readCommand(
+        _ helper: URL,
+        arguments: [String],
+        byteLimit: Int = 16_384,
+        environment: [String: String]? = nil
+    ) -> Data? {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = helper
         process.arguments = arguments
+        if let environment { process.environment = environment }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice

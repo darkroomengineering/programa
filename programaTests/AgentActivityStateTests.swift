@@ -1055,6 +1055,63 @@ final class AgentActivityStateTests: XCTestCase {
         XCTAssertEqual(g.hold, .permission, "a shell prompt report from before the prompt armed counted")
     }
 
+    // MARK: - INC-1249: the shell's return is kept on the surface's prompt gate
+
+    /// bash and fish send the shell's socket report in the background, so the prompt mark can land
+    /// first. The mark alone keeps the prompt; the report that follows completes the pair.
+    func testPromptMarkBeforeTheShellPromptReportLiftsAPermissionPrompt() throws {
+        let f = try armUnderNativeStatus()
+        f.drain([.prompt])
+        XCTAssertEqual(f.hold, .permission, "a printed mark alone closed the prompt")
+
+        f.workspace.updatePanelShellActivityState(panelId: f.panelId, state: .promptIdle)
+        XCTAssertNil(f.workspace.panelAgentPresence[f.panelId], "the hooks' blocked view outlived the agent")
+        XCTAssertNil(f.hold, "the mark and the shell's report after it end the prompt")
+    }
+
+    /// A reporter repeating the prompt after the shell returned (a late hook, a screen sample) is
+    /// still the same prompt: the shell's report keeps counting for the mark that follows.
+    func testARepeatedPromptReportAfterTheShellReturnedKeepsItsReport() throws {
+        let f = try armUnderNativeStatus()
+        let key = AgentSessionKey(provider: "claude-code", sessionId: "session-1", pid: nil)
+        f.workspace.updatePanelShellActivityState(panelId: f.panelId, state: .promptIdle)
+        f.workspace.updatePanelAgentState(
+            panelId: f.panelId, state: .blocked, source: .hooks, sessionKey: key, promptKind: .permission
+        )
+        XCTAssertEqual(f.hold, .permission)
+        f.drain([.prompt])
+        XCTAssertNil(f.workspace.panelAgentPresence[f.panelId])
+        XCTAssertNil(f.hold, "a repeated blocked report wiped the shell's return")
+    }
+
+    /// A command the shell starts after its report means the report no longer says the agent
+    /// exited, so a mark after it keeps the prompt.
+    func testACommandAfterTheShellPromptReportKeepsThePrompt() throws {
+        let f = try armUnderNativeStatus()
+        f.workspace.updatePanelShellActivityState(panelId: f.panelId, state: .promptIdle)
+        f.workspace.updatePanelShellActivityState(panelId: f.panelId, state: .commandRunning)
+        f.drain([.prompt])
+        XCTAssertEqual(f.hold, .permission, "a report from before the shell's next command counted")
+    }
+
+    /// The shell's return belongs to the surface: moving the pane to another workspace (or window)
+    /// between the report and the mark must not lose it.
+    func testMovingThePaneBetweenTheShellPromptReportAndTheMarkKeepsTheReport() throws {
+        let f = try armUnderNativeStatus()
+        f.workspace.updatePanelShellActivityState(panelId: f.panelId, state: .promptIdle)
+        XCTAssertEqual(f.hold, .permission)
+
+        let destination = f.manager.addWorkspace(select: false, autoWelcomeIfNeeded: false)
+        let transfer = try XCTUnwrap(f.workspace.detachSurface(panelId: f.panelId))
+        let pane = try XCTUnwrap(destination.bonsplitController.allPaneIds.first)
+        XCTAssertEqual(destination.attachDetachedSurface(transfer, inPane: pane, focus: false), f.panelId)
+        XCTAssertEqual(f.hold, .permission, "the move itself closed the prompt")
+
+        ProgramStatusDispatcher.shared.apply([.prompt], to: f.panel, in: destination, manager: f.manager)
+        XCTAssertNil(destination.panelAgentPresence[f.panelId])
+        XCTAssertNil(f.hold, "the shell's report was lost with the pane's old workspace")
+    }
+
     /// Screen detection reads printed text, so it may end only a prompt it detected itself. Printed
     /// bytes that clear the program's record (a reset, an unsigned clear) and then paint a working
     /// agent must not end a prompt the hooks reported.

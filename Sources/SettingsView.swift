@@ -96,7 +96,8 @@ private struct SettingsSidebar: View {
                             HStack(spacing: 8) {
                                 SettingsIconTile(category, size: 20)
                                 Text(category.title())
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
                                 if category == .automation
                                     && SocketControlSettings.migrateMode(socketControlMode) == .allowAll {

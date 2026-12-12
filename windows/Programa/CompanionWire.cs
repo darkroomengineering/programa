@@ -204,7 +204,7 @@ internal static class CompanionWire
     /// workspaces when the owner shares them, and the Global chat.</summary>
     internal static byte[] Snapshot(OpenWorkspaces? workspaces, IReadOnlyList<TaskRepository>? repositories = null)
     {
-        // The Task Access repositories, while Mobile Remote Control is on, are what the phone's New Task launches into.
+        // Only a phone with explicit access receives the Task Access repository list.
         var shared = new JsonArray((repositories ?? []).Select(repository => (JsonNode?)new JsonObject { ["id"] = Uuid(repository.Id), ["name"] = repository.Name }).ToArray());
         var snapshot = new JsonObject { ["repositories"] = shared, ["jobs"] = new JsonArray() };
         if (workspaces is not null)
@@ -270,8 +270,7 @@ internal static class CompanionWire
         if (value.RunningTurn is { } turn) snapshot["runningTurn"] = Uuid(turn);
         // Clear is accepted, so the phone offers it; clearedThrough tells it to drop the pages it loaded.
         snapshot["supportsClear"] = true;
-        // Picking a question's option, typing a reply and launching a task are accepted too; typing into terminals and
-        // launching only while the owner allows Mobile Remote Control.
+        // The phone may launch directly when both repository access and terminal typing are allowed.
         // The read-only diff and its review actions (comments, send, ask to fix, revert).
         snapshot["supportsDiff"] = true;
         snapshot["supportsDiffActions"] = true;
@@ -281,7 +280,7 @@ internal static class CompanionWire
         snapshot["supportsPush"] = true;
         snapshot["supportsLiveTerminal"] = true;
         snapshot["supportsInput"] = true;
-        snapshot["supportsDirectTaskLaunch"] = true;
+        snapshot["supportsDirectTaskLaunch"] = value.SupportsDirectTaskLaunch;
         snapshot["allowsTerminalControl"] = value.AllowsTerminalControl;
         if (value.ClearedThrough is { } cleared) snapshot["clearedThrough"] = Uuid(cleared);
         return snapshot;

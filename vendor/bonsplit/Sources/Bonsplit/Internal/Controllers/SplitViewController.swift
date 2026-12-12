@@ -14,22 +14,21 @@ final class SplitViewController {
     /// Currently focused pane ID
     var focusedPaneId: PaneID?
 
-    /// Tab currently being dragged (for visual feedback and hit-testing).
-    /// This is @Observable so SwiftUI views react (e.g. allowsHitTesting).
-    var draggingTab: TabItem?
+    /// A tab drag in progress. Every field exists only while the drag does.
+    struct DragSession: Equatable {
+        let tab: TabItem
+        let sourcePaneId: PaneID
+        /// Distinguishes this drag from earlier drags of the same tab, so a cancel
+        /// scheduled by an earlier drag cannot end this one.
+        let generation: Int
+    }
 
-    /// Monotonic counter incremented on each drag start. Used to invalidate stale
-    /// timeout timers that would otherwise cancel a new drag of the same tab.
-    var dragGeneration: Int = 0
+    /// The tab drag in progress, or nil when none is. Observable so views react
+    /// (hit-testing, drop indicators, tab bar saturation); drop delegates read the
+    /// same property, whose stored value is current as soon as it is assigned.
+    private(set) var dragSession: DragSession?
 
-    /// Source pane of the dragging tab
-    var dragSourcePaneId: PaneID?
-
-    /// Non-observable drag session state. Drop delegates read these instead of the
-    /// @Observable properties above, because SwiftUI batches observable updates and
-    /// createItemProvider's writes may not be visible to validateDrop/performDrop yet.
-    @ObservationIgnored var activeDragTab: TabItem?
-    @ObservationIgnored var activeDragSourcePaneId: PaneID?
+    @ObservationIgnored private var lastDragGeneration = 0
 
     /// When false, drop delegates reject all drags and NSViews are hidden.
     /// Mirrors BonsplitController.isInteractive. Must be observable so
@@ -60,6 +59,40 @@ final class SplitViewController {
             self.rootNode = .pane(initialPane)
             self.focusedPaneId = initialPane.id
         }
+    }
+
+    // MARK: - Tab Drag
+
+    /// Starts a drag, replacing any session an earlier drag left behind.
+    @discardableResult
+    func beginDrag(tab: TabItem, sourcePaneId: PaneID) -> DragSession {
+        lastDragGeneration += 1
+        let session = DragSession(tab: tab, sourcePaneId: sourcePaneId, generation: lastDragGeneration)
+        dragSession = session
+        return session
+    }
+
+    /// Ends the drag in progress (drop handled).
+    func endDrag() {
+        dragSession = nil
+    }
+
+    /// Ends the drag only if it is still the one that started with `generation`.
+    /// Returns whether a session was ended.
+    @discardableResult
+    func endDrag(generation: Int) -> Bool {
+        guard dragSession?.generation == generation else { return false }
+        dragSession = nil
+        return true
+    }
+
+    /// Ends the drag only if it is dragging the tab with `tabId`.
+    /// Returns whether a session was ended.
+    @discardableResult
+    func endDrag(tabId: UUID) -> Bool {
+        guard dragSession?.tab.id == tabId else { return false }
+        dragSession = nil
+        return true
     }
 
     // MARK: - Focus Management

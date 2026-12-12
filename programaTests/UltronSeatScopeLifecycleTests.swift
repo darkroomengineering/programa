@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 #if canImport(Programa_DEV)
 @testable import Programa_DEV
@@ -9,6 +10,171 @@ extension UltronSeatScopeTests {
     private func makeTempDatabaseURL(_ label: String) -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("ultron-seat-scope-lifecycle-\(label)-\(UUID().uuidString).sqlite")
+    }
+
+    func testEnvelopeReplayPreservesCursorAndFirstPayloadAcrossRestart() {
+        let url = makeTempDatabaseURL("envelope")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = UltronEventEnvelope(id: "evt-a", source: "fixture", kind: .taskUpdate, title: "A")
+        let second = UltronEventEnvelope(id: "evt-b", source: "fixture", kind: .taskUpdate, title: "B")
+        do {
+            let store = UltronTaskQueueStore(databaseURL: url)
+            store.recordEnvelope(first)
+            store.recordEnvelope(second)
+            XCTAssertEqual(store.recentEnvelopes(), [first, second])
+        }
+        let reopened = UltronTaskQueueStore(databaseURL: url)
+        reopened.onEnvelope = { _ in XCTFail("Replay notified again") }
+        reopened.recordEnvelope(first)
+        reopened.recordEnvelope(UltronEventEnvelope(id: first.id, source: first.source, kind: first.kind, title: "Changed"))
+        XCTAssertEqual(reopened.recentEnvelopes(), [first, second])
+        XCTAssertEqual(reopened.recentEnvelopes(afterId: first.id), [second])
+        XCTAssertTrue(reopened.recentEnvelopes(afterId: second.id).isEmpty)
+    }
+
+    @MainActor
+    func testTaskCreateReplayAfterLostReplyAndRestartPreservesUpdates() throws {
+        let url = makeTempDatabaseURL("replay")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let params: [String: Any] = [
+            "create_event_id": "board:22:create", "title": "Review", "prompt": "Inspect the result",
+            "links": ["issue": "one", "review": "two"],
+        ]
+        let completed: UltronTaskRecord
+        let events: [UltronEventEnvelope]
+        do {
+            let store = UltronTaskQueueStore(databaseURL: url)
+            // Drop the socket reply. Only the queue knows the generated ID.
+            _ = TerminalController.shared.v2UltronTasksCreate(params: params, store: store)
+            let task = try XCTUnwrap(store.listTasks().first)
+            XCTAssertEqual(task.prompt, "Inspect the result")
+            completed = try XCTUnwrap(store.transitionTask(id: task.id, to: .done, detail: "Verified"))
+            events = store.recentEnvelopes()
+            XCTAssertEqual(events.count, 2)
+        }
+        let reopened = UltronTaskQueueStore(databaseURL: url)
+        reopened.onEnvelope = { _ in XCTFail("Replay emitted an event") }
+        var retry = params
+        retry["links"] = ["review": "two", "issue": "one"]
+        guard case .ok(let result) = TerminalController.shared.v2UltronTasksCreate(params: retry, store: reopened),
+              let task = (result as? [String: Any])?["task"] as? [String: Any] else {
+            return XCTFail("Expected a task receipt")
+        }
+        XCTAssertEqual(task["id"] as? String, completed.id)
+        XCTAssertEqual(task["state"] as? String, "done")
+        XCTAssertEqual(reopened.listTasks(), [completed])
+        XCTAssertEqual(reopened.recentEnvelopes(), events)
+    }
+
+    @MainActor
+    func testTaskCreateRejectsConflictsAndInvalidKeys() throws {
+        let url = makeTempDatabaseURL("conflict")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        let params: [String: Any] = [
+            "create_event_id": "evt", "id": "task", "title": "Review", "prompt": "Original", "source": "mesinyer",
+        ]
+        guard case .ok = TerminalController.shared.v2UltronTasksCreate(params: params, store: store) else {
+            return XCTFail("Initial creation failed")
+        }
+        let task = try XCTUnwrap(store.getTask(id: "task"))
+        store.onEnvelope = { _ in XCTFail("Conflict emitted an event") }
+        let conflicts: [[String: Any]] = [
+            ["prompt": "Changed"], ["id": "different"], ["create_event_id": "different"],
+            ["links": ["issue": "other"]], ["state": "done"], ["source": "other"],
+            ["unknown": "extra"], ["id": "task\0other"],
+        ]
+        var invalid = conflicts.map { params.merging($0) { _, new in new } }
+        invalid.append(["title": "Replacement", "id": "task"])
+        for key: Any in ["", " whitespace", "a\0b", String(repeating: "a", count: 129), 42, NSNull()] {
+            invalid.append(["title": "Review", "create_event_id": key])
+        }
+        for input in invalid {
+            guard case .err(code: "invalid_params", message: _, data: _) =
+                    TerminalController.shared.v2UltronTasksCreate(params: input, store: store) else {
+                return XCTFail("Expected an identity conflict or invalid key")
+            }
+        }
+        XCTAssertNil(store.enqueueTask(id: task.id, title: "Replacement"))
+        XCTAssertNil(store.transitionTask(id: "task\0other", to: .failed))
+        XCTAssertNil(store.enqueueTask(id: "task\0other", title: "Replacement"))
+        XCTAssertEqual(store.listTasks(), [task])
+        XCTAssertEqual(store.recentEnvelopes().count, 1)
+    }
+
+    func testSocketCreationCannotReplaceAnUndecodableTask() throws {
+        let url = makeTempDatabaseURL("future-state")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        let original = try XCTUnwrap(store.enqueueTask(id: "future", title: "Original"))
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE ultron_tasks SET state = 'unknown_state'", nil, nil, nil), SQLITE_OK)
+        XCTAssertNil(store.getTask(id: original.id))
+        for eventId in [nil, "event"] {
+            XCTAssertThrowsError(try store.createTask(.init(id: original.id, title: "Replacement"), eventId: eventId)) {
+                XCTAssertEqual($0 as? UltronTaskQueueStore.CreationError, .conflict)
+            }
+        }
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE ultron_tasks SET state = 'working'", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(store.getTask(id: original.id), original)
+        XCTAssertEqual(store.recentEnvelopes().count, 1)
+    }
+
+    @MainActor
+    func testOneShotSocketCreationAcceptsAnExistingProducerWithoutRetryOptions() throws {
+        let url = makeTempDatabaseURL("one-shot")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        let params = ["title": "Review", "source": "mesinyer", "prompt": "Original"]
+        for _ in 0..<2 {
+            guard case .ok = TerminalController.shared.v2UltronTasksCreate(params: params, store: store) else {
+                return XCTFail("One-shot creation failed")
+            }
+        }
+        XCTAssertEqual(Set(store.listTasks().map(\.id)).count, 2)
+        XCTAssertEqual(store.recentEnvelopes().count, 2)
+    }
+
+    func testCreationCannotClaimExistingTaskOrStealItsEvent() throws {
+        let url = makeTempDatabaseURL("existing")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        let existing = try XCTUnwrap(store.enqueueTask(id: "existing", title: "Initial"))
+        let request = UltronTaskQueueStore.Creation(id: existing.id, title: "Other")
+        XCTAssertThrowsError(try store.createTask(request, eventId: "evt"))
+        XCTAssertEqual(store.getTask(id: existing.id), existing)
+        let accepted = try store.createTask(.init(title: "Other"), eventId: "evt")
+        XCTAssertNotEqual(accepted.id, existing.id)
+        let next = try store.createTask(.init(title: "Other"))
+        XCTAssertNotEqual(accepted.id, next.id)
+        XCTAssertEqual(store.listTasks().count, 3)
+        XCTAssertEqual(store.recentEnvelopes().count, 3)
+    }
+
+    func testFailedEventWriteRollsBackTaskAndCreationReceipt() throws {
+        let url = makeTempDatabaseURL("rollback")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+            CREATE TRIGGER refuse_event BEFORE INSERT ON ultron_event_log
+            BEGIN SELECT RAISE(ABORT, 'refuse event'); END;
+            """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        store.onEnvelope = { _ in XCTFail("Rolled-back creation emitted an event") }
+        let request = UltronTaskQueueStore.Creation(title: "Review")
+        XCTAssertThrowsError(try store.createTask(request, eventId: "evt"))
+        XCTAssertTrue(store.listTasks().isEmpty)
+        XCTAssertTrue(store.recentEnvelopes().isEmpty)
+        store.onEnvelope = nil
+        XCTAssertEqual(sqlite3_exec(db, "DROP TRIGGER refuse_event", nil, nil, nil), SQLITE_OK)
+        let task = try store.createTask(request, eventId: "evt")
+        XCTAssertEqual(try store.createTask(request, eventId: "evt"), task)
+        XCTAssertEqual(store.recentEnvelopes().count, 1)
     }
 
     func testAutomaticReapingOnDone() {

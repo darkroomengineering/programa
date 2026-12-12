@@ -339,7 +339,7 @@ fun LiveTerminalScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Update Programa on your Mac and enable Mobile Remote Control to stream live terminals.",
+                                text = "To stream live terminals, update Programa on your computer and turn on Share Global Chat under Mobile Access.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -394,7 +394,7 @@ fun LiveTerminalScreen(
                     ) {
                         if (inputFailed) {
                             Text(
-                                text = "The Mac didn't take that input. Check Remote Control settings and try again.",
+                                text = "The terminal didn’t accept that input. Check Allow Typing in Terminals under Mobile Access.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )

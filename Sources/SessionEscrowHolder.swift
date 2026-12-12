@@ -406,16 +406,10 @@ enum SessionEscrowHolder {
 
     private static func persistEscrowOwnership(sessionId: String, token: [UInt8], childPID: Int32) -> Bool {
         guard let paths = SessionWALPaths.make(sessionId: sessionId) else { return false }
-        var meta = SessionWALCore.readMeta(at: paths) ?? SessionWALMeta(
-            sessionId: sessionId, childPID: childPID, ptyPath: nil, workingDirectory: nil,
-            lastHeartbeatAt: Date(), walGeneration: 0, escrowed: true,
-            escrowSocketPath: holderSocketPath, escrowToken: nil
-        )
-        meta.childPID = childPID
-        meta.escrowed = true
-        meta.escrowSocketPath = holderSocketPath
-        meta.escrowToken = token.map { String(format: "%02x", $0) }.joined()
-        return (try? SessionWALCore.persistMeta(meta, to: paths)) != nil
+        let tokenHex = token.map { String(format: "%02x", $0) }.joined()
+        return (try? SessionWALCore.registerEscrowClaim(
+            at: paths, socketPath: holderSocketPath, token: tokenHex, childPID: childPID
+        )) != nil
     }
 
     @discardableResult

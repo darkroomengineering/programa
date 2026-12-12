@@ -26,6 +26,7 @@ public sealed class ProviderUsageTests
     }
 
     private string _root = string.Empty;
+    private int _files;
 
     [TestInitialize]
     public void Setup() => _root = Directory.CreateTempSubdirectory("programa-usage-").FullName;
@@ -36,33 +37,69 @@ public sealed class ProviderUsageTests
     /// <summary>A stand-in `claude` whose `auth status --json` prints <paramref name="body"/>.</summary>
     private string FakeClaude(string body)
     {
-        var path = Path.Combine(_root, "claude.cmd");
+        var path = Path.Combine(_root, $"claude-{++_files}.cmd");
         File.WriteAllText(path, "@echo off\r\n" + body + "\r\n");
         return path;
     }
 
     private string Cache(string text)
     {
-        var path = Path.Combine(_root, "rate-limits.json");
+        var path = Path.Combine(_root, $"rate-limits-{++_files}.json");
         File.WriteAllText(path, text);
         return path;
     }
 
     [TestMethod]
-    public async Task ClaudeShowsOnlyWhenSignedInWithAFreshCache()
+    public async Task ClaudeKeepsItsSectionWhileInstalled()
     {
         var now = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314 + 60_000);
         var fresh = Cache(Claude());
         var timeout = TimeSpan.FromSeconds(10);
-        Assert.AreEqual("available", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true, "email": "a@b.c"}"""), fresh, timeout, now, default)).State);
-        // Signed out exits non-zero but still answers: the provider is left out, not failed.
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("echo {\"loggedIn\": false}\r\nexit /b 1"), fresh, timeout, now, default)).State);
+        var signedIn = FakeClaude("""echo {"loggedIn": true, "email": "a@b.c", "subscriptionType": "max"}""");
+        var available = await ProviderUsage.FetchClaudeAsync(signedIn, fresh, timeout, now, default);
+        Assert.AreEqual("available", available.State);
+        Assert.AreEqual("max", available.Summary?.Plan, "the plan heads the section");
+        Assert.IsNull((await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true, "subscriptionType": " "}"""), fresh, timeout, now, default)).Summary);
+
+        // Signed out exits non-zero but still answers: Claude says so instead of disappearing.
+        var signedOut = await ProviderUsage.FetchClaudeAsync(FakeClaude("echo {\"loggedIn\": false}\r\nexit /b 1"), fresh, timeout, now, default);
+        Assert.AreEqual(("failed", "claudeSignedOut"), (signedOut.State, signedOut.Error));
         var garbage = await ProviderUsage.FetchClaudeAsync(FakeClaude("echo nope"), fresh, timeout, now, default);
         Assert.AreEqual(("failed", "claudeRead"), (garbage.State, garbage.Error));
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true}"""), fresh, timeout, now.AddHours(2), default)).State, "a stale cache");
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true}"""), Path.Combine(_root, "none.json"), timeout, now, default)).State);
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(null, fresh, timeout, now, default)).State);
+        var missing = await ProviderUsage.FetchClaudeAsync(signedIn, Path.Combine(_root, "none.json"), timeout, now, default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (missing.State, missing.Error));
+        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(null, fresh, timeout, now, default)).State, "not installed");
+        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(signedIn, _root, timeout, now, default)).State, "a folder is never read");
+        var invalid = await ProviderUsage.FetchClaudeAsync(signedIn, Cache("{not json"), timeout, now, default);
+        Assert.AreEqual(("failed", "claudeInvalid"), (invalid.State, invalid.Error));
+        Assert.AreEqual("claudeInvalid", (await ProviderUsage.FetchClaudeAsync(signedIn, Cache(Claude()), timeout, now.AddMinutes(-5), default)).Error, "written in the future");
+    }
 
+    [TestMethod]
+    public async Task AnIdleClaudeCacheKeepsItsActiveWindows()
+    {
+        var updated = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314);
+        var cache = Cache(Claude());
+        var signedIn = FakeClaude("""echo {"loggedIn": true}""");
+        var timeout = TimeSpan.FromSeconds(10);
+        // Two hours idle: the 5 hour window (reset 1785171600) has passed, the weekly one (1785664800) has not.
+        var idle = await ProviderUsage.FetchClaudeAsync(signedIn, cache, timeout, updated.AddHours(2), default);
+        Assert.AreEqual("available", idle.State);
+        Assert.AreEqual("claude.seven_day", idle.Windows.Single().Id);
+        // Every window reset, or the cache is older than a week: signed in, waiting for a turn.
+        var reset = await ProviderUsage.FetchClaudeAsync(signedIn, cache, timeout, DateTimeOffset.FromUnixTimeSeconds(1_785_664_800), default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (reset.State, reset.Error));
+        var later = Cache($$"""{"seven_day":{"used_percentage":3,"resets_at":"1795664800"},"updated_at":1785168986314}""");
+        var old = await ProviderUsage.FetchClaudeAsync(signedIn, later, timeout, updated.AddDays(8), default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (old.State, old.Error));
+        Assert.AreEqual("available", (await ProviderUsage.FetchClaudeAsync(signedIn, later, timeout, updated.AddDays(6), default)).State);
+    }
+
+    [TestMethod]
+    public async Task AHungClaudeAuthCheckHoldsItsTimeLimit()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314 + 60_000);
+        var fresh = Cache(Claude());
         var clock = Stopwatch.StartNew();
         var hung = await ProviderUsage.FetchClaudeAsync(FakeClaude("ping -n 30 127.0.0.1 >nul"), fresh, TimeSpan.FromSeconds(1), now, default);
         Assert.AreEqual("failed", hung.State);
@@ -109,30 +146,61 @@ public sealed class ProviderUsageTests
     [TestMethod]
     public async Task TheAppServerIsAskedForUsageOnlyAfterItInitializes()
     {
+        // Windows Stopwatch uses the same performance counter across processes. Save the
+        // checkpoints before the final reply, since the reader immediately kills the server.
+        string TracePath(string name) => Path.Combine(_root, name + ".ticks");
+        string Prologue(string name) => $"$entered = [Diagnostics.Stopwatch]::GetTimestamp()\n$trace = '{TracePath(name).Replace("'", "''")}'\n";
+        string Timing(string name, long start, long returned)
+        {
+            string Milliseconds(long ticks) => $"{Stopwatch.GetElapsedTime(start, ticks).TotalMilliseconds:F0}ms";
+            var total = $"FetchCodexAsync returned at {Milliseconds(returned)}.";
+            try
+            {
+                var ticks = File.ReadAllText(TracePath(name)).Split(' ');
+                if (ticks.Length == 3 && long.TryParse(ticks[0], out var entered) &&
+                    long.TryParse(ticks[1], out var received) && long.TryParse(ticks[2], out var ready))
+                    return $" PowerShell entered at {Milliseconds(entered)}, initialize received at {Milliseconds(received)}, final reply ready at {Milliseconds(ready)}. {total}";
+            }
+            catch (IOException) { }
+            return $" Fixture checkpoints unavailable. {total}";
+        }
+
         // Answers initialize, then expects exactly initialized, account/read and account/rateLimits/read.
-        var server = """
+        var server = Prologue("success") + """
             $first = [Console]::In.ReadLine()
+            $received = [Diagnostics.Stopwatch]::GetTimestamp()
             if ($first -notmatch '"method":"initialize"') { exit 3 }
             [Console]::Out.WriteLine('{"id":0,"result":{"userAgent":"x"}}'); [Console]::Out.Flush()
             $methods = 1..3 | ForEach-Object { ([Console]::In.ReadLine() | ConvertFrom-Json).method }
             if (($methods -join ',') -ne 'initialized,account/read,account/rateLimits/read') { exit 4 }
             [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"note","params":{}}')
             [Console]::Out.WriteLine('{"id":1,"result":{"account":{"type":"chatgpt","email":"person@example.com"}}}')
+            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
             [Console]::Out.WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1785171600},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1785664800}}}}')
             [Console]::Out.Flush()
             Start-Sleep -Seconds 30
             """;
+        var start = Stopwatch.GetTimestamp();
         var clock = Stopwatch.StartNew();
         var result = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", server], TimeSpan.FromSeconds(20), default);
+        var returned = Stopwatch.GetTimestamp();
         Assert.AreEqual("available", result.State, result.Error);
         CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive");
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
 
+        var refusal = Prologue("refusal") + """
+            $null = [Console]::In.ReadLine()
+            $received = [Diagnostics.Stopwatch]::GetTimestamp()
+            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
+            [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush()
+            Start-Sleep -Seconds 30
+            """;
+        start = Stopwatch.GetTimestamp();
         clock.Restart();
-        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command",
-            """$null = [Console]::In.ReadLine(); [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush(); Start-Sleep -Seconds 30"""], TimeSpan.FromSeconds(20), default);
+        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", refusal], TimeSpan.FromSeconds(20), default);
+        returned = Stopwatch.GetTimestamp();
         Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error));
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit");
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
     }
 
     private static string Antigravity(string buckets = """{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-07-27T18:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}""", string status = "SUCCESS") =>

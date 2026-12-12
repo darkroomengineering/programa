@@ -28,6 +28,9 @@ public sealed class SettingsCatalogTests
         Opens(null, SettingsCategory.General, null);
         Opens("keyboardShortcuts", SettingsCategory.Shortcuts, null);
         Opens("storage", SettingsCategory.Storage, null);
+        Opens("integrations", SettingsCategory.Integrations, null);
+        foreach (var id in new[] { "integrations.darkroomApps", "integrations.taskAccess", "integrations.iphoneConnection" })
+            Opens(id, SettingsCategory.Integrations, id);
         Opens("app.reviewPanel", SettingsCategory.General, "app.reviewPanel");
         Opens("automation.socketControlMode", SettingsCategory.Automation, "automation.socketControlMode");
         Opens(SettingsCatalog.ShortcutRow("split_vertical"), SettingsCategory.Shortcuts, "shortcuts.bindings.split_vertical");
@@ -57,6 +60,40 @@ public sealed class SettingsCatalogTests
         Assert.IsTrue(SettingsCatalog.Matches("QUIT warn", "Warn before quitting"));
         Assert.IsTrue(SettingsCatalog.Matches("ctrl+shift", "Split right Ctrl+Shift+D"));
         Assert.IsFalse(SettingsCatalog.Matches("warn sound", "Warn before quitting"));
+    }
+
+    [TestMethod]
+    public void IntegrationSearchFindsAppsBeforeDiscoveryAndKeepsMobileAccessSeparate()
+    {
+        foreach (var query in new[] { "Darkroom Apps", "Darkroom アプリ", "Browsee", "Mesinyer", "NoteTaker", "Connected apps", "Refresh apps", "Website" })
+        {
+            Assert.IsTrue(SettingsCatalog.Matches(query, "Apps Integrations", "integrations.darkroomApps"), query);
+            Assert.IsFalse(SettingsCatalog.Matches(query, "Mobile Access Integrations", "integrations.iphoneConnection"), query);
+        }
+        foreach (var query in new[] { "iPhone Companion", "iPhone Connection", "Mobile Companion", "Pair a phone" })
+        {
+            Assert.IsTrue(SettingsCatalog.Matches(query, "Mobile Access Integrations", "integrations.iphoneConnection"), query);
+            Assert.IsFalse(SettingsCatalog.Matches(query, "Apps Integrations", "integrations.darkroomApps"), query);
+        }
+    }
+
+    [TestMethod]
+    public void OnlyMissingPeersOfferTheirOwnWebsite()
+    {
+        var missing = new Darkroom.AppLink.Windows.CompanionDiscovery.Peer(
+            "browsee", "Browsee", false, false, false, "not_installed", "unknown", null, null, []);
+        Assert.AreEqual("https://browsee.app/", SettingsCatalog.Website(missing)?.AbsoluteUri);
+        Assert.AreEqual("https://mesinyer.darkroom.engineering/", SettingsCatalog.Website(missing with { App = "mesinyer" })?.AbsoluteUri);
+        Assert.AreEqual("https://notetaker.darkroom.engineering/", SettingsCatalog.Website(missing with { App = "notetaker" })?.AbsoluteUri);
+        Assert.IsNull(SettingsCatalog.Website(missing with { App = "https://example.com/" }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Present = true }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Running = null }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Verified = true }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { State = "identity_unverified" }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Access = "enabled" }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Distribution = "store" }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Version = "1.0" }));
+        Assert.IsNull(SettingsCatalog.Website(missing with { Capabilities = ["settings"] }));
     }
 
     [TestMethod]

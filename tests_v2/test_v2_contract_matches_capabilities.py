@@ -37,6 +37,8 @@ def main() -> int:
         if not isinstance(caps, dict) or "methods" not in caps:
             raise ProgramaClientError(f"system.capabilities returned an unexpected shape: {caps!r}")
         advertised = set(caps["methods"])
+        if caps.get("ultron_task_create_receipts") is not True or not caps.get("ultron_task_queue_path"):
+            raise ProgramaClientError("Expected Ultron create receipts and a queue path for retry negotiation")
 
         # These tests only ever connect to a tagged Debug build (see CLAUDE.md's testing
         # policy), and a Debug build always advertises the debug.* methods. A build that

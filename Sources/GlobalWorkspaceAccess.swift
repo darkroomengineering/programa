@@ -591,7 +591,7 @@ final class GlobalWorkspaceAccess {
         remember(session, for: target)
         guard let kind, let valueKind = GlobalChatPrompt.Kind(rawValue: kind),
               let panel = workspace.panels[surfaceID] as? TerminalPanel,
-              case .promptShowing(let showing, let since, _, .agent) = panel.surface.draftGate,
+              case .promptShowing(let showing, let since, _, .agent, _) = panel.surface.draftGate,
               showing?.rawValue == kind,
               let currentSession = hookSession(for: target, presence: workspace.panelAgentPresence[surfaceID]),
               currentSession.provider == session.provider, currentSession.sessionId == session.sessionId else { return }
@@ -733,7 +733,7 @@ final class GlobalWorkspaceAccess {
     private func activePrompt(for target: Target, panel: TerminalPanel, presence: AgentPresence?) -> GlobalChatPrompt? {
         guard let prompt = prompts[target], prompt.isOpen,
               hookSession(for: target, presence: presence) == prompt.session else { return nil }
-        if case .promptShowing(let showing, let since, _, .agent) = panel.surface.draftGate {
+        if case .promptShowing(let showing, let since, _, .agent, _) = panel.surface.draftGate {
             guard showing?.rawValue == prompt.value.kind.rawValue, since == prompt.shownSince else { return nil }
         } else if presence?.state != .blocked {
             // A typed key closes the gate without answering; the prompt stays up while the agent still waits.

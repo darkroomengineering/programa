@@ -1,6 +1,54 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "mission.action.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作を送信できませんでした。パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を確認してください。"
+          }
+        }
+      }
+    },
+    "mission.output.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Share Global Chat under Mobile Access on your computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンで「モバイルアクセス」から「グローバルチャットを共有」をオンにしてください。"
+          }
+        }
+      }
+    },
+    "mission.task.error.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンの「モバイルアクセス」で「タスク用リポジトリを共有」と「ターミナルへの入力を許可」を確認してください。"
+          }
+        }
+      }
+    },
     "live.inputFailed": {
       "localizations": {
         "en": {
@@ -2744,13 +2792,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable Mobile Remote Control in Programa Settings on your Mac."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac の Programa 設定でモバイルリモートコントロールを有効にしてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }
@@ -3864,13 +3912,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set up iPhone access in Programa on your Mac to start a task."
+            "value": "On your Mac, open Programa Settings → Integrations → Mobile Access and turn on Share Task Repositories."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タスクを開始するには、MacのProgramaでiPhoneからのアクセスを設定してください。"
+            "value": "Mac で Programa の「設定」→「連携」→「モバイルアクセス」を開き、「タスク用リポジトリを共有」をオンにしてください。"
           }
         }
       }
@@ -6351,13 +6399,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Control Is Off"
+            "value": "Global Chat Sharing Is Off"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リモートコントロールがオフです"
+            "value": "グローバルチャットの共有がオフです"
           }
         }
       }
@@ -6367,45 +6415,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Mobile Remote Control in Programa Settings on your Mac to view workspaces and use Ultron."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ワークスペースの表示と Ultron の利用には、Mac の Programa 設定でモバイルリモートコントロールをオンにしてください。"
-          }
-        }
-      }
-    },
-    "mission.empty.noRepos": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grant repository access in Programa Settings on your Mac to launch tasks from your phone."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スマートフォンからタスクを起動するには、Mac の Programa 設定でリポジトリへのアクセスを許可してください。"
-          }
-        }
-      }
-    },
-    "mission.noRepos.footer": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grant repository access in Programa Settings on your Mac to launch new tasks from your phone."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スマートフォンから新しいタスクを起動するには、Mac の Programa 設定でリポジトリへのアクセスを許可してください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }
@@ -6479,13 +6495,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Control"
+            "value": "Terminal Access"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リモートコントロール"
+            "value": "ターミナルへのアクセス"
           }
         }
       }
@@ -6559,13 +6575,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Mobile Remote Control in Programa Settings on your Mac."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac の Programa 設定でモバイルリモートコントロールをオンにしてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }

@@ -189,8 +189,11 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
     /// offered repository and commit, is typed only if the pull request is still open at that commit with every check
     /// passed and the terminal still runs the same agent, waiting at its prompt. <paramref name="record"/> notes what
     /// was typed. Started means the answer comes later, through <see cref="Changed"/>.</summary>
-    internal Choice Ship(Guid id, Func<Guid, Guid, string, GlobalChatAction?> prepare, Func<GlobalChatAction, bool> deliver, Action<GlobalChatAction> record)
+    internal Choice Ship(Guid id, Func<Guid, Guid, string, GlobalChatAction?> prepare, Func<GlobalChatAction, bool> deliver,
+        Action<GlobalChatAction> record, CancellationToken globalAccess = default, Func<bool>? allowsTyping = null)
     {
+        bool Authorized() => !globalAccess.CanBeCanceled || (!globalAccess.IsCancellationRequested && allowsTyping?.Invoke() == true);
+        if (!Authorized()) return Choice.Stale;
         if (_inFlight.Contains(id) || _entries.FirstOrDefault(entry => entry.Card.Id == id) is not { Card.State.IsPending: true } entry) return Choice.Stale;
         if (Binding(entry) is not { } binding)
         {
@@ -208,15 +211,16 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
             GlobalShipVerdict verdict;
             try { verdict = await _offThread(() => access.Verdict(ship.Number, binding.RepoSlug, binding.Directory, ship.HeadSha)).ConfigureAwait(false); }
             catch (Exception) { verdict = GlobalShipVerdict.Unverified; }
-            post(() => Finish(id, binding, verdict, prepare, deliver, record));
+            post(() => Finish(id, binding, verdict, prepare, deliver, record, Authorized));
         }
     }
 
     /// <summary>GitHub answered. Nothing awaits from here to the keystrokes; the card or the terminal may have moved.</summary>
     private void Finish(Guid id, GlobalShipBinding binding, GlobalShipVerdict verdict, Func<Guid, Guid, string, GlobalChatAction?> prepare,
-        Func<GlobalChatAction, bool> deliver, Action<GlobalChatAction> record)
+        Func<GlobalChatAction, bool> deliver, Action<GlobalChatAction> record, Func<bool> authorized)
     {
         _inFlight.Remove(id);
+        if (!authorized()) { Changed?.Invoke(); return; }
         var answeredAt = _now();
         if (_entries.FirstOrDefault(entry => entry.Card.Id == id) is not { Card.State.IsPending: true } entry)
         {
@@ -253,7 +257,10 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
                 Settle(entry, new(GlobalChatCardStatus.Failed, Failure: GlobalChatCardFailure.Unverified));
                 return;
         }
-        if (prepare(ship.WorkspaceId, ship.SurfaceId, Reply(ship.Number, binding.RepoSlug, ship.HeadSha)) is not { } action || !deliver(action))
+        if (!authorized()) { Changed?.Invoke(); return; }
+        var action = prepare(ship.WorkspaceId, ship.SurfaceId, Reply(ship.Number, binding.RepoSlug, ship.HeadSha));
+        if (!authorized()) { Changed?.Invoke(); return; }
+        if (action is null || !deliver(action))
         {
             Settle(entry, new(GlobalChatCardStatus.Failed, Failure: GlobalChatCardFailure.NotWaiting));
             return;

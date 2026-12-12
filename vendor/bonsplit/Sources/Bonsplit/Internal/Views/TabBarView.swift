@@ -102,7 +102,7 @@ struct TabBarView: View {
 
     /// Whether this tab bar should show full saturation (focused or drag source)
     private var shouldShowFullSaturation: Bool {
-        isFocused || splitViewController.dragSourcePaneId == pane.id
+        isFocused || splitViewController.dragSession?.sourcePaneId == pane.id
     }
 
     private var tabBarSaturation: Double {
@@ -240,12 +240,11 @@ struct TabBarView: View {
             .frame(width: 0, height: 0)
         )
         // Clear drop state when drag ends elsewhere (cancelled, dropped in another pane, etc.)
-        .onChange(of: splitViewController.draggingTab) { _, newValue in
+        .onChange(of: splitViewController.dragSession) { _, newValue in
 #if DEBUG
             dlog(
                 "tab.dragState pane=\(pane.id.id.uuidString.prefix(5)) " +
-                "draggingTab=\(newValue != nil ? 1 : 0) " +
-                "activeDragTab=\(splitViewController.activeDragTab != nil ? 1 : 0)"
+                "hasDrag=\(newValue != nil ? 1 : 0)"
             )
 #endif
             if newValue == nil {
@@ -381,19 +380,15 @@ struct TabBarView: View {
         dropTargetIndex = nil
         dropLifecycle = .idle
 
-        // Set drag source for visual feedback (observable) and drop delegates (non-observable).
-        splitViewController.dragGeneration += 1
-        splitViewController.draggingTab = tab
-        splitViewController.dragSourcePaneId = pane.id
-        splitViewController.activeDragTab = tab
-        splitViewController.activeDragSourcePaneId = pane.id
+        let session = splitViewController.beginDrag(tab: tab, sourcePaneId: pane.id)
 
         // Install a one-shot mouse-up monitor to clear stale drag state if the drag is
         // cancelled (dropped outside any valid target). SwiftUI's onDrag doesn't provide
-        // a drag-cancelled callback, so performDrop never fires and draggingTab stays set,
-        // which disables hit testing on all content views.
+        // a drag-cancelled callback, so performDrop never fires and the session stays set,
+        // which disables hit testing on all content views. The generation check keeps a
+        // late mouse-up from an earlier drag of the same tab from ending this one.
         let controller = splitViewController
-        let dragGen = controller.dragGeneration
+        let dragGen = session.generation
         let bonsplitController = self.controller
         let draggedTabId = TabID(id: tab.id)
         // Escape cancels the drag but the mouse-up still follows; it must not tear the tab off.
@@ -416,15 +411,10 @@ struct TabBarView: View {
             let releasePoint = NSEvent.mouseLocation
             // Use async to avoid mutating @Observable state during event dispatch.
             DispatchQueue.main.async {
-                guard controller.dragGeneration == dragGen else { return }
-                if controller.draggingTab != nil || controller.activeDragTab != nil {
+                if controller.endDrag(generation: dragGen) {
 #if DEBUG
-                    dlog("tab.dragCancel (stale draggingTab cleared) escape=\(escapePressed ? 1 : 0)")
+                    dlog("tab.dragCancel (stale drag session cleared) escape=\(escapePressed ? 1 : 0)")
 #endif
-                    controller.draggingTab = nil
-                    controller.dragSourcePaneId = nil
-                    controller.activeDragTab = nil
-                    controller.activeDragSourcePaneId = nil
                     if !escapePressed {
                         bonsplitController.onTabDroppedOutside?(draggedTabId, releasePoint)
                     }
@@ -1097,10 +1087,7 @@ struct TabDropDelegate: DropDelegate {
             }
         }
 
-        // Read from non-observable drag state — @Observable writes from createItemProvider
-        // may not have propagated yet when performDrop runs.
-        guard let draggedTab = controller.activeDragTab ?? controller.draggingTab,
-              let sourcePaneId = controller.activeDragSourcePaneId ?? controller.dragSourcePaneId else {
+        guard let session = controller.dragSession else {
             guard let transfer = TabTransferData.fromDragPasteboard(),
                   transfer.isFromCurrentProcess else {
                 return false
@@ -1117,6 +1104,9 @@ struct TabDropDelegate: DropDelegate {
             }
             return handled
         }
+
+        let draggedTab = session.tab
+        let sourcePaneId = session.sourcePaneId
 
         // Execute synchronously when possible so the dragged tab disappears immediately.
         let applyMove = {
@@ -1148,10 +1138,7 @@ struct TabDropDelegate: DropDelegate {
         // Setting dropLifecycle to idle prevents dropUpdated from re-setting dropTargetIndex.
         dropLifecycle = .idle
         dropTargetIndex = nil
-        controller.draggingTab = nil
-        controller.dragSourcePaneId = nil
-        controller.activeDragTab = nil
-        controller.activeDragSourcePaneId = nil
+        controller.endDrag()
 
         return true
     }
@@ -1160,8 +1147,7 @@ struct TabDropDelegate: DropDelegate {
         #if DEBUG
         dlog(
             "tab.dropEntered pane=\(pane.id.id.uuidString.prefix(5)) targetIndex=\(targetIndex) " +
-            "hasDrag=\(controller.draggingTab != nil ? 1 : 0) " +
-            "hasActive=\(controller.activeDragTab != nil ? 1 : 0)"
+            "hasDrag=\(controller.dragSession != nil ? 1 : 0)"
         )
         #endif
         dropLifecycle = .hovering
@@ -1217,13 +1203,13 @@ struct TabDropDelegate: DropDelegate {
             return false
         }
         // The custom UTType alone is sufficient — only Bonsplit tab drags produce it.
-        // Do NOT gate on draggingTab != nil: @Observable changes from createItemProvider
-        // may not have propagated to the drop delegate yet, causing false rejections.
+        // Do NOT gate on dragSession != nil: a drag from another Bonsplit controller has
+        // no session here and is validated by its pasteboard payload below.
         let hasType = info.hasItemsConforming(to: [.tabTransfer])
         guard hasType else { return false }
 
         // Local drags use in-memory state and are always same-process.
-        if controller.activeDragTab != nil || controller.draggingTab != nil {
+        if controller.dragSession != nil {
             return true
         }
 
@@ -1233,20 +1219,18 @@ struct TabDropDelegate: DropDelegate {
             return false
         }
 #if DEBUG
-        let hasDrag = controller.draggingTab != nil
-        let hasActive = controller.activeDragTab != nil
         dlog(
             "tab.validateDrop pane=\(pane.id.id.uuidString.prefix(5)) " +
-            "allowed=\(hasType ? 1 : 0) hasDrag=\(hasDrag ? 1 : 0) hasActive=\(hasActive ? 1 : 0)"
+            "allowed=\(hasType ? 1 : 0) hasDrag=0 external=1"
         )
 #endif
         return true
     }
 
     private func shouldSuppressIndicatorForNoopSamePaneDrop() -> Bool {
-        guard let draggedTab = controller.draggingTab,
-              controller.dragSourcePaneId == pane.id,
-              let sourceIndex = pane.tabs.firstIndex(where: { $0.id == draggedTab.id }) else {
+        guard let session = controller.dragSession,
+              session.sourcePaneId == pane.id,
+              let sourceIndex = pane.tabs.firstIndex(where: { $0.id == session.tab.id }) else {
             return false
         }
         // Insertion indices are expressed in "original array" coordinates; after removal,

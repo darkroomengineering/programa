@@ -24,7 +24,7 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
                     if (package.Id.FamilyName != store.Family || !package.Status.VerifyIsOK()
                         || package.IsFramework || package.IsResourcePackage || package.SignatureKind != PackageSignatureKind.Store)
                         continue;
-                    var path = ExecutableUnder(package.InstalledLocation.Path, store.Executable);
+                    var path = ExecutableUnder(package.InstalledLocation.Path, direct: false, store.Executable);
                     if (path is null) continue;
                     var version = package.Id.Version;
                     candidates.Add(new("store", path, new Version(version.Major, version.Minor, version.Build, version.Revision),
@@ -42,9 +42,7 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
             {
                 var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 var folder = Path.Combine(local, directDirectory);
-                if (TryGetFixedDirectory(folder) is { } fixedFolder && !IsReparsePoint(local)
-                    && !IsReparsePoint(fixedFolder)
-                    && ExecutableUnder(fixedFolder, app.DirectExecutable) is { } path && !IsReparsePoint(path))
+                if (ExecutableUnder(folder, direct: true, app.DirectExecutable) is { } path)
                 {
                     candidates.Add(app.DirectSigners.Length == 0
                         ? new("direct", path, new Version(), false)
@@ -64,7 +62,7 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
                 using var install = root.OpenSubKey($@"{UninstallKey}\{app.DirectInstallId}");
                 if (install?.GetValue("InstallLocation", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string folder)
                     continue;
-                var path = ExecutableUnder(folder, "current", app.DirectExecutable);
+                var path = ExecutableUnder(folder, direct: true, "current", app.DirectExecutable);
                 if (path is null) continue;
                 candidates.Add(DirectCandidate(app, path));
             }
@@ -72,9 +70,6 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
         }
         return candidates;
     }
-
-    private static bool IsReparsePoint(string path) =>
-        (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static CompanionDiscovery.Candidate DirectCandidate(CompanionDiscovery.Identity identity, string path)
     {
@@ -132,18 +127,38 @@ internal sealed class WindowsCompanionPlatform : CompanionDiscovery.Platform
 
     // Registry roots are hints only. Read a known file on a local drive; never
     // parse display strings, execute an uninstall command or open a remote path.
-    private static string? ExecutableUnder(string directory, params string[] relative)
+    internal static string? ExecutableUnder(string directory, bool direct, params string[] relative)
     {
-        if (TryGetFixedDirectory(directory) is not { } full) return null;
-        var executable = Path.GetFullPath(Path.Combine([full, .. relative]));
-        var prefix = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
-        return executable.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(executable)
-            ? executable : null;
+        try
+        {
+            if (TryGetFixedDirectory(directory) is not { } full) return null;
+            var executable = Path.GetFullPath(Path.Combine([full, .. relative]));
+            var prefix = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
+            if (!executable.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+
+            // Inspect each component from the volume down before following a direct install hint.
+            // The Store supplies its own registered package location.
+            if (direct)
+            {
+                var path = Path.GetPathRoot(executable)!;
+                foreach (var part in executable[path.Length..].Split(Path.DirectorySeparatorChar))
+                {
+                    path = Path.Join(path, part);
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;
+                }
+            }
+            return File.Exists(executable) ? executable : null;
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException
+            or SecurityException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static string? TryGetFixedDirectory(string directory)
     {
-        if (directory.Length < 3 || directory[1] != ':' || directory[2] is not ('\\' or '/') ||
+        if (directory.Length < 3 || !char.IsAsciiLetter(directory[0]) || directory[1] != ':' || directory[2] is not ('\\' or '/') ||
             !Path.IsPathFullyQualified(directory))
             return null;
         var full = Path.GetFullPath(directory);

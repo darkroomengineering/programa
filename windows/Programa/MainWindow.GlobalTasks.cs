@@ -27,8 +27,10 @@ public sealed partial class MainWindow
         /// cmd.exe, or whatever the owner set) and npm's .cmd launchers cannot take arbitrary text as an argument
         /// safely, so the provider starts bare and the prompt is pasted into it, as a confirmed follow-up is, once its
         /// hooks report it idle. No shell ever parses the prompt.</summary>
-        public async Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider)
+        public async Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider, Func<bool> allowsTasks)
         {
+            bool Authorized() => allowsTasks() && TaskAccess.Shared.Contains(repository);
+            if (!Authorized()) return new GlobalTaskOutcome.Failed();
             WorktreeEntry entry;
             string main;
             try
@@ -41,7 +43,7 @@ public sealed partial class MainWindow
             }
             // Task Access can change while git runs.
             var window = WindowRegistry.Current ?? WindowRegistry.Windows.FirstOrDefault();
-            if (window is null || !TaskAccess.Shared.Repositories.Any(item => item.Id == repository.Id && Worktrees.SamePath(item.Checkout, repository.Checkout)))
+            if (!Authorized() || window is null)
             {
                 await RemoveWorktree(repository.Checkout, entry);
                 return new GlobalTaskOutcome.Failed();
@@ -52,6 +54,7 @@ public sealed partial class MainWindow
             var (workspace, surface) = (GlobalIds.For(workspaceId), surfaceId is null ? (Guid?)null : GlobalIds.For(surfaceId));
             for (var waited = TimeSpan.Zero; waited <= TaskStartTimeout; waited += TimeSpan.FromSeconds(1))
             {
+                if (!Authorized()) break;
                 if (surface is { } target && GlobalAccess.Shared.SendTaskPrompt(workspace, target, provider, prompt))
                     return new GlobalTaskOutcome.Started(workspace, surface);
                 await Task.Delay(TimeSpan.FromSeconds(1));

@@ -89,17 +89,16 @@
 /// meant for the live display.
 ///
 /// ## Token scheme
-/// `SessionEscrowClient` generates one random 32-byte token per surface
+/// `SessionEscrowClient` generates one random 32-byte token per deposit
 /// (`SecRandomCopyBytes`) at escrow time and sends it to the holder
 /// alongside the fd. The holder records it (keyed by session id, in
 /// `SessionEscrowHolder.HeldSession.token`) and, since slice 2, checks it
 /// (constant-time compare) on every retrieval request -- the fd is only
 /// ever handed back over a connection that presents the exact token issued
-/// at escrow time. The token is also written into the session's
-/// `meta.json` (`SessionWALMeta.escrowToken`, via
-/// `SessionWALStore.markEscrowed`) so the reattach path
-/// (`Workspace+Persistence.swift`'s `createPanel(from:inPane:)`) has it to
-/// present back to the holder.
+/// at escrow time. Before acknowledging a deposit the holder records
+/// `SessionWALMeta.escrowClaim` in `meta.json`. An unknown-session reply
+/// clears only the matching socket and token. Re-escrowing a live surface
+/// after holder loss installs a fresh token under the same session ID.
 ///
 /// ## Retrieval protocol (issue #182 slice 2)
 /// One-shot, not part of the persistent heartbeat connection: the previous

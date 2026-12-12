@@ -95,7 +95,12 @@ public sealed partial class MainWindow
                     if (category != SettingsCategory.Shortcuts && control is FrameworkElement row) index.Add((category, row));
                 }
                 if (category == SettingsCategory.Shortcuts) index.AddRange(shortcutRows.Select(row => (category, row)));
-                var item = new ListViewItem { Content = title, Tag = new ScrollViewer { Content = panel, Height = 440 } };
+                var item = new ListViewItem
+                {
+                    Content = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap },
+                    Tag = new ScrollViewer { Content = panel, Height = 440 },
+                };
+                AutomationProperties.SetName(item, title);
                 AutomationProperties.SetHelpText(item, Localizer.Get(SettingsCatalog.SummaryKey(category)));
                 items[category] = item;
                 bar.Items.Add(item);
@@ -138,7 +143,8 @@ public sealed partial class MainWindow
                 // A row that is hidden now (the password, outside Password mode) is not a result.
                 if (category != SettingsCategory.Shortcuts && row.Visibility != Visibility.Visible) continue;
                 var words = Words(row).ToList();
-                if (words.Count == 0 || !SettingsCatalog.Matches(query, string.Join(' ', words) + ' ' + Localizer.Get(SettingsCatalog.TitleKey(category)))) continue;
+                if (words.Count == 0 || !SettingsCatalog.Matches(query, string.Join(' ', words) + ' ' + Localizer.Get(SettingsCatalog.TitleKey(category)),
+                    AutomationProperties.GetAutomationId(row))) continue;
                 var result = new StackPanel
                 {
                     Padding = new Thickness(0, 4, 0, 4), Tag = (category, row),

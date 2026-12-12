@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 nonisolated struct MobileChatRepositoryConfiguration: Sendable {
     let id: UUID
@@ -8,6 +9,24 @@ nonisolated struct MobileChatRepositoryConfiguration: Sendable {
     /// A repository Ultra granted: a workspace-wide task from the iPhone leaves it out, and Ultra's task cards show
     /// its path.
     var grantedByUltra = false
+}
+
+/// Captured by queued work. A new grant never reactivates a request from a revoked enrollment.
+nonisolated final class MobileChatTaskAccess: Sendable {
+    let owner: String
+    let grantID: UUID?
+    private let active = OSAllocatedUnfairLock(initialState: true)
+
+    init(owner: String, grantID: UUID? = UUID()) {
+        self.owner = owner
+        self.grantID = grantID
+    }
+
+    func permits(_ id: String) -> Bool {
+        id == owner && active.withLock { $0 }
+    }
+
+    func revoke() { active.withLock { $0 = false } }
 }
 
 actor MobileChatJobs {
@@ -20,6 +39,7 @@ actor MobileChatJobs {
         var worktree: URL?
         var attemptedClaude = false
         var workspaceGrants: [Grant]?
+        var pendingGrantID: UUID?
     }
 
     private struct Grant: Codable, Equatable, Sendable {
@@ -39,6 +59,7 @@ actor MobileChatJobs {
         didSet { MobileChatChangeSignal.shared.note(.list) }
     }
     private var active: Set<UUID> = []
+    private var access: MobileChatTaskAccess?
 
     private static let simultaneousJobs = 4
     static let maximumWorkspaceRepositories = 8
@@ -73,15 +94,23 @@ actor MobileChatJobs {
                 records[id] = record
             }
         }
-        Task { await self.schedule() }
     }
 
-    func updateClaudeExecutable(_ executable: URL) throws {
+    func activate(_ grant: MobileChatTaskAccess, repositories: [MobileChatRepositoryConfiguration], executable: URL) throws {
+        guard grant.permits(grant.owner) else { return }
+        let checked = try Self.validatedRepositories(repositories)
         claudeExecutable = try Self.validatedClaudeExecutable(executable)
-    }
-
-    func updateRepositories(_ repositories: [MobileChatRepositoryConfiguration]) throws {
-        self.repositories = try Self.validatedRepositories(repositories)
+        // A same-phone regrant must not revive a prompt waiting for a worker slot.
+        for var record in records.values where record.peerID == grant.owner && record.job.state == .queued &&
+            record.pendingGrantID != grant.grantID {
+            guard grant.permits(grant.owner) else { return }
+            record.job = Self.update(record.job, state: .failed)
+            try persist(record)
+        }
+        guard grant.permits(grant.owner) else { return }
+        self.repositories = checked
+        access = grant
+        schedule()
     }
 
     /// The rules a repository list must meet for the runner. Task Access checks a list with this before saving it, so
@@ -112,15 +141,18 @@ actor MobileChatJobs {
         return grants
     }
 
-    func handle(_ request: MobileChatRequest, peerID: String) async -> MobileChatResponse {
-        guard !peerID.isEmpty, peerID.utf8.count <= 256 else { return .failure(.unauthorized) }
+    func handle(_ request: MobileChatRequest, access grant: MobileChatTaskAccess) async -> MobileChatResponse {
+        let peerID = grant.owner
+        guard grant === access, grant.permits(peerID), !peerID.isEmpty, peerID.utf8.count <= 256 else {
+            return .failure(.unauthorized)
+        }
         switch request {
         case .pair, .global, .subscribe, .registerPush, .liveTerminal:
             return .failure(.invalidRequest)
         case .list:
             return .snapshot(MobileChatSnapshot(
                 repositories: repositories.map { MobileChatRepository(id: $0.id, name: $0.name) },
-                jobs: records.values.filter { $0.peerID == peerID }.map(\.job).sorted {
+                jobs: records.values.filter { $0.peerID == peerID && grants(for: $0) != nil }.map(\.job).sorted {
                     if $0.updatedAt == $1.updatedAt { return $0.id.uuidString < $1.id.uuidString }
                     return $0.updatedAt > $1.updatedAt
                 },
@@ -140,7 +172,7 @@ actor MobileChatJobs {
     private func start(jobID: UUID, messageID: UUID, repositoryID: UUID?, prompt: String, peerID: String) -> MobileChatResponse {
         guard let text = Self.promptText(prompt) else { return .failure(.invalidRequest) }
         if let record = records[jobID] {
-            guard record.peerID == peerID else { return .failure(.notFound) }
+            guard record.peerID == peerID, grants(for: record) != nil else { return .failure(.notFound) }
             let originalRepository = record.workspaceGrants == nil ? record.job.repositoryID : nil
             guard originalRepository == repositoryID,
                   let first = record.messages.first, first.id == messageID, first.text == text else {
@@ -171,7 +203,7 @@ actor MobileChatJobs {
 
     private func reply(jobID: UUID, messageID: UUID, prompt: String, peerID: String) -> MobileChatResponse {
         guard let text = Self.promptText(prompt) else { return .failure(.invalidRequest) }
-        guard var record = records[jobID], record.peerID == peerID else { return .failure(.notFound) }
+        guard var record = records[jobID], record.peerID == peerID, grants(for: record) != nil else { return .failure(.notFound) }
         if let existing = record.messages.first(where: { $0.id == messageID }) {
             return existing.role == .user && existing.text == text ? .job(record.job) : .failure(.invalidRequest)
         }
@@ -179,15 +211,15 @@ actor MobileChatJobs {
         guard record.job.state != .interrupted else { return .failure(.unavailable) }
         guard record.job.state != .queued, !active.contains(jobID) else { return .failure(.busy) }
         guard record.messages.count + 2 <= Self.messageLimit else { return .failure(.storage) }
-        guard grants(for: record) != nil else {
-            return .failure(.unavailable)
-        }
         record.job = Self.update(record.job, state: .queued)
         record.messages.append(MobileChatMessage(id: messageID, role: .user, text: text, createdAt: Date()))
         return accept(record)
     }
 
-    private func accept(_ record: Record) -> MobileChatResponse {
+    private func accept(_ submitted: Record) -> MobileChatResponse {
+        guard let access, access.permits(submitted.peerID) else { return .failure(.unauthorized) }
+        var record = submitted
+        record.pendingGrantID = access.grantID
         do {
             try persist(record)
             schedule()
@@ -198,8 +230,8 @@ actor MobileChatJobs {
     }
 
     private func closeWorkspace(jobID: UUID, referenceID: UUID, peerID: String) async -> MobileChatResponse {
-        guard let record = records[jobID], record.peerID == peerID,
-              record.job.workspaceReference == referenceID, let worktree = record.worktree else {
+        guard let access, access.permits(peerID), let record = records[jobID], record.peerID == peerID,
+              grants(for: record) != nil, record.job.workspaceReference == referenceID, let worktree = record.worktree else {
             return .failure(.notFound)
         }
         guard record.job.state != .queued, record.job.state != .interrupted,
@@ -209,11 +241,11 @@ actor MobileChatJobs {
             schedule()
         }
         let branch = Self.branch(for: record, grantID: record.job.repositoryID)
-        return await Self.closeWorkspace(reference: referenceID, worktree: worktree, branch: branch)
+        return await Self.closeWorkspace(reference: referenceID, worktree: worktree, branch: branch, access: access)
     }
 
     private func history(jobID: UUID, before: UUID?, peerID: String) -> MobileChatResponse {
-        guard let record = records[jobID], record.peerID == peerID else { return .failure(.notFound) }
+        guard let record = records[jobID], record.peerID == peerID, grants(for: record) != nil else { return .failure(.notFound) }
         let end: Int
         if let before {
             guard let index = record.messages.firstIndex(where: { $0.id == before }) else { return .failure(.notFound) }
@@ -238,8 +270,11 @@ actor MobileChatJobs {
     }
 
     private func schedule() {
-        guard active.count < Self.simultaneousJobs else { return }
-        let awaiting = records.values.filter { $0.job.state == .queued }.sorted { $0.job.updatedAt < $1.job.updatedAt }
+        guard let access, active.count < Self.simultaneousJobs else { return }
+        let awaiting = records.values.filter {
+            $0.job.state == .queued && $0.pendingGrantID == access.grantID &&
+                access.permits($0.peerID) && grants(for: $0) != nil
+        }.sorted { $0.job.updatedAt < $1.job.updatedAt }
         for var record in awaiting.prefix(Self.simultaneousJobs - active.count) {
             let id = record.job.id
             record.job = Self.update(record.job, state: .running)
@@ -250,11 +285,11 @@ actor MobileChatJobs {
                 continue
             }
             active.insert(id)
-            Task { await self.run(jobID: id) }
+            Task { await self.run(jobID: id, access: access) }
         }
     }
 
-    private func run(jobID: UUID) async {
+    private func run(jobID: UUID, access: MobileChatTaskAccess) async {
         defer {
             active.remove(jobID)
             schedule()
@@ -262,22 +297,24 @@ actor MobileChatJobs {
         guard var record = records[jobID], let prompt = record.messages.last?.text else { return }
         let resume = record.attemptedClaude
         do {
-            guard let scope = grants(for: record), let primary = scope.first else { throw JobError.invalidConfiguration }
+            guard access.permits(record.peerID), let scope = grants(for: record), let primary = scope.first else { throw JobError.invalidConfiguration }
             let sessionID = record.sessionID
             let branch = Self.branch(for: record)
             let worktrees = worktreesDirectory
             let directory = directory
             let expected = record.worktree
             let workspaceScoped = record.workspaceGrants != nil
+            let owner = record.peerID
             let trees = try await Self.blocking {
+                guard access.permits(owner) else { throw JobError.invalidConfiguration }
                 if workspaceScoped && scope.count > 1 {
                     return try Self.prepareWorkspaceTrees(scope, branch: branch, directory: directory, expected: expected)
                 }
                 return [try Self.prepareWorktree(checkout: primary.checkout, branch: branch, baseDirectory: worktrees, expected: expected)]
             }
-            guard let tree = trees.first, grants(for: record) == scope else { throw JobError.invalidConfiguration }
-            let reference = await Self.openWorkspace(tree, reference: record.job.workspaceReference, title: record.job.title)
-            guard grants(for: record) == scope else { throw JobError.invalidConfiguration }
+            guard access.permits(owner), let tree = trees.first, grants(for: record) == scope else { throw JobError.invalidConfiguration }
+            let reference = await Self.openWorkspace(tree, reference: record.job.workspaceReference, title: record.job.title, access: access)
+            guard access.permits(owner), grants(for: record) == scope else { throw JobError.invalidConfiguration }
             record.worktree = tree.url
             record.job = Self.update(record.job, state: .running, workspaceReference: reference)
             record.attemptedClaude = true
@@ -285,11 +322,13 @@ actor MobileChatJobs {
             let executable = claudeExecutable
             let additionalDirectories = trees.dropFirst().map(\.url)
             let result = try await Self.blocking {
-                try Self.runClaude(
+                guard access.permits(owner) else { throw JobError.invalidConfiguration }
+                return try Self.runClaude(
                     executable: executable, worktree: tree.url, additionalDirectories: additionalDirectories, inputDirectory: directory,
-                    sessionID: sessionID, resume: resume, prompt: prompt
+                    sessionID: sessionID, resume: resume, prompt: prompt, access: access
                 )
             }
+            // A worker already launched can finish. Its result stays with the original enrollment.
             record.job = Self.update(record.job, state: .ready)
             record.messages.append(MobileChatMessage(id: UUID(), role: .assistant, text: result, createdAt: Date()))
             try persist(record)
@@ -419,8 +458,8 @@ actor MobileChatJobs {
     }
 
     @MainActor
-    private static func openWorkspace(_ tree: Worktree, reference: UUID?, title: String) -> UUID? {
-        guard let delegate = AppDelegate.shared else { return nil }
+    private static func openWorkspace(_ tree: Worktree, reference: UUID?, title: String, access: MobileChatTaskAccess) -> UUID? {
+        guard access.permits(access.owner), let delegate = AppDelegate.shared else { return nil }
         let managers = delegate.listMainWindowSummaries().sorted { first, second in
             if first.isKeyWindow != second.isKeyWindow { return first.isKeyWindow }
             if first.isVisible != second.isVisible { return first.isVisible }
@@ -441,9 +480,9 @@ actor MobileChatJobs {
     }
 
     @MainActor
-    private static func closeWorkspace(reference: UUID, worktree: URL, branch: String) -> MobileChatResponse {
+    private static func closeWorkspace(reference: UUID, worktree: URL, branch: String, access: MobileChatTaskAccess) -> MobileChatResponse {
         let companion = MobileChatCompanionModel.shared
-        guard companion.hasPairedPhone, companion.shareOpenWorkspaces,
+        guard companion.taskAccess === access, access.permits(access.owner), companion.shareOpenWorkspaces,
               let delegate = AppDelegate.shared else { return .failure(.unavailable) }
         for summary in delegate.listMainWindowSummaries() {
             guard let manager = delegate.tabManagerFor(windowId: summary.windowId),
@@ -480,7 +519,8 @@ actor MobileChatJobs {
     }
 
     private static func runClaude(
-        executable: URL, worktree: URL, additionalDirectories: [URL], inputDirectory: URL, sessionID: UUID, resume: Bool, prompt: String
+        executable: URL, worktree: URL, additionalDirectories: [URL], inputDirectory: URL, sessionID: UUID, resume: Bool,
+        prompt: String, access: MobileChatTaskAccess
     ) throws -> String {
         let inputURL = inputDirectory.appendingPathComponent(".prompt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: inputURL) }
@@ -512,6 +552,7 @@ actor MobileChatJobs {
         process.arguments = arguments
         let allowed = Set(["HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "LANG", "LC_ALL"])
         process.environment = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }
+        guard access.permits(access.owner) else { throw JobError.workerDidNotLaunch }
         do {
             try process.run()
         } catch {

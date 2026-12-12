@@ -18,7 +18,8 @@ final class Workspace: Identifiable, ObservableObject {
     @Published var currentDirectory: String
 
     /// Runtime link to the parent workspace for sidebar nesting. Session persistence rebuilds
-    /// this UUID from `worktreeFolderId` because workspace instance IDs change on restore.
+    /// this UUID from the saved parent id (or `worktreeRole` folder membership) because
+    /// workspace instance IDs change on restore.
     @Published var worktreeParentWorkspaceId: UUID?
     /// Transient parent used for helpers that run in their own nested workspace. Agent
     /// relationships intentionally do not persist: restored workspaces return to the top level.
@@ -34,12 +35,9 @@ final class Workspace: Identifiable, ObservableObject {
     /// The git branch checked out in this workspace's worktree, if it was created/opened via
     /// `worktree.create`/`worktree.open`. Used for the sidebar badge tooltip.
     @Published var worktreeBranch: String?
-    /// Stable persisted identity shared by a worktree folder and its child workspaces.
-    @Published var worktreeFolderId: UUID?
-    /// Canonical repository root captured when the user enables worktree-folder behavior.
-    @Published var worktreeFolderRepoRoot: String?
-    @Published var isWorktreeFolder = false
-    @Published var isWorktreeFolderCollapsed = false
+    /// This workspace's place in a worktree folder: a folder, a folder's child, or neither.
+    @Published var worktreeRole: WorktreeRole = .none
+    var isWorktreeFolder: Bool { worktreeRole.isFolder }
 
     /// Ordinal for PROGRAMA_PORT range assignment (monotonically increasing per app session)
     var portOrdinal: Int = 0
@@ -196,8 +194,7 @@ final class Workspace: Identifiable, ObservableObject {
     var panelAgentStateSources: [UUID: AgentStateSource] {
         panelAgentPresence.mapValues(\.source)
     }
-    /// Panels whose agent died without a clean SessionEnd; each shows the interrupted-agent
-    /// banner. See AgentInterruptedBanner.swift.
+    /// Unresolved interruptions by panel. See `interruptedAgentBannerState` for visibility.
     @Published var interruptedAgentPanels: [UUID: InterruptedAgentState] = [:]
     @Published var surfaceListeningPorts: [UUID: [Int]] = [:]
     @Published var trackedJobs: [TrackedJob] = []
@@ -205,10 +202,6 @@ final class Workspace: Identifiable, ObservableObject {
     @Published var listeningPorts: [Int] = []
     var surfaceTTYNames: [UUID: String] = [:]
     var panelShellActivityStates: [UUID: PanelShellActivityState] = [:]
-    /// Panels whose shell reported `.promptIdle` over the socket after the prompt gate last armed,
-    /// with no `.commandRunning` since. Only then may the printed prompt mark that follows close
-    /// the gate (`Workspace.clearPanelAgentState`).
-    var panelsShellReturnedSincePromptArmed: Set<UUID> = []
     /// PIDs associated with agent status entries (e.g. claude_code), keyed by status key.
     /// Used for stale-session detection: if the PID is dead, the status entry is cleared.
     var agentPIDs: [String: pid_t] = [:]
