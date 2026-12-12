@@ -469,14 +469,85 @@ struct SessionWorkspaceSnapshot: Codable, Sendable {
     var logEntries: [SessionLogEntrySnapshot]
     var progress: SessionProgressSnapshot?
     var gitBranch: SessionGitBranchSnapshot?
-    var worktreeFolderId: UUID? = nil
-    var worktreeFolderRepoRoot: String? = nil
-    var isWorktreeFolder: Bool? = nil
-    var isWorktreeFolderCollapsed: Bool? = nil
+    /// Coded below, which also reads and writes the four fields older builds use.
+    var worktreeRole: WorktreeRole = .none
     var worktreeBranch: String? = nil
     var id: UUID? = nil
     var referenceID: UUID? = nil
     var worktreeParentWorkspaceId: UUID? = nil
+}
+
+extension SessionWorkspaceSnapshot {
+    private enum CodingKeys: String, CodingKey {
+        case processTitle, customTitle, customDescription, customColor, isPinned
+        case currentDirectory, focusedPanelId, layout, panels, statusEntries, logEntries
+        case progress, gitBranch, worktreeRole, worktreeBranch, id, referenceID
+        case worktreeParentWorkspaceId
+        // The fields snapshots saved before `worktreeRole`. Still written, derived from the role,
+        // so a build that predates `worktreeRole` restores folders from a newer snapshot.
+        case worktreeFolderId, worktreeFolderRepoRoot, isWorktreeFolder, isWorktreeFolderCollapsed
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        processTitle = try container.decode(String.self, forKey: .processTitle)
+        customTitle = try container.decodeIfPresent(String.self, forKey: .customTitle)
+        customDescription = try container.decodeIfPresent(String.self, forKey: .customDescription)
+        customColor = try container.decodeIfPresent(String.self, forKey: .customColor)
+        isPinned = try container.decode(Bool.self, forKey: .isPinned)
+        currentDirectory = try container.decode(String.self, forKey: .currentDirectory)
+        focusedPanelId = try container.decodeIfPresent(UUID.self, forKey: .focusedPanelId)
+        layout = try container.decode(SessionWorkspaceLayoutSnapshot.self, forKey: .layout)
+        _panels = try container.decode(DroppingUndecodableElements<SessionPanelSnapshot>.self, forKey: .panels)
+        statusEntries = try container.decode([SessionStatusEntrySnapshot].self, forKey: .statusEntries)
+        logEntries = try container.decode([SessionLogEntrySnapshot].self, forKey: .logEntries)
+        progress = try container.decodeIfPresent(SessionProgressSnapshot.self, forKey: .progress)
+        gitBranch = try container.decodeIfPresent(SessionGitBranchSnapshot.self, forKey: .gitBranch)
+        if let role = try container.decodeIfPresent(WorktreeRole.self, forKey: .worktreeRole) {
+            worktreeRole = role
+        } else {
+            worktreeRole = WorktreeRole(
+                legacyFolderId: try container.decodeIfPresent(UUID.self, forKey: .worktreeFolderId),
+                repoRoot: try container.decodeIfPresent(String.self, forKey: .worktreeFolderRepoRoot),
+                isFolder: try container.decodeIfPresent(Bool.self, forKey: .isWorktreeFolder),
+                isCollapsed: try container.decodeIfPresent(Bool.self, forKey: .isWorktreeFolderCollapsed)
+            )
+        }
+        worktreeBranch = try container.decodeIfPresent(String.self, forKey: .worktreeBranch)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id)
+        referenceID = try container.decodeIfPresent(UUID.self, forKey: .referenceID)
+        worktreeParentWorkspaceId = try container.decodeIfPresent(UUID.self, forKey: .worktreeParentWorkspaceId)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(processTitle, forKey: .processTitle)
+        try container.encodeIfPresent(customTitle, forKey: .customTitle)
+        try container.encodeIfPresent(customDescription, forKey: .customDescription)
+        try container.encodeIfPresent(customColor, forKey: .customColor)
+        try container.encode(isPinned, forKey: .isPinned)
+        try container.encode(currentDirectory, forKey: .currentDirectory)
+        try container.encodeIfPresent(focusedPanelId, forKey: .focusedPanelId)
+        try container.encode(layout, forKey: .layout)
+        try container.encode(_panels, forKey: .panels)
+        try container.encode(statusEntries, forKey: .statusEntries)
+        try container.encode(logEntries, forKey: .logEntries)
+        try container.encodeIfPresent(progress, forKey: .progress)
+        try container.encodeIfPresent(gitBranch, forKey: .gitBranch)
+        if worktreeRole != .none {
+            try container.encode(worktreeRole, forKey: .worktreeRole)
+            try container.encodeIfPresent(worktreeRole.folderId, forKey: .worktreeFolderId)
+            try container.encodeIfPresent(worktreeRole.folderRepoRoot, forKey: .worktreeFolderRepoRoot)
+        }
+        if worktreeRole.isFolder {
+            try container.encode(true, forKey: .isWorktreeFolder)
+            try container.encode(worktreeRole.isCollapsedFolder, forKey: .isWorktreeFolderCollapsed)
+        }
+        try container.encodeIfPresent(worktreeBranch, forKey: .worktreeBranch)
+        try container.encodeIfPresent(id, forKey: .id)
+        try container.encodeIfPresent(referenceID, forKey: .referenceID)
+        try container.encodeIfPresent(worktreeParentWorkspaceId, forKey: .worktreeParentWorkspaceId)
+    }
 }
 
 struct SessionTabManagerSnapshot: Codable, Sendable {
@@ -1052,7 +1123,7 @@ enum SessionPersistenceStore {
                       isValidString(workspace.progress?.label),
                       isValidString(workspace.gitBranch?.branch),
                       isValidString(
-                          workspace.worktreeFolderRepoRoot,
+                          workspace.worktreeRole.folderRepoRoot,
                           maxBytes: SessionPersistencePolicy.maxPathStringBytes
                       ),
                       isValidString(workspace.worktreeBranch),

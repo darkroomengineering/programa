@@ -99,29 +99,21 @@ extension TabManager {
                 workspacesBySavedId[id] = workspace
             }
         }
+        // Two folders with one saved identity are ambiguous: the first keeps it.
         var worktreeFoldersById: [UUID: Workspace] = [:]
-        for workspace in newTabs where workspace.isWorktreeFolder {
-            guard let folderId = workspace.worktreeFolderId else {
-                workspace.isWorktreeFolder = false
-                workspace.isWorktreeFolderCollapsed = false
-                workspace.worktreeFolderRepoRoot = nil
-                continue
+        for workspace in newTabs {
+            guard case .folder(let folderId, _, _) = workspace.worktreeRole else { continue }
+            if worktreeFoldersById[folderId] == nil {
+                worktreeFoldersById[folderId] = workspace
+            } else {
+                workspace.worktreeRole = .none
             }
-            guard worktreeFoldersById[folderId] == nil else {
-                workspace.isWorktreeFolder = false
-                workspace.isWorktreeFolderCollapsed = false
-                workspace.worktreeFolderId = nil
-                workspace.worktreeFolderRepoRoot = nil
-                continue
-            }
-            worktreeFoldersById[folderId] = workspace
         }
         var proposedParents: [UUID: Workspace] = [:]
         for (saved, workspace) in zip(workspaceSnapshots, newTabs) {
             if let parentId = saved.worktreeParentWorkspaceId {
                 proposedParents[workspace.id] = workspacesBySavedId[parentId]
-            } else if saved.id == nil, !workspace.isWorktreeFolder,
-                      let folderId = workspace.worktreeFolderId {
+            } else if saved.id == nil, case .child(let folderId) = workspace.worktreeRole {
                 // Older snapshots only persisted folder membership.
                 proposedParents[workspace.id] = worktreeFoldersById[folderId]
             }
@@ -137,13 +129,14 @@ extension TabManager {
                 }
                 ancestor = proposedParents[current.id]
             }
+            // A child's folder membership follows the parent link restore actually rebuilt.
             guard !hasCycle, let parent = proposedParents[workspace.id] else {
-                if !workspace.isWorktreeFolder { workspace.worktreeFolderId = nil }
+                if !workspace.isWorktreeFolder { workspace.worktreeRole = .none }
                 continue
             }
             workspace.worktreeParentWorkspaceId = parent.id
             if !workspace.isWorktreeFolder {
-                workspace.worktreeFolderId = parent.isWorktreeFolder ? parent.worktreeFolderId : nil
+                workspace.worktreeRole = parent.worktreeRole.roleForChild
             }
         }
 
@@ -158,7 +151,7 @@ extension TabManager {
         if let selectedWorkspace = newTabs.first(where: { $0.id == newSelectedId }),
            let parentId = selectedWorkspace.worktreeParentWorkspaceId,
            let collapsedParent = newTabs.first(where: {
-               $0.id == parentId && $0.isWorktreeFolderCollapsed
+               $0.id == parentId && $0.worktreeRole.isCollapsedFolder
            }) {
             newSelectedId = collapsedParent.id
         }
