@@ -272,7 +272,11 @@ struct ConversationView: View {
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         let next = index + 1 < messages.count ? messages[index + 1] : nil
                         let startsRun = index == 0 || messages[index - 1].role != message.role
-                        messageRow(message, endsRun: next.map { $0.role != message.role } ?? !(active && message.role != .user))
+                        ConversationMessageRow(
+                            message: message,
+                            endsRun: next.map { $0.role != message.role } ?? !(active && message.role != .user),
+                            onCopy: { UIPasteboard.general.string = message.text }
+                        )
                             .padding(.top, startsRun && index > 0 ? 10 : 0)
                             .id(message.id)
                             .transition(arrival(outgoing: message.role == .user))
@@ -333,47 +337,6 @@ struct ConversationView: View {
                 Text(issue.label).foregroundStyle(.secondary)
                 Button(String(localized: "common.retry", defaultValue: "Try Again"), action: loadEarlier)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func messageRow(_ message: MobileChatMessage, endsRun: Bool) -> some View {
-        switch message.role {
-        case .user:
-            Text(verbatim: message.text)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
-                .contextMenu { copyButton(message.text) }
-                .padding(.leading, 56)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
-        case .assistant:
-            Text(verbatim: message.text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: endsRun))
-                .contextMenu { copyButton(message.text) }
-                .padding(.trailing, 40)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
-        case .system:
-            Text(verbatim: message.text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 6)
-        }
-    }
-
-    private func copyButton(_ text: String) -> some View {
-        Button {
-            UIPasteboard.general.string = text
-        } label: {
-            Label(String(localized: "global.copy", defaultValue: "Copy"), systemImage: "doc.on.doc")
         }
     }
 
@@ -524,6 +487,52 @@ struct ConversationView: View {
                 replySentCount += 1
             } catch {
                 submission = .failed(draft, CompanionIssue(error))
+            }
+        }
+    }
+}
+
+struct ConversationMessageRow: View {
+    let message: MobileChatMessage
+    let endsRun: Bool
+    let onCopy: (() -> Void)?
+
+    var body: some View {
+        switch message.role {
+        case .user:
+            Text(verbatim: message.text)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: endsRun))
+                .contextMenu { copyButton }
+                .padding(.leading, 56)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .assistant:
+            Text(verbatim: message.text)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: endsRun))
+                .contextMenu { copyButton }
+                .padding(.trailing, 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .system:
+            Text(verbatim: message.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 6)
+        }
+    }
+
+    @ViewBuilder private var copyButton: some View {
+        if let onCopy {
+            Button(action: onCopy) {
+                Label(String(localized: "global.copy", defaultValue: "Copy"), systemImage: "doc.on.doc")
             }
         }
     }
