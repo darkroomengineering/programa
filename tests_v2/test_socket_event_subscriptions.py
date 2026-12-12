@@ -211,7 +211,13 @@ def _test_needs_input_event(socket_path: str, workspace_id: str, surface_id: str
         with ProgramaClient(socket_path) as driver:
             driver._call(
                 "surface.send_text",
-                {"surface_id": program_surface_id, "text": "printf '\\033]7501;state=working:app=test:programa_token=%s\\033\\\\' \"$PROGRAMA_STATUS_TOKEN\"; sleep 12\n"},
+                {
+                    "surface_id": program_surface_id,
+                    "text": (
+                        "printf '\\033]7501;state=working:app=test:programa_token=%s\\033\\\\' \"$PROGRAMA_STATUS_TOKEN\"; "
+                        "read -r -t 12 _; printf '\\033c'\n"
+                    ),
+                },
             )
         _read_frame_matching(
             sub_client,
@@ -228,8 +234,8 @@ def _test_needs_input_event(socket_path: str, workspace_id: str, surface_id: str
         _call_while_events_may_be_pending(sub_client, "unsubscribe")
 
     with ProgramaClient(socket_path) as driver:
-        driver._call("surface.send_key", {"surface_id": program_surface_id, "key": "ctrl+c"})
-        driver._call("surface.send_text", {"surface_id": program_surface_id, "text": "printf '\\033c'\n"})
+        # A newline can wait in the terminal until read starts. Ctrl+C can arrive before sleep owns it.
+        driver._call("surface.send_text", {"surface_id": program_surface_id, "text": "\n"})
         _wait_for(
             lambda: _surface_program_status(driver, workspace_id, program_surface_id) is None,
             timeout_s=10.0,
