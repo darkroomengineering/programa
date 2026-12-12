@@ -11,7 +11,7 @@ of a Chrome extension.
 In a Programa terminal, the bundled Claude Code and Codex launchers discover and register
 the installed production browsee for that invocation. Custom browsee registrations keep
 their settings. In **Programa → Settings → Integrations → Darkroom Apps**, use the
-**Settings** button next to Browsee to open **Permissions**. Turn on **Let other apps
+**Manage Access** button next to Browsee to open **Permissions**. Turn on **Let other apps
 control my tabs** to let the terminal’s agents connect. Programa checks access when
 you return.
 

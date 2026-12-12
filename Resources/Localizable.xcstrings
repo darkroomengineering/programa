@@ -709,13 +709,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings…"
+            "value": "Manage Access…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定…"
+            "value": "アクセスを管理…"
           }
         }
       }

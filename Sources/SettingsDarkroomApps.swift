@@ -22,7 +22,7 @@ extension DarkroomPeer {
             switch self {
             case .open: String(localized: "settings.apps.launch", defaultValue: "Open")
             case .sessions: String(localized: "settings.apps.sessions", defaultValue: "Open Sessions")
-            case .settings: String(localized: "settings.apps.manage", defaultValue: "Settings…")
+            case .settings: String(localized: "settings.apps.manage", defaultValue: "Manage Access…")
             }
         }
     }
