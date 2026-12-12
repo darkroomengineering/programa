@@ -5,7 +5,7 @@ import RemoteTerminalSSH
 @main
 struct ProgramaStorePreviewApp: App {
     var body: some Scene {
-        Window("Programa Remote", id: "remote") {
+        Window(String(localized: "remote.title", defaultValue: "Programa Remote"), id: "remote") {
             RemoteStoreWindow()
         }
         .defaultSize(width: 860, height: 580)
@@ -22,7 +22,12 @@ private struct RemoteStoreWindow: View {
                 HStack {
                     Text(connection.connectedHost)
                     Spacer()
-                    Button(connection.isConnected ? "Disconnect" : "New Connection", action: connection.disconnect)
+                    Button(
+                        connection.isConnected
+                            ? String(localized: "remote.disconnect", defaultValue: "Disconnect")
+                            : String(localized: "remote.newConnection", defaultValue: "New Connection"),
+                        action: connection.disconnect
+                    )
                 }
                 .padding(12)
                 if let error = connection.error {
@@ -35,26 +40,30 @@ private struct RemoteStoreWindow: View {
                 RemoteStoreTerminalView(terminal: terminal)
             } else {
                 Form {
-                    TextField("Host", text: $connection.host)
-                    TextField("Port", text: $connection.port)
-                    TextField("User", text: $connection.user)
-                    Picker("Authentication", selection: $connection.authenticationMode) {
-                        Text("Password").tag(RemoteStoreConnection.AuthenticationMode.password)
-                        Text("SSH key").tag(RemoteStoreConnection.AuthenticationMode.sshKey)
+                    TextField(String(localized: "remote.host", defaultValue: "Host"), text: $connection.host)
+                    TextField(String(localized: "remote.port", defaultValue: "Port"), text: $connection.port)
+                    TextField(String(localized: "remote.user", defaultValue: "User"), text: $connection.user)
+                    Picker(String(localized: "remote.authentication", defaultValue: "Authentication"), selection: $connection.authenticationMode) {
+                        Text(String(localized: "remote.password", defaultValue: "Password")).tag(RemoteStoreConnection.AuthenticationMode.password)
+                        Text(String(localized: "remote.sshKey", defaultValue: "SSH key")).tag(RemoteStoreConnection.AuthenticationMode.sshKey)
                     }
                     if connection.authenticationMode == .password {
-                        SecureField("Password", text: $connection.password)
+                        SecureField(String(localized: "remote.password", defaultValue: "Password"), text: $connection.password)
                     } else {
-                        Button(connection.hasPrivateKey ? "Choose Another SSH Key…" : "Choose SSH Key…") {
+                        Button(
+                            connection.hasPrivateKey
+                                ? String(localized: "remote.chooseAnotherKey", defaultValue: "Choose Another SSH Key…")
+                                : String(localized: "remote.chooseKey", defaultValue: "Choose SSH Key…")
+                        ) {
                             choosingKey = true
                         }
-                        if connection.hasPrivateKey { Text("SSH key selected") }
-                        Text("Uses an unencrypted OpenSSH Ed25519 private key.")
+                        if connection.hasPrivateKey { Text(String(localized: "remote.keySelected", defaultValue: "SSH key selected")) }
+                        Text(String(localized: "remote.keyHelp", defaultValue: "Uses an unencrypted OpenSSH Ed25519 private key."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    TextField("Host key fingerprint", text: $connection.fingerprint)
-                    Text("Use the server’s SHA256 fingerprint from a trusted source.")
+                    TextField(String(localized: "remote.fingerprint", defaultValue: "Host key fingerprint"), text: $connection.fingerprint)
+                    Text(String(localized: "remote.fingerprintHelp", defaultValue: "Use the server’s SHA256 fingerprint from a trusted source."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let error = connection.error {
@@ -62,10 +71,10 @@ private struct RemoteStoreWindow: View {
                             .foregroundStyle(.red)
                     }
                     if connection.isConnecting {
-                        ProgressView("Connecting…")
-                        Button("Cancel", action: connection.disconnect)
+                        ProgressView(String(localized: "remote.connecting", defaultValue: "Connecting…"))
+                        Button(String(localized: "remote.cancel", defaultValue: "Cancel"), action: connection.disconnect)
                     } else {
-                        Button("Connect", action: connection.connect)
+                        Button(String(localized: "remote.connect", defaultValue: "Connect"), action: connection.connect)
                             .keyboardShortcut(.defaultAction)
                             .disabled(!connection.canConnect)
                     }
@@ -176,7 +185,7 @@ private final class RemoteStoreConnection {
 
         let surface = RemoteTerminalSurface(frame: .zero)
         guard surface.isReady else {
-            error = "The terminal display could not start."
+            error = String(localized: "remote.displayFailed", defaultValue: "The terminal display could not start.")
             return
         }
         surface.onInput = { [weak self] bytes in self?.enqueue(.bytes(bytes)) }
@@ -219,11 +228,11 @@ private final class RemoteStoreConnection {
                 for try await output in session.output {
                     guard let self, self.attempt == id else { return }
                     guard surface.processOutput(output) else {
-                        self.finish(attempt: id, message: "The terminal display stopped.")
+                        self.finish(attempt: id, message: String(localized: "remote.displayStopped", defaultValue: "The terminal display stopped."))
                         return
                     }
                 }
-                self?.finish(attempt: id, message: "The remote session ended.")
+                self?.finish(attempt: id, message: String(localized: "remote.sessionEnded", defaultValue: "The remote session ended."))
             } catch {
                 self?.finish(attempt: id, message: error.localizedDescription)
             }
@@ -249,7 +258,7 @@ private final class RemoteStoreConnection {
 
     private func enqueue(_ event: Input) {
         if case .dropped? = input?.yield(event) {
-            finish(attempt: attempt, message: "The remote session could not keep up with terminal input.")
+            finish(attempt: attempt, message: String(localized: "remote.inputOverflow", defaultValue: "The remote session could not keep up with terminal input."))
         }
     }
 

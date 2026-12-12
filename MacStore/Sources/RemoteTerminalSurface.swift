@@ -145,10 +145,10 @@ final class RemoteTerminalSurface: NSView, NSUserInterfaceValidations {
               let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
         if Self.pasteRequiresConfirmation(text) {
             let alert = NSAlert()
-            alert.messageText = "Paste text into the remote terminal?"
-            alert.informativeText = "This text could run commands on the connected host."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Paste")
+            alert.messageText = String(localized: "remote.confirmPaste", defaultValue: "Paste text into the remote terminal?")
+            alert.informativeText = String(localized: "remote.pasteWarning", defaultValue: "This text could run commands on the connected host.")
+            alert.addButton(withTitle: String(localized: "remote.cancel", defaultValue: "Cancel"))
+            alert.addButton(withTitle: String(localized: "remote.paste", defaultValue: "Paste"))
             alert.beginSheetModal(for: window) { [weak self] response in
                 if response == .alertSecondButtonReturn { self?.sendPaste(text) }
             }
