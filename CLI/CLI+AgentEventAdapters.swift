@@ -199,7 +199,7 @@ extension ProgramaCLI {
     /// A helper's child record goes back to `working` here, not at its async PreToolUse, which
     /// could land after the helper's own prompt marked that record blocked.
     func runClaudePostToolUse(_ ctx: AgentHookContext) {
-        clearClaudePendingQuestion(ctx)
+        closeClaudeQuestion(store: ctx.store, parsed: ctx.parsed)
         forgetClaudePendingPermission(ctx)
         guard claudeToolEndsStop(rawInput: ctx.rawInput) else { return }
         emitClaudeSubagentStatus(ctx.parsed, scope: ctx.workspaceArg, state: "working")
@@ -230,7 +230,7 @@ extension ProgramaCLI {
     /// A usage limit arrives as `error: rate_limit`; only that is passed on, as the `usage_limit`
     /// stop reason that lets Ultra read the notice off the screen and offer a resume.
     func runClaudeStopFailure(_ ctx: AgentHookContext) {
-        forgetClaudeOpenApprovals(ctx)
+        forgetClaudeOpenApprovals(ctx, keepingHelpers: true)
         clearClaudePendingQuestion(ctx)
         let session = ctx.parsed.sessionId.flatMap { ctx.store.lookup(sessionId: $0) }
         guard let workspaceId = try? resolvePreferredWorkspaceIdForClaudeHook(
@@ -464,10 +464,10 @@ extension ProgramaCLI {
     /// carries no agent, and this hook is the one that names it. A later request from the same
     /// agent replaces its record: that agent's tools run one at a time, so the earlier request
     /// was already answered.
-    /// A request for any tool but AskUserQuestion means the question dialog is closed, even one
-    /// the user declined (which fires no PostToolUse). This hook is synchronous and runs before the
-    /// request's Notification, so that Notification never reads the question and reports a
-    /// `question` the socket may type into.
+    /// A request for any tool but AskUserQuestion means the agent's own question dialog is closed,
+    /// even one the user declined (which fires no PostToolUse). This hook is synchronous and runs
+    /// before the request's Notification, so that Notification never reads the question and reports
+    /// a `question` the socket may type into. Another agent's question stays open.
     func runClaudePermissionRequest(_ ctx: AgentHookContext) {
         if ctx.parsed.object?["tool_name"] as? String != "AskUserQuestion" { clearClaudePendingQuestion(ctx) }
         recordClaudePermissionRequest(rawInput: ctx.rawInput)
@@ -540,17 +540,95 @@ extension ProgramaCLI {
     }
 
     /// The prompt, the turn or the session ended: none of this session's requests is still up, and
-    /// no saved approval text may describe a later one.
-    func forgetClaudeOpenApprovals(_ ctx: AgentHookContext) {
-        forgetClaudePermissionRequests(rawInput: ctx.rawInput)
-        guard let sessionId = ctx.parsed.sessionId, ctx.store.lookup(sessionId: sessionId)?.pendingPermission != nil else { return }
-        try? ctx.store.update(sessionId: sessionId) { $0.pendingPermission = nil }
+    /// no saved approval text may describe a later one. `keepingHelpers` is for the main agent's
+    /// turn ending (Stop, StopFailure): a background helper's request outlives it.
+    func forgetClaudeOpenApprovals(_ ctx: AgentHookContext, keepingHelpers: Bool = false) {
+        forgetClaudePermissionRequests(rawInput: ctx.rawInput, keepingHelpers: keepingHelpers)
+        guard let sessionId = ctx.parsed.sessionId, let saved = ctx.store.lookup(sessionId: sessionId)?.pendingPermission,
+              !keepingHelpers || saved.owner == ClaudePermissionRequest.owner(of: ctx.parsed.object) else { return }
+        try? ctx.store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
     }
 
-    /// Lock-free read first: these hooks run on every tool, and most have no question to clear.
     func clearClaudePendingQuestion(_ ctx: AgentHookContext) {
-        guard let sessionId = ctx.parsed.sessionId, ctx.store.lookup(sessionId: sessionId)?.pendingQuestion != nil else { return }
-        try? ctx.store.clearPendingQuestion(sessionId: sessionId)
+        clearClaudePendingQuestion(store: ctx.store, parsed: ctx.parsed)
+    }
+
+    /// Claude resumed, so the reporting agent's question dialog is closed and its later
+    /// `permission_prompt` is a real tool approval. Only the agent that asked closes its question;
+    /// `anyOwner` is for a new prompt. Lock-free read first: these hooks run on every tool, and
+    /// most have no question to clear.
+    func clearClaudePendingQuestion(store: ClaudeHookSessionStore, parsed: ClaudeHookParsedInput, anyOwner: Bool = false) {
+        let owner = ClaudePermissionRequest.owner(of: parsed.object)
+        guard let sessionId = parsed.sessionId, let record = store.lookup(sessionId: sessionId), record.pendingQuestion != nil,
+              anyOwner || record.questionOwner == owner else { return }
+        try? store.update(sessionId: sessionId) {
+            guard anyOwner || $0.questionOwner == owner else { return }
+            $0.pendingQuestion = nil
+            $0.pendingQuestionLabels = nil
+            $0.pendingQuestionOwner = nil
+        }
+    }
+
+    /// A finished tool: the reporting agent's question is closed, and a finished AskUserQuestion
+    /// is remembered so its async PreToolUse, landing late, does not reopen it.
+    func closeClaudeQuestion(store: ClaudeHookSessionStore, parsed: ClaudeHookParsedInput) {
+        clearClaudePendingQuestion(store: store, parsed: parsed)
+        guard parsed.object?["tool_name"] as? String == "AskUserQuestion", let sessionId = parsed.sessionId,
+              let toolUseId = parsed.object?["tool_use_id"] as? String, !toolUseId.isEmpty,
+              store.lookup(sessionId: sessionId)?.answeredQuestionToolUseId != toolUseId else { return }
+        try? store.update(sessionId: sessionId) { $0.answeredQuestionToolUseId = toolUseId }
+    }
+
+    /// Claude Code's PreToolUse for AskUserQuestion: saves the question, keyed by the asking agent,
+    /// for the Notification right after it (Claude reports the dialog as a generic
+    /// `permission_prompt`). False for any other tool. A call that already finished is not saved.
+    func saveClaudePendingQuestion(_ ctx: AgentHookContext, workspaceId: String) -> Bool {
+        guard ctx.parsed.object?["tool_name"] as? String == "AskUserQuestion",
+              let question = describeAskUserQuestion(ctx.parsed.object),
+              let sessionId = ctx.parsed.sessionId else { return false }
+        let existing = ctx.store.lookup(sessionId: sessionId)
+        if let toolUseId = ctx.parsed.object?["tool_use_id"] as? String, !toolUseId.isEmpty,
+           toolUseId == existing?.answeredQuestionToolUseId { return true }
+        // Keep SessionStart's surface: "" would aim notifications at the wrong workspace.
+        try? ctx.store.upsert(
+            sessionId: sessionId, workspaceId: workspaceId, surfaceId: existing?.surfaceId ?? "", cwd: ctx.parsed.cwd,
+            lastSubtitle: "Waiting", lastBody: question,
+            pendingQuestion: (question, askUserQuestionOptionLabels(ctx.parsed.object), ClaudePermissionRequest.owner(of: ctx.parsed.object))
+        )
+        return true
+    }
+
+    /// Whether the open question is what this Notification shows: only when the asking agent is the
+    /// one notifying, and no other agent of the session has an approval open. Claude's Notification
+    /// may carry no agent id, and a prompt reported as a question lets socket text reach the dialog.
+    func claudeQuestionIsNotifying(_ session: ClaudeHookSessionRecord, _ parsed: ClaudeHookParsedInput) -> Bool {
+        let owner = ClaudePermissionRequest.owner(of: parsed.object)
+        guard session.questionOwner == owner else { return false }
+        let sessionId = parsed.object?["session_id"] as? String ?? session.sessionId
+        return !claudeOtherAgentHasRequest(sessionId: sessionId, owner: owner)
+    }
+
+    /// Whether, once the main agent's turn ended, a helper of its session still has a request open.
+    func claudeHelperRequestOpen(rawInput: String) -> Bool {
+        guard let request = ClaudePermissionRequest(rawInput: rawInput) else { return false }
+        return claudeOtherAgentHasRequest(sessionId: request.sessionId, owner: request.owner)
+    }
+
+    /// Whether an agent of the session other than `owner` has a request recorded. A directory that
+    /// fails its ownership checks or cannot be listed counts as one, as in `claudeToolEndsStop`.
+    func claudeOtherAgentHasRequest(sessionId: String, owner: String) -> Bool {
+        switch ClaudePermissionRequest.openDirectory(create: false) {
+        case .missing:
+            return false
+        case .untrusted:
+            return true
+        case .trusted(let directory):
+            defer { close(directory) }
+            guard let names = ClaudePermissionRequest.recordNames(in: directory) else { return true }
+            let prefix = ClaudePermissionRequest.sessionPrefix(sessionId)
+            let own = ClaudePermissionRequest.fileName(sessionId: sessionId, owner: owner)
+            return names.contains { $0.hasPrefix(prefix) && $0 != own }
+        }
     }
 
     func recordClaudePermissionRequest(rawInput: String) {
@@ -593,16 +671,21 @@ extension ProgramaCLI {
 
     /// The prompt, the turn or the session ended, so none of this session's requests is still
     /// up. Only the reporting session's records go: a nested `claude -p` in the same terminal
-    /// must not drop its parent's.
-    func forgetClaudePermissionRequests(rawInput: String) {
+    /// must not drop its parent's. `keepingHelpers` drops only the reporting agent's own record.
+    func forgetClaudePermissionRequests(rawInput: String, keepingHelpers: Bool = false) {
         guard let request = ClaudePermissionRequest(rawInput: rawInput),
               case .trusted(let directory) = ClaudePermissionRequest.openDirectory(create: false) else { return }
         defer { close(directory) }
         let prefix = ClaudePermissionRequest.sessionPrefix(request.sessionId)
-        for name in ClaudePermissionRequest.recordNames(in: directory) ?? [] where name.hasPrefix(prefix) {
+        for name in ClaudePermissionRequest.recordNames(in: directory) ?? []
+        where name.hasPrefix(prefix) && (!keepingHelpers || name == request.fileName) {
             unlinkat(directory, name, 0)
         }
     }
+}
+
+extension ClaudeHookSessionRecord {
+    var questionOwner: String { pendingQuestionOwner ?? "main" }
 }
 
 extension ClaudeHookSessionStore {
@@ -676,8 +759,13 @@ struct ClaudePermissionRequest {
         guard let data = rawInput.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         sessionId = object["session_id"] as? String ?? ""
-        owner = (object["agent_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "main"
+        owner = Self.owner(of: object)
         toolName = object["tool_name"] as? String ?? ""
+    }
+
+    /// The payload's `agent_id` for a subagent, `main` for the main agent.
+    static func owner(of object: [String: Any]?) -> String {
+        (object?["agent_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "main"
     }
 
     private static func hexDigest(_ text: String) -> String {
@@ -687,7 +775,11 @@ struct ClaudePermissionRequest {
     /// The file name prefix all of one session's records share.
     static func sessionPrefix(_ sessionId: String) -> String { "\(hexDigest(sessionId))-" }
 
-    var fileName: String { "\(Self.sessionPrefix(sessionId))\(Self.hexDigest("\(sessionId)\0\(owner)")).json" }
+    var fileName: String { Self.fileName(sessionId: sessionId, owner: owner) }
+
+    static func fileName(sessionId: String, owner: String) -> String {
+        "\(sessionPrefix(sessionId))\(hexDigest("\(sessionId)\0\(owner)")).json"
+    }
 
     /// `$TMPDIR/programa-claude-permission-<hash of PROGRAMA_SURFACE_ID>`; nil without a surface
     /// id. The id is hashed because it comes from the environment and names a path.

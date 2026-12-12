@@ -163,14 +163,16 @@ extension ProgramaCLI {
         let raw = commandArgs.first?.lowercased() ?? ""
         let subcommand = ["active": "session-start", "idle": "stop", "notify": "notification"][raw] ?? raw
         let scope = ProcessInfo.processInfo.environment["PROGRAMA_WORKSPACE_ID"]
+        // Read only by the subcommands that use it, and at most once: stdin is consumed.
+        lazy var rawInput = readAgentHookStdin()
         if command == "claude-hook", ["prompt-submit", "stop", "session-end"].contains(subcommand) {
-            forgetClaudePermissionRequests(rawInput: readAgentHookStdin())
+            forgetClaudePermissionRequests(rawInput: rawInput, keepingHelpers: subcommand == "stop")
+            failOpenClearClaudeHookStore(subcommand: subcommand, rawInput: rawInput)
         }
         switch subcommand {
         case "subagent-start" where command == "claude-hook":
-            emitClaudeSubagentStatus(parseClaudeHookInput(rawInput: readAgentHookStdin()), scope: scope, state: "working")
+            emitClaudeSubagentStatus(parseClaudeHookInput(rawInput: rawInput), scope: scope, state: "working")
         case "subagent-stop" where command == "claude-hook":
-            let rawInput = readAgentHookStdin()
             forgetClaudeSubagentPermissionRequest(rawInput: rawInput)
             emitClaudeSubagentStatus(parseClaudeHookInput(rawInput: rawInput), scope: scope, state: "done")
         case "pre-tool-use" where command == "claude-hook":
@@ -178,20 +180,22 @@ extension ProgramaCLI {
             // the root record nor a helper's child record goes back to working here.
             break
         case "post-tool-use" where command == "claude-hook":
-            let rawInput = readAgentHookStdin()
+            failOpenClearClaudeHookStore(subcommand: subcommand, rawInput: rawInput)
             guard claudeToolEndsStop(rawInput: rawInput) else { break }
             emitClaudeSubagentStatus(parseClaudeHookInput(rawInput: rawInput), scope: scope, state: "working")
             emitProgramStatus(state: "working", app: app)
         case "permission-request" where command == "claude-hook":
-            recordClaudePermissionRequest(rawInput: readAgentHookStdin())
+            recordClaudePermissionRequest(rawInput: rawInput)
         case "prompt-submit", "pre-tool-use":
             emitProgramStatus(state: "working", app: app)
         case "stop":
+            // A background helper's approval outlives the main agent's turn, as online.
+            if command == "claude-hook", claudeHelperRequestOpen(rawInput: rawInput) { break }
             emitProgramStatus(state: "done", app: app)
         case "session-end":
             emitProgramStatus(state: "clear")
         case "notification":
-            let parsed = parseClaudeHookInput(rawInput: readAgentHookStdin())
+            let parsed = parseClaudeHookInput(rawInput: rawInput)
             let subtitle: String
             let body: String
             switch command {
@@ -216,6 +220,29 @@ extension ProgramaCLI {
             break
         }
         return ack
+    }
+
+    /// The session store is a local file, so with programa unreachable the hooks still close what
+    /// they close online; otherwise a stale question would be read by the next Notification once
+    /// programa is back. A new prompt drops the saved question and message, a Stop the main
+    /// agent's question and saved approval, a finished tool its agent's question and saved approval.
+    private func failOpenClearClaudeHookStore(subcommand: String, rawInput: String) {
+        let store = ClaudeHookSessionStore()
+        let parsed = parseClaudeHookInput(rawInput: rawInput)
+        guard let sessionId = parsed.sessionId, let record = store.lookup(sessionId: sessionId) else { return }
+        switch subcommand {
+        case "prompt-submit":
+            clearClaudePendingQuestion(store: store, parsed: parsed, anyOwner: true)
+            try? store.clearSavedMessage(sessionId: sessionId)
+            if record.pendingPermission != nil { try? store.update(sessionId: sessionId) { $0.pendingPermission = nil } }
+        case "stop", "post-tool-use":
+            closeClaudeQuestion(store: store, parsed: parsed)
+            let owner = ClaudePermissionRequest.owner(of: parsed.object)
+            guard let saved = record.pendingPermission, saved.owner == owner else { return }
+            try? store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
+        default:
+            break
+        }
     }
 
     /// The task description Claude gave a subagent, or its agent type; nil when the hook did
