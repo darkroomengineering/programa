@@ -26,6 +26,7 @@ public sealed class ProviderUsageTests
     }
 
     private string _root = string.Empty;
+    private int _files;
 
     [TestInitialize]
     public void Setup() => _root = Directory.CreateTempSubdirectory("programa-usage-").FullName;
@@ -36,33 +37,69 @@ public sealed class ProviderUsageTests
     /// <summary>A stand-in `claude` whose `auth status --json` prints <paramref name="body"/>.</summary>
     private string FakeClaude(string body)
     {
-        var path = Path.Combine(_root, "claude.cmd");
+        var path = Path.Combine(_root, $"claude-{++_files}.cmd");
         File.WriteAllText(path, "@echo off\r\n" + body + "\r\n");
         return path;
     }
 
     private string Cache(string text)
     {
-        var path = Path.Combine(_root, "rate-limits.json");
+        var path = Path.Combine(_root, $"rate-limits-{++_files}.json");
         File.WriteAllText(path, text);
         return path;
     }
 
     [TestMethod]
-    public async Task ClaudeShowsOnlyWhenSignedInWithAFreshCache()
+    public async Task ClaudeKeepsItsSectionWhileInstalled()
     {
         var now = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314 + 60_000);
         var fresh = Cache(Claude());
         var timeout = TimeSpan.FromSeconds(10);
-        Assert.AreEqual("available", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true, "email": "a@b.c"}"""), fresh, timeout, now, default)).State);
-        // Signed out exits non-zero but still answers: the provider is left out, not failed.
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("echo {\"loggedIn\": false}\r\nexit /b 1"), fresh, timeout, now, default)).State);
+        var signedIn = FakeClaude("""echo {"loggedIn": true, "email": "a@b.c", "subscriptionType": "max"}""");
+        var available = await ProviderUsage.FetchClaudeAsync(signedIn, fresh, timeout, now, default);
+        Assert.AreEqual("available", available.State);
+        Assert.AreEqual("max", available.Summary?.Plan, "the plan heads the section");
+        Assert.IsNull((await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true, "subscriptionType": " "}"""), fresh, timeout, now, default)).Summary);
+
+        // Signed out exits non-zero but still answers: Claude says so instead of disappearing.
+        var signedOut = await ProviderUsage.FetchClaudeAsync(FakeClaude("echo {\"loggedIn\": false}\r\nexit /b 1"), fresh, timeout, now, default);
+        Assert.AreEqual(("failed", "claudeSignedOut"), (signedOut.State, signedOut.Error));
         var garbage = await ProviderUsage.FetchClaudeAsync(FakeClaude("echo nope"), fresh, timeout, now, default);
         Assert.AreEqual(("failed", "claudeRead"), (garbage.State, garbage.Error));
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true}"""), fresh, timeout, now.AddHours(2), default)).State, "a stale cache");
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(FakeClaude("""echo {"loggedIn": true}"""), Path.Combine(_root, "none.json"), timeout, now, default)).State);
-        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(null, fresh, timeout, now, default)).State);
+        var missing = await ProviderUsage.FetchClaudeAsync(signedIn, Path.Combine(_root, "none.json"), timeout, now, default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (missing.State, missing.Error));
+        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(null, fresh, timeout, now, default)).State, "not installed");
+        Assert.AreEqual("unavailable", (await ProviderUsage.FetchClaudeAsync(signedIn, _root, timeout, now, default)).State, "a folder is never read");
+        var invalid = await ProviderUsage.FetchClaudeAsync(signedIn, Cache("{not json"), timeout, now, default);
+        Assert.AreEqual(("failed", "claudeInvalid"), (invalid.State, invalid.Error));
+        Assert.AreEqual("claudeInvalid", (await ProviderUsage.FetchClaudeAsync(signedIn, Cache(Claude()), timeout, now.AddMinutes(-5), default)).Error, "written in the future");
+    }
 
+    [TestMethod]
+    public async Task AnIdleClaudeCacheKeepsItsActiveWindows()
+    {
+        var updated = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314);
+        var cache = Cache(Claude());
+        var signedIn = FakeClaude("""echo {"loggedIn": true}""");
+        var timeout = TimeSpan.FromSeconds(10);
+        // Two hours idle: the 5 hour window (reset 1785171600) has passed, the weekly one (1785664800) has not.
+        var idle = await ProviderUsage.FetchClaudeAsync(signedIn, cache, timeout, updated.AddHours(2), default);
+        Assert.AreEqual("available", idle.State);
+        Assert.AreEqual("claude.seven_day", idle.Windows.Single().Id);
+        // Every window reset, or the cache is older than a week: signed in, waiting for a turn.
+        var reset = await ProviderUsage.FetchClaudeAsync(signedIn, cache, timeout, DateTimeOffset.FromUnixTimeSeconds(1_785_664_800), default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (reset.State, reset.Error));
+        var later = Cache($$"""{"seven_day":{"used_percentage":3,"resets_at":"1795664800"},"updated_at":1785168986314}""");
+        var old = await ProviderUsage.FetchClaudeAsync(signedIn, later, timeout, updated.AddDays(8), default);
+        Assert.AreEqual(("failed", "claudeNoActiveWindow"), (old.State, old.Error));
+        Assert.AreEqual("available", (await ProviderUsage.FetchClaudeAsync(signedIn, later, timeout, updated.AddDays(6), default)).State);
+    }
+
+    [TestMethod]
+    public async Task AHungClaudeAuthCheckHoldsItsTimeLimit()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_785_168_986_314 + 60_000);
+        var fresh = Cache(Claude());
         var clock = Stopwatch.StartNew();
         var hung = await ProviderUsage.FetchClaudeAsync(FakeClaude("ping -n 30 127.0.0.1 >nul"), fresh, TimeSpan.FromSeconds(1), now, default);
         Assert.AreEqual("failed", hung.State);

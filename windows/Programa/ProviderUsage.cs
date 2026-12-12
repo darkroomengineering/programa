@@ -16,7 +16,7 @@ internal sealed record UsageWindow(string Id, string Kind, int Minutes, int Used
 internal sealed record UsageSummary(string? Plan, bool Unlimited, string? Balance, int? ResetCredits);
 
 /// <summary>State is "available", "unavailable" (left out of the popover) or "failed" with Error:
-/// claudeInvalid, claudeRead, codexInvalid, codexRead or antigravityRead.</summary>
+/// claudeInvalid, claudeRead, claudeSignedOut, claudeNoActiveWindow, codexInvalid, codexRead or antigravityRead.</summary>
 internal sealed record UsageResult(string Provider, string State, IReadOnlyList<UsageWindow> Windows, UsageSummary? Summary = null, string? Error = null)
 {
     internal static UsageResult Unavailable(string provider) => new(provider, "unavailable", []);
@@ -70,52 +70,71 @@ internal static class ProviderUsage
 
     // Claude
 
+    /// <summary>How long the statusline cache can count: a weekly window stays active up to 7 days after the
+    /// last Claude turn. Windows whose reset has passed are dropped one by one.</summary>
+    private static readonly TimeSpan MaximumClaudeCacheAge = TimeSpan.FromDays(7);
+
+    /// <summary>As on macOS since INC-2466: with `claude` installed, Claude always has a section. Signed out
+    /// reads claudeSignedOut; signed in with no cache, a cache older than 7 days or only windows that already
+    /// reset reads claudeNoActiveWindow; a cache that does not parse, claudeInvalid. A link, folder or oversized
+    /// cache is never read and leaves Claude out. The plan from `claude auth status` heads the section.</summary>
     internal static async Task<UsageResult> FetchClaudeAsync(string? executable, string cachePath, TimeSpan timeout, DateTimeOffset now, CancellationToken token)
     {
-        // Only some setups write the cache; without it there is nothing to show, and nothing is run.
-        if (executable is null || !File.Exists(cachePath)) return UsageResult.Unavailable("claude");
-        switch (await SignedInAsync(executable, timeout, token))
+        if (executable is null) return UsageResult.Unavailable("claude");
+        var (signedIn, plan) = await SignedInAsync(executable, timeout, token);
+        switch (signedIn)
         {
             case null: return UsageResult.Failed("claude", "claudeRead");
-            case false: return UsageResult.Unavailable("claude");
+            case false: return UsageResult.Failed("claude", "claudeSignedOut");
         }
-        if (ReadCache(cachePath) is not { } text || ParseClaude(text) is not { } parsed
-            || parsed.UpdatedAt > now.AddSeconds(60) || now - parsed.UpdatedAt > TimeSpan.FromHours(1))
-            return UsageResult.Unavailable("claude");
-        return parsed.Result;
+        var cache = ReadCache(cachePath);
+        if (cache.Missing) return UsageResult.Failed("claude", "claudeNoActiveWindow");
+        if (cache.Text is not { } text) return UsageResult.Unavailable("claude");
+        if (ParseClaude(text) is not { } parsed || parsed.UpdatedAt > now.AddSeconds(60)) return UsageResult.Failed("claude", "claudeInvalid");
+        if (now - parsed.UpdatedAt > MaximumClaudeCacheAge) return UsageResult.Failed("claude", "claudeNoActiveWindow");
+        var windows = parsed.Result.Windows.Where(window => window.ResetsAt > now).ToList();
+        if (windows.Count == 0) return UsageResult.Failed("claude", "claudeNoActiveWindow");
+        return parsed.Result with { Windows = windows, Summary = plan is null ? null : new UsageSummary(plan, false, null, null) };
     }
 
-    /// <summary>`claude auth status --json`'s loggedIn, or null when it cannot be read. Signed out exits
-    /// non-zero while still printing the answer, which wins over the exit code.</summary>
-    private static async Task<bool?> SignedInAsync(string executable, TimeSpan timeout, CancellationToken token)
+    /// <summary>`claude auth status --json`'s loggedIn and, when signed in, its subscriptionType ("max"), or a
+    /// null loggedIn when it cannot be read. Signed out exits non-zero while still printing the answer, which
+    /// wins over the exit code.</summary>
+    private static async Task<(bool? SignedIn, string? Plan)> SignedInAsync(string executable, TimeSpan timeout, CancellationToken token)
     {
         using var process = Start(executable, ["auth", "status", "--json"], input: false);
-        if (process is null) return null;
+        if (process is null) return (null, null);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
         try
         {
             var output = await process.StandardOutput.ReadToEndAsync(deadline.Token);
             await process.WaitForExitAsync(deadline.Token);
-            if (output.Length > 65_536) return null;
+            if (output.Length > 65_536) return (null, null);
             using var document = JsonDocument.Parse(output);
-            return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("loggedIn", out var loggedIn)
-                && loggedIn.ValueKind is JsonValueKind.True or JsonValueKind.False ? loggedIn.GetBoolean() : null;
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("loggedIn", out var loggedIn)
+                || loggedIn.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return (null, null);
+            if (!loggedIn.GetBoolean()) return (false, null);
+            var plan = root.TryGetProperty("subscriptionType", out var type) && type.ValueKind == JsonValueKind.String ? type.GetString()?.Trim() : null;
+            return (true, string.IsNullOrEmpty(plan) ? null : plan);
         }
-        catch (Exception error) when (error is OperationCanceledException or JsonException or IOException or InvalidOperationException) { return null; }
+        catch (Exception error) when (error is OperationCanceledException or JsonException or IOException or InvalidOperationException) { return (null, null); }
         finally { Kill(process); }
     }
 
-    /// <summary>The cache when it is a plain file (not a link) of at most 1 MB.</summary>
-    private static string? ReadCache(string path)
+    /// <summary>The cache when it is a plain file (not a link) of at most 1 MB. Missing is set only when
+    /// nothing is there; a link, folder, oversized or unreadable file has neither.</summary>
+    private static (bool Missing, string? Text) ReadCache(string path)
     {
         try
         {
             var info = new FileInfo(path);
-            if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Length > 1_048_576) return null;
-            return File.ReadAllText(path);
+            if (!info.Exists) return (!Directory.Exists(path), null);
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Length > 1_048_576) return (false, null);
+            return (false, File.ReadAllText(path));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return (false, null); }
     }
 
     /// <summary>{"five_hour":{"used_percentage":17,"resets_at":"1785171600"},"seven_day":{…},"updated_at":1785168986314}:
