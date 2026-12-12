@@ -84,6 +84,48 @@
   <data name="SettingsSidebar" xml:space="preserve"><value>サイドバー</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
+  <data name="EngineRecommendation" xml:space="preserve"><value>Engine の推奨案</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>公開情報の監査用に保存した JSON を確認できます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
+  <data name="EngineOpen" xml:space="preserve"><value>保存したプレビューを開く…</value></data>
+  <data name="EngineReading" xml:space="preserve"><value>保存したプレビューを読み込んでいます…</value></data>
+  <data name="EngineUnverified" xml:space="preserve"><value>未検証のプレビューです。このファイルで権限は付与されません。</value></data>
+  <data name="EngineInvalid" xml:space="preserve"><value>この PC に保存した 64 KB 以下の有効な Engine プレビュー（JSON）を選択してください。</value></data>
+  <data name="EngineReview" xml:space="preserve"><value>要確認。公開情報の監査を行うには、Engine で別途確認が必要です。</value></data>
+  <data name="EnginePreviewOnly" xml:space="preserve"><value>プレビューのみ。ポリシーまたは選択したアカウントの制限により、公開情報の監査は実行できません。</value></data>
+  <data name="EngineManual" xml:space="preserve"><value>推奨案を作成できませんでした。以下の理由をご確認ください。</value></data>
+  <data name="EngineOld" xml:space="preserve"><value>プレビューの作成から 10 分以上経過しました。判断する前に最新の使用量をご確認ください。</value></data>
+  <data name="EngineExpired" xml:space="preserve"><value>保存されたポリシーの期限が切れました。判断する前に新しいプレビューを取得してください。</value></data>
+  <data name="EngineSaved" xml:space="preserve"><value>{0} · 保存日時 {1}</value></data>
+  <data name="EngineCloud" xml:space="preserve"><value>クラウド</value></data>
+  <data name="EngineRestricted" xml:space="preserve"><value>利用制限あり</value></data>
+  <data name="EngineLocal" xml:space="preserve"><value>ローカルでのみ利用可能</value></data>
+  <data name="EngineDisabled" xml:space="preserve"><value>AI 利用は無効です</value></data>
+  <data name="EngineNoPolicy" xml:space="preserve"><value>ファイルにプロジェクトのプロファイルがありません</value></data>
+  <data name="EnginePolicy" xml:space="preserve"><value>保存されたプロファイル · {0} · リビジョン {1}</value></data>
+  <data name="EngineExpiry" xml:space="preserve"><value>記録された有効期限 · {0}</value></data>
+  <data name="EngineNoExpiry" xml:space="preserve"><value>有効期限の記載なし</value></data>
+  <data name="EngineDirector" xml:space="preserve"><value>監査の指揮と最終レポート</value></data>
+  <data name="EnginePerformance" xml:space="preserve"><value>パフォーマンス分析</value></data>
+  <data name="EngineNoChoice" xml:space="preserve"><value>この段階では選択されていません</value></data>
+  <data name="EngineAlternatives" xml:space="preserve"><value>その他の候補</value></data>
+  <data name="EngineCurrent" xml:space="preserve"><value>現在のアカウント</value></data>
+  <data name="EngineUnknown" xml:space="preserve"><value>使用量不明</value></data>
+  <data name="EngineFresh" xml:space="preserve"><value>残り {0}% · 確認日時 {1}</value></data>
+  <data name="EngineStale" xml:space="preserve"><value>古い情報 · {1} 時点で残り {0}%</value></data>
+  <data name="EngineSeat_eligible" xml:space="preserve"><value>利用可能</value></data>
+  <data name="EngineSeat_unavailable" xml:space="preserve"><value>利用不可</value></data>
+  <data name="EngineSeat_exhausted" xml:space="preserve"><value>上限に到達</value></data>
+  <data name="EngineBlock_missing-policy" xml:space="preserve"><value>ポリシーが指定されていません</value></data>
+  <data name="EngineBlock_project-mismatch" xml:space="preserve"><value>別のプロジェクトのポリシーです</value></data>
+  <data name="EngineBlock_revision-changed" xml:space="preserve"><value>ポリシーが変更されました</value></data>
+  <data name="EngineBlock_policy-not-effective" xml:space="preserve"><value>ポリシーはまだ有効ではありません</value></data>
+  <data name="EngineBlock_expired-policy" xml:space="preserve"><value>ポリシーの有効期限が切れています</value></data>
+  <data name="EngineBlock_ai-disabled" xml:space="preserve"><value>このプロジェクトでは AI を利用できません</value></data>
+  <data name="EngineBlock_no-local-planner" xml:space="preserve"><value>ローカルで利用可能なプランナーがありません</value></data>
+  <data name="EngineBlock_unsupported" xml:space="preserve"><value>指定されたモデルは未対応です</value></data>
+  <data name="EngineBlock_denied" xml:space="preserve"><value>プロジェクトポリシーで許可されていません</value></data>
+  <data name="EngineBlock_unavailable" xml:space="preserve"><value>このアカウントまたはデバイスでは利用できません</value></data>
+  <data name="EngineBlock_exhausted" xml:space="preserve"><value>使用量が上限に達しました</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>ヘルパー 1 件が実行中</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>ヘルパー {0} 件が実行中</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>ヘルパー 1 件が完了</value></data>

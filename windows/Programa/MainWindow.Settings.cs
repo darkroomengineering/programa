@@ -174,7 +174,11 @@ public sealed partial class MainWindow
                 Row("app.commandPaletteSearchesAllSurfaces", paletteAll), Row("app.reviewPanel", reviewPanel),
                 SubHeading("SettingsSectionConfiguration"), Row("general.settingsFile", settingsFile), Row("general.resetAll", resetAll),
             ],
-            [SettingsCategory.Appearance] = [Row("app.appearance", appearance), SubHeading("SettingsSidebar"), Row("sidebarAppearance.showClaudeQuota", showUsage), showUsageNote],
+            [SettingsCategory.Appearance] =
+            [
+                Row("app.appearance", appearance), SubHeading("SettingsSidebar"), Row("sidebarAppearance.showClaudeQuota", showUsage), showUsageNote,
+                SubHeading("EngineRecommendation"), new EngineRecommendationView(this),
+            ],
             [SettingsCategory.Terminal] = [Row("app.terminalTheme", themeLight), themeDark, Row("app.terminalFont", fontFamily), fontSize, Row("app.saveScrollbackOnQuit", saveScrollback)],
             [SettingsCategory.Shortcuts] = [shortcutPanel],
             [SettingsCategory.Agents] =

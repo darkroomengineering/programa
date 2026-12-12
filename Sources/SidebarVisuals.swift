@@ -46,6 +46,7 @@ enum SidebarFooterControlLayout {
 private struct SidebarFooterButtons: View {
     @ObservedObject var updateViewModel: UpdateViewModel
     @AppStorage("sidebarShowClaudeQuota") private var showProviderUsage = true
+    @State private var showEngineRecommendation = false
     let onSendFeedback: () -> Void
 
     var body: some View {
@@ -56,6 +57,20 @@ private struct SidebarFooterButtons: View {
             if showProviderUsage {
                 SidebarUsageButton()
             }
+            Button {
+                showEngineRecommendation = true
+            } label: {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .symbolRasterSize(ChromeScale.toolbarIconSize, weight: .regular)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .frame(width: SidebarFooterControlLayout.buttonSize, height: SidebarFooterControlLayout.buttonSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SidebarFooterIconButtonStyle())
+            .safeHelp(EngineRecommendationSheet.title)
+            .accessibilityLabel(EngineRecommendationSheet.title)
+            .accessibilityIdentifier("SidebarEngineRecommendationButton")
+            .sheet(isPresented: $showEngineRecommendation) { EngineRecommendationSheet() }
             Spacer(minLength: 0)
             UpdatePill(model: updateViewModel)
         }
