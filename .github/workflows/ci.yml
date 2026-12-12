@@ -703,6 +703,7 @@ jobs:
 
       - name: Upload unit-test result bundles on failure
         if: failure()
+        timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-xcresults-shard${{ matrix.shard }}-${{ github.run_attempt }}

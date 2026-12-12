@@ -246,7 +246,8 @@ run_suite() {
           if (!count) print "### Failed tests (first 50)\n"
           if (++count <= 50) print "    " $2
         }
-      ' "$OUTPUT_FILE" >> "$GITHUB_STEP_SUMMARY" || echo "Could not summarize failed tests" >&2
+      ' "$OUTPUT_FILE" | tee -a "$GITHUB_STEP_SUMMARY" | sed -n 's/^    /::error::/p' \
+        || echo "Could not summarize failed tests" >&2
     fi
     exit "$exit_code"
   fi
