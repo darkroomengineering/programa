@@ -1200,11 +1200,37 @@ fn paste_bytes(data: &[u8], requested: bool, mode: &TermMode) -> Vec<u8> {
     let mut output = Vec::with_capacity(data.len() + 12);
     output.extend_from_slice(b"\x1b[200~");
     output.extend(
-        data.iter()
-            .copied()
+        normalize_line_endings(data)
+            .into_iter()
             .filter(|byte| !matches!(byte, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f)),
     );
     output.extend_from_slice(b"\x1b[201~");
+    output
+}
+
+/// Every line break in a bracketed paste as one LF, as macOS does since #813:
+/// CRLF (what the Windows clipboard holds), a lone CR, and the Unicode line and
+/// paragraph separators U+2028 and U+2029. Agents read a CR inside the bracket
+/// as an extra line or an Enter.
+fn normalize_line_endings(data: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(data.len());
+    let mut index = 0;
+    while index < data.len() {
+        match data[index] {
+            b'\r' => {
+                output.push(b'\n');
+                if data.get(index + 1) == Some(&b'\n') {
+                    index += 1;
+                }
+            }
+            0xe2 if matches!(data.get(index + 1..index + 3), Some([0x80, 0xa8 | 0xa9])) => {
+                output.push(b'\n');
+                index += 2;
+            }
+            byte => output.push(byte),
+        }
+        index += 1;
+    }
     output
 }
 
@@ -2893,6 +2919,28 @@ mod tests {
         );
         assert_eq!(out, b"\x1b[200~a[201~rm -rf /\nb\tc\x1b[201~");
         assert_eq!(out.windows(6).filter(|w| *w == b"\x1b[201~").count(), 1);
+    }
+
+    #[test]
+    fn bracketed_paste_sends_each_line_break_as_one_lf() {
+        assert_eq!(
+            paste_bytes(
+                "a\r\nb\rc\nd\u{2028}e\u{2029}f".as_bytes(),
+                true,
+                &TermMode::BRACKETED_PASTE
+            ),
+            b"\x1b[200~a\nb\nc\nd\ne\nf\x1b[201~"
+        );
+        assert_eq!(
+            paste_bytes(
+                "\r\n\r\n€\u{2027}".as_bytes(),
+                true,
+                &TermMode::BRACKETED_PASTE
+            ),
+            "\x1b[200~\n\n€\u{2027}\x1b[201~".as_bytes()
+        );
+        // Unbracketed text goes as it is: the shell reads CR as Enter.
+        assert_eq!(paste_bytes(b"a\r\nb", true, &TermMode::empty()), b"a\r\nb");
     }
 
     #[test]
