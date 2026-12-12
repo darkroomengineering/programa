@@ -28,17 +28,48 @@ extension DarkroomPeer {
     }
 
     func settingsActions(for status: Status?) -> [SettingsAction] {
-        guard let status, status.present, status.verified,
+        guard let status, status.present, status.verified, status.state != .notInstalled,
+              status.path?.isEmpty == false, status.version?.isEmpty == false,
               status.app == rawValue, status.bundleID == bundleID else { return [] }
         if status.state == .incompatible { return [.open] }
         return [self == .notetaker ? .sessions : .open, .settings(self)]
     }
+
+    func website(for status: Status?) -> URL? {
+        guard let status, status.app == rawValue, status.bundleID == bundleID,
+              status.state == .notInstalled, !status.present, !status.verified, !status.running,
+              status.path == nil, status.version == nil, status.access == .unknown,
+              status.capabilities.isEmpty else { return nil }
+        return switch self {
+        case .browsee: URL(string: "https://browsee.app/")
+        case .mesinyer: URL(string: "https://mesinyer.darkroom.engineering/")
+        case .notetaker: URL(string: "https://notetaker.darkroom.engineering/")
+        }
+    }
+
+    func allowsSettingsAction(
+        _ action: SettingsAction, displayed: Status?, verifiedURL: URL, version: String,
+        advertisesStatus: Bool, hasVerifiedHelper: Bool
+    ) -> Bool {
+        // Discovery can select a different signed copy between rendering a row and clicking it.
+        guard let displayed, displayed.path == verifiedURL.path, !version.isEmpty, displayed.version == version,
+              settingsActions(for: displayed).contains(action) else { return false }
+        return action == .open || (advertisesStatus && hasVerifiedHelper)
+    }
 }
 
 struct SettingsDarkroomApps: View {
-    private typealias Statuses = [DarkroomPeer: DarkroomPeer.Status]
-    private enum Discovery {
-        case checking(previous: Statuses, announce: Bool, id: UUID = UUID())
+    typealias Statuses = [DarkroomPeer: DarkroomPeer.Status]
+    enum Discovery {
+        enum Origin {
+            case automatic, manual
+
+            var announcement: String? {
+                self == .manual ? String(localized: "settings.apps.refreshed", defaultValue: "App status updated.") : nil
+            }
+        }
+
+        case checking(previous: Statuses, origin: Origin, id: UUID = UUID())
         case loaded(Statuses)
 
         var statuses: Statuses {
@@ -52,10 +83,25 @@ struct SettingsDarkroomApps: View {
             if case .checking(_, _, let id) = self { return id }
             return nil
         }
+
+        mutating func start(_ origin: Origin) {
+            // Activation and launch events can restart a check while the user waits for its announcement.
+            if case .checking(_, .manual, _) = self {
+                self = .checking(previous: statuses, origin: .manual)
+            } else {
+                self = .checking(previous: statuses, origin: origin)
+            }
+        }
+
+        mutating func finish(_ results: Statuses, for id: UUID) -> Origin? {
+            guard case .checking(_, let origin, id) = self, results.count == DarkroomPeer.allCases.count else { return nil }
+            self = .loaded(results)
+            return origin
+        }
     }
 
     @AppStorage(ScopedAgentStatusPublisher.preferenceKey) private var shareAgentStatus = ScopedAgentStatusPublisher.defaultEnabled
-    @State private var discovery = Discovery.checking(previous: [:], announce: false)
+    @State private var discovery = Discovery.checking(previous: [:], origin: .automatic)
     @State private var openErrors: [DarkroomPeer: String] = [:]
 
     var body: some View {
@@ -86,7 +132,7 @@ struct SettingsDarkroomApps: View {
                         .accessibilityHidden(true)
                 }
                 Button {
-                    discovery = .checking(previous: discovery.statuses, announce: true)
+                    recheck(.manual)
                 } label: {
                     Label(String(localized: "settings.apps.refresh", defaultValue: "Refresh"), systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
@@ -96,16 +142,18 @@ struct SettingsDarkroomApps: View {
                 .accessibilityIdentifier("SettingsDarkroomAppsRefresh")
             }
         }
-        .task(id: discovery.request) { await refresh() }
+        .task(id: discovery.request) { [request = discovery.request] in
+            if let request { await refresh(for: request) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            discovery = .checking(previous: discovery.statuses, announce: false)
+            recheck(.automatic)
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
             .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification))) { note in
             guard NSApp.isActive,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   DarkroomPeer.allCases.contains(where: { $0.bundleID == app.bundleIdentifier }) else { return }
-            discovery = .checking(previous: discovery.statuses, announce: false)
+            recheck(.automatic)
         }
     }
 
@@ -116,14 +164,14 @@ struct SettingsDarkroomApps: View {
                 HStack(spacing: 10) {
                     Text(verbatim: peer.title)
                     Spacer(minLength: 0)
-                    buttons(actions, for: peer)
+                    buttons(actions, for: peer, displayed: status)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: peer.title)
-                    buttons(actions, for: peer)
+                    buttons(actions, for: peer, displayed: status)
                 }
             }
-            Text(verbatim: detail(peer, status: status))
+            Text(verbatim: detail(peer, status: status, actions: actions))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -135,17 +183,26 @@ struct SettingsDarkroomApps: View {
         .accessibilityIdentifier("SettingsDarkroomApp.\(peer.rawValue)")
     }
 
-    private func buttons(_ actions: [DarkroomPeer.SettingsAction], for peer: DarkroomPeer) -> some View {
+    private func buttons(
+        _ actions: [DarkroomPeer.SettingsAction], for peer: DarkroomPeer, displayed: DarkroomPeer.Status?
+    ) -> some View {
         HStack(spacing: 8) {
+            if let website = peer.website(for: displayed) {
+                let title = String(localized: "settings.apps.website", defaultValue: "Website")
+                Link(destination: website) {
+                    Label(title, systemImage: "arrow.up.right.square")
+                }
+                .accessibilityLabel(Text(verbatim: "\(peer.title), \(title)"))
+            }
             ForEach(actions, id: \.self) { action in
-                Button(action.title) { open(peer, action: action) }
+                Button(action.title) { open(peer, action: action, displayed: displayed) }
                     .accessibilityLabel(Text(verbatim: "\(peer.title), \(action.title)"))
             }
         }
         .fixedSize()
     }
 
-    private func detail(_ peer: DarkroomPeer, status: DarkroomPeer.Status?) -> String {
+    private func detail(_ peer: DarkroomPeer, status: DarkroomPeer.Status?, actions: [DarkroomPeer.SettingsAction]) -> String {
         guard let status else {
             return String(localized: "settings.apps.checking", defaultValue: "Checking availability…")
         }
@@ -155,12 +212,13 @@ struct SettingsDarkroomApps: View {
         guard status.verified else {
             return String(localized: "settings.apps.unverified", defaultValue: "Install a signed release, then refresh.")
         }
+        if actions.isEmpty || status.state == .incompatible {
+            return String(localized: "settings.apps.update", defaultValue: "Update the app to connect it to Programa.")
+        }
         if status.state == .unavailable || (status.state == .notRunning && status.running) {
             return String(localized: "settings.apps.tryAgain", defaultValue: "The app did not confirm readiness. Refresh to check again.")
         }
         switch status.state {
-        case .incompatible:
-            return String(localized: "settings.apps.update", defaultValue: "Update the app to connect it to Programa.")
         case .disabled, .denied:
             switch peer {
             case .browsee:
@@ -188,9 +246,13 @@ struct SettingsDarkroomApps: View {
         return ready + " · " + capability
     }
 
+    private func recheck(_ origin: Discovery.Origin) {
+        openErrors.removeAll()
+        discovery.start(origin)
+    }
+
     @MainActor
-    private func refresh() async {
-        guard case .checking(_, let announce, let request) = discovery else { return }
+    private func refresh(for request: UUID) async {
         let results = await withTaskGroup(of: (DarkroomPeer, DarkroomPeer.Status).self) { group in
             for peer in DarkroomPeer.allCases {
                 group.addTask(priority: .utility) { (peer, peer.status()) }
@@ -199,19 +261,23 @@ struct SettingsDarkroomApps: View {
             for await (peer, status) in group { statuses[peer] = status }
             return statuses
         }
-        guard !Task.isCancelled, discovery.request == request else { return }
-        discovery = .loaded(results)
-        openErrors.removeAll()
-        if announce {
-            announceStatus(String(localized: "settings.apps.refreshed", defaultValue: "App status updated."))
-        }
+        guard !Task.isCancelled, let completion = discovery.finish(results, for: request) else { return }
+        if let message = completion.announcement { announceStatus(message) }
     }
 
-    private func open(_ peer: DarkroomPeer, action: DarkroomPeer.SettingsAction) {
+    private func open(
+        _ peer: DarkroomPeer, action: DarkroomPeer.SettingsAction, displayed: DarkroomPeer.Status?
+    ) {
         openErrors.removeValue(forKey: peer)
         Task { @MainActor in
             let install = await Task.detached(priority: .userInitiated) { peer.installation() }.value
-            guard let install, install.verified, action == .open || install.advertisesStatus else {
+            guard let install, install.verified,
+                  peer.allowsSettingsAction(
+                    action, displayed: displayed, verifiedURL: install.url, version: install.version,
+                    advertisesStatus: install.advertisesStatus, hasVerifiedHelper: install.entryPoint != nil
+                  ) else {
+                // The check caused by this failure must leave its explanation visible.
+                discovery.start(.automatic)
                 showOpenError(peer)
                 return
             }

@@ -975,6 +975,23 @@
         }
       }
     },
+    "settings.apps.website": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウェブサイト"
+          }
+        }
+      }
+    },
     "settings.apps.refreshed": {
       "extractionState": "manual",
       "localizations": {

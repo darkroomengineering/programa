@@ -278,7 +278,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: ["hooks", "claude"]
         case .socketControlMode, .socketPassword: ["socket", "api", "cli"]
         case .trustedDirectories: ["programa.json", "custom commands"]
-        case .discoveredApps: ["browsee", "mesinyer", "notetaker", "mcp", "connections", "access"]
+        case .discoveredApps: ["browsee", "mesinyer", "notetaker", "mcp", "connections", "connected apps", "manage access"]
         case .installIntegrations: ["install integrations", "claude code", "codex", "opencode", "browsee", "mcp"]
         case .windowGlass, .tabBarGlass, .overlayGlass: ["liquid glass", "transparency", "blur"]
         case .selectionColor, .notificationBadgeColor, .sidebarTint: ["color", "colour"]
