@@ -38,6 +38,9 @@ final class SettingsNavigationTests: XCTestCase {
             XCTAssertTrue(ids(query).contains(anchor), query)
         }
         XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), .row(anchor: anchor, category: .integrations))
+        for query in ["Install Integrations", "Advanced Setup", "Claude Code", "Codex", "OpenCode", "Browsee MCP"] {
+            XCTAssertTrue(ids(query).contains(SettingsItem.installIntegrations.rawValue), query)
+        }
     }
 
     func testCompanionActionsOpenOnlyTheVerifiedAppsOwnDestinations() {

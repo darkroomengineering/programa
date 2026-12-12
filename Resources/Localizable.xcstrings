@@ -1899,13 +1899,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set up Claude Code, Codex and OpenCode or review existing Browsee registrations."
+            "value": "Install agent integrations or review manual Browsee connections."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Code、Codex、OpenCode を設定したり、既存の Browsee の登録を確認したりします。"
+            "value": "エージェント連携のインストールや、手動で設定した Browsee 接続の確認ができます。"
           }
         }
       }
@@ -6532,13 +6532,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install Integrations"
+            "value": "Advanced Setup"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "連携をインストール"
+            "value": "詳細設定"
           }
         }
       }
