@@ -82,6 +82,7 @@ run_scenario() {
   local scenario="$1"
   local case_dir="$TMP_DIR/$scenario"
   local output="$case_dir/output.log"
+  local runner="$ROOT_DIR/scripts/ci-run-unit-tests.sh"
   local unit_scope=""
   local shard=""
   local shard_count=1
@@ -91,7 +92,12 @@ run_scenario() {
   : > "$case_dir/calls"
   : > "$case_dir/arguments"
 
-  if [[ "$scenario" == "split-stateful" ]]; then
+  if [[ -n "${2:-}" ]]; then
+    runner="$TMP_DIR/shard-fixture/scripts/ci-run-unit-tests.sh"
+    unit_scope="split-stateful"
+    shard="$2"
+    shard_count=2
+  elif [[ "$scenario" == "split-stateful" ]]; then
     unit_scope="split-stateful"
   elif [[ "$scenario" == "stalled-shard" ]]; then
     unit_scope="split-stateful"
@@ -113,7 +119,7 @@ run_scenario() {
   PROGRAMA_TEST_OUTPUT_FILE="$output" \
   PROGRAMA_SWIFTPM_CACHE_DIR="$case_dir/swiftpm-cache" \
   PROGRAMA_DERIVED_DATA_DIR="$case_dir/derived" \
-  "$ROOT_DIR/scripts/ci-run-unit-tests.sh" > "$case_dir/runner.out" 2>&1 || SCENARIO_STATUS=$?
+  "$runner" > "$case_dir/runner.out" 2>&1 || SCENARIO_STATUS=$?
   SCENARIO_CALLS="$(cat "$case_dir/calls")"
   SCENARIO_DIR="$case_dir"
 }
@@ -181,6 +187,69 @@ test_supports_split_stateful_mode() {
   fi
   if ! echo "$second_args" | grep -q -- "-only-testing:programaTests/AppDelegateShortcutRoutingTests"; then
     fail "stateful split pass should only run AppDelegateShortcutRoutingTests"
+  fi
+}
+
+expect_shard_passes() {
+  local actual
+  actual="$(awk '{
+    parallel = classes = ""
+    for (i = 1; i <= NF; i++) {
+      if ($i == "-parallel-testing-enabled") parallel = $(i + 1)
+      if (sub(/^-only-testing:programaTests\//, "", $i) || $i ~ /^-skip-testing:/) classes = classes " " $i
+    }
+    print parallel classes
+  }' "$SCENARIO_DIR/arguments")"
+  if [[ "$SCENARIO_STATUS" -ne 0 || "$actual" != "$1" ]]; then
+    fail "expected shard passes '$1', got '$actual' (exit $SCENARIO_STATUS)"
+  fi
+}
+
+test_timing_suites_keep_their_weighted_shard() {
+  local fixture="$TMP_DIR/shard-fixture"
+  local source="$fixture/programaTests/Fixture.swift"
+  mkdir -p "$fixture/scripts" "$fixture/programaTests"
+  cp "$ROOT_DIR/scripts/ci-run-unit-tests.sh" "$ROOT_DIR/scripts/list-programa-unit-test-classes.sh" "$fixture/scripts/"
+  cat > "$fixture/scripts/unit-test-shard-weights.txt" <<'EOF'
+DEFAULT 1
+AppDelegateShortcutRoutingTests 20
+BulkTests 21
+CodexUsageSnapshotParserTests 10
+MermaidDiagramViewSecurityTests 8
+EOF
+
+  # The heavy class sends one timed suite to each shard. Every class must run exactly once.
+  printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests BulkTests \
+    CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests NewTests > "$source"
+  run_scenario split-stateful 1
+  expect_shard_passes $'NO CodexUsageSnapshotParserTests\nNO AppDelegateShortcutRoutingTests'
+  run_scenario split-stateful 2
+  expect_shard_passes $'NO MermaidDiagramViewSecurityTests\nYES BulkTests NewTests'
+
+  # Both suites on one shard share one serial pass. An absent suite must never be requested.
+  printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests \
+    CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests NewTests > "$source"
+  run_scenario split-stateful 2
+  expect_shard_passes $'NO CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests\nYES NewTests'
+  run_scenario stalled-shard 2
+  if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]]; then
+    fail "the timed pass must retain the XCTest timeout and fail without a retry"
+  fi
+
+  printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests NewTests > "$source"
+  run_scenario split-stateful 2
+  expect_shard_passes 'YES NewTests'
+
+  # Empty discovery cannot fall through to an unfiltered invocation.
+  : > "$source"
+  run_scenario split-stateful 2
+  if [[ "$SCENARIO_STATUS" -eq 0 || -n "$SCENARIO_CALLS" ]]; then
+    fail "empty discovery must fail before invoking xcodebuild"
+  fi
+  printf '%s\n' '#!/bin/bash' 'echo NewTests' 'exit 1' > "$fixture/scripts/list-programa-unit-test-classes.sh"
+  run_scenario split-stateful 2
+  if [[ "$SCENARIO_STATUS" -eq 0 || -n "$SCENARIO_CALLS" ]]; then
+    fail "partial discovery must fail before invoking xcodebuild"
   fi
 }
 
@@ -295,6 +364,7 @@ test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure
 test_propagates_deterministic_expected_failure
 test_supports_split_stateful_mode
+test_timing_suites_keep_their_weighted_shard
 test_display_readiness_exhaustion_cannot_report_success
 
 if [[ "$FAILURES" -ne 0 ]]; then
