@@ -64,7 +64,7 @@ fun DirectTaskLauncherSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val selectedRepoName = uiState.repositories.firstOrNull { it.id == selectedRepoId }?.name ?: ""
-    val canLaunch = !isLaunching && selectedRepoId != null && prompt.trim().isNotEmpty()
+    val canLaunch = uiState.canLaunchTask && !isLaunching && selectedRepoId != null && prompt.trim().isNotEmpty()
 
     ModalBottomSheet(
         onDismissRequest = { if (!isLaunching) onDismiss() },
@@ -104,7 +104,7 @@ fun DirectTaskLauncherSheet(
                                 is GlobalChatResponse.Failure -> {
                                     errorMessage = when (response.issue) {
                                         GlobalChatIssue.DISABLED ->
-                                            "Enable Remote Control on your Mac to launch tasks."
+                                            "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access."
                                         GlobalChatIssue.INVALID ->
                                             "Select a valid repository and enter a task prompt."
                                         GlobalChatIssue.BUSY ->
