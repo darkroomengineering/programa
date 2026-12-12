@@ -35,7 +35,7 @@ enum ClaudeQuotaSnapshotParser {
             let fiveHour = optionalWindow(json["five_hour"]),
             let sevenDay = optionalWindow(json["seven_day"]),
             fiveHour != nil || sevenDay != nil,
-            let updatedAtMillis = json["updated_at"] as? Int
+            let updatedAtMillis = integer(json["updated_at"])
         else {
             return nil
         }
@@ -53,9 +53,14 @@ enum ClaudeQuotaSnapshotParser {
         return .some(window)
     }
 
+    private static func integer(_ raw: Any?) -> Int? {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number as? Int
+    }
+
     private static func parseWindow(_ raw: [String: Any]) -> ClaudeQuotaWindow? {
         guard
-            let usedPercentage = raw["used_percentage"] as? Int,
+            let usedPercentage = integer(raw["used_percentage"]),
             let resetsAtString = raw["resets_at"] as? String,
             let resetsAtEpochSeconds = Double(resetsAtString),
             resetsAtEpochSeconds.isFinite,

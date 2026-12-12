@@ -36,8 +36,9 @@ enum AntigravityUsageParser {
                 }
                 // The usage UI can display an undated bucket. A routing snapshot must
                 // distinguish the provider's unused epoch from a broken reset time.
-                if window.resetsAt == nil && !(bucket["reset_time"] as? String == "1970-01-01T00:00:00Z"
-                    && (bucket["remaining_fraction"] as? NSNumber)?.doubleValue == 1) {
+                let fraction = (bucket["remaining_fraction"] as? NSNumber)?.doubleValue
+                let unused = bucket["reset_time"] as? String == "1970-01-01T00:00:00Z" && fraction == 1
+                if fraction.map({ (0...1).contains($0) }) != true || (window.resetsAt == nil && !unused) {
                     observedAt = nil
                 }
                 windows.append(window)
@@ -100,7 +101,9 @@ enum AntigravityUsageParser {
 
     /// A bucket nothing has used reports the Unix epoch instead of a reset time.
     private static func resetDate(_ raw: Any?) -> Date? {
-        guard let text = raw as? String else { return nil }
+        guard let text = raw as? String,
+              text.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})\z"#,
+                         options: .regularExpression) != nil else { return nil }
         let plain = ISO8601DateFormatter()
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
