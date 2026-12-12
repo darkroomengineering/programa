@@ -157,6 +157,59 @@ final class MobileChatPushTests: XCTestCase {
     }
 
     @MainActor
+    func testBrowserControlNeedsItsOwnGrantAndExpiresWithThePairingOrPrerequisites() async throws {
+        let suiteName = "com.darkroom.programa.tests.browser-grants.\(UUID().uuidString)"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let key = "mobileChatCompanion.configuration"
+        let legacy = """
+        {"enabled":true,"shareGlobalChat":true,"shareTerminalControl":true,
+         "repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
+         "executable":"file:///test/not-installed"}
+        """
+        suite.set(Data(legacy.utf8), forKey: key)
+        let phone = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: nil)
+        let host = StubMobileChatHost()
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(model.canShareBrowserControl)
+        XCTAssertFalse(model.shareBrowserControl)
+        model.shareBrowserControl = true
+        XCTAssertTrue(model.shareBrowserControl)
+        let saved = try XCTUnwrap(suite.data(forKey: key))
+        let reloaded = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        reloaded.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(reloaded.shareBrowserControl)
+        model.shareBrowserControl = false
+        XCTAssertTrue(model.shareTerminalControl)
+        XCTAssertTrue(model.shareTaskRepositories)
+        XCTAssertFalse(model.shareBrowserControl)
+        for keyPath in [\MobileChatCompanionModel.shareTaskRepositories, \.shareTerminalControl, \.shareGlobalChat] {
+            model.shareBrowserControl = true
+            XCTAssertTrue(model.shareBrowserControl)
+            model[keyPath: keyPath] = false
+            XCTAssertFalse(model.shareBrowserControl)
+            model.shareBrowserControl = true
+            model[keyPath: keyPath] = true
+            model.shareTerminalControl = true
+            XCTAssertTrue(model.canShareBrowserControl)
+            XCTAssertFalse(model.shareBrowserControl)
+        }
+        model.shareBrowserControl = true
+        await model.revoke()
+        XCTAssertFalse(model.shareBrowserControl)
+        suite.set(saved, forKey: key)
+        let replacement = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: UUID())
+        let stale = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        stale.attachRunningConnectionForTesting(host: host, enrollment: .paired(replacement))
+        XCTAssertFalse(stale.shareBrowserControl)
+        stale.shareGlobalChat = true
+        stale.shareTaskRepositories = true
+        stale.shareTerminalControl = true
+        XCTAssertFalse(stale.shareBrowserControl)
+    }
+
+    @MainActor
     func testExistingPhoneKeepsIndependentChoicesButReplacementCannotInheritThem() async throws {
         let suiteName = "com.darkroom.programa.tests.companion-grants.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -469,6 +522,27 @@ final class MobileChatPushTests: XCTestCase {
         model.shareGlobalChat = true
         model.shareTerminalControl = true
         model.shareTaskRepositories = true
+        suite.dropWrites = true
+        model.shareBrowserControl = true
+        XCTAssertTrue(model.needsSaveRetry)
+        XCTAssertFalse(model.shareBrowserControl)
+        suite.dropWrites = false
+        model.retrySave()
+        XCTAssertFalse(model.needsSaveRetry)
+        XCTAssertFalse(model.shareBrowserControl)
+        model.shareBrowserControl = true
+        XCTAssertTrue(model.shareBrowserControl)
+        suite.dropWrites = true
+        model.shareBrowserControl = false
+        XCTAssertTrue(model.needsSaveRetry)
+        XCTAssertFalse(model.shareBrowserControl)
+        suite.dropWrites = false
+        model.retrySave()
+        XCTAssertFalse(model.needsSaveRetry)
+        let afterRetry = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        afterRetry.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
+        XCTAssertTrue(afterRetry.canShareBrowserControl)
+        XCTAssertFalse(afterRetry.shareBrowserControl)
         let taskGrant = try XCTUnwrap(model.taskAccess)
         struct SavedWrite: Decodable { let writeID: UUID }
         let snapshot = try XCTUnwrap(suite.persistentDomain(forName: suiteName)?[key] as? Data)

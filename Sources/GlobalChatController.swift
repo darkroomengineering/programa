@@ -7,18 +7,27 @@ import UniformTypeIdentifiers
 @MainActor
 final class GlobalProviderAuthorization {
     private enum State {
-        case current(Task<Void, Never>?)
+        case current(Task<Void, Never>?, browserGrant: UUID?)
         case revoked
     }
-    private var state = State.current(nil)
+    private var state: State
+
+    init(browserAccess: Bool = false) {
+        state = .current(nil, browserGrant: browserAccess ? UUID() : nil)
+    }
+
+    func browserScope(revision: UUID, workspace: UUID?) -> GlobalChatProviderRunner.BrowserScope? {
+        guard case .current(_, let grant?) = state else { return nil }
+        return .init(grant: grant, revision: revision, workspace: workspace)
+    }
 
     func track(_ worker: Task<Void, Never>) {
-        guard case .current = state else { worker.cancel(); return }
-        state = .current(worker)
+        guard case .current(_, let grant) = state else { worker.cancel(); return }
+        state = .current(worker, browserGrant: grant)
     }
 
     func revoke() {
-        guard case .current(let worker) = state else { return }
+        guard case .current(let worker, _) = state else { return }
         state = .revoked
         worker?.cancel()
     }
@@ -794,7 +803,9 @@ final class GlobalChatController {
                 }
                 let digest = UltronStateSnapshotBuilder.digest(from: current, turnTraces: Self.recentTurnTraces())
                 let bodyPrefix = UltronMemoryStore.shared.readBodyPrefix()
-                let browseeSummary = access == .operatorMode ? BrowseeRuntimeBridge.shared.operatorPromptSummary() : nil
+                let browserScope = mcpAvailable
+                    ? globalAccess?.browserScope(revision: providerRevision, workspace: workspaceID)
+                    : nil
                 let activityJSON = (try? JSONEncoder().encode(activity)).map { String(decoding: $0, as: UTF8.self) }
                 let repositoryCatalog = repositories.map { MobileChatRepository(id: $0.id, name: $0.name) }
                 let prompt = UltronSessionPromptBuilder.buildVolatileTurnPrompt(
@@ -807,7 +818,7 @@ final class GlobalChatController {
                     activityJSON: activityJSON,
                     recentTails: output,
                     handoff: handoff,
-                    browseeSummary: browseeSummary,
+                    browseeSummary: nil,
                     repositories: repositoryCatalog
                 )
                 var used = provider
@@ -817,7 +828,7 @@ final class GlobalChatController {
                     try await checkAccess()
                     reply = try await GlobalChatProviderRunner.run(
                         provider: provider, access: access, prompt: prompt, sessionID: sessionID, directory: directory,
-                        readable: readable, systemPrompt: activePrefix.text
+                        readable: readable, systemPrompt: activePrefix.text, browserScope: browserScope
                     )
                 } catch let error as GlobalProviderRunError
                     where canFallBack && (error == .authenticationRequired || error == .executableUnavailable) {
@@ -836,12 +847,14 @@ final class GlobalChatController {
                     // When the other provider can't run either, report the first failure, so a
                     // signed-out primary still offers its Sign In action. A fallback that ran out of time or
                     // was stopped reports that instead.
+                    // A successful fallback receives its own provider revision on the next turn.
+                    // Keep the previous provider's browser session out of this attempt.
                     let primary = error
                     do {
                         try await checkAccess()
                         reply = try await GlobalChatProviderRunner.run(
                             provider: used, access: access, prompt: prompt, sessionID: nil, directory: directory,
-                            readable: readable, systemPrompt: usedPrefix.text
+                            readable: readable, systemPrompt: usedPrefix.text, browserScope: nil
                         )
                     } catch let error where error is CancellationError || (error as? GlobalProviderRunError) == .timedOut {
                         throw error

@@ -33,6 +33,38 @@
         }
       }
     },
+    "mobileChat.shareBrowserControl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Browsee Control"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browseeの操作を許可"
+          }
+        }
+      }
+    },
+    "mobileChat.shareBrowserControl.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let Global Chat read and control tabs on this Mac. Requires terminal typing, shared task repositories and access in Browsee."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グローバルチャットにこのMacのタブの読み取りと操作を許可します。ターミナルへの入力、タスクリポジトリの共有、Browseeでのアクセス許可が必要です。"
+          }
+        }
+      }
+    },
     "mobileChat.shareTasks": {
       "localizations": {
         "en": {

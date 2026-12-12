@@ -49,6 +49,7 @@ again starts with every switch off, even for a phone with the same name.
 | **Share Global Chat** | See the shared conversation, workspace activity and terminal output. Message agents, approve prompts and revert tracked file changes. Chat history may mention repositories. |
 | **Allow Typing in Terminals** | Type in live terminals, including shells. This requires Global Chat and turns off when Global Chat sharing stops. |
 | **Share Task Repositories** | See all current and future Task Access repositories. On a Mac, use Inbox to run isolated tasks. With Global Chat, start proposed tasks, including ones that add a checkout to Task Access. Direct launches also require terminal typing. |
+| **Allow Browsee Control** | Let Global Chat read and control tabs in Browsee on the Mac. This starts off for every phone. Enable terminal typing and task sharing first, then allow access in Browsee. Turning off either prerequisite clears this permission. |
 
 On iPhone, open **Workspaces → … → Companion Inbox** to see shared workspaces or start your
 first isolated task when the Mac’s task runner is available. Global Chat sharing can stay off.

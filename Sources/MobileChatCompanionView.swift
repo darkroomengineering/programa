@@ -86,6 +86,7 @@ final class MobileChatCompanionModel {
         var shareGlobalChat: Bool?
         var shareTerminalControl: Bool?
         var shareTaskRepositories: Bool?
+        var shareBrowserControl: Bool?
         // Legacy pending jobs have no ID and can resume only under the uninterrupted legacy grant.
         var taskGrantID: UUID?
         var pairingID: String?
@@ -93,6 +94,7 @@ final class MobileChatCompanionModel {
 
         mutating func bind(_ pairing: MobileChatPairing?) {
             let legacy = pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && shareTaskRepositories == nil
+            if pairing?.id != pairingID || legacy { shareBrowserControl = false }
             if legacy {
                 // The Mac's task inbox was available independently of terminal control.
                 shareTaskRepositories = repository != nil
@@ -105,6 +107,15 @@ final class MobileChatCompanionModel {
             if repository == nil { shareTaskRepositories = false }
             if shareTaskRepositories != true { taskGrantID = nil }
             pairingID = pairing?.id
+        }
+
+        var limitingBrowserControl: Configuration {
+            var value = self
+            if pairingID == nil || shareGlobalChat != true || shareTerminalControl != true ||
+                shareTaskRepositories != true || repository == nil {
+                value.shareBrowserControl = false
+            }
+            return value
         }
 
         var repositories: [Repository] {
@@ -240,6 +251,17 @@ final class MobileChatCompanionModel {
             next.shareTerminalControl = newValue
             save(next, revertingTo: newValue ? configuration : nil)
             MobileChatChangeSignal.shared.note(.list, .global)
+        }
+    }
+    var canShareBrowserControl: Bool { shareTerminalControl && shareTaskRepositories }
+    var shareBrowserControl: Bool {
+        get { canShareBrowserControl && configuration.shareBrowserControl == true }
+        set {
+            guard canShareBrowserControl, shareBrowserControl != newValue else { return }
+            var next = configuration
+            next.shareBrowserControl = newValue
+            save(next, revertingTo: newValue ? configuration : nil)
+            MobileChatChangeSignal.shared.note(.global)
         }
     }
     var executable: URL {
@@ -790,10 +812,14 @@ final class MobileChatCompanionModel {
         refreshTaskAccess()
     }
 
-    private func save(_ next: Configuration, revertingTo restricted: Configuration? = nil, invalidateRequests: Bool = true) {
-        if invalidateRequests {
-            accessRevision.revoke()
-            accessRevision = GlobalProviderAuthorization()
+    private func save(_ proposed: Configuration, revertingTo fallback: Configuration? = nil, invalidateRequests: Bool = true) {
+        let next = proposed.limitingBrowserControl
+        let restricted = fallback?.limitingBrowserControl
+        if invalidateRequests { accessRevision.revoke() }
+        defer {
+            if invalidateRequests {
+                accessRevision = GlobalProviderAuthorization(browserAccess: configuration.shareBrowserControl == true)
+            }
         }
         if persist(next) {
             storage = .saved(next)
@@ -919,6 +945,11 @@ struct MobileChatCompanionSettings: View {
                          : String(localized: "mobileChat.shareTasks.detail", defaultValue: "Let this phone see and run tasks in all Task Access repositories. Starting a task in a new repository adds it to Task Access."))
                 }
                 .disabled(model.checkout == nil)
+                Toggle(isOn: permission(\.shareBrowserControl, for: device)) {
+                    Text(String(localized: "mobileChat.shareBrowserControl", defaultValue: "Allow Browsee Control"))
+                    Text(String(localized: "mobileChat.shareBrowserControl.detail", defaultValue: "Let Global Chat read and control tabs on this Mac. Requires terminal typing, shared task repositories and access in Browsee."))
+                }
+                .disabled(!model.canShareBrowserControl)
             }
             if model.needsSaveRetry {
                 SettingsStatusLabel(
