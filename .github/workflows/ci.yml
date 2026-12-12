@@ -688,12 +688,24 @@ jobs:
           exit "$result"
 
       - name: Run unit tests
+        id: unit-run
         if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
         # Leave time in the 45-minute job for symbol collection and result uploads.
         timeout-minutes: 30
         env:
           PROGRAMA_UNIT_TEST_SCOPE: split-stateful
-        run: ./scripts/ci-run-unit-tests.sh
+        run: |
+          PROGRAMA_TEST_OUTPUT_FILE="$(mktemp "$RUNNER_TEMP/programa-unit-XXXXXX")"
+          export PROGRAMA_TEST_OUTPUT_FILE
+          printf 'PROGRAMA_TEST_OUTPUT_FILE=%s\n' "$PROGRAMA_TEST_OUTPUT_FILE" >> "$GITHUB_ENV"
+          ./scripts/ci-run-unit-tests.sh
+
+      - name: Report the last unit test pass before collecting crash files
+        if: failure() && steps.unit-run.outcome == 'failure'
+        run: |
+          if [[ -f "$PROGRAMA_TEST_OUTPUT_FILE" && ! -L "$PROGRAMA_TEST_OUTPUT_FILE" ]]; then
+            LC_ALL=C awk -f scripts/ci-unit-test-counts.awk "$PROGRAMA_TEST_OUTPUT_FILE" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Collect ghostty crash reports on failure
         if: failure()

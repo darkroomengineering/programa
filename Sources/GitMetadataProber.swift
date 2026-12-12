@@ -43,6 +43,12 @@ enum CanonicalSubprocessRunner {
     private static let terminationGrace: DispatchTimeInterval = .milliseconds(200)
     private static let pipeDrainGrace: DispatchTimeInterval = .milliseconds(500)
 
+    // The caller waits for all three workers. Implicit async propagation caps interactive work at user-initiated.
+    static func workerQueue(for caller: qos_class_t) -> DispatchQueue {
+        guard let qos = DispatchQoS.QoSClass(rawValue: caller), qos != .unspecified else { return .global() }
+        return .global(qos: qos)
+    }
+
     private final class BoundedPipeCollector: @unchecked Sendable {
         private let lock = NSLock()
         private let limit: Int
@@ -152,7 +158,8 @@ enum CanonicalSubprocessRunner {
         try? stderr.fileHandleForWriting.close()
 
         let waitStatus = WaitStatusBox()
-        DispatchQueue.global(qos: .utility).async {
+        let workers = workerQueue(for: qos_class_self())
+        workers.async {
             var status: Int32 = 0
             while waitpid(processID, &status, 0) < 0 {
                 if errno == EINTR { continue }
@@ -165,8 +172,8 @@ enum CanonicalSubprocessRunner {
         let stdoutCollector = BoundedPipeCollector(limit: stdoutLimit)
         let stderrCollector = BoundedPipeCollector(limit: stderrLimit)
         let readers = DispatchGroup()
-        drain(stdout.fileHandleForReading, into: stdoutCollector, group: readers)
-        drain(stderr.fileHandleForReading, into: stderrCollector, group: readers)
+        drain(stdout.fileHandleForReading, into: stdoutCollector, group: readers, on: workers)
+        drain(stderr.fileHandleForReading, into: stderrCollector, group: readers, on: workers)
 
         let didTimeOut: Bool
         if let timeout {
@@ -427,10 +434,11 @@ enum CanonicalSubprocessRunner {
     private static func drain(
         _ handle: FileHandle,
         into collector: BoundedPipeCollector,
-        group: DispatchGroup
+        group: DispatchGroup,
+        on queue: DispatchQueue
     ) {
         group.enter()
-        DispatchQueue.global(qos: .utility).async {
+        queue.async {
             defer { group.leave() }
             while true {
                 do {

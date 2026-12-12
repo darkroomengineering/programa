@@ -156,6 +156,16 @@ final class FinderServicePathResolverTests: XCTestCase {
 }
 
 final class CanonicalSubprocessRunnerTests: XCTestCase {
+    func testSubprocessWorkersMatchTheWaitingCallersPriority() {
+        for qos in [DispatchQoS.userInteractive, .userInitiated, .utility, .background] {
+            let queue = CanonicalSubprocessRunner.workerQueue(for: qos.qosClass.rawValue)
+            XCTAssertEqual(queue.qos.qosClass, qos.qosClass)
+        }
+        for caller in [QOS_CLASS_DEFAULT, QOS_CLASS_UNSPECIFIED] {
+            XCTAssertEqual(CanonicalSubprocessRunner.workerQueue(for: caller).qos, DispatchQueue.global().qos)
+        }
+    }
+
     func testAutomaticGitFindsHomebrewHelpers() throws {
         // A Finder-launched app inherits a PATH without Homebrew, where git-lfs lives; the LFS
         // filter then fails every checkout. The alias prints the PATH git hands its helpers.

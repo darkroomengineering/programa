@@ -172,6 +172,27 @@ EOF
   fi
 }
 
+test_failure_counts_omit_test_names_and_payloads() {
+  local report
+  report="$(awk -f "$ROOT_DIR/scripts/ci-unit-test-counts.awk" <<'EOF'
+Test Suite 'PrivateSuite' started at 12:00.
+Test Case '-[programaTests.PrivateSuite testA]' started.
+Test Case '-[programaTests.PrivateSuite testA]' passed (0.001 seconds).
+Test case 'PrivateSuite.user's label' failed on 'Host' (0.021 seconds)
+Test case 'PrivateSuite.testC()' skipped on 'Host' (0.001 seconds)
+error: assertion payload: Test Case 'PrivateSuite.testD' failed
+Test Case '-[programaTests.PrivateSuite testE]' started.
+Test Case 'broken
+EOF
+  )"
+  if [[ "$report" != 'Last XCTest pass (log records) started=2 passed=1 failed=1 skipped=1' ]]; then
+    fail "report only XCTest record counts, including an interrupted case"
+  fi
+  if [[ "$(awk -f "$ROOT_DIR/scripts/ci-unit-test-counts.awk" </dev/null)" != 'Last XCTest pass (log records) started=0 passed=0 failed=0 skipped=0' ]]; then
+    fail "distinguish an empty test log from a missing report"
+  fi
+}
+
 test_retries_one_real_swiftpm_resolution_failure() {
   run_scenario swiftpm-once
   if [[ "$SCENARIO_STATUS" -ne 0 ]]; then
@@ -413,6 +434,7 @@ if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]] ||
 fi
 
 test_progress_preserves_output_and_failure
+test_failure_counts_omit_test_names_and_payloads
 test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure
 test_propagates_deterministic_expected_failure
