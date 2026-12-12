@@ -477,27 +477,47 @@ fn subagent_transcripts(transcript: &Path) -> Vec<PathBuf> {
     found
 }
 
+fn codex_usage(usage: &Value, running: bool) -> Option<(i64, Tokens)> {
+    let count = |key: &str, fallback: Option<i64>| {
+        let Some(value) = usage.get(key) else {
+            return fallback;
+        };
+        if let Some(n) = value.as_i64() {
+            return (n >= 0).then_some(n);
+        }
+        let n = value.as_f64()?;
+        (n >= 0.0 && n < i64::MAX as f64 && n.fract() == 0.0).then_some(n as i64)
+    };
+    let input = count("input_tokens", None)?;
+    let output = count("output_tokens", None)?;
+    let cached = count("cached_input_tokens", Some(0))?;
+    let write = count("cache_write_input_tokens", Some(0))?;
+    if cached > input || count("reasoning_output_tokens", Some(0))? > output {
+        return None;
+    }
+    // Cached reads and reasoning are subsets. Writes are reported separately from the ranking total.
+    let score = input.checked_add(output)?;
+    score.checked_add(write)?;
+    if running && count("total_tokens", Some(score))? != score {
+        return None;
+    }
+    Some((
+        score,
+        Tokens {
+            input: input - cached,
+            output,
+            cache_read: cached,
+            cache_write: write,
+        },
+    ))
+}
+
 /// Codex counts cached tokens inside `input_tokens`: each `token_usage_record` response once, or
 /// with none, the largest running `token_count` total (docs/agent-usage.md).
 pub fn codex_tokens(transcript: &Path) -> Option<Tokens> {
     let mut reader = BufReader::new(File::open(transcript).ok()?);
-    let mut per_response: HashMap<String, Tokens> = HashMap::new();
+    let mut per_response: HashMap<String, (i64, Tokens)> = HashMap::new();
     let mut largest: Option<(i64, Tokens)> = None;
-    let count = |usage: &Value, key: &str| {
-        usage[key]
-            .as_i64()
-            .or_else(|| usage[key].as_f64().map(|n| n as i64))
-            .unwrap_or(0)
-    };
-    let tokens = |usage: &Value| {
-        let cached = count(usage, "cached_input_tokens");
-        Tokens {
-            input: (count(usage, "input_tokens") - cached).max(0),
-            output: count(usage, "output_tokens"),
-            cache_read: cached,
-            cache_write: count(usage, "cache_write_input_tokens"),
-        }
-    };
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -514,29 +534,34 @@ pub fn codex_tokens(transcript: &Path) -> Option<Tokens> {
         };
         let payload = &object["payload"];
         if object["type"] == "token_usage_record" {
-            if let (Some(id), true) = (
-                payload["response_id"].as_str(),
-                payload["usage"].is_object(),
-            ) {
-                per_response.insert(id.to_owned(), tokens(&payload["usage"]));
+            let Some(id) = payload["response_id"].as_str().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let Some((total, tokens)) = codex_usage(&payload["usage"], false) else {
+                continue;
+            };
+            if per_response.get(id).is_none_or(|(most, _)| total > *most) {
+                per_response.insert(id.to_owned(), (total, tokens));
             }
-        } else if payload["type"] == "token_count"
-            && payload["info"]["total_token_usage"].is_object()
-        {
-            let running = &payload["info"]["total_token_usage"];
-            let total = count(running, "total_tokens");
+        } else if payload["type"] == "token_count" {
+            let Some((total, tokens)) = codex_usage(&payload["info"]["total_token_usage"], true)
+            else {
+                continue;
+            };
             if largest.is_none_or(|(most, _)| total > most) {
-                largest = Some((total, tokens(running)));
+                largest = Some((total, tokens));
             }
         }
     }
-    Some(if per_response.is_empty() {
-        largest.map(|(_, tokens)| tokens).unwrap_or_default()
-    } else {
-        per_response
-            .into_values()
-            .fold(Tokens::default(), Tokens::add)
-    })
+    if per_response.is_empty() {
+        return Some(largest.map(|(_, tokens)| tokens).unwrap_or_default());
+    }
+    let mut sum = Tokens::default();
+    for (_, tokens) in per_response.into_values() {
+        sum.total().checked_add(tokens.total())?;
+        sum = sum.add(tokens);
+    }
+    Some(sum)
 }
 
 /// For a session recorded without a transcript path: Claude Code names the file after the session,
@@ -585,6 +610,7 @@ fn derived_transcript(agent: Agent, session_id: &str, env: Env) -> Option<PathBu
 /// closed ones a session still names, then sessions without a workspace.
 pub fn report(open: &[(String, String)], sessions: &[Session], env: Env) -> Value {
     let mut skipped = Vec::new();
+    let mut grand = Tokens::default();
     let mut rows: HashMap<String, Vec<(&Session, Tokens)>> = HashMap::new();
     let mut spelled: HashMap<String, String> = HashMap::new();
     for session in sessions {
@@ -597,12 +623,14 @@ pub fn report(open: &[(String, String)], sessions: &[Session], env: Env) -> Valu
             Agent::Claude => path.as_deref().and_then(claude_tokens),
             Agent::Codex => path.as_deref().and_then(codex_tokens),
         };
-        let Some(tokens) = counted else {
+        let Some(tokens) = counted.filter(|t| grand.total().checked_add(t.total()).is_some())
+        else {
             skipped.push(
                 json!({ "provider": session.agent.provider(), "session_id": session.session_id }),
             );
             continue;
         };
+        grand = grand.add(tokens);
         let key = session
             .workspace_id
             .clone()
@@ -620,7 +648,6 @@ pub fn report(open: &[(String, String)], sessions: &[Session], env: Env) -> Valu
         .cloned()
         .collect();
     closed.sort();
-    let mut grand = Tokens::default();
     let mut workspaces = Vec::new();
     for key in open_keys.iter().chain(closed.iter()) {
         let Some(group) = rows.get_mut(key) else {
@@ -634,7 +661,6 @@ pub fn report(open: &[(String, String)], sessions: &[Session], env: Env) -> Valu
         let total = group
             .iter()
             .fold(Tokens::default(), |sum, (_, tokens)| sum.add(*tokens));
-        grand = grand.add(total);
         let mut entry = Map::new();
         if let Some((id, title)) = open.iter().find(|(id, _)| id.to_lowercase() == *key) {
             entry.insert("id".into(), json!(id));
