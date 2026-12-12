@@ -1,0 +1,10 @@
+{
+  "locale": "en-US",
+  "name": "Programa",
+  "subtitle": "Follow coding tasks on the go",
+  "description": "Check on coding tasks while you’re away from your desk. Programa connects your iPhone to the computer where your work runs.\n\nContinue a conversation in Global, review a question from a coding agent or send the next instruction from your phone. Your computer runs the tools using the accounts you’ve configured there. When you return to your desk, pick up the conversation on the same computer.\n\nChoose Try Offline Sample to explore two fictional workspaces without connecting to a computer. Your choices disappear when you exit the sample.\n\nOpen iPhone Companion in Programa’s desktop settings to pair your devices. You’ll need a Mac or Windows PC running Programa. Starting isolated tasks from the iPhone inbox requires a Mac.",
+  "keywords": "terminal,developer,remote,workspace,cli,desktop,programming,agents,mac,windows",
+  "supportUrl": "https://programa.sh/support",
+  "privacyPolicyUrl": "https://programa.sh/privacy",
+  "marketingUrl": "https://programa.sh/"
+}
