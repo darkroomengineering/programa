@@ -20,6 +20,59 @@ public sealed class CompanionTests
     private static JsonObject Parse(byte[] bytes) => (JsonObject)JsonNode.Parse(bytes)!;
 
     [TestMethod]
+    public void ExistingPhoneKeepsItsChoicesAndReplacementStartsWithNoAccess()
+    {
+        var existing = new Companion.Peer { Id = "key", Name = "Phone" };
+        var saved = new Companion.Configuration
+        {
+            Enabled = true, ShareGlobalChat = true, ShareOpenWorkspaces = false, ShareTerminalControl = true,
+        };
+        saved.Bind(existing, hasRepositories: true);
+        Assert.IsTrue(saved.ShareGlobalChat == true);
+        Assert.IsTrue(saved.ShareOpenWorkspaces == false);
+        Assert.IsTrue(saved.ShareTerminalControl == true);
+        Assert.IsTrue(saved.ShareTaskRepositories == true);
+        saved.ShareTaskRepositories = false;
+        saved.Bind(existing, hasRepositories: true);
+        Assert.IsTrue(saved.ShareTaskRepositories == false);
+        saved.ShareTaskRepositories = true;
+        var replacement = new Companion.Peer { Id = existing.Id, Name = existing.Name, EnrollmentId = Guid.NewGuid() };
+        saved.Bind(replacement, hasRepositories: true);
+        Assert.IsTrue(saved.Enabled);
+        Assert.IsFalse(saved.ShareOpenWorkspaces == true);
+        Assert.IsFalse(saved.ShareGlobalChat == true);
+        Assert.IsFalse(saved.ShareTerminalControl == true);
+        Assert.IsFalse(saved.ShareTaskRepositories == true);
+        saved.ShareGlobalChat = saved.ShareTerminalControl = true;
+        saved.Bind(replacement, hasRepositories: true);
+        Assert.IsFalse(saved.ShareTaskRepositories == true);
+        saved.ShareTaskRepositories = true;
+        saved.Bind(replacement, hasRepositories: true);
+        Assert.IsTrue(saved.ShareTaskRepositories == true);
+        saved.Bind(replacement, hasRepositories: false);
+        saved.Bind(replacement, hasRepositories: true);
+        Assert.IsFalse(saved.ShareTaskRepositories == true);
+        Assert.IsTrue(saved.ShareTerminalControl == true);
+        saved.Bind(null, hasRepositories: true);
+        Assert.IsFalse(saved.ShareGlobalChat == true);
+        Assert.IsFalse(saved.ShareTerminalControl == true);
+    }
+
+    [TestMethod]
+    public void UnboundSettingsCannotGrantAccessToAFreshEnrollment()
+    {
+        var saved = new Companion.Configuration
+        {
+            ShareGlobalChat = true, ShareOpenWorkspaces = true, ShareTerminalControl = true, ShareTaskRepositories = true,
+        };
+        saved.Bind(new Companion.Peer { Id = "key", Name = "Phone", EnrollmentId = Guid.NewGuid() }, hasRepositories: true);
+        Assert.IsFalse(saved.ShareOpenWorkspaces == true);
+        Assert.IsFalse(saved.ShareGlobalChat == true);
+        Assert.IsFalse(saved.ShareTerminalControl == true);
+        Assert.IsFalse(saved.ShareTaskRepositories == true);
+    }
+
+    [TestMethod]
     public void DecodesThePhoneRequests()
     {
         var pair = Decode("""{"pair":{"code":"abc","deviceName":"Clément’s iPhone"}}""") as CompanionWire.Request.Pair;
@@ -88,6 +141,23 @@ public sealed class CompanionTests
         Assert.AreEqual("api", listed[0]!["name"]!.GetValue<string>());
         // The checkout path stays on the PC.
         Assert.IsFalse(listed[0]!.AsObject().ContainsKey("checkout"));
+    }
+
+    [TestMethod]
+    public void AChangedPermissionKeepsThePhonePairedAndOtherGrantsIntact()
+    {
+        var global = """{"global":{"_0":{"snapshot":{}}}}"""u8.ToArray();
+        var list = """{"list":{}}"""u8.ToArray();
+
+        Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"unavailable"}}}}""",
+            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: true)));
+        Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"disabled"}}}}""",
+            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: false)));
+        Assert.AreEqual("""{"failure":{"_0":"unavailable"}}""",
+            Encoding.UTF8.GetString(Companion.AccessChanged(list, samePairing: true, shareGlobalChat: false)));
+        foreach (var request in new[] { list, global })
+            Assert.AreEqual("""{"failure":{"_0":"unauthorized"}}""",
+                Encoding.UTF8.GetString(Companion.AccessChanged(request, samePairing: false, shareGlobalChat: true)));
     }
 
     [TestMethod]
