@@ -689,6 +689,8 @@ jobs:
 
       - name: Run unit tests
         if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        # Leave time in the 45-minute job for symbol collection and result uploads.
+        timeout-minutes: 30
         env:
           PROGRAMA_UNIT_TEST_SCOPE: split-stateful
         run: ./scripts/ci-run-unit-tests.sh
@@ -698,6 +700,15 @@ jobs:
         run: |
           mkdir -p /tmp/programa-unit-xcresults
           cp -R "$HOME/.local/state/ghostty/crash" /tmp/programa-unit-xcresults/ghostty-crash 2>/dev/null || true
+
+      - name: Upload unit-test result bundles on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-test-xcresults-shard${{ matrix.shard }}-${{ github.run_attempt }}
+          path: /tmp/programa-unit-xcresults/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Collect debug symbols for crash symbolication
         if: failure()
@@ -721,12 +732,13 @@ jobs:
             | xargs -0 dwarfdump --uuid 2>/dev/null > "$OUT/uuids.txt" || true
           du -sh "$OUT" || true
 
-      - name: Upload unit-test result bundles on failure
+      - name: Upload unit-test symbols on failure
         if: failure()
+        timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: unit-test-xcresults-shard${{ matrix.shard }}-${{ github.run_attempt }}
-          path: /tmp/programa-unit-xcresults/
+          name: unit-test-symbols-shard${{ matrix.shard }}-${{ github.run_attempt }}
+          path: /tmp/programa-unit-xcresults/symbols/
           if-no-files-found: ignore
           retention-days: 7
 
