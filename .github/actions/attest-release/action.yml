@@ -1,0 +1,52 @@
+name: Attest release
+description: Retry provenance signing only for transparency log server errors
+inputs:
+  subject-path:
+    description: Release paths or glob to attest
+    required: true
+runs:
+  using: composite
+  steps:
+    # attest-build-provenance v4.1.0 fixes NODE_OPTIONS and exposes no error
+    # output. Use its exact delegate and defaults to observe retryable failures.
+    - id: first
+      uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+      continue-on-error: true
+      env:
+        NODE_OPTIONS: --max-http-header-size=32768 --require=./.github/actions/attest-release/observe.cjs
+      with:
+        subject-path: ${{ inputs.subject-path }}
+
+    - id: backoff
+      if: steps.first.outcome == 'failure'
+      shell: bash
+      env:
+        RETRY: ${{ steps.first.outputs.retry }}
+      run: |
+        [[ "$RETRY" == true ]] || exit 1
+        echo "Transparency log returned 5xx. Retrying in 10 seconds."
+        sleep 10
+
+    - id: second
+      if: steps.backoff.outcome == 'success'
+      uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+      continue-on-error: true
+      env:
+        NODE_OPTIONS: --max-http-header-size=32768 --require=./.github/actions/attest-release/observe.cjs
+      with:
+        subject-path: ${{ inputs.subject-path }}
+
+    - id: final_backoff
+      if: steps.second.outcome == 'failure'
+      shell: bash
+      env:
+        RETRY: ${{ steps.second.outputs.retry }}
+      run: |
+        [[ "$RETRY" == true ]] || exit 1
+        echo "Transparency log returned 5xx. Retrying in 20 seconds."
+        sleep 20
+
+    - if: steps.final_backoff.outcome == 'success'
+      uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+      with:
+        subject-path: ${{ inputs.subject-path }}
