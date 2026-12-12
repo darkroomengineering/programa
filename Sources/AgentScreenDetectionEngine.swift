@@ -184,13 +184,14 @@ final class AgentScreenDetectionEngine: @unchecked Sendable {
         processIDs: [String: pid_t] = [:]
     ) {
         guard AgentScreenDetectionSettings.enabled() else { return }
-        let manifest = AgentProcessRecognition.manifest(
-            forCommands: commands,
-            in: AgentManifestLoader.shared.allManifests()
-        )
         lock.lock()
         let existing = candidates[panelId]
         lock.unlock()
+        let manifest = AgentProcessRecognition.manifest(
+            forCommands: commands,
+            in: AgentManifestLoader.shared.allManifests(),
+            confirmedAgent: existing?.manifest.agent
+        )
 
         guard let manifest else {
             guard let existing, existing.processBacked else { return }

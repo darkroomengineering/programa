@@ -123,7 +123,7 @@ For parallel/isolated builds (e.g., testing a feature alongside the main app), u
 
 This creates an isolated app with its own name, bundle ID, socket, and derived data path so it runs side-by-side with the main app. Important: use a non-`/tmp` derived data path if you need xcframework resolution (the script handles this automatically).
 
-Before launching a new tagged run, clean up any older tags you started in this session (quit old tagged app + remove its `/tmp` socket/derived data).
+Preview tagged build cleanup with `./scripts/reload.sh --prune` or `./scripts/prune-tags.sh`. Add `--yes` to remove the listed temporary files. The default cutoff is 24 hours. Use `--older-than-hours 0` to include recent builds. Quit the tagged app first. Cleanup skips running tags and waits for a later invocation if a build holds the lock. It unlinks temporary DerivedData links without deleting their targets.
 
 ## Debug event log
 

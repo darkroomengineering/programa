@@ -18,6 +18,9 @@ extension ProgramaCLI {
               finish <uuid> [--surface <ref>] [--state <completed|failed|cancelled>] [--summary <text>]
               wait <uuid> [--timeout <seconds>]
 
+            Capture the first claim outside terminal scrollback:
+              token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)
+              PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>
             Start publishes a shared task that any Programa worktree can see and claim.
             List shows the app-wide board unless a workspace is specified.
             Workspace for start and surface for claim/update/finish default to the caller's
@@ -35,6 +38,9 @@ extension ProgramaCLI {
                     ctx.commandArgs, command: "agent-task", valueFlags: Set(flags), booleanFlags: Set(booleanFlags)
                 )
                 let request = try self.agentTaskRequest(positionals: parsed.positional, options: parsed.options)
+                if request.method == V2MethodNames.agentTaskClaim && isatty(STDOUT_FILENO) != 0 {
+                    throw CLIError(message: "Redirect claim output to protect the token. See programa agent-task --help.")
+                }
                 let payload = try ctx.client.sendV2(
                     method: request.method, params: request.params, minimumReceiveTimeout: request.receiveTimeout
                 )
@@ -48,9 +54,12 @@ extension ProgramaCLI {
                 } else {
                     let records = (payload["agent"] as? [String: Any]).map { [$0] }
                         ?? (payload["agents"] as? [[String: Any]] ?? [])
+                    if let token = payload["claim_token"] as? String {
+                        print("claim_token: \(token)")
+                    }
                     for record in records {
                         let owner = (record["surface_id"] as? String) ?? "unclaimed"
-                        let task = (record["task"] as? String) ?? ""
+                        let task = AgentTaskFormatter.description(record["task"] as? String ?? "")
                         let dependencies = record["depends_on"] as? [String] ?? []
                         let suffix = dependencies.isEmpty ? "" : " [depends on \(dependencies.joined(separator: ", "))]"
                         print("\(record["id"] ?? "") \(record["state"] ?? "") \(owner) \(task)\(suffix)")
@@ -126,6 +135,9 @@ extension ProgramaCLI {
             throw CLIError(message: "agent-task \(subcommand) requires --surface outside a Programa surface")
         }
         params["surface_id"] = surface
+        if subcommand == "finish" || subcommand == "update" {
+            params["claim_token"] = environment["PROGRAMA_CLAIM_TOKEN"]
+        }
         params["state"] = options["state"]
         params["task"] = options["task"]
         params["summary"] = options["summary"]

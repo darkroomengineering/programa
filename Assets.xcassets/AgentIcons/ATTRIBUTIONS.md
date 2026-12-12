@@ -15,10 +15,16 @@ The SVGs in this folder are the agent logos shown on terminal tabs when Programa
 | `AgentIconCursor` | `cursor.svg` |
 | `AgentIconGeminiCLI` | `geminicli-color.svg` |
 | `AgentIconOpenCode` | `opencode.svg` |
+| `AgentIconAmp` | `amp-color.svg` |
+| `AgentIconCline` | `cline.svg` |
+| `AgentIconGoose` | `goose.svg` |
+| `AgentIconGrok` | `grok.svg` |
+| `AgentIconKiro` | `kiro-color.svg` |
+| `AgentIconQwen` | `qwen-color.svg` |
 
-Aider has no icon in Lobe Icons, so Aider terminals keep the terminal symbol. Antigravity uses the monochrome file because `antigravity-color.svg` relies on masks and blur filters that Xcode's SVG compiler does not render.
+Aider, Factory Droid, Letta Code and Pi have no mark in Lobe Icons (its `pi.svg` is Inflection's Pi, a different product). `AgentIconAider`, `AgentIconDroid`, `AgentIconLetta` and `AgentIconPi` are monograms drawn for Programa: a rounded square with the letter A, D, L or π cut out. They are original artwork, not those projects' logos. Antigravity uses the monochrome file because `antigravity-color.svg` relies on masks and blur filters that Xcode's SVG compiler does not render.
 
-Local changes to each file: the `<title>` element and the inline `style` attribute are removed, and `width`/`height` of `1em` become `24`. The monochrome logos (Antigravity, Copilot, Cursor, OpenCode) replace `fill="currentColor"` with `#000000` for the light appearance and a second file with `#FFFFFF` for the dark appearance. Path data is re-serialized with spaces between values and explicit arc flags, because Xcode's SVG compiler rejects the compact flag form; the geometry is identical.
+Local changes to each file: the `<title>` element and the inline `style` attribute are removed, and `width`/`height` of `1em` become `24`. The monochrome logos (Antigravity, Cline, Copilot, Cursor, Goose, Grok, OpenCode) replace `fill="currentColor"` with `#000000` for the light appearance and a second file with `#FFFFFF` for the dark appearance. Path data is re-serialized with spaces between values and explicit arc flags, because Xcode's SVG compiler rejects the compact flag form; the geometry is identical.
 
 The logos are trademarks of their respective owners and are used here only to identify the tool running in a tab.
 
