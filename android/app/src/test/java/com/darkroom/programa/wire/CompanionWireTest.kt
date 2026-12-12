@@ -6,8 +6,13 @@ import com.darkroom.programa.transport.CompanionIssue
 import com.darkroom.programa.transport.CompanionTransport
 import com.darkroom.programa.transport.PairedMac
 import com.darkroom.programa.transport.StreamFramer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -598,6 +603,9 @@ class CompanionWireTest {
 
         val mac = PairedMac(ticket = "ticket-1", name = "Studio Mac")
         var nextGlobalResponse: GlobalChatResponse = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+        val pushes = Channel<MobileChatPush>()
+        var pending: CompletableDeferred<GlobalChatResponse>? = null
+        var unauthorized = false
         val transport = object : CompanionTransport {
             override suspend fun savedMac(): PairedMac = mac
             override suspend fun pair(code: String, deviceName: String): PairedMac = mac
@@ -606,15 +614,21 @@ class CompanionWireTest {
                 when (request) {
                     MobileChatRequest.List -> MobileChatResponse.Snapshot(
                         MobileChatSnapshot(
-                            repositories = emptyList(),
+                            repositories = listOf(MobileChatRepository("R1", "Synthetic")),
                             jobs = emptyList(),
-                            supportsGlobalChat = true
+                            supportsGlobalChat = true,
+                            supportsLiveTerminal = true,
+                            supportsPush = true
                         )
                     )
-                    is MobileChatRequest.Global -> MobileChatResponse.Global(nextGlobalResponse)
+                    is MobileChatRequest.Global -> {
+                        if (unauthorized) throw CompanionIssue.Refused(MobileChatFailure.UNAUTHORIZED)
+                        MobileChatResponse.Global(pending?.await() ?: nextGlobalResponse)
+                    }
                     else -> MobileChatResponse.Paired
                 }
-            override fun pushes(epoch: String?, after: Long?, mac: PairedMac): Flow<MobileChatPush> = emptyFlow()
+            override fun pushes(epoch: String?, after: Long?, mac: PairedMac): Flow<MobileChatPush> =
+                pushes.receiveAsFlow()
             override fun liveTerminal(workspaceID: String, surfaceID: String?, mac: PairedMac): Flow<LiveTerminalFrame> =
                 emptyFlow()
             override suspend fun disconnect() = Unit
@@ -639,7 +653,10 @@ class CompanionWireTest {
             seenThrough = 0L,
             provider = GlobalChatProvider.CLAUDE,
             providerRevision = "REV-1",
-            busy = false
+            busy = false,
+            supportsLiveTerminal = true,
+            supportsDirectTaskLaunch = true,
+            allowsTerminalControl = true
         )
         nextGlobalResponse = GlobalChatResponse.Snapshot(snapshot)
         store.refreshGlobalSnapshot()
@@ -649,6 +666,97 @@ class CompanionWireTest {
         nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
         store.refreshGlobalSnapshot()
         assertEquals(GlobalChatIssue.UNAVAILABLE, store.state.value.globalIssue)
+        assertEquals(snapshot, store.state.value.globalSnapshot)
+        assertTrue(store.state.value.supportsDirectTaskLaunch)
+        assertEquals(true, store.state.value.allowsTerminalControl)
+        assertTrue(store.state.value.supportsLiveTerminal)
+        assertTrue(store.state.value.canLaunchTask)
+        assertFalse(store.state.value.copy(repositories = emptyList()).canLaunchTask)
+        assertFalse(store.state.value.copy(globalSnapshot = snapshot.copy(allowsTerminalControl = false)).canLaunchTask)
+
+        val input = GlobalChatRequest.Input("workspace", "surface", text = "test")
+        val fresh = GlobalChatResponse.Snapshot(snapshot.copy(providerRevision = "REV-2"))
+        for (fromPush in listOf(true, false)) {
+            val delayed = CompletableDeferred<GlobalChatResponse>()
+            pending = delayed
+            val typing = async(start = CoroutineStart.UNDISPATCHED) { store.global(input) }
+            val poll = async(start = CoroutineStart.UNDISPATCHED) { store.global(GlobalChatRequest.Snapshot) }
+            pending = null
+            if (fromPush) {
+                pushes.send(MobileChatPush("epoch", 1, MobileChatPush.Topic.GLOBAL, MobileChatResponse.Global(fresh)))
+            } else {
+                nextGlobalResponse = fresh
+                store.refreshGlobalSnapshot()
+            }
+            delayed.complete(GlobalChatResponse.Failure(GlobalChatIssue.DISABLED))
+            assertEquals(GlobalChatResponse.Failure(GlobalChatIssue.STALE), typing.await())
+            assertEquals(fresh, poll.await())
+            assertEquals(fresh.snapshot, store.state.value.globalSnapshot)
+            assertNull(store.state.value.globalIssue)
+        }
+
+        // A refused command doesn't withdraw permission to read Global Chat.
+        nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE)
+        assertEquals(GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE), store.global(input))
+        assertEquals(fresh.snapshot, store.state.value.globalSnapshot)
+        assertNull(store.state.value.globalIssue)
+
+        pending = CompletableDeferred<GlobalChatResponse>().apply { completeExceptionally(CompanionIssue.Unreachable) }
+        store.refreshGlobalSnapshot()
+        pending = null
+        assertEquals(GlobalChatIssue.UNAVAILABLE, store.state.value.globalIssue)
+        assertEquals(fresh.snapshot, store.state.value.globalSnapshot)
+
+        fun assertAccessCleared() {
+            assertEquals(GlobalChatIssue.DISABLED, store.state.value.globalIssue)
+            assertNull(store.state.value.globalSnapshot)
+            assertFalse(store.state.value.canLaunchTask)
+            assertFalse(store.state.value.supportsDirectTaskLaunch)
+            assertNull(store.state.value.allowsTerminalControl)
+            assertFalse(store.state.value.supportsLiveTerminal)
+        }
+
+        nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+        store.refreshGlobalSnapshot()
+        assertAccessCleared()
+        assertEquals(nextGlobalResponse, store.launchTask("R1", "title", "prompt", null))
+        assertEquals("R1", store.state.value.repositories.single().id)
+        store.refresh()
+        assertAccessCleared()
+        nextGlobalResponse = GlobalChatResponse.Snapshot(snapshot)
+        store.refreshGlobalSnapshot()
+        nextGlobalResponse = GlobalChatResponse.Snapshot(
+            snapshot.copy(supportsDirectTaskLaunch = false, allowsTerminalControl = false)
+        )
+        store.refreshGlobalSnapshot()
+        assertFalse(store.state.value.supportsDirectTaskLaunch)
+        assertEquals(false, store.state.value.allowsTerminalControl)
+        assertEquals(
+            GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE),
+            store.launchTask("R1", "title", "prompt", null)
+        )
+        assertNotNull(store.state.value.globalSnapshot)
+        // An earlier poll completing first must not supersede a newer withdrawal.
+        val earlier = CompletableDeferred<GlobalChatResponse>()
+        pending = earlier
+        val poll = async(start = CoroutineStart.UNDISPATCHED) { store.global(GlobalChatRequest.Snapshot) }
+        val later = CompletableDeferred<GlobalChatResponse>()
+        pending = later
+        val command = async(start = CoroutineStart.UNDISPATCHED) { store.global(input) }
+        pending = null
+        earlier.complete(fresh)
+        assertEquals(fresh, poll.await())
+        nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
+        later.complete(nextGlobalResponse)
+        assertEquals(nextGlobalResponse, command.await())
+        assertAccessCleared()
+        nextGlobalResponse = GlobalChatResponse.Snapshot(snapshot)
+        store.refreshGlobalSnapshot()
+        unauthorized = true
+        store.refreshGlobalSnapshot()
+        assertAccessCleared()
+        assertTrue(store.state.value.repositories.isEmpty())
+        assertTrue(store.state.value.jobs.isEmpty())
 
         store.forgetMac()
         assertNull(store.state.value.globalIssue)

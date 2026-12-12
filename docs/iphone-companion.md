@@ -5,9 +5,13 @@ the conversation and runs the selected Codex or Claude Code CLI using its local 
 iPhone can reconnect over cellular through an Iroh relay. The connection is encrypted between
 the iPhone and Mac. The relay sees routing metadata such as IP addresses and timing.
 
-On Windows, open **Settings → Integrations → Mobile Access**. After pairing your phone,
-turn on **Enable Mobile Remote Control** to share workspaces and control terminals.
-Starting isolated tasks from the iPhone inbox requires a Mac. See [Windows setup](../windows/README.md).
+On Windows, **Settings → Integrations → Mobile Access** offers the same pairing and sharing
+controls. Windows can launch tasks from Global. Isolated tasks from the phone’s Inbox need a Mac.
+See [windows/README.md](../windows/README.md).
+
+Android shows workspaces and the shared conversation through Global Chat. Direct **New Task**
+needs Global Chat, terminal typing and a shared repository. Android does not have the iPhone
+Inbox for isolated tasks or the separate **Share Open Workspaces** list.
 
 ## Build the pilot
 
@@ -26,14 +30,34 @@ New turns from either device use this selection.
 
 1. Open **Global** above Workspaces on the Mac. Choose Codex or Claude Code. Before switching,
    review and edit the handoff text the next provider will receive.
-2. On the Mac, open **Settings → Integrations → Mobile Access**. Choose **Turn On Mobile Access**
-   and **Pair a Phone…**. The code expires after five minutes and enrolls one phone.
-3. Review **Settings → Integrations → Task Access** before scanning the QR code. On first pairing,
-   the Mac enables mobile remote control if you have no saved sharing choices. Your paired phone can
-   see workspaces, approve requests, type in terminals and launch tasks. Turn off **Enable Mobile
-   Remote Control** to pause access, or choose **Remove Access** to unpair the phone.
+2. On your computer, open **Settings → Integrations → Mobile Access**. Turn on Mobile Access
+   and choose **Pair a Phone…**. The pairing code expires after five minutes.
+3. Scan the code in Programa on your phone. Pairing leaves every permission off. On your
+   computer, turn on **Share Global Chat** to use Global from this phone.
 4. Ask Global what is running, or tell it what a workspace's agent should do next. Global sends
    your message to that agent and posts the agent's reply.
+
+### Choose what to share
+
+Each switch applies to the paired phone. Reconnecting or restarting Programa keeps your choices.
+**Remove Access** forgets that phone. **Turn Off** also closes the mobile connection. Pairing
+again starts with every switch off, even for a phone with the same name.
+
+| Setting | What the phone can do |
+| --- | --- |
+| **Share Open Workspaces** | See workspace names and agent status in the Inbox on iPhone. |
+| **Share Global Chat** | See the shared conversation, workspace activity and terminal output. Message agents, approve prompts and revert tracked file changes. Chat history may mention repositories. |
+| **Allow Typing in Terminals** | Type in live terminals, including shells. This requires Global Chat and turns off when Global Chat sharing stops. |
+| **Share Task Repositories** | See all current and future Task Access repositories. On a Mac, use Inbox to run isolated tasks. With Global Chat, start proposed tasks, including ones that add a checkout to Task Access. Direct launches also require terminal typing. |
+
+On iPhone, open **Workspaces → … → Companion Inbox** to see shared workspaces or start your
+first isolated task when the Mac’s task runner is available. Global Chat sharing can stay off.
+
+Choose repositories under **Settings → Integrations → Task Access**. Opening a workspace,
+starting Programa and pairing a phone leave this list alone. Removing the last repository turns
+off task sharing. Changing phone permissions leaves the local repository list intact.
+
+### Use Global
 
 The workspace list shows which agents need input. Open a terminal preview for the latest output.
 Add an excerpt to a draft to review it before sending it to the selected provider. When an existing
@@ -57,8 +81,10 @@ it yourself. A Windows PC offers the same resume; a time zone in the notice must
 
 ## What Global can do
 
-Global reads and answers; the agents in your workspaces do the work. Each message runs the
-selected CLI once, read-only:
+A Global turn from your phone includes Task Access repositories only when you enable
+**Share Task Repositories**. With task sharing and terminal typing both on, the Mac can also
+provide Programa tools to the selected CLI, including tools to start agents and create worktrees.
+When the Mac runs the CLI in read-only mode, these limits apply.
 
 - Claude Code runs with `--safe-mode --restricted`, only its Read, Glob and Grep tools, no MCP
   servers, and no permission prompts. It can read the repositories under **Task Access**.
@@ -70,10 +96,8 @@ selected CLI once, read-only:
   It still loads your Codex skills.
 - Neither gets your SSH agent or `~/.local/bin` on its `PATH`.
 
-Global sees the workspace catalog and each agent's activity: its workspace, terminal title, kind,
-state and last event, but not its output. It reads the last lines of the agents' terminals only in
-a workspace you attached to the message. Titles and output are marked as untrusted data. For each
-message it decides, in this order:
+Global sees workspace names, agent activity, recent events and excerpts of terminal output.
+It treats titles and output as untrusted data. It considers these options in order.
 
 1. **The message is for an agent already working on it.** Programa types your own message into
    that agent's terminal right away only when you pinned the terminal: you attached a workspace
@@ -144,7 +168,8 @@ them.
 
 ## Start a task from Global
 
-Ask Global, on the Mac or the iPhone, to start new work in a repository, and it proposes a task:
+To start a task from the phone, turn on **Share Global Chat** and **Share Task Repositories**
+on the computer first. Ask Global to start work in a repository. It proposes a task with
 a title and the full instructions a coding agent gets. Nothing runs until you press the card's
 start button. Then the Mac creates a workspace on a new worktree, names it with the task's title,
 and starts the agent Global uses (Claude Code or Codex) in its terminal with the instructions, as
@@ -249,15 +274,15 @@ out.
 
 ## Start an isolated task from Inbox
 
-1. On the Mac, open **Settings → Integrations → Task Access**. Choose
-   **Use Open Workspaces** to grant access to your open Git workspaces, or choose one repository.
-   Confirm the Claude Code executable.
+1. On the Mac, open **Settings → Integrations → Task Access**. Choose a repository or use
+   **Use Open Workspaces** to select open Git workspaces. Confirm the Claude Code executable.
+   Under **Mobile Access**, turn on **Share Task Repositories** for this phone.
 2. Start a task with **New Task**. Start a second conversation for independent work. Replies in
    an existing conversation use that conversation's worktrees and Claude session.
 3. After a reply appears, use the conversation's workspace link to find the worktree on the
    Mac. In that workspace, choose **Open Review Panel** from the command palette for the diff.
 
-To see open Mac workspaces, turn on **Enable Mobile Remote Control** in
+To see open Mac workspaces, turn on **Share Open Workspaces** in
 **Settings → Integrations → Mobile Access**. The iPhone inbox shows workspace names and agent status across
 Mac windows. Pull down to refresh immediately. Swipe left on an idle companion-created workspace
 to close it on the Mac and keep its conversation and worktrees.
@@ -265,16 +290,19 @@ to close it on the Mac and keep its conversation and worktrees.
 The Mac continues running a task when the iPhone app closes. Reopen the conversation to fetch
 its latest messages. If Programa quits mid-turn, the worktree stays on disk and the conversation
 shows it was interrupted. Start a new conversation to run more work after inspecting the
-interrupted worktree. Disabling access revokes the phone. Jobs stay visible in their worktrees
-on the Mac and remain private to the phone identity that created them.
+interrupted worktree. Removing access blocks new requests and pending launches. Regranting
+access leaves queued requests from the revoked grant marked failed. Send a new message to retry.
+A worker already running can finish on the Mac. Its conversation stays tied to its pairing.
+A new pairing cannot open that Inbox history, even if you share the same repositories.
 
 The pilot gives the Claude worker file tools scoped to its worktree. Shell commands, browser
 automation, remote permission buttons, and iOS push notifications are outside the pilot.
 
 ## Verify cellular on device
 
-With the Mac on its normal network and the iPhone's Wi-Fi switched off, pair the phone, start
-a Global turn, and confirm the reply appears on both devices. Open a terminal preview and
+With the Mac on its normal network and the iPhone’s Wi-Fi switched off, pair the phone. Check
+that the Inbox is empty and Global is unavailable. Enable **Share Global Chat** and confirm a
+reply appears on both devices. Turn on **Allow Typing in Terminals**, open a terminal preview and
 confirm that an instruction reaches only the selected running agent. Switch providers with a
 reviewed handoff. Reopen Global after one hour away and acknowledge the catch-up on one device.
 Revoke the phone on the Mac and confirm the iPhone loses access.

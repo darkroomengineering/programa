@@ -19,7 +19,7 @@ internal static partial class Companion
 
     private static readonly CompanionWire.Topic[] Topics = [CompanionWire.Topic.List, CompanionWire.Topic.Global];
 
-    private static ulong? _subscriber;
+    private static (CompanionTransport Transport, ulong Request, PushStream Stream)? _subscriber;
     private static ulong? _liveTerminal;
 
     private static bool IsPairedPeer(string peer) => Current == State.Paired && _identity?.Peer?.Id == peer;
@@ -41,12 +41,13 @@ internal static partial class Companion
 
     private static async Task ServeSubscriptionAsync(CompanionTransport transport, ulong request, string peer)
     {
-        if (_subscriber is { } previous) transport.Finish(previous);
-        _subscriber = request;
-        var stream = new PushStream(PushEpoch);
+        if (_subscriber is { } previous) previous.Transport.Finish(previous.Request);
+        var stream = new PushStream();
+        _subscriber = (transport, request, stream);
+        var identity = _identity;
         try
         {
-            while (_subscriber == request && _transport == transport && IsPairedPeer(peer))
+            while (_subscriber?.Stream == stream && _transport == transport && _identity == identity && IsPairedPeer(peer))
             {
                 foreach (var topic in Topics)
                 {
@@ -73,8 +74,11 @@ internal static partial class Companion
         }
         finally
         {
-            if (_subscriber == request) _subscriber = null;
-            transport.Finish(request);
+            if (_subscriber?.Stream == stream)
+            {
+                _subscriber = null;
+                transport.Finish(request);
+            }
         }
     }
 
@@ -82,10 +86,11 @@ internal static partial class Companion
     {
         if (_liveTerminal is { } previous) transport.Finish(previous);
         _liveTerminal = request;
+        var identity = _identity;
         var stream = new LiveTerminalStream(surfaceId);
         try
         {
-            while (_liveTerminal == request && _transport == transport && IsPairedPeer(peer))
+            while (_liveTerminal == request && _transport == transport && _identity == identity && IsPairedPeer(peer))
             {
                 var frame = ShareGlobalChat
                     ? MainWindow.GlobalAccess.Shared.LiveScreen(workspaceId, stream.SurfaceId)
@@ -110,15 +115,14 @@ internal static partial class Companion
         }
     }
 
-    /// <summary>This run's push epoch. A stream always starts with every topic, so a phone's epoch and sequence only
-    /// order frames within one stream.</summary>
-    private static readonly Guid PushEpoch = Guid.NewGuid();
 }
 
 /// <summary>What one subscription has sent: a topic's frame goes out only when its answer differs from the last one
 /// sent, and a heartbeat after 10 quiet seconds (MobileChatWire.heartbeatSeconds).</summary>
 internal sealed class PushStream(Guid epoch)
 {
+    // Sequence counters restart per subscription, so a reconnect needs its own epoch.
+    internal PushStream() : this(Guid.NewGuid()) { }
     internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
 
     private readonly Dictionary<CompanionWire.Topic, byte[]> _sent = [];

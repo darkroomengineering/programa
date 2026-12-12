@@ -20,8 +20,8 @@ final class MobileChatCompanionModel {
         case openingInvitation
         case invitation(Invitation)
         case cancellingInvitation
-        case paired(String)
-        case revoking(String)
+        case paired(MobileChatPairing)
+        case revoking(MobileChatPairing)
     }
 
     struct Connection {
@@ -85,6 +85,26 @@ final class MobileChatCompanionModel {
         var shareOpenWorkspaces: Bool?
         var shareGlobalChat: Bool?
         var shareTerminalControl: Bool?
+        var shareTaskRepositories: Bool?
+        // Legacy pending jobs have no ID and can resume only under the uninterrupted legacy grant.
+        var taskGrantID: UUID?
+        var pairingID: String?
+
+        mutating func bind(_ pairing: MobileChatPairing?) {
+            let legacy = pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && shareTaskRepositories == nil
+            if legacy {
+                // The Mac's task inbox was available independently of terminal control.
+                shareTaskRepositories = repository != nil
+            } else if pairing == nil || pairing?.id != pairingID {
+                shareOpenWorkspaces = false
+                shareGlobalChat = false
+                shareTerminalControl = false
+                shareTaskRepositories = false
+            }
+            if repository == nil { shareTaskRepositories = false }
+            if shareTaskRepositories != true { taskGrantID = nil }
+            pairingID = pairing?.id
+        }
 
         var repositories: [Repository] {
             guard let repository else { return [] }
@@ -112,50 +132,89 @@ final class MobileChatCompanionModel {
 
     private static let defaultsKey = "mobileChatCompanion.configuration"
     private let defaults: UserDefaults
-    private var configuration: Configuration
+    private let domain: String?
+
+    private enum Storage {
+        case saved(Configuration)
+        case pending(Configuration)
+    }
+
+    private var storage: Storage
+    private var configuration: Configuration {
+        switch storage {
+        case .saved(let value), .pending(let value): value
+        }
+    }
+    var needsSaveRetry: Bool {
+        if case .pending = storage { return true }
+        return false
+    }
+
     @ObservationIgnored private var jobsByRepository: [UUID: MobileChatJobs] = [:]
+    private var taskScope: MobileChatTaskScope?
+    var taskAccess: MobileChatTaskAccess? { taskScope?.access }
+    @ObservationIgnored private var accessRevision = GlobalProviderAuthorization()
     private var scopeEdit = ScopeEdit.idle
     private(set) var service: Service = .stopped {
         didSet { MacAwakeKeeper.noteChange() }
     }
     private(set) var issue: Issue?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
         self.defaults = defaults
-        configuration = defaults.data(forKey: Self.defaultsKey)
-            .flatMap { try? JSONDecoder().decode(Configuration.self, from: $0) } ?? Configuration()
+        self.domain = domain
+        let data = domain.flatMap { defaults.persistentDomain(forName: $0)?[Self.defaultsKey] as? Data }
+        storage = .saved(data.flatMap { try? JSONDecoder().decode(Configuration.self, from: $0) } ?? Configuration())
     }
 
     func attachRunningConnectionForTesting(id: UUID = UUID(), host: any MobileChatHosting, enrollment: Enrollment) {
-        service = .running(Connection(id: id, host: host, enrollment: enrollment))
+        attach(Connection(id: id, host: host, enrollment: enrollment))
+    }
+
+    private func attach(_ connection: Connection, enabling: Bool = false) {
+        service = .running(connection)
+        var next = configuration
+        next.bind(pairing)
+        if enabling && !next.enabled {
+            let disabled = next
+            next.enabled = true
+            save(next, revertingTo: disabled)
+            if !configuration.enabled { service = .stopping }
+        } else {
+            save(next)
+        }
+        refreshTaskAccess()
     }
 
     var checkout: URL? { configuration.repository?.checkout }
     var additionalCheckouts: [URL] { (configuration.additionalRepositories ?? []).map(\.checkout) }
     var isOptedIn: Bool { configuration.enabled }
-    var hasPairedPhone: Bool {
-        guard case .running(let connection) = service, case .paired = connection.enrollment else { return false }
-        return true
+    private var pairing: MobileChatPairing? {
+        guard case .running(let connection) = service, case .paired(let device) = connection.enrollment else { return nil }
+        return device
     }
-    /// Unified Remote Control toggle: enables viewing workspaces, Ultron Global Chat, and typing/launching tasks
-    /// from the paired device in one switch.
-    var remoteControlEnabled: Bool {
-        get { shareGlobalChat && shareOpenWorkspaces && shareTerminalControl }
+    var hasPairedPhone: Bool { pairing != nil }
+    var shareTaskRepositories: Bool {
+        get { taskAccess != nil }
         set {
-            guard hasPairedPhone else { return }
-            configuration.shareOpenWorkspaces = newValue
-            configuration.shareGlobalChat = newValue
-            configuration.shareTerminalControl = newValue
-            save()
+            guard hasPairedPhone, !newValue || checkout != nil, newValue != shareTaskRepositories else { return }
+            var next = configuration
+            next.shareTaskRepositories = newValue
+            next.taskGrantID = newValue ? UUID() : nil
+            save(next, revertingTo: newValue ? configuration : nil)
+            refreshTaskAccess()
             MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
+
+    var pairedDeviceID: String? { pairing?.id }
     var shareOpenWorkspaces: Bool {
-        get { configuration.shareOpenWorkspaces ?? false }
+        get { configuration.shareOpenWorkspaces == true && hasPairedPhone }
         set {
             guard hasPairedPhone else { return }
-            configuration.shareOpenWorkspaces = newValue
-            save()
+            var next = configuration
+            next.shareOpenWorkspaces = newValue
+            save(next, revertingTo: newValue ? configuration : nil)
             MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
@@ -163,9 +222,10 @@ final class MobileChatCompanionModel {
         get { configuration.shareGlobalChat == true && hasPairedPhone }
         set {
             guard hasPairedPhone else { return }
-            configuration.shareGlobalChat = newValue
-            if !newValue { configuration.shareTerminalControl = nil }
-            save()
+            var next = configuration
+            if !newValue || !shareGlobalChat { next.shareTerminalControl = false }
+            next.shareGlobalChat = newValue
+            save(next, revertingTo: newValue ? configuration : nil)
             MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
@@ -175,8 +235,9 @@ final class MobileChatCompanionModel {
         get { configuration.shareTerminalControl == true && shareGlobalChat }
         set {
             guard hasPairedPhone, shareGlobalChat else { return }
-            configuration.shareTerminalControl = newValue
-            save()
+            var next = configuration
+            next.shareTerminalControl = newValue
+            save(next, revertingTo: newValue ? configuration : nil)
             MobileChatChangeSignal.shared.note(.list, .global)
         }
     }
@@ -226,10 +287,10 @@ final class MobileChatCompanionModel {
 
     func chooseRepository() async {
         guard canChooseRepository else { return }
-        let connectionID = activeConnectionID
+        let revision = accessRevision
         guard let folder = await chooseFile(directory: true) else { return }
         let root = await Self.resolveRepository(folder)
-        guard canChooseRepository, activeConnectionID == connectionID else { return }
+        guard canChooseRepository, accessRevision === revision else { return }
         guard let root else {
             issue = .repository
             return
@@ -250,33 +311,15 @@ final class MobileChatCompanionModel {
         }
     }
 
-    func autoSeedRepositoriesIfNeeded() async {
-        guard configuration.repository == nil, canChangeTaskAccess else { return }
-        let connectionID = activeConnectionID
-        let directories = openWorkspaceDirectories()
-        guard !directories.isEmpty else { return }
-        scopeEdit = .resolving
-        let open = await Self.resolveOpenRepositories(directories, anchor: nil)
-        guard scopeEdit == .resolving else { return }
-        scopeEdit = .idle
-        guard configuration.repository == nil, acceptsScopeChanges, activeConnectionID == connectionID else { return }
-        guard case .available(let checkouts) = open, let primary = checkouts.first else { return }
-        var next = configuration
-        next.repository = next.grant(primary)
-        let additional = checkouts.dropFirst().map { next.grant($0) }
-        next.additionalRepositories = additional.isEmpty ? nil : additional
-        await applyTaskAccess(next, reportError: false)
-    }
-
     func useOpenWorkspaces() async {
         guard canChangeTaskAccess else { return }
-        let connectionID = activeConnectionID
+        let revision = accessRevision
         let anchor = checkout
         let directories = openWorkspaceDirectories()
         scopeEdit = .resolving
         defer { scopeEdit = .idle }
         let open = await Self.resolveOpenRepositories(directories, anchor: anchor)
-        guard acceptsScopeChanges, activeConnectionID == connectionID else { return }
+        guard acceptsScopeChanges, accessRevision === revision else { return }
         switch open {
         case .none:
             issue = .noOpenRepositories
@@ -300,30 +343,44 @@ final class MobileChatCompanionModel {
         await applyTaskAccess(next)
     }
 
-    private func applyTaskAccess(_ next: Configuration, reportError: Bool = true) async {
+    func removeAllRepositories() async {
+        guard canChangeTaskAccess, checkout != nil else { return }
+        var next = configuration
+        next.repository = nil
+        next.additionalRepositories = nil
+        await applyTaskAccess(next)
+    }
+
+    private func applyTaskAccess(_ next: Configuration, byUltra: Bool = false) async {
         scopeEdit = .applying
         defer { scopeEdit = .idle }
         do {
             if next.repository != nil {
                 _ = try MobileChatJobs.validatedRepositories(Self.jobConfigurations(next.repositories))
             }
-            if let primary = next.repository, case .running(let connection) = service,
-               FileManager.default.isExecutableFile(atPath: executable.path) {
-                let jobs = try await legacyJobs(for: primary, repositories: next.repositories)
-                if case .running(let current) = service, current.id == connection.id {
-                    await current.host.setJobs(jobs)
+            var updated = next
+            var restricted = configuration
+            let retained = Set(next.repositories.map(\.id))
+            if !configuration.repositories.allSatisfy({ retained.contains($0.id) }) {
+                if let primary = restricted.repository, !retained.contains(primary.id) {
+                    restricted.repository = nil
+                    restricted.additionalRepositories = nil
+                    restricted.shareTaskRepositories = false
+                } else {
+                    restricted.additionalRepositories?.removeAll { !retained.contains($0.id) }
+                }
+                if configuration.shareTaskRepositories == true {
+                    updated.taskGrantID = next.repository == nil ? nil : UUID()
+                    restricted.taskGrantID = restricted.repository == nil ? nil : updated.taskGrantID
                 }
             }
-            configuration.repository = next.repository
-            configuration.additionalRepositories = next.additionalRepositories
-            configuration.repositoryIDs = next.repositoryIDs
-            save()
+            if next.repository == nil { updated.shareTaskRepositories = false }
+            save(updated, revertingTo: restricted, invalidateRequests: !byUltra)
+            refreshTaskAccess()
             MobileChatChangeSignal.shared.note(.list, .global)
             issue = nil
         } catch {
-            if reportError {
-                issue = .scopeUpdate
-            }
+            issue = .scopeUpdate
         }
     }
 
@@ -337,9 +394,10 @@ final class MobileChatCompanionModel {
             issue = .executable
             return
         }
-        configuration.executable = executable
+        var next = configuration
+        next.executable = executable
         issue = nil
-        save()
+        save(next, revertingTo: configuration)
     }
 
     func resumeIfEnabled() async {
@@ -353,50 +411,44 @@ final class MobileChatCompanionModel {
         issue = nil
         let id = UUID()
         do {
-            let jobs: MobileChatJobs?
-            if let repository = configuration.repository,
-               FileManager.default.isExecutableFile(atPath: executable.path),
-               await Self.resolveRepository(repository.checkout) == repository.checkout {
-                jobs = try await legacyJobs(for: repository, repositories: configuration.repositories)
-            } else {
-                jobs = nil
-            }
-            let host = try await MobileChatHost.start(jobs: jobs, openWorkspaces: { [weak self] in
-                self?.openWorkspaces()
-            }, taskRepositories: { [weak self] in
-                self?.taskRepositories.map { MobileChatRepository(id: $0.id, name: $0.name) } ?? []
-            }, globalRequest: { [weak self] request, hostAuthorizes in
-                guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return .failure(.disabled) }
-                var needsControl = false
-                if case .terminalInput = request { needsControl = true }
-                guard !needsControl || self.shareTerminalControl else { return .failure(.unavailable) }
-                // Held only while this request runs. Sharing is read again after the host's check,
-                // since the owner can turn it off while that await is pending.
-                return await GlobalChatController.shared.handle(request, isAuthorized: {
-                    let shared = await MainActor.run {
-                        self.activeConnectionID == id && self.shareGlobalChat && (!needsControl || self.shareTerminalControl)
-                    }
-                    return shared ? await hostAuthorizes() : false
-                }, allowsTyping: { self.activeConnectionID == id && self.shareGlobalChat })
-            }) { [weak self] name in
-                Task { @MainActor in
-                    self?.deviceChanged(name, serviceID: id)
+            let host = try await MobileChatHost.start(openWorkspaces: { [weak self] owner in
+                guard let self, self.activeConnectionID == id, self.pairing?.id == owner else { return nil }
+                return self.openWorkspaces()
+            }, taskScope: { [weak self] owner in
+                guard let self, self.activeConnectionID == id, self.pairing?.id == owner,
+                      let scope = self.taskScope, scope.access.permits(owner) else { return nil }
+                return scope
+            }, globalRequest: { [weak self] owner, request, hostAuthorizes in
+                guard let self, self.activeConnectionID == id, self.pairing?.id == owner,
+                      self.shareGlobalChat else { return .failure(.disabled) }
+                if case .terminalInput = request, !self.shareTerminalControl { return .failure(.unavailable) }
+                if case .launchTask = request, !self.shareTerminalControl { return .failure(.unavailable) }
+                let revision = self.accessRevision
+                let authorized: @MainActor @Sendable () -> Bool = {
+                    self.accessRevision === revision && self.activeConnectionID == id &&
+                        self.pairing?.id == owner && self.shareGlobalChat
                 }
+                let reply = await GlobalChatController.shared.handle(request, isAuthorized: {
+                    guard await hostAuthorizes() else { return false }
+                    return await authorized()
+                }, allowsTyping: { authorized() && self.shareTerminalControl },
+                   allowsTasks: { authorized() && self.shareTaskRepositories }, globalAccess: revision)
+                guard authorized() else {
+                    return .failure(self.shareGlobalChat ? .unavailable : .disabled)
+                }
+                return reply.forPhone(sharingTasks: self.shareTaskRepositories)
+            }) { [weak self] device in
+                self?.deviceChanged(device, serviceID: id)
             }
-            PhonePushNotifier.shared.isSharing = { [weak self] in
-                self?.activeConnectionID == id && self?.shareGlobalChat == true
+            PhonePushNotifier.shared.sharingPairingID = { [weak self] in
+                guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return nil }
+                return self.pairing?.id
             }
-            let name = await host.pairedDeviceName()
-            if name == nil {
-                configuration.shareOpenWorkspaces = nil
-                configuration.shareGlobalChat = nil
-                configuration.shareTerminalControl = nil
-            }
-            configuration.enabled = true
-            save()
-            service = .running(Connection(id: id, host: host, enrollment: name.map(Enrollment.paired) ?? .unpaired))
-            if configuration.repository == nil {
-                await autoSeedRepositoriesIfNeeded()
+            let device = await host.pairedDevice()
+            attach(Connection(id: id, host: host, enrollment: device.map(Enrollment.paired) ?? .unpaired), enabling: true)
+            if case .stopping = service {
+                await host.close()
+                service = .stopped
             }
         } catch {
             service = .stopped
@@ -404,17 +456,36 @@ final class MobileChatCompanionModel {
         }
     }
 
-    private func legacyJobs(for primary: Repository, repositories: [Repository]) async throws -> MobileChatJobs {
-        let configs = Self.jobConfigurations(repositories)
+    private func refreshTaskAccess() {
+        taskAccess?.revoke()
+        taskScope = nil
+        guard configuration.shareTaskRepositories == true, let owner = pairing?.id,
+              owner == configuration.pairingID, let primary = configuration.repository else { return }
+        let access = MobileChatTaskAccess(owner: owner, grantID: configuration.taskGrantID)
+        let configs = taskRepositories
+        let listed = configs.map { MobileChatRepository(id: $0.id, name: $0.name) }
+        taskScope = MobileChatTaskScope(access: access, repositories: listed, jobs: nil)
         let program = executable
-        if let existing = jobsByRepository[primary.id] {
-            try await existing.updateClaudeExecutable(program)
-            try await existing.updateRepositories(configs)
-            return existing
+        guard FileManager.default.isExecutableFile(atPath: program.path) else { return }
+        Task {
+            guard await Self.resolveRepository(primary.checkout) == primary.checkout, access.permits(owner) else { return }
+            do {
+                let jobs: MobileChatJobs
+                if let existing = jobsByRepository[primary.id] {
+                    jobs = existing
+                } else {
+                    jobs = try await Self.openJobs(repositoryID: primary.id, repositories: configs, program: program)
+                    guard access.permits(owner) else { return }
+                    jobsByRepository[primary.id] = jobs
+                }
+                try await jobs.activate(access, repositories: configs, executable: program)
+                guard access.permits(owner) else { return }
+                taskScope = MobileChatTaskScope(access: access, repositories: listed, jobs: jobs)
+                MobileChatChangeSignal.shared.note(.list)
+            } catch {
+                if access.permits(owner) { issue = .scopeUpdate }
+            }
         }
-        let jobs = try await Self.openJobs(repositoryID: primary.id, repositories: configs, program: program)
-        jobsByRepository[primary.id] = jobs
-        return jobs
     }
 
     /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
@@ -461,7 +532,7 @@ final class MobileChatCompanionModel {
         var next = configuration
         let repository = next.grant(checkout, byUltra: true)
         next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]
-        await applyTaskAccess(next)
+        await applyTaskAccess(next, byUltra: true)
         return taskRepositories.first { $0.id == repository.id }.map(TaskGrant.granted) ?? .failed
     }
 
@@ -475,10 +546,7 @@ final class MobileChatCompanionModel {
         }
 
         service = .stopping
-        configuration.shareOpenWorkspaces = nil
-        configuration.shareGlobalChat = nil
-                configuration.shareTerminalControl = nil
-        save()
+        clearPermissions()
         do {
             if let connection {
                 await connection.host.cancelInvitation()
@@ -488,16 +556,17 @@ final class MobileChatCompanionModel {
                     try MobileChatHost.revokePersistedDevice()
                 }.value
             }
-            configuration.enabled = false
-            save()
+            var next = configuration
+            next.enabled = false
+            save(next)
             await connection?.host.close()
             service = .stopped
             issue = nil
         } catch {
             if var restored = connection {
-                let name = await restored.host.pairedDeviceName()
-                restored.enrollment = name.map(Enrollment.paired) ?? .unpaired
-                service = .running(restored)
+                let device = await restored.host.pairedDevice()
+                restored.enrollment = device.map(Enrollment.paired) ?? .unpaired
+                attach(restored)
             } else {
                 service = .stopped
             }
@@ -553,21 +622,18 @@ final class MobileChatCompanionModel {
 
     func revoke() async {
         guard !isApplyingTaskAccess, case .running(var connection) = service,
-              case .paired(let name) = connection.enrollment else { return }
-        connection.enrollment = .revoking(name)
+              case .paired(let device) = connection.enrollment else { return }
+        connection.enrollment = .revoking(device)
         service = .running(connection)
-        configuration.shareOpenWorkspaces = nil
-        configuration.shareGlobalChat = nil
-                configuration.shareTerminalControl = nil
-        save()
+        clearPermissions()
         issue = nil
         do {
             try await connection.host.revoke()
             deviceChanged(nil, serviceID: connection.id)
         } catch {
             guard case .running(var current) = service, current.id == connection.id else { return }
-            current.enrollment = .paired(name)
-            service = .running(current)
+            current.enrollment = .paired(device)
+            attach(current)
             issue = .revoke
         }
     }
@@ -696,30 +762,17 @@ final class MobileChatCompanionModel {
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
-    func deviceChanged(_ name: String?, serviceID: UUID) {
+    func deviceChanged(_ device: MobileChatPairing?, serviceID: UUID) {
         guard case .running(var current) = service, current.id == serviceID else { return }
-        let wasPaired: Bool
-        if case .paired = current.enrollment {
-            wasPaired = true
+        if let device {
+            guard pairing == nil else { return }
+            if case .revoking = current.enrollment { return }
+            current.enrollment = .paired(device)
         } else {
-            wasPaired = false
+            guard case .revoking = current.enrollment else { return }
+            current.enrollment = .unpaired
         }
-        current.enrollment = name.map(Enrollment.paired) ?? .unpaired
-        service = .running(current)
-        if name != nil {
-            if configuration.shareGlobalChat == nil
-                && configuration.shareOpenWorkspaces == nil
-                && configuration.shareTerminalControl == nil {
-                configuration.shareOpenWorkspaces = true
-                configuration.shareGlobalChat = true
-                configuration.shareTerminalControl = true
-                save()
-                MobileChatChangeSignal.shared.note(.list, .global)
-            }
-            if !wasPaired && configuration.repository == nil {
-                Task { await self.autoSeedRepositoriesIfNeeded() }
-            }
-        }
+        attach(current)
     }
 
     private func expireInvitation(_ invitationID: UUID) {
@@ -729,10 +782,36 @@ final class MobileChatCompanionModel {
         service = .running(current)
     }
 
-    private func save() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.defaultsKey)
+    private func clearPermissions() {
+        var next = configuration
+        next.bind(nil)
+        save(next)
+        refreshTaskAccess()
+    }
+
+    private func save(_ next: Configuration, revertingTo restricted: Configuration? = nil, invalidateRequests: Bool = true) {
+        if invalidateRequests {
+            accessRevision.revoke()
+            accessRevision = GlobalProviderAuthorization()
         }
+        if persist(next) {
+            storage = .saved(next)
+            return
+        }
+        // A failed flush can still leave a grant queued in the defaults cache. Replace it with the safer value.
+        storage = .pending(restricted ?? next)
+        if let restricted { _ = persist(restricted) }
+    }
+
+    private func persist(_ value: Configuration) -> Bool {
+        guard let domain, let data = try? JSONEncoder().encode(value) else { return false }
+        defaults.set(data, forKey: Self.defaultsKey)
+        return defaults.synchronize() && defaults.persistentDomain(forName: domain)?[Self.defaultsKey] as? Data == data
+    }
+
+    func retrySave() {
+        guard case .pending(let value) = storage else { return }
+        save(value, invalidateRequests: false)
     }
 }
 
@@ -740,6 +819,7 @@ struct MobileChatCompanionSettings: View {
     private enum Confirmation: Identifiable {
         case revoke
         case disable
+        case removeRepositories
 
         var id: Self { self }
     }
@@ -787,6 +867,12 @@ struct MobileChatCompanionSettings: View {
                     }
                 }
             }
+            if model.checkout != nil {
+                Button(String(localized: "mobileChat.removeAll", defaultValue: "Remove All Repositories…"), role: .destructive) {
+                    confirmation = .removeRepositories
+                }
+                .disabled(!model.canChangeTaskAccess)
+            }
             LabeledContent(String(localized: "mobileChat.executable", defaultValue: "Claude Code")) {
                 HStack {
                     pathLabel(model.executable)
@@ -808,11 +894,34 @@ struct MobileChatCompanionSettings: View {
                 .disabled(model.isApplyingTaskAccess)
                 .settingsRow(.iphoneConnection)
             mobileAppDownloadLinks
-            if model.hasPairedPhone {
-                Toggle(isOn: Binding(get: { model.remoteControlEnabled }, set: { model.remoteControlEnabled = $0 })) {
-                    Text(String(localized: "mobileChat.remoteControl", defaultValue: "Enable Mobile Remote Control"))
-                    Text(String(localized: "mobileChat.remoteControl.detail", defaultValue: "Your paired phone can view open workspaces, approve prompts, type in live terminals, launch tasks, and use Ultron."))
+            if let device = model.pairedDeviceID {
+                Toggle(isOn: permission(\.shareOpenWorkspaces, for: device)) {
+                    Text(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
+                    Text(String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Show workspace names and agent status in the Inbox on iPhone."))
                 }
+                Toggle(isOn: permission(\.shareGlobalChat, for: device)) {
+                    Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
+                    Text(String(localized: "global.remote.detail", defaultValue: "Share chat, workspace activity and terminal output. Your phone can message agents, approve prompts and revert file changes."))
+                }
+                Toggle(isOn: permission(\.shareTerminalControl, for: device)) {
+                    Text(String(localized: "mobileChat.shareTerminalControl", defaultValue: "Allow Typing in Terminals"))
+                    Text(String(localized: "mobileChat.shareTerminalControl.detail", defaultValue: "Type commands and send keys to live terminals, including shells. Requires Share Global Chat."))
+                }
+                .disabled(!model.shareGlobalChat)
+                Toggle(isOn: permission(\.shareTaskRepositories, for: device)) {
+                    Text(String(localized: "mobileChat.shareTasks", defaultValue: "Share Task Repositories"))
+                    Text(model.checkout == nil
+                         ? String(localized: "mobileChat.shareTasks.empty", defaultValue: "Choose a repository under Task Access first.")
+                         : String(localized: "mobileChat.shareTasks.detail", defaultValue: "Let this phone see and run tasks in all Task Access repositories. Starting a task in a new repository adds it to Task Access."))
+                }
+                .disabled(model.checkout == nil)
+            }
+            if model.needsSaveRetry {
+                SettingsStatusLabel(
+                    String(localized: "mobileChat.error.save", defaultValue: "Programa couldn’t save Mobile Access. Retry before quitting to save the settings shown here. Otherwise, earlier permissions may return."),
+                    severity: .warning
+                )
+                Button(String(localized: "common.retry", defaultValue: "Retry")) { model.retrySave() }
             }
             if let issue = model.issue {
                 SettingsStatusLabel(issue.message, severity: .warning)
@@ -822,6 +931,13 @@ struct MobileChatCompanionSettings: View {
         } footer: {
             Text(SettingsItem.iphoneConnection.help())
         }
+    }
+
+    private func permission(_ key: ReferenceWritableKeyPath<MobileChatCompanionModel, Bool>, for device: String) -> Binding<Bool> {
+        Binding(get: { model.pairedDeviceID == device && model[keyPath: key] }, set: { value in
+            guard model.pairedDeviceID == device else { return }
+            model[keyPath: key] = value
+        })
     }
 
     private var mobileAppDownloadLinks: some View {
@@ -839,6 +955,15 @@ struct MobileChatCompanionSettings: View {
 
     private func alert(for action: Confirmation) -> Alert {
         switch action {
+        case .removeRepositories:
+            Alert(
+                title: Text(String(localized: "mobileChat.removeAll.confirm", defaultValue: "Remove all repositories from Task Access?")),
+                message: Text(String(localized: "mobileChat.removeAll.message", defaultValue: "This turns off task sharing for your phone. Your files and worktrees stay on this Mac.")),
+                primaryButton: .destructive(Text(String(localized: "mobileChat.removeAll.action", defaultValue: "Remove All"))) {
+                    Task { await model.removeAllRepositories() }
+                },
+                secondaryButton: .cancel()
+            )
         case .revoke:
             Alert(
                 title: Text(String(localized: "mobileChat.revoke.confirm", defaultValue: "Remove access for this device?")),
@@ -900,16 +1025,16 @@ struct MobileChatCompanionSettings: View {
             invitationView(invitation)
         case .cancellingInvitation:
             ProgressView(String(localized: "mobileChat.cancellingCode", defaultValue: "Cancelling pairing…"))
-        case .paired(let name):
+        case .paired(let device):
             LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
-                Text(verbatim: name)
+                Text(verbatim: device.name)
             }
             Button(String(localized: "mobileChat.revoke", defaultValue: "Remove Access"), role: .destructive) {
                 confirmation = .revoke
             }
-        case .revoking(let name):
+        case .revoking(let device):
             LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
-                Text(verbatim: name)
+                Text(verbatim: device.name)
             }
             ProgressView(String(localized: "mobileChat.revoking", defaultValue: "Removing access…"))
         }
@@ -917,7 +1042,7 @@ struct MobileChatCompanionSettings: View {
 
     private func invitationView(_ invitation: MobileChatCompanionModel.Invitation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your phone. Pairing enables Mobile Remote Control (viewing workspaces, approving prompts, typing in terminals, launching tasks, and using Ultron), which you can pause or revoke anytime."))
+            Text(String(localized: "mobileChat.scan", defaultValue: "Scan this code in Programa on your phone. Pairing leaves all access off. Choose what to share here after pairing."))
             Image(nsImage: invitation.image)
                 .resizable()
                 .interpolation(.none)
