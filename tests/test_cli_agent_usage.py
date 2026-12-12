@@ -106,10 +106,12 @@ class Sandbox:
         write_jsonl(self.codex_transcript, [
             {"type": "session_meta", "payload": {"id": CODEX_SESSION}},
             codex_count(None),
+            codex_record("resp_1", codex_usage(1000, 400, 1, 2)),
             codex_record("resp_1", codex_usage(1000, 400, 30, 2)),
             codex_count(codex_usage(1000, 400, 30, 2)),
             codex_record("resp_1", codex_usage(1000, 400, 30, 2)),
             codex_record("resp_2", codex_usage(50, 0, 5)),
+            codex_record("resp_2", codex_usage(0, 0, 0)),
             codex_count(codex_usage(1050, 400, 35, 2)),
             codex_count(codex_usage(1050, 400, 35, 2)),
         ])
@@ -206,6 +208,53 @@ class AgentUsageTests(unittest.TestCase):
         self.assertEqual(payload["skipped"], [{"provider": "claude-code", "session_id": MISSING_SESSION}])
         self.assertEqual(payload["tokens"]["total"], sum(w["tokens"]["total"] for w in payload["workspaces"]))
         self.assertNotIn("cost", json.dumps(payload))
+
+    def test_invalid_codex_observations_cannot_replace_a_response_or_hide_the_fallback(self) -> None:
+        self.box.write_transcripts()
+        self.box.write_state()
+        valid = codex_record("r", codex_usage(20, 8, 10, 2))
+        invalid = [
+            codex_record("r", {"input_tokens": 99}),
+            codex_record("r", {"output_tokens": 99}),
+            codex_record("r", {"input_tokens": True, "output_tokens": 40}),
+            codex_record("r", codex_usage(40, 90, 10)),
+            codex_record("r", codex_usage(40, -1, 10)),
+            codex_record("r", codex_usage(40, 8, 10, -1)),
+        ]
+        for records in ([valid, *invalid], [*invalid, valid]):
+            with self.subTest(first=records[0]):
+                write_jsonl(self.box.codex_transcript, [
+                    *records, codex_record("r", codex_usage(25, 0, 5, 8)),
+                    codex_record("other", {"input_tokens": 11, "output_tokens": 3}),
+                ])
+                write_jsonl(self.box.ended_codex_transcript, [
+                    *invalid, codex_count(codex_usage(900, 100, 70)), codex_count(codex_usage(300, 0, 10)),
+                ])
+                groups = self.usage_json()["workspaces"]
+                sessions = {s["session_id"]: s["tokens"] for group in groups for s in group["sessions"]}
+                self.assertEqual(sessions[CODEX_SESSION], tokens(23, 13, 8, 2))
+                self.assertEqual(sessions[ENDED_CODEX_SESSION], ENDED_CODEX_TOKENS)
+
+    def test_codex_checks_running_totals_before_selecting_the_largest(self) -> None:
+        self.box.write_transcripts()
+        self.box.write_state()
+        valid = codex_usage(80, 20, 5, 3)
+        implicit = {"input_tokens": 80, "cached_input_tokens": 20, "output_tokens": 5, "cache_write_input_tokens": 3}
+        others = [
+            codex_count(dict(codex_usage(1, 0, 1), total_tokens=999)),
+            codex_count(dict(codex_usage(90, 0, 5, 2), total_tokens=97)),
+            codex_count(dict(codex_usage(100, 0, 5), total_tokens=True)),
+            codex_count(codex_usage(79, 0, 5, 100)),
+        ]
+        for valid_first in (True, False):
+            with self.subTest(valid_first=valid_first):
+                for path, usage in [(self.box.codex_transcript, valid), (self.box.ended_codex_transcript, implicit)]:
+                    records = [codex_count(usage), *others]
+                    write_jsonl(path, records if valid_first else records[::-1])
+                groups = self.usage_json()["workspaces"]
+                sessions = {s["session_id"]: s["tokens"] for group in groups for s in group["sessions"]}
+                for session in (CODEX_SESSION, ENDED_CODEX_SESSION):
+                    self.assertEqual(sessions[session], tokens(60, 5, 20, 3))
 
     def test_workspace_filter_and_text_output(self) -> None:
         self.box.write_transcripts()

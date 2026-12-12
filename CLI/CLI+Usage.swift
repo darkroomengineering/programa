@@ -63,7 +63,7 @@ enum AgentTranscriptUsage {
     }
 
     static func codex(transcriptPath: String) -> AgentTokenUsage? {
-        var perResponse: [String: AgentTokenUsage] = [:]
+        var perResponse: [String: (total: Int, usage: AgentTokenUsage)] = [:]
         var largestRunningTotal: (total: Int, usage: AgentTokenUsage)?
         let recordNeedle = Data("token_usage_record".utf8)
         let countNeedle = Data("token_count".utf8)
@@ -71,33 +71,48 @@ enum AgentTranscriptUsage {
             guard line.range(of: recordNeedle) != nil || line.range(of: countNeedle) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let payload = object["payload"] as? [String: Any] else { return }
-            if (object["type"] as? String) == "token_usage_record",
-               let responseId = payload["response_id"] as? String,
-               let usage = payload["usage"] as? [String: Any] {
-                perResponse[responseId] = codexUsage(usage)
+            if (object["type"] as? String) == "token_usage_record" {
+                guard let responseId = payload["response_id"] as? String, !responseId.isEmpty,
+                      let usage = payload["usage"] as? [String: Any],
+                      let counted = codexUsage(usage) else { return }
+                if counted.total > (perResponse[responseId]?.total ?? -1) {
+                    perResponse[responseId] = counted
+                }
             } else if (payload["type"] as? String) == "token_count",
                       let info = payload["info"] as? [String: Any],
-                      let running = info["total_token_usage"] as? [String: Any] {
-                let total = int(running["total_tokens"])
-                if total > (largestRunningTotal?.total ?? -1) {
-                    largestRunningTotal = (total, codexUsage(running))
-                }
+                      let running = info["total_token_usage"] as? [String: Any],
+                      let counted = codexUsage(running, running: true),
+                      counted.total > (largestRunningTotal?.total ?? -1) {
+                largestRunningTotal = counted
             }
         }
         guard opened else { return nil }
         if perResponse.isEmpty { return largestRunningTotal?.usage ?? AgentTokenUsage() }
-        return perResponse.values.reduce(AgentTokenUsage(), +)
+        var sum = AgentTokenUsage()
+        for counted in perResponse.values {
+            guard !sum.total.addingReportingOverflow(counted.usage.total).overflow else { return nil }
+            sum = sum + counted.usage
+        }
+        return sum
     }
 
-    /// Codex counts cached tokens inside `input_tokens`.
-    private static func codexUsage(_ usage: [String: Any]) -> AgentTokenUsage {
-        let cached = int(usage["cached_input_tokens"])
-        return AgentTokenUsage(
-            input: max(0, int(usage["input_tokens"]) - cached),
-            output: int(usage["output_tokens"]),
-            cacheRead: cached,
-            cacheWrite: int(usage["cache_write_input_tokens"])
-        )
+    private static func codexUsage(_ usage: [String: Any], running: Bool = false) -> (total: Int, usage: AgentTokenUsage)? {
+        func count(_ key: String, fallback: Int? = nil) -> Int? {
+            guard let value = usage[key] else { return fallback }
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let result = Int(exactly: number), result >= 0 else { return nil }
+            return result
+        }
+
+        guard let input = count("input_tokens"), let output = count("output_tokens"),
+              let cached = count("cached_input_tokens", fallback: 0), cached <= input,
+              let write = count("cache_write_input_tokens", fallback: 0),
+              let reasoning = count("reasoning_output_tokens", fallback: 0), reasoning <= output,
+              input <= Int.max - output, input + output <= Int.max - write else { return nil }
+        // Cached reads and reasoning are subsets. Writes are reported separately from the ranking total.
+        let score = input + output
+        if running, count("total_tokens", fallback: score) != score { return nil }
+        return (score, AgentTokenUsage(input: input - cached, output: output, cacheRead: cached, cacheWrite: write))
     }
 
     /// `<dir>/<session>.jsonl` keeps its subagents in `<dir>/<session>/subagents/**/agent-*.jsonl`.
@@ -238,14 +253,17 @@ extension ProgramaCLI {
         }
 
         var skipped: [AgentUsageSession] = []
+        var grandTotal = AgentTokenUsage()
         var rowsByWorkspace: [String: [(AgentUsageSession, AgentTokenUsage)]] = [:]
         var recordedIds: [String: String] = [:]
         for session in sessions {
             guard let path = session.transcriptPath ?? derivedTranscriptPath(session),
-                  let usage = AgentTranscriptUsage.usage(provider: session.provider, transcriptPath: path) else {
+                  let usage = AgentTranscriptUsage.usage(provider: session.provider, transcriptPath: path),
+                  !grandTotal.total.addingReportingOverflow(usage.total).overflow else {
                 skipped.append(session)
                 continue
             }
+            grandTotal = grandTotal + usage
             let key = session.workspaceId?.lowercased() ?? ""
             recordedIds[key] = session.workspaceId
             rowsByWorkspace[key, default: []].append((session, usage))
@@ -260,7 +278,6 @@ extension ProgramaCLI {
                 ?? (id.isEmpty ? ["open": false] : ["id": recordedIds[id] ?? id, "open": false])
             groups.append((workspace, rows.sorted { ($0.0.live ? 1 : 0, $0.0.updatedAt) > ($1.0.live ? 1 : 0, $1.0.updatedAt) }))
         }
-        let grandTotal = groups.flatMap { $0.rows.map(\.1) }.reduce(AgentTokenUsage(), +)
 
         if ctx.jsonOutput || ctx.commandArgs.contains("--json") {
             let payload: [String: Any] = [
