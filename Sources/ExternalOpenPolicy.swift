@@ -66,10 +66,14 @@ enum AppReference: String {
             return .category(SettingsCategory.lastSelected())
         }
         guard segments.count == 1 else { return nil }
+        let lower = rawSegment.lowercased()
+        if lower == SettingsCategory.integrations.rawValue {
+            let apps = SettingsItem.discoveredApps
+            return .row(anchor: apps.rawValue, category: apps.category)
+        }
         if let target = SettingsNavigationTarget(rawValue: rawSegment) {
             return target
         }
-        let lower = rawSegment.lowercased()
         if lower == "worktrees" {
             return .category(.storage)
         }

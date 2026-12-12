@@ -380,6 +380,66 @@ final class SettingsNavigationTests: XCTestCase {
         return defaults
     }
 
+    func testIntegrationsLinkTargetsAppsWithoutChangingSocketTargetsOrOtherRoutes() throws {
+        func resolve(_ value: String) throws -> SettingsNavigationTarget? {
+            AppReference.settingsNavigationTarget(from: try XCTUnwrap(URL(string: value)))
+        }
+        let anchor = SettingsItem.discoveredApps.rawValue
+        let apps = SettingsNavigationTarget.row(anchor: anchor, category: .integrations)
+        XCTAssertEqual(try resolve("programa://settings/integrations"), apps)
+        XCTAssertEqual(try resolve("programa://settings/INTEGRATIONS"), apps)
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: "integrations"), .category(.integrations))
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), apps)
+        XCTAssertEqual(try resolve("programa://settings/worktrees"), .category(.storage))
+        XCTAssertEqual(try resolve("programa://settings/keyboard-shortcuts"), .keyboardShortcuts)
+        XCTAssertEqual(try resolve("programa://settings/integrations.taskAccess")?.anchor, SettingsItem.taskAccess.rawValue)
+        XCTAssertNil(try resolve("programa://settings/integrations/extra"))
+        XCTAssertNil(try resolve("programa://settings/unknown"))
+        XCTAssertNil(try resolve("programa://other/integrations"))
+        XCTAssertNil(try resolve("https://settings/integrations"))
+    }
+
+    @MainActor
+    func testRepeatedAppsLinksClearSearchAndKeepAccessChoices() throws {
+        let defaults = try scratchDefaults()
+        let mobile = Data(#"{"shareChat":true,"terminalControl":false}"#.utf8)
+        defaults.set(mobile, forKey: "mobileChatCompanion.configuration")
+        defaults.set(false, forKey: ScopedAgentStatusPublisher.preferenceKey)
+        defaults.set(SocketControlMode.off.rawValue, forKey: SocketControlSettings.appStorageKey)
+        let model = SettingsNavigationModel(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "programa://settings/integrations"))
+        let target = try XCTUnwrap(AppReference.settingsNavigationTarget(from: url))
+
+        model.select(.appearance)
+        model.setQuery("font")
+        model.openFromLink(target)
+        let first = try XCTUnwrap(model.state.reveal)
+        XCTAssertEqual(model.state.category, .integrations)
+        XCTAssertEqual(first.anchor, SettingsItem.discoveredApps.rawValue)
+        XCTAssertEqual(model.state.query, "")
+
+        model.setQuery("mobile")
+        model.openFromLink(target)
+        let second = try XCTUnwrap(model.state.reveal)
+        XCTAssertEqual(second.anchor, first.anchor)
+        XCTAssertNotEqual(second.id, first.id)
+        XCTAssertEqual(model.state.query, "")
+        model.finishReveal(first)
+        XCTAssertEqual(model.state.reveal, second)
+        XCTAssertEqual(defaults.data(forKey: "mobileChatCompanion.configuration"), mobile)
+        XCTAssertEqual(defaults.object(forKey: ScopedAgentStatusPublisher.preferenceKey) as? Bool, false)
+        XCTAssertEqual(defaults.string(forKey: SocketControlSettings.appStorageKey), SocketControlMode.off.rawValue)
+
+        model.setQuery("Browsee")
+        model.open(try XCTUnwrap(SettingsNavigationTarget(rawValue: SettingsItem.discoveredApps.rawValue)))
+        XCTAssertEqual(model.state.query, "Browsee")
+        model.open(.category(.integrations))
+        XCTAssertNil(model.state.reveal)
+        XCTAssertEqual(model.state.query, "Browsee")
+        model.openFromLink(.category(.storage))
+        XCTAssertEqual(model.state.query, "Browsee")
+    }
+
     @MainActor
     func testRevealingAShortcutRowClearsAFilterThatWouldHideIt() throws {
         let model = SettingsNavigationModel(defaults: try scratchDefaults())

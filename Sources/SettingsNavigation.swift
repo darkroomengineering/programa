@@ -202,6 +202,13 @@ final class SettingsNavigationModel: ObservableObject {
         state.shortcutsFilter = filter
     }
 
+    func openFromLink(_ target: SettingsNavigationTarget) {
+        if target.anchor == SettingsItem.discoveredApps.rawValue {
+            setQuery("")
+        }
+        open(target)
+    }
+
     func open(_ target: SettingsNavigationTarget) {
         select(target.category)
         guard let anchor = target.anchor else { return }
