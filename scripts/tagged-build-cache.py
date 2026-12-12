@@ -58,21 +58,35 @@ def prune(root, current, commands=process_commands):
 
 
 def main():
-    tag, derived, managed, *command = sys.argv[1:]
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", tag) or not command:
-        raise ValueError("Expected a sanitized reload tag and build command")
-    if managed not in ("0", "1"):
-        raise ValueError("Expected managed flag to be 0 or 1")
-    managed = managed == "1"
     root = Path.home() / "Library/Developer/Xcode/DerivedData"
     root.mkdir(parents=True, exist_ok=True)
-    # Decline cleanup when any ancestor redirects the configured cache location.
-    safe_root = root.resolve() == root
     lock_path = root / ".programa-tagged-builds.lock"
     descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "r+") as lock:
         if os.fstat(lock.fileno()).st_uid != os.getuid():
             raise PermissionError("Tagged build cache lock is not owned by current user")
+        if sys.argv[1:2] == ["--prune"]:
+            import plistlib
+            from prune_tags import parse_args, prune_tags
+            args = parse_args(sys.argv[2:])
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Cleanup deferred while a tagged build is active.")
+                return 0
+            try:
+                return prune_tags(args, process_commands)
+            except (OSError, subprocess.SubprocessError, ValueError, plistlib.InvalidFileException) as error:
+                print(f"Tagged cleanup stopped safely: {error}", file=sys.stderr)
+                return 1
+        tag, derived, managed, *command = sys.argv[1:]
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", tag) or not command:
+            raise ValueError("Expected a sanitized reload tag and build command")
+        if managed not in ("0", "1"):
+            raise ValueError("Expected managed flag to be 0 or 1")
+        managed = managed == "1"
+        # Decline cleanup when any ancestor redirects the configured cache location.
+        safe_root = root.resolve() == root
         # Builds can overlap. Cleanup requires no managed build in progress, and
         # new builds wait until removal finishes. flock releases on crash/exit.
         fcntl.flock(lock, fcntl.LOCK_SH)

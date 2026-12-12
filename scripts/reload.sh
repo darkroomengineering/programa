@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${1:-}" == "--prune" ]]; then
+  shift
+  exec "$(dirname "${BASH_SOURCE[0]}")/prune-tags.sh" "$@"
+fi
+
 APP_NAME="Programa DEV"
 BUNDLE_ID="com.darkroom.programa.debug"
 BASE_APP_NAME="Programa DEV"
@@ -133,8 +138,10 @@ write_last_socket_path() {
 usage() {
   cat <<'EOF'
 Usage: ./scripts/reload.sh --tag <name> [options]
+       ./scripts/reload.sh --prune [--yes] [--older-than-hours N] [--tmp-dir DIR]
 
 Options:
+  --prune                Preview inactive temporary builds (default 24h). Add --yes to delete.
   --tag <name>           Required. Short tag for parallel builds (e.g., feature-xyz-lol).
                          Sets app name, bundle id, and derived data path unless overridden.
   --launch               Launch the app after building. Without this flag, the script
