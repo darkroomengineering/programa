@@ -142,7 +142,22 @@ run_scenario() {
 }
 
 test_progress_preserves_output_and_failure() {
-  run_scenario slow-failure
+  local fixture="$TMP_DIR/slow-failure"
+  mkdir -p "$fixture/bin"
+  printf '** TEST FAILED **\n' > "$fixture/output.log"
+  # Inspect the previous shard's log before tee can truncate it itself.
+  cat > "$fixture/bin/tee" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "$PROGRAMA_TEST_OUTPUT_FILE" && ! -s "$1" ]]; then
+  : > "$1.cleared"
+fi
+exec /usr/bin/tee "$@"
+EOF
+  chmod +x "$fixture/bin/tee"
+  PATH="$fixture/bin:$PATH" run_scenario slow-failure
+  if [[ ! -f "$fixture/output.log.cleared" ]]; then
+    fail "the hosted shard must clear the previous output before tee starts"
+  fi
   if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]]; then
     fail "expected live progress before the stalled test exited 65 without a retry"
   fi
