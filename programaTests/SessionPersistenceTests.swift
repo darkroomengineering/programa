@@ -2253,6 +2253,7 @@ final class SessionPersistenceTests: XCTestCase {
             .none,
             .folder(id: folderId, repoRoot: "/repo", collapsed: true),
             .folder(id: folderId, repoRoot: "/repo", collapsed: false),
+            .folder(id: folderId, repoRoot: nil, collapsed: true),
             .child(folderId: folderId),
         ]
         for role in roles {
@@ -2266,8 +2267,12 @@ final class SessionPersistenceTests: XCTestCase {
 
             XCTAssertEqual(workspace.worktreeRole, role)
             XCTAssertEqual(workspace.worktreeBranch, "feature/sidebar")
-            let json = try XCTUnwrap(String(data: data, encoding: .utf8))
-            XCTAssertFalse(json.contains("isWorktreeFolder"), "the legacy fields are read, never written")
+
+            // A build that predates `worktreeRole` reads only the legacy fields.
+            let legacyOnly = try JSONDecoder().decode(
+                AppSessionSnapshot.self, from: try removingWorktreeRole(from: data)
+            )
+            XCTAssertEqual(legacyOnly.windows.first?.tabManager.workspaces.first?.worktreeRole, role)
         }
     }
 
@@ -2294,7 +2299,7 @@ final class SessionPersistenceTests: XCTestCase {
              .none),
             ("folder flag without repo root",
              ["worktreeFolderId": folderId.uuidString, "isWorktreeFolder": true],
-             .none),
+             .folder(id: folderId, repoRoot: nil, collapsed: false)),
             ("collapsed without folder", ["isWorktreeFolderCollapsed": true, "worktreeFolderRepoRoot": "/repo"], .none),
             ("no fields", [:], .none),
         ]
@@ -2317,9 +2322,14 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.windows.first?.tabManager.workspaces.first?.worktreeRole, role)
     }
 
+    /// `data`, a snapshot JSON, with its first workspace's `worktreeRole` key removed.
+    private func removingWorktreeRole(from data: Data) throws -> Data {
+        try legacySnapshotData(worktreeFields: [:], base: data)
+    }
+
     /// A snapshot JSON whose one workspace carries `worktreeFields` in place of `worktreeRole`.
-    private func legacySnapshotData(worktreeFields: [String: Any]) throws -> Data {
-        let data = try JSONEncoder().encode(makeSnapshot(version: SessionSnapshotSchema.currentVersion))
+    private func legacySnapshotData(worktreeFields: [String: Any], base: Data? = nil) throws -> Data {
+        let data = try base ?? JSONEncoder().encode(makeSnapshot(version: SessionSnapshotSchema.currentVersion))
         var root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var windows = try XCTUnwrap(root["windows"] as? [[String: Any]])
         var tabManager = try XCTUnwrap(windows[0]["tabManager"] as? [String: Any])
