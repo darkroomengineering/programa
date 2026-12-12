@@ -12,6 +12,26 @@ extension UltronSeatScopeTests {
             .appendingPathComponent("ultron-seat-scope-lifecycle-\(label)-\(UUID().uuidString).sqlite")
     }
 
+    func testEnvelopeReplayPreservesCursorAndFirstPayloadAcrossRestart() {
+        let url = makeTempDatabaseURL("envelope")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = UltronEventEnvelope(id: "evt-a", source: "fixture", kind: .taskUpdate, title: "A")
+        let second = UltronEventEnvelope(id: "evt-b", source: "fixture", kind: .taskUpdate, title: "B")
+        do {
+            let store = UltronTaskQueueStore(databaseURL: url)
+            store.recordEnvelope(first)
+            store.recordEnvelope(second)
+            XCTAssertEqual(store.recentEnvelopes(), [first, second])
+        }
+        let reopened = UltronTaskQueueStore(databaseURL: url)
+        reopened.onEnvelope = { _ in XCTFail("Replay notified again") }
+        reopened.recordEnvelope(first)
+        reopened.recordEnvelope(UltronEventEnvelope(id: first.id, source: first.source, kind: first.kind, title: "Changed"))
+        XCTAssertEqual(reopened.recentEnvelopes(), [first, second])
+        XCTAssertEqual(reopened.recentEnvelopes(afterId: first.id), [second])
+        XCTAssertTrue(reopened.recentEnvelopes(afterId: second.id).isEmpty)
+    }
+
     @MainActor
     func testTaskCreateReplayAfterLostReplyAndRestartPreservesUpdates() throws {
         let url = makeTempDatabaseURL("replay")

@@ -1044,9 +1044,10 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
     private func insertEnvelopeLocked(_ envelope: UltronEventEnvelope) -> Bool {
         guard let db else { return false }
         let sql = """
-            INSERT OR REPLACE INTO ultron_event_log (
+            INSERT INTO ultron_event_log (
                 id, source, kind, ts, task_id, status, title, body, links_json
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
             """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
@@ -1064,7 +1065,7 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         bindOptionalText(stmt, index: 8, value: envelope.body)
         bindText(stmt, index: 9, value: encodeLinks(envelope.links))
 
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
+        guard sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) == 1 else {
             return false
         }
 
