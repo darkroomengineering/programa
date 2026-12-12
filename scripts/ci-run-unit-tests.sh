@@ -202,7 +202,6 @@ while os.getppid() == int(parent):
     now = time.monotonic()
     if now < next_report:
         continue
-    next_report = now + 60
     try:
         with open(path, "rb") as log:
             size = os.fstat(log.fileno()).st_size
@@ -222,6 +221,7 @@ while os.getppid() == int(parent):
         message = (f"Unit progress pass={mode} attempt={attempt} elapsed={int(now-start)}s "
                    f"last_phase={phase} bytes={size} free_mib={free}")
         print(message, flush=True)
+        next_report = now + 60
         if os.getenv("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                 print("- " + message, file=summary)
@@ -241,7 +241,8 @@ run_unit_tests_with_retry() {
     seq=$((seq + 1))
     set +e
     local observer=""
-    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "$SHARD" ]]; then
+    # Discard the last pass before the observer can read it, even if tee starts late.
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "$SHARD" ]] && : > "$OUTPUT_FILE"; then
       report_test_progress "$mode" "$seq" &
       observer=$!
     fi
