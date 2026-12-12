@@ -38,7 +38,7 @@ final class ProgramaRigController: ObservableObject {
         let removed = activeSeats.removeValue(forKey: surfaceId)
         _ = UltronTaskQueueStore.shared.removeSeat(surfaceId: surfaceId.uuidString, finalState: .done)
         if let seatName = removed?.seatName {
-            BrowseeRuntimeBridge.shared.releaseAllLeases(forSeatId: seatName)
+            SeatScopeRegistry.shared.reap(seatId: seatName, reason: "seat.unregistered")
         }
     }
 
