@@ -470,7 +470,15 @@ final class MobileChatPushTests: XCTestCase {
         model.shareTerminalControl = true
         model.shareTaskRepositories = true
         let taskGrant = try XCTUnwrap(model.taskAccess)
+        struct SavedWrite: Decodable { let writeID: UUID }
+        let snapshot = try XCTUnwrap(suite.persistentDomain(forName: suiteName)?[key] as? Data)
+        model.shareTerminalControl = false
+        model.shareTerminalControl = true
         let lastSaved = try XCTUnwrap(suite.persistentDomain(forName: suiteName)?[key] as? Data)
+        XCTAssertNotEqual(
+            try JSONDecoder().decode(SavedWrite.self, from: snapshot).writeID,
+            try JSONDecoder().decode(SavedWrite.self, from: lastSaved).writeID
+        )
         XCTAssertFalse(model.needsSaveRetry)
 
         suite.dropWrites = true
