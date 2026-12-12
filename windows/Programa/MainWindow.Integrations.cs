@@ -59,7 +59,8 @@ public sealed partial class MainWindow
             Report("CompanionChecking", announce: false);
             try
             {
-                var report = await BrowseeWindowsStatus.ReadAsync();
+                var access = new CompanionAccess();
+                var report = await BrowseeWindowsStatus.ReadAsync(access);
                 if (!panel.IsLoaded) return;
                 foreach (var peer in report.Apps)
                 {
@@ -69,6 +70,28 @@ public sealed partial class MainWindow
                     row.Children.Add(new TextBlock { Text = Localizer.Get(StatusKey(peer)), TextWrapping = TextWrapping.Wrap });
                     if (peer.Present && peer.Verified)
                         row.Children.Add(new TextBlock { Text = Localizer.Get(AccessKey(peer)), TextWrapping = TextWrapping.Wrap });
+                    if (access.Manage(peer) is { } manage)
+                    {
+                        var button = new Button { Content = Localizer.Get("CompanionManageAccess"), MinHeight = 44 };
+                        AutomationProperties.SetName(button, string.Format(Localizer.Get("CompanionManageAccessLabel"), peer.Title));
+                        button.Click += async (_, _) =>
+                        {
+                            if (!button.IsEnabled || !button.IsLoaded) return;
+                            button.IsEnabled = false;
+                            using var request = new CancellationTokenSource();
+                            void Cancel(object sender, RoutedEventArgs args) => request.Cancel();
+                            button.Unloaded += Cancel;
+                            try
+                            {
+                                var opened = await Task.Run(() => manage(request.Token));
+                                if (!button.IsLoaded || request.IsCancellationRequested) return;
+                                if (opened) button.IsEnabled = true;
+                                else Report("CompanionManageFailed", announce: true);
+                            }
+                            finally { button.Unloaded -= Cancel; }
+                        };
+                        row.Children.Add(button);
+                    }
                     if (SettingsCatalog.Website(peer) is { } site)
                     {
                         var website = new HyperlinkButton { Content = Localizer.Get("CompanionWebsite"), NavigateUri = site, MinHeight = 44, Padding = new Thickness(0) };

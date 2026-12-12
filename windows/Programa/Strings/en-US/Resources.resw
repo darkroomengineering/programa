@@ -371,6 +371,9 @@
   <data name="CompanionRefreshed" xml:space="preserve"><value>App check complete.</value></data>
   <data name="CompanionWebsite" xml:space="preserve"><value>Website</value></data>
   <data name="CompanionWebsiteLabel" xml:space="preserve"><value>Open {0} website in browser</value></data>
+  <data name="CompanionManageAccess" xml:space="preserve"><value>Manage Access…</value></data>
+  <data name="CompanionManageAccessLabel" xml:space="preserve"><value>Manage access in {0}</value></data>
+  <data name="CompanionManageFailed" xml:space="preserve"><value>Couldn’t open access settings. Select Refresh and try again.</value></data>
   <data name="CompanionChecking" xml:space="preserve"><value>Checking…</value></data>
   <data name="CompanionAccessUnknown" xml:space="preserve"><value>Access unknown</value></data>
   <data name="CompanionNotFound" xml:space="preserve"><value>Not installed</value></data>
