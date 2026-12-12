@@ -811,6 +811,7 @@ nonisolated private final class GlobalProviderProcess {
             throw GlobalProviderRunError.failed
         }
         guard GlobalProviderProcesses.admitsNewProcesses else { throw GlobalProviderRunError.failed }
+        try Task.checkCancellation()
         do {
             try process.run()
         } catch {

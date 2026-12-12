@@ -120,9 +120,8 @@ final class PhonePushNotifier {
     static let teamIDKey = "phonePush.teamID"
 
     private var host: MobileChatHost?
-    /// Whether the owner shares Global chat with the phone, which its alerts reveal. Alerts wait on it, and it is read
-    /// again just before each send.
-    var isSharing: @MainActor () -> Bool = { false }
+    /// Bind queued alerts to the enrollment that was sharing Global when the event occurred.
+    var sharingPairingID: @MainActor () -> String? = { nil }
     private let client = APNsClient()
     private var loggedMissingKey = false
     private var lastFailure: String?
@@ -149,7 +148,7 @@ final class PhonePushNotifier {
     /// Sends the alert `admit` returns, once the phone is paired, not looking at the app, and the owner shares Global
     /// chat. `admit` runs last, so an alert the phone never needed does not use up the limits.
     func deliver(admit: @escaping @MainActor () -> APNsAlert?) {
-        guard let host, isSharing() else { return }
+        guard let host, let pairingID = sharingPairingID() else { return }
         guard let credentials = Self.credentials() else {
             if !loggedMissingKey {
                 loggedMissingKey = true
@@ -158,16 +157,16 @@ final class PhonePushNotifier {
             return
         }
         Task { [weak self] in
-            guard let target = await host.pushTarget() else { return }
+            guard let target = await host.pushTarget(for: pairingID) else { return }
             let foreground = await host.phoneIsForeground
             guard !foreground else { return }
-            guard let self, self.isSharing(), let alert = admit() else { return }
+            guard let self, self.host === host, self.sharingPairingID() == pairingID, let alert = admit() else { return }
             let outcome = await self.client.send(alert, to: target.token, sandbox: target.sandbox, credentials: credentials)
             switch outcome {
             case .sent:
                 self.lastFailure = nil
             case .tokenRejected:
-                await host.dropPushToken(target.token)
+                await host.dropPushToken(target.token, for: pairingID)
                 NSLog("[PhonePush] APNs rejected the phone's token; waiting for it to register again")
             case let .failed(detail):
                 if self.lastFailure != detail {
