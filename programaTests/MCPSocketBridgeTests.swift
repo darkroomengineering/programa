@@ -211,7 +211,7 @@ final class MCPSocketBridgeTests: XCTestCase {
             responseLine: #"{"id":"1","ok":true,"result":{"pong":true}}"#
         )
 
-        let bridge = MCPSocketBridge(socketPath: socketPath)
+        let bridge = MCPSocketBridge(socketPath: socketPath, socketPassword: nil)
         let result = try bridge.send(method: "system.ping")
 
         wait(for: [handled], timeout: 5)
@@ -279,7 +279,7 @@ final class MCPSocketBridgeTests: XCTestCase {
             responseLine: #"{"id":"1","ok":false,"error":{"code":"not_found","message":"Surface not found"}}"#
         )
 
-        let bridge = MCPSocketBridge(socketPath: socketPath)
+        let bridge = MCPSocketBridge(socketPath: socketPath, socketPassword: nil)
         XCTAssertThrowsError(try bridge.send(method: "surface.read_text")) { error in
             guard let bridgeError = error as? MCPSocketBridgeError else {
                 XCTFail("Expected MCPSocketBridgeError, got \(error)")
@@ -311,7 +311,7 @@ final class MCPSocketBridgeTests: XCTestCase {
         // mirrors this same "ERROR:" prefix check).
         let handled = serveOneCannedResponse(listenerFD: listenerFD, responseLine: "ERROR: Access denied")
 
-        let bridge = MCPSocketBridge(socketPath: socketPath)
+        let bridge = MCPSocketBridge(socketPath: socketPath, socketPassword: nil)
         XCTAssertThrowsError(try bridge.send(method: "system.ping")) { error in
             guard let bridgeError = error as? MCPSocketBridgeError else {
                 XCTFail("Expected MCPSocketBridgeError, got \(error)")
@@ -338,7 +338,7 @@ final class MCPSocketBridgeTests: XCTestCase {
         // `MCPSocketBridge.send` has to handle without crashing.
         let handled = serveOneCannedResponse(listenerFD: listenerFD, responseLine: "not json at all")
 
-        let bridge = MCPSocketBridge(socketPath: socketPath)
+        let bridge = MCPSocketBridge(socketPath: socketPath, socketPassword: nil)
         XCTAssertThrowsError(try bridge.send(method: "system.ping")) { error in
             guard let bridgeError = error as? MCPSocketBridgeError else {
                 XCTFail("Expected MCPSocketBridgeError, got \(error)")
@@ -436,7 +436,7 @@ final class MCPSocketBridgeTests: XCTestCase {
             capture: received
         )
 
-        let bridge = MCPSocketBridge(socketPath: socketPath)
+        let bridge = MCPSocketBridge(socketPath: socketPath, socketPassword: nil)
         let smuggled = "hello\n{\"id\":\"x\",\"method\":\"window.close\",\"params\":{}}"
         _ = try? bridge.send(method: "surface.send_text", params: ["text": smuggled])
         wait(for: [handled], timeout: 5.0)
