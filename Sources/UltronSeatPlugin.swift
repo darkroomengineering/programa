@@ -123,9 +123,17 @@ public final class SeatPluginHost: @unchecked Sendable {
     /// A seat that was already reaped yields a closed scope, so late registrations dispose at once.
     /// Returns nil when the plugin is not loaded.
     public func scope(forPluginId pluginId: String, seatId: String) -> SeatScope? {
+        guard let plugin = plugin(id: pluginId) else { return nil }
+        return scope(for: plugin, seatId: seatId)
+    }
+
+    /// `scope(forPluginId:seatId:)` bound to one plugin instance, so a plugin unloaded and
+    /// replaced under the same id never receives the replacement's scope.
+    private func scope(for plugin: SeatPlugin, seatId: String) -> SeatScope? {
+        let pluginId = plugin.id
         let key = AttachmentKey(pluginId: pluginId, seatId: seatId)
         lock.lock()
-        guard let plugin = plugins[pluginId] else {
+        guard plugins[pluginId] === plugin else {
             lock.unlock()
             return nil
         }
@@ -143,6 +151,10 @@ public final class SeatPluginHost: @unchecked Sendable {
             child.reap(reason: parent?.closedReason ?? "seat.closed")
         }
         guard !child.isClosed else { return child }
+
+        // Attach before publishing the attachment, so no event reaches a half-attached plugin.
+        // If this attempt loses a race below, reaping `child` disposes what onAttach registered.
+        plugin.onAttach(seat: seat(seatId: seatId, scope: child), scope: child)
 
         lock.lock()
         if plugins[pluginId] !== plugin {
@@ -164,8 +176,6 @@ public final class SeatPluginHost: @unchecked Sendable {
         }
         attachments[key] = Attachment(scope: child, parent: parent, token: token)
         lock.unlock()
-
-        plugin.onAttach(seat: seat(seatId: seatId, scope: child), scope: child)
         return child
     }
 
@@ -178,17 +188,14 @@ public final class SeatPluginHost: @unchecked Sendable {
 
     /// Delivers `envelope` to every loaded plugin on the host seat and, when its links name a
     /// live seat, on that seat too. Seats are never opened here: an envelope for a seat that is
-    /// unknown or already reaped reaches the host seat only.
+    /// unknown or already reaped reaches the host seat only. A stopped host delivers nothing.
     public func dispatch(_ envelope: UltronEventEnvelope) {
         lock.lock()
         let ordered = loadOrder.compactMap { plugins[$0] }
         lock.unlock()
-        guard !ordered.isEmpty else { return }
+        guard !ordered.isEmpty, isLive(seatId: Self.hostSeatId) else { return }
 
-        var seatIds: [String] = []
-        if isLive(seatId: Self.hostSeatId) {
-            seatIds.append(Self.hostSeatId)
-        }
+        var seatIds = [Self.hostSeatId]
         if let target = envelope.links["surfaceId"] ?? envelope.links["seatName"],
            target != Self.hostSeatId,
            isLive(seatId: target) {
@@ -197,7 +204,7 @@ public final class SeatPluginHost: @unchecked Sendable {
 
         for seatId in seatIds {
             for plugin in ordered {
-                guard let scope = scope(forPluginId: plugin.id, seatId: seatId), !scope.isClosed else { continue }
+                guard let scope = scope(for: plugin, seatId: seatId), !scope.isClosed else { continue }
                 plugin.onEvent(envelope, seat: seat(seatId: seatId, scope: scope), scope: scope)
             }
         }
