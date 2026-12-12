@@ -102,7 +102,7 @@ struct SettingsView: View {
                             .foregroundStyle(remoteControlStatus.color)
                     } label: {
                         Label(
-                            String(localized: "settings.remoteControl", defaultValue: "Remote Control"),
+                            String(localized: "settings.remoteControl", defaultValue: "Terminal Access"),
                             systemImage: "iphone.radiowaves.left.and.right"
                         )
                     }
@@ -110,7 +110,7 @@ struct SettingsView: View {
                     if store.globalIssue == .disabled {
                         Text(String(
                             localized: "settings.remoteControl.offHint",
-                            defaultValue: "Turn on Mobile Remote Control in Programa Settings on your Mac."
+                            defaultValue: "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
                         ))
                         .font(.footnote)
                         .foregroundStyle(.secondary)

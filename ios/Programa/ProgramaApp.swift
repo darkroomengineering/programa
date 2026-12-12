@@ -289,7 +289,8 @@ private struct ProgramaHome: View {
                     if case .online = store.connection {
                         restoredSelection = true
                     }
-                    if !store.supportsGlobalChat, path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask) {
+                    if !store.supportsGlobalChat, path.isEmpty, let selectedTask, let id = UUID(uuidString: selectedTask),
+                       store.job(id) != nil {
                         path = [.job(id)]
                     }
                 }
@@ -322,8 +323,34 @@ private struct ProgramaHome: View {
         .onChange(of: store.supportsGlobalChat) { _, _ in
             handleNotificationRoute(notifications.route)
         }
-        .onChange(of: store.globalIssue) { _, _ in
+        .onChange(of: store.globalIssue) { _, issue in
+            if issue == .disabled {
+                path.removeAll { route in
+                    switch route {
+                    case .workspaceFocus, .liveTerminal, .diff: true
+                    case .inbox, .workspace, .job: false
+                    }
+                }
+            }
             handleNotificationRoute(notifications.route)
+        }
+        .onChange(of: store.canLaunchTask) { _, enabled in
+            if !enabled { showTaskLauncher = false }
+        }
+        .onChange(of: store.canStartTask) { _, enabled in
+            if !enabled { showComposer = false }
+        }
+        .onChange(of: store.inboxRevision) { _, _ in
+            path.removeAll { route in
+                if case .job(let id) = route { return store.job(id) == nil }
+                return false
+            }
+        }
+        .onChange(of: store.accessDenied) { _, denied in
+            if denied {
+                showComposer = false
+                path.removeAll()
+            }
         }
         .onChange(of: path) { _, path in
             selectedTask = path.last?.jobID?.uuidString
@@ -484,12 +511,11 @@ private struct ProgramaHome: View {
 
     private func handleNotificationRoute(_ route: NotificationRoute?) {
         guard let route else { return }
-        if store.supportsGlobalChat {
+        if store.globalIssue == .disabled {
+            notifications.clearRoute()
+        } else if store.supportsGlobalChat {
             selectedTab = .missionControl
             path = [.workspaceFocus(workspaceID: route.workspaceID, initialSurfaceID: route.surfaceID)]
-            notifications.clearRoute()
-        } else if store.globalIssue == .disabled {
-            path.removeAll()
             notifications.clearRoute()
         }
     }
@@ -649,7 +675,7 @@ private struct ProgramaHome: View {
     private func destination(for route: Route, mac: PairedMac) -> some View {
         switch route {
         case let .job(id):
-            ConversationView(store: store, jobID: id)
+            if store.job(id) != nil { ConversationView(store: store, jobID: id) }
         case let .workspace(selection):
             WorkspaceDetail(store: store, selection: selection)
         case let .workspaceFocus(workspaceID, initialSurfaceID):
@@ -835,13 +861,13 @@ private struct MissionControlView: View {
                             if issue == .disabled {
                                 ContentUnavailableView {
                                     Label(
-                                        String(localized: "mission.remoteOff.title", defaultValue: "Remote Control Is Off"),
+                                        String(localized: "mission.remoteOff.title", defaultValue: "Global Chat Sharing Is Off"),
                                         systemImage: "iphone.slash"
                                     )
                                 } description: {
                                     Text(String(
                                         localized: "mission.remoteOff.description",
-                                        defaultValue: "Turn on Mobile Remote Control in Programa Settings on your Mac to view workspaces and use Ultron."
+                                        defaultValue: "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
                                     ))
                                 } actions: {
                                     Button(String(localized: "global.retry", defaultValue: "Try Again")) {
@@ -874,11 +900,8 @@ private struct MissionControlView: View {
                             String(localized: "mission.empty.title", defaultValue: "No Open Workspaces"),
                             systemImage: "terminal",
                             description: Text(
-                                store.repositories.isEmpty
-                                    ? String(
-                                        localized: "mission.empty.noRepos",
-                                        defaultValue: "Grant repository access in Programa Settings on your Mac to launch tasks from your phone."
-                                    )
+                                !store.canLaunchTask
+                                    ? String(localized: "mission.task.error.disabled", defaultValue: "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access.")
                                     : String(
                                         localized: "mission.empty.detail",
                                         defaultValue: "Tap + to launch a new agent workspace on your Mac."
@@ -914,11 +937,8 @@ private struct MissionControlView: View {
                         }
                     }
                 } footer: {
-                    if store.repositories.isEmpty {
-                        Text(String(
-                            localized: "mission.noRepos.footer",
-                            defaultValue: "Grant repository access in Programa Settings on your Mac to launch new tasks from your phone."
-                        ))
+                    if !store.canLaunchTask {
+                        Text(String(localized: "mission.task.error.disabled", defaultValue: "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access."))
                     }
                 }
             }
@@ -941,10 +961,11 @@ private struct MissionControlView: View {
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button(action: onNewTask) {
-                    Label(String(localized: "mission.newTask", defaultValue: "New Task"), systemImage: "plus")
+                if store.canLaunchTask {
+                    Button(action: onNewTask) {
+                        Label(String(localized: "mission.newTask", defaultValue: "New Task"), systemImage: "plus")
+                    }
                 }
-                .disabled(store.repositories.isEmpty)
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
@@ -957,7 +978,7 @@ private struct MissionControlView: View {
                         } label: {
                             Label(String(localized: "mission.refresh", defaultValue: "Refresh"), systemImage: "arrow.clockwise")
                         }
-                        if !store.jobs.isEmpty {
+                        if store.canOpenInbox {
                             Button(action: onOpenLegacyInbox) {
                                 Label(String(localized: "global.inbox", defaultValue: "Companion Inbox"), systemImage: "tray")
                             }
@@ -1673,7 +1694,7 @@ private struct WorkspaceFocusView: View {
         case let .failure(issue):
             if terminalText == nil {
                 loadError = issue == .disabled
-                    ? String(localized: "mission.output.disabled", defaultValue: "Enable iPhone Remote Control on your Mac.")
+                    ? String(localized: "mission.output.disabled", defaultValue: "Turn on Share Global Chat under Mobile Access on your computer.")
                     : String(localized: "mission.output.unavailable", defaultValue: "Terminal output unavailable.")
             }
         default:
@@ -1697,7 +1718,7 @@ private struct WorkspaceFocusView: View {
                 }
             }
             if case .failure = response {
-                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer.")
             }
             await store.refreshGlobalSnapshot()
             await refreshOutput()
@@ -1711,7 +1732,7 @@ private struct WorkspaceFocusView: View {
         Task {
             let response = await store.global(.pick(promptID: prompt.id, number: number))
             if case .failure = response {
-                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer.")
             }
             await store.refreshGlobalSnapshot()
             await refreshOutput()
@@ -1733,7 +1754,7 @@ private struct WorkspaceFocusView: View {
                 if case .liveTerminal = resp { delivered = true }
             }
             if !delivered {
-                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer.")
             }
             await store.refreshGlobalSnapshot()
             await refreshOutput()
@@ -1766,7 +1787,7 @@ private struct WorkspaceFocusView: View {
                 if case .snapshot = resp { delivered = true }
             }
             if !delivered {
-                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Could not deliver action. Check Remote Control on your Mac.")
+                actionFeedback = String(localized: "mission.action.failed", defaultValue: "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer.")
             }
             await store.refreshGlobalSnapshot()
             await refreshOutput()
@@ -1843,7 +1864,8 @@ private struct DirectTaskLauncherSheet: View {
                     Button(String(localized: "mission.task.launch", defaultValue: "Launch")) {
                         launch()
                     }
-                    .disabled(isLaunching || selectedRepositoryID == nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isLaunching || !store.canLaunchTask || !store.repositories.contains(where: { $0.id == selectedRepositoryID }) ||
+                        prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onAppear {
@@ -1876,7 +1898,7 @@ private struct DirectTaskLauncherSheet: View {
             case let .failure(issue):
                 errorMessage = switch issue {
                 case .disabled:
-                    String(localized: "mission.task.error.disabled", defaultValue: "Enable iPhone Remote Control on your Mac to launch tasks.")
+                    String(localized: "mission.task.error.disabled", defaultValue: "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access.")
                 case .invalid:
                     String(localized: "mission.task.error.invalid", defaultValue: "Select a valid repository and enter a task prompt.")
                 case .busy:
