@@ -152,6 +152,7 @@ public sealed class CompanionDiscoveryTests
     public void DirectInstallsRejectJunctionsAtTheRootOrInsideIt()
     {
         var directory = Directory.CreateTempSubdirectory("programa-link-");
+        var linked = Path.Combine(directory.FullName, "current");
         try
         {
             var root = directory.FullName;
@@ -171,12 +172,16 @@ public sealed class CompanionDiscoveryTests
             })!;
             Assert.IsTrue(junction.WaitForExit(10_000));
             Assert.AreEqual(0, junction.ExitCode);
-            var linked = Path.Combine(root, "current");
             Assert.IsTrue(File.Exists(Path.Combine(linked, "app.exe")));
             Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(root, direct: true, "current", "app.exe"));
             Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(linked, direct: true, "app.exe"));
         }
-        finally { directory.Delete(recursive: true); }
+        finally
+        {
+            // Recursive removal treats an NTFS junction as a volume mount point.
+            if (Directory.Exists(linked)) Directory.Delete(linked);
+            directory.Delete(recursive: true);
+        }
     }
 
     private sealed class Fixture : Platform
