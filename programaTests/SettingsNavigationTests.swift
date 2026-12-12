@@ -34,7 +34,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testSearchOpensDarkroomAppsFromPeerNamesAndAliases() {
         let anchor = SettingsItem.discoveredApps.rawValue
-        for query in ["Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections"] {
+        for query in ["Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections", "Connected Apps", "Manage Access"] {
             XCTAssertTrue(ids(query).contains(anchor), query)
         }
         XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), .row(anchor: anchor, category: .integrations))
@@ -50,9 +50,10 @@ final class SettingsNavigationTests: XCTestCase {
             (.notetaker, "notetaker://settings/integrations"),
         ]
         for (peer, destination) in destinations {
+            let path = "/fixtures/\(peer.title).app"
             let status = DarkroomPeer.Status(
                 app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: true,
-                running: false, version: nil, path: nil, state: peer == .notetaker ? .available : .disabled
+                running: false, version: "1.2", path: path, state: peer == .notetaker ? .available : .disabled
             )
             XCTAssertEqual(peer.settingsActions(for: status).map(\.url?.absoluteString),
                            [peer == .notetaker ? "notetaker://sessions" : nil, destination])
@@ -61,9 +62,20 @@ final class SettingsNavigationTests: XCTestCase {
             var oldVersion = status
             oldVersion.state = .incompatible
             XCTAssertEqual(peer.settingsActions(for: oldVersion), [.open])
+            var absent = status
+            absent.state = .notInstalled
+            XCTAssertTrue(peer.settingsActions(for: absent).isEmpty)
+            let incomplete: [(String?, String?)] = [(nil, "1.2"), ("", "1.2"), (path, nil), (path, "")]
+            for (location, version) in incomplete {
+                let partial = DarkroomPeer.Status(
+                    app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: true,
+                    running: false, version: version, path: location, state: status.state
+                )
+                XCTAssertTrue(peer.settingsActions(for: partial).isEmpty)
+            }
             let untrusted = DarkroomPeer.Status(
                 app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: false,
-                running: true, version: nil, path: nil, state: .ready, access: .allowed
+                running: true, version: "1.2", path: path, state: .ready, access: .allowed
             )
             XCTAssertTrue(peer.settingsActions(for: untrusted).isEmpty)
         }
