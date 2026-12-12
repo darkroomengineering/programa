@@ -32,6 +32,14 @@ log_call() {
 }
 
 case "${TEST_SCENARIO:?}" in
+  stalled-shard)
+    log_call "$0 $*"
+    if [[ " $* " == *" -test-timeouts-enabled YES "* && " $* " == *" -default-test-execution-time-allowance 300 "* ]]; then
+      echo "Test case exceeded its execution time allowance"
+      exit 65
+    fi
+    exit 0
+    ;;
   split-stateful)
     # Log the arguments the runner actually passed; the runner is expected to
     # invoke xcodebuild once per pass (parallel, then stateful).
@@ -50,6 +58,9 @@ case "${TEST_SCENARIO:?}" in
     ;;
   ordinary-xctest-failure)
     log_call "$0"
+    echo "Test case 'SampleTests.testFailure()' failed on 'runner' (1.0 seconds)"
+    echo "Test Case '-[SampleTests testOther]' failed (0.2 seconds)."
+    echo "Unexpected assertion payload"
     echo "Executed 1 test, with 1 failure (1 unexpected) in 0.001 seconds"
     exit 65
     ;;
@@ -72,6 +83,8 @@ run_scenario() {
   local case_dir="$TMP_DIR/$scenario"
   local output="$case_dir/output.log"
   local unit_scope=""
+  local shard=""
+  local shard_count=1
   mkdir -p "$case_dir/home" "$case_dir/swiftpm-cache" "$case_dir/derived/GhosttyTabs-fixture"
   printf 'stale\n' > "$case_dir/swiftpm-cache/stale"
   printf 'stale\n' > "$case_dir/derived/GhosttyTabs-fixture/stale"
@@ -80,6 +93,10 @@ run_scenario() {
 
   if [[ "$scenario" == "split-stateful" ]]; then
     unit_scope="split-stateful"
+  elif [[ "$scenario" == "stalled-shard" ]]; then
+    unit_scope="split-stateful"
+    shard=2
+    shard_count=2
   fi
 
   SCENARIO_STATUS=0
@@ -87,7 +104,11 @@ run_scenario() {
   TEST_SCENARIO="$scenario" \
   TEST_CALL_COUNT="$case_dir/calls" \
   TEST_ARGUMENT_LOG="$case_dir/arguments" \
+  GITHUB_STEP_SUMMARY="$case_dir/summary" \
   PROGRAMA_UNIT_TEST_SCOPE="$unit_scope" \
+  PROGRAMA_UNIT_TEST_SHARD="$shard" \
+  PROGRAMA_UNIT_TEST_SHARD_COUNT="$shard_count" \
+  PROGRAMA_RESULT_BUNDLE_ROOT="$case_dir/results" \
   PROGRAMA_XCODEBUILD_COMMAND="$STUB_XCODEBUILD" \
   PROGRAMA_TEST_OUTPUT_FILE="$output" \
   PROGRAMA_SWIFTPM_CACHE_DIR="$case_dir/swiftpm-cache" \
@@ -115,6 +136,9 @@ test_retries_one_real_swiftpm_resolution_failure() {
 
 test_does_not_retry_ordinary_xctest_failure() {
   run_scenario ordinary-xctest-failure
+  if [[ "$(cat "$SCENARIO_DIR/summary")" != $'### Failed tests (first 50)\n\n    SampleTests.testFailure()\n    -[SampleTests testOther]' ]]; then
+    fail "summary should list only the failing test identifiers"
+  fi
   if [[ "$SCENARIO_STATUS" -eq 0 ]]; then
     fail "ordinary XCTest failure was reported as success"
   fi
@@ -257,6 +281,12 @@ PY
     fail "display readiness exhaustion did not fail safely before invoking tests"
   fi
 }
+
+run_scenario stalled-shard
+if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]] ||
+   ! grep -q 'exceeded its execution time allowance' "$SCENARIO_DIR/output.log"; then
+  fail "a stalled shard must report the XCTest timeout and exit 65 without a retry"
+fi
 
 test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure

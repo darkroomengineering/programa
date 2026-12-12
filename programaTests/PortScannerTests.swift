@@ -12,6 +12,9 @@ import os
 @MainActor
 final class PortScannerBurstLifecycleTests: XCTestCase {
     func testListenersReportsLoopbackListenersOfLivePID() throws {
+        // The app host can already own a listener for its event stream.
+        let pid = Int(getpid())
+        let baseline = PortScanner.listeners(pids: [pid])[pid]?.ports ?? []
         let v4 = try TestListener(family: AF_INET)
         let v6 = try TestListener(family: AF_INET6)
         defer {
@@ -19,11 +22,10 @@ final class PortScannerBurstLifecycleTests: XCTestCase {
             v6.close()
         }
 
-        let pid = Int(getpid())
         let listeners = PortScanner.listeners(pids: [pid, 0, -1, 2_000_000_000])
 
         XCTAssertEqual(Set(listeners.keys), [pid])
-        XCTAssertEqual(listeners[pid]?.ports, [v4.port, v6.port])
+        XCTAssertEqual(listeners[pid]?.ports, baseline.union([v4.port, v6.port]))
         XCTAssertFalse(listeners[pid]?.command.isEmpty ?? true)
     }
 
