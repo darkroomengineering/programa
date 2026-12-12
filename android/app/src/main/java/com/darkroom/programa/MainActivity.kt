@@ -37,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import com.darkroom.programa.ui.UltronScreen
 import com.darkroom.programa.ui.WorkspaceFocusScreen
 import com.darkroom.programa.ui.WorkspacesScreen
 import com.darkroom.programa.ui.theme.ProgramaTheme
+import com.darkroom.programa.wire.GlobalChatIssue
 import kotlinx.coroutines.launch
 
 class CompanionViewModel(application: Application) : AndroidViewModel(application) {
@@ -193,6 +195,13 @@ private fun ProgramaCompanionRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(uiState.globalIssue, uiState.canLaunchTask) {
+        if (uiState.globalIssue == GlobalChatIssue.DISABLED) {
+            backStack.removeAll { it != CompanionRoute.Settings }
+        }
+        if (!uiState.canLaunchTask) showTaskLauncher = false
+    }
+
     LaunchedEffect(pendingDeepLink, uiState.connection) {
         val link = pendingDeepLink ?: return@LaunchedEffect
         when (link) {
@@ -211,6 +220,7 @@ private fun ProgramaCompanionRoot(
                     onConsumeDeepLink()
                     selectedTab = CompanionTab.WORKSPACES
                     backStack.clear()
+                    if (uiState.globalIssue == GlobalChatIssue.DISABLED) return@LaunchedEffect
                     val matchedWorkspace = uiState.globalSnapshot?.workspaces?.firstOrNull {
                         it.id.equals(link.workspaceID, ignoreCase = true)
                     }
@@ -364,7 +374,8 @@ private fun ProgramaCompanionRoot(
                                             onForgetMac = { showForgetDialog = true }
                                         )
                                     }
-                                    CompanionTab.ULTRON -> {
+                                    // Discard dialogs, drafts, loaded diffs and their coroutines when Global access ends.
+                                    CompanionTab.ULTRON -> key(uiState.globalSnapshot != null) {
                                         UltronScreen(
                                             store = store,
                                             uiState = uiState,
@@ -390,7 +401,7 @@ private fun ProgramaCompanionRoot(
         }
     }
 
-    if (showTaskLauncher) {
+    if (showTaskLauncher && uiState.canLaunchTask) {
         DirectTaskLauncherSheet(
             store = store,
             uiState = uiState,

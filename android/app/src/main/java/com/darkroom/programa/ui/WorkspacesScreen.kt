@@ -171,7 +171,7 @@ fun WorkspacesScreen(
             )
         },
         floatingActionButton = {
-            if (uiState.repositories.isNotEmpty()) {
+            if (uiState.canLaunchTask) {
                 ExtendedFloatingActionButton(
                     onClick = onNewTask,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -299,7 +299,11 @@ fun WorkspacesScreen(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = "Tap + New Task to launch a new agent workspace on your Mac.",
+                                        text = if (uiState.canLaunchTask) {
+                                            "Tap New Task to start a workspace on your computer."
+                                        } else {
+                                            "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access."
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -468,8 +472,8 @@ internal fun GlobalIssueStateCard(
 ) {
     val (title, defaultDetail) = when (issue) {
         GlobalChatIssue.DISABLED ->
-            "Mobile Remote Control Disabled" to
-                "Enable Mobile Remote Control in Programa Settings on your Mac to view workspaces and chat with Ultron."
+            "Global Chat Sharing Is Off" to
+                "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
         GlobalChatIssue.SIGN_IN_REQUIRED ->
             "Sign In Required" to
                 "Sign in to your agent provider in Programa on your Mac, then try again."
@@ -486,8 +490,8 @@ internal fun GlobalIssueStateCard(
             "Storage Error" to
                 "Programa could not read chat state on your Mac. Try again."
         GlobalChatIssue.INVALID, GlobalChatIssue.UNAVAILABLE ->
-            "Could Not Reach Remote Control" to
-                "Check that your Mac is awake, Programa is running, and Mobile Remote Control is enabled."
+            "Couldn’t Connect to Programa" to
+                "Check that your computer is awake, Programa is running and Mobile Access is on."
     }
 
     Card(

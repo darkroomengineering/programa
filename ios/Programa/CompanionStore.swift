@@ -32,6 +32,10 @@ import Observation
     }
 
     private(set) var connection: Connection = .loading
+    var accessDenied: Bool {
+        if case .offline(_, .refused(.unauthorized)) = connection { return true }
+        return false
+    }
     private(set) var repositories: [MobileChatRepository] = []
     private(set) var jobs: [MobileChatJob] = []
     private(set) var workspaceSnapshot: WorkspaceSnapshot = .unavailable
@@ -45,16 +49,17 @@ import Observation
     private static let globalChatKey = "companion.supportsGlobalChat"
     /// Whether the Mac answers `.subscribe`, from the last snapshot.
     private(set) var supportsPush = false
-    /// Whether the Mac answers `.liveTerminal`, from the last snapshot.
-    private(set) var supportsLiveTerminal = false
-    /// Whether the Mac accepts `.launchTask(...)` directly from Mission Control.
-    private(set) var supportsDirectTaskLaunch = false
-    /// Whether the paired iPhone is currently allowed to type into terminals on the Mac.
-    private(set) var allowsTerminalControl: Bool? = nil
-    /// Latest global snapshot (workspaces, surfaces, prompts, cards) for Mission Control.
-    private(set) var globalSnapshot: GlobalChatSnapshot?
-    /// Latest failure from fetching the global snapshot; cleared on a successful snapshot or when forgetting the Mac.
-    private(set) var globalIssue: GlobalChatIssue?
+    private var globalCache = GlobalChatCache()
+    private var globalGeneration = 0
+    private var listSupportsLiveTerminal = false
+    var globalSnapshot: GlobalChatSnapshot? { globalCache.snapshot }
+    var globalIssue: GlobalChatIssue? { globalCache.issue }
+    var supportsLiveTerminal: Bool {
+        guard let globalSnapshot else { return false }
+        return globalSnapshot.supportsLiveTerminal ?? listSupportsLiveTerminal
+    }
+    var supportsDirectTaskLaunch: Bool { globalSnapshot?.supportsDirectTaskLaunch == true }
+    var allowsTerminalControl: Bool? { globalSnapshot?.allowsTerminalControl }
     /// Whether the push stream is up. While it is, polling is only a fallback.
     private(set) var streaming = false
     /// The newest `.global` frame the stream delivered, for the chat to apply like a poll's answer.
@@ -68,8 +73,12 @@ import Observation
     private var pairingGeneration = UUID()
     private var jobsGeneration = 0
     private var snapshotGeneration = 0
+    private var subscriptionID: UUID?
+    private(set) var inboxRevision = 0
 
-    var canStartTask: Bool { supportsWorkspaceTasks || !repositories.isEmpty }
+    var canStartTask: Bool { supportsWorkspaceTasks || (!supportsGlobalChat && !repositories.isEmpty) }
+    var canOpenInbox: Bool { canStartTask || !jobs.isEmpty || workspaceSnapshot.details != nil }
+    var canLaunchTask: Bool { supportsDirectTaskLaunch && allowsTerminalControl == true && !repositories.isEmpty }
 
     var openWorkspaces: MobileChatOpenWorkspaces? {
         guard case let .current(workspaces) = workspaceSnapshot else { return nil }
@@ -112,37 +121,27 @@ import Observation
         workspaceSnapshot = .unavailable
         do {
             try await client.forget()
-            repositories = []
-            supportsWorkspaceTasks = false
-            supportsClosingWorkspaces = false
+            clearSharedContent()
             supportsGlobalChat = false
-            supportsPush = false
-            supportsLiveTerminal = false
-            supportsDirectTaskLaunch = false
-            allowsTerminalControl = nil
-            globalSnapshot = nil
-            globalIssue = nil
-            pushCursor = nil
-            registeredToken = nil
-            globalPush = nil
-            jobs = []
-            acknowledged = [:]
             connection = .unpaired(nil)
         } catch {
             connection = .offline(mac, CompanionIssue(error))
         }
     }
 
-    /// Tells the paired Mac this phone's APNs token. A Mac that predates notifications drops the connection, so a
-    /// failure is ignored here and neither marks the Mac offline nor retries before the next launch.
+    /// Hosts without notification support can drop the connection. Only explicit denial affects shared content.
     func registerPushToken(_ token: String) async {
         guard let mac = connection.mac, registeredToken != token else { return }
         let generation = pairingGeneration
-        let response = try? await client.request(
-            .registerPush(token: token, sandbox: NotificationBridge.usesSandbox), on: mac
-        )
-        guard pairingGeneration == generation, case .pushRegistered? = response else { return }
-        registeredToken = token
+        do {
+            let response = try await client.request(
+                .registerPush(token: token, sandbox: NotificationBridge.usesSandbox), on: mac
+            )
+            guard pairingGeneration == generation, case .pushRegistered = response else { return }
+            registeredToken = token
+        } catch CompanionIssue.refused(.unauthorized) {
+            if pairingGeneration == generation { denyAccess(on: mac) }
+        } catch {}
     }
 
     func suspend() async {
@@ -188,15 +187,25 @@ import Observation
     }
 
     private func apply(_ snapshot: MobileChatSnapshot, jobsRevision: Int) {
+        let repositoryIDs = Set(snapshot.repositories.map(\.id))
+        let available = snapshot.jobs.filter { repositoryIDs.contains($0.repositoryID) }
+        let jobIDs = Set(available.map(\.id))
+        if repositories.contains(where: { !repositoryIDs.contains($0.id) }) ||
+            jobs.contains(where: { !jobIDs.contains($0.id) }) {
+            inboxRevision += 1
+            acknowledged = acknowledged.filter { jobIDs.contains($0.key) }
+            jobs.removeAll { !jobIDs.contains($0.id) }
+        }
         repositories = snapshot.repositories
         supportsWorkspaceTasks = snapshot.supportsWorkspaceTasks == true
         supportsClosingWorkspaces = snapshot.supportsClosingWorkspaces == true
         supportsGlobalChat = snapshot.supportsGlobalChat == true
         supportsPush = snapshot.supportsPush == true
-        supportsLiveTerminal = snapshot.supportsLiveTerminal == true
+        listSupportsLiveTerminal = snapshot.supportsLiveTerminal == true
+        if !supportsGlobalChat { receiveGlobal(.failure(.disabled)) }
         workspaceSnapshot = snapshot.openWorkspaces.map(WorkspaceSnapshot.current) ?? .unavailable
         if jobsRevision == jobsGeneration {
-            jobs = snapshot.jobs.sorted { $0.updatedAt > $1.updatedAt }
+            jobs = available.sorted { $0.updatedAt > $1.updatedAt }
         }
     }
 
@@ -204,15 +213,26 @@ import Observation
     /// pause when it drops. A Mac without the stream, or a failing one, leaves polling at its usual pace.
     func streamPushes() async {
         var pause = Duration.seconds(1)
-        defer { streaming = false }
-        while !Task.isCancelled, supportsPush, let mac = connection.mac {
+        let subscription = UUID()
+        subscriptionID = subscription
+        defer {
+            if subscriptionID == subscription {
+                subscriptionID = nil
+                streaming = false
+            }
+        }
+        let generation = pairingGeneration
+        while !Task.isCancelled, subscriptionID == subscription, generation == pairingGeneration,
+              supportsPush, let mac = connection.mac {
             do {
                 for try await push in client.pushes(resuming: pushCursor, on: mac) {
+                    guard !Task.isCancelled, subscriptionID == subscription, generation == pairingGeneration else { return }
                     streaming = true
                     pause = .seconds(1)
                     receive(push)
                 }
             } catch {}
+            guard subscriptionID == subscription else { return }
             streaming = false
             do { try await Task.sleep(for: pause) } catch { return }
             pause = min(pause * 2, .seconds(30))
@@ -231,11 +251,9 @@ import Observation
         case let (.global?, .global(response)?):
             guard push.sequence >= globalSequence else { return }
             globalSequence = push.sequence
-            applyGlobalCapabilities(from: response)
-            if case let .failure(issue) = response {
-                globalIssue = issue
-            }
-            globalPush = GlobalChatPushed(response: response)
+            receiveGlobal(response, pushed: true)
+        case (_, .failure(.unauthorized)?):
+            if let mac = connection.mac { denyAccess(on: mac) }
         default:
             break
         }
@@ -247,8 +265,29 @@ import Observation
         }
     }
 
+    private func inboxRequest(_ command: MobileChatRequest) async throws -> MobileChatResponse {
+        let revision = inboxRevision
+        do {
+            let response = try await request(command)
+            guard revision == inboxRevision else { throw CancellationError() }
+            return response
+        } catch CompanionIssue.refused(.notFound) {
+            guard revision == inboxRevision else { throw CancellationError() }
+            switch command {
+            case .history(let id, nil), .reply(let id, _, _):
+                inboxRevision += 1
+                snapshotGeneration += 1
+                jobs.removeAll { $0.id == id }
+                acknowledged[id] = nil
+            default: break
+            }
+            throw CompanionIssue.refused(.notFound)
+        }
+    }
+
     func submit(_ request: MobileChatRequest) async throws -> MobileChatJob {
-        guard case let .job(job) = try await self.request(request) else { throw CompanionIssue.unexpectedReply }
+        guard case let .job(job) = try await inboxRequest(request) else { throw CompanionIssue.unexpectedReply }
+        snapshotGeneration += 1
         switch request {
         case let .start(jobID, messageID, _, prompt), let .reply(jobID, messageID, prompt):
             guard jobID == job.id else { throw CompanionIssue.unexpectedReply }
@@ -261,8 +300,9 @@ import Observation
     }
 
     func history(for jobID: UUID, before: UUID? = nil) async throws -> MobileChatConversation {
-        guard case let .conversation(page) = try await request(.history(jobID: jobID, before: before)),
-              page.job.id == jobID else { throw CompanionIssue.unexpectedReply }
+        guard job(jobID) != nil else { throw CompanionIssue.refused(.notFound) }
+        guard case let .conversation(page) = try await inboxRequest(.history(jobID: jobID, before: before)),
+              page.job.id == jobID, job(jobID)?.repositoryID == page.job.repositoryID else { throw CompanionIssue.unexpectedReply }
         merge(page.job)
         if let message = acknowledged[jobID], page.messages.contains(where: { $0.id == message.id }) {
             acknowledged[jobID] = nil
@@ -283,14 +323,45 @@ import Observation
         await refresh()
     }
 
-    private func applyGlobalCapabilities(from response: GlobalChatResponse) {
-        guard case let .snapshot(snapshot) = response else { return }
-        globalSnapshot = snapshot
-        globalIssue = nil
-        if snapshot.supportsPush == true { supportsPush = true }
-        if snapshot.supportsLiveTerminal == true { supportsLiveTerminal = true }
-        if snapshot.supportsDirectTaskLaunch == true { supportsDirectTaskLaunch = true }
-        if let allows = snapshot.allowsTerminalControl { allowsTerminalControl = allows }
+    private func clearSharedContent() {
+        inboxRevision += 1
+        subscriptionID = nil
+        snapshotGeneration += 1
+        globalGeneration += 1
+        repositories = []
+        supportsWorkspaceTasks = false
+        supportsClosingWorkspaces = false
+        supportsPush = false
+        listSupportsLiveTerminal = false
+        globalCache = GlobalChatCache()
+        globalPush = nil
+        globalSequence = -1
+        pushCursor = nil
+        registeredToken = nil
+        streaming = false
+        workspaceSnapshot = .unavailable
+        jobs = []
+        acknowledged = [:]
+    }
+
+    private func denyAccess(on mac: PairedMac) {
+        pairingGeneration = UUID()
+        clearSharedContent()
+        receiveGlobal(.failure(.disabled))
+        connection = .offline(mac, .refused(.unauthorized))
+    }
+
+    // Starting a poll doesn't supersede an in-flight reply. Accepting its snapshot does.
+    private var globalRequestOrder = 0
+    private var acceptedSnapshotOrder = 0
+
+    private func receiveGlobal(_ response: GlobalChatResponse, pushed: Bool = false) {
+        globalCache.receive(response)
+        if case .snapshot(let snapshot) = response, snapshot.supportsPush == true { supportsPush = true }
+        if pushed || globalIssue == .disabled {
+            globalGeneration += 1
+            globalPush = GlobalChatPushed(response: response)
+        }
     }
 
     func refreshGlobalSnapshot() async {
@@ -304,7 +375,9 @@ import Observation
         prompt: String,
         provider: GlobalChatProvider?
     ) async -> GlobalChatResponse {
-        await global(.launchTask(
+        guard supportsGlobalChat, globalIssue != .disabled else { return .failure(.disabled) }
+        guard canLaunchTask, repositories.contains(where: { $0.id == repositoryID }) else { return .failure(.unavailable) }
+        return await global(.launchTask(
             id: UUID(),
             repositoryID: repositoryID,
             title: title,
@@ -316,24 +389,40 @@ import Observation
     func global(_ command: GlobalChatRequest) async -> GlobalChatResponse {
         let isSnapshotRequest: Bool = if case .snapshot = command { true } else { false }
         guard supportsGlobalChat else {
-            if isSnapshotRequest { globalIssue = .disabled }
+            if isSnapshotRequest { receiveGlobal(.failure(.disabled)) }
             return .failure(.disabled)
         }
+        let generation = globalGeneration
+        globalRequestOrder += 1
+        let order = globalRequestOrder
+        func superseded() -> Bool { generation != globalGeneration || order < acceptedSnapshotOrder }
         do {
             guard case let .global(response) = try await request(.global(command)) else {
-                if isSnapshotRequest { globalIssue = .unavailable }
-                return .failure(.unavailable)
+                throw CompanionIssue.unexpectedReply
             }
-            applyGlobalCapabilities(from: response)
-            if isSnapshotRequest, case let .failure(issue) = response {
-                globalIssue = issue
+            if superseded() {
+                // A disabled reply also clears the screen's draft. Only the current grant can revoke it.
+                guard let globalSnapshot else { return .failure(globalIssue ?? .stale) }
+                if isSnapshotRequest { return .snapshot(globalSnapshot) }
+                switch response {
+                case .snapshot: return .snapshot(globalSnapshot)
+                case .failure(.disabled): return .failure(.stale)
+                default: return response
+                }
+            }
+            switch response {
+            case .snapshot:
+                acceptedSnapshotOrder = order
+                receiveGlobal(response)
+            case .failure(.disabled): receiveGlobal(response)
+            case .failure where isSnapshotRequest: receiveGlobal(response)
+            default: break
             }
             return response
         } catch CompanionIssue.refused(.unauthorized) {
-            if isSnapshotRequest { globalIssue = .disabled }
             return .failure(.disabled)
         } catch {
-            if isSnapshotRequest { globalIssue = .unavailable }
+            if isSnapshotRequest, !superseded() { receiveGlobal(.failure(.unavailable)) }
             return .failure(.unavailable)
         }
     }
@@ -378,9 +467,7 @@ import Observation
             let issue = CompanionIssue(error)
             switch issue {
             case .refused(.unauthorized):
-                snapshotGeneration += 1
-                workspaceSnapshot = .unavailable
-                connection = .offline(mac, issue)
+                denyAccess(on: mac)
             case .unreachable, .unexpectedReply:
                 snapshotGeneration += 1
                 retainLastWorkspaceSnapshot()

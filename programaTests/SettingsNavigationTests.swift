@@ -34,13 +34,34 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testSearchOpensDarkroomAppsFromPeerNamesAndAliases() {
         let anchor = SettingsItem.discoveredApps.rawValue
-        for query in ["Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections"] {
+        XCTAssertEqual(anchor, "integrations.darkroomApps")
+        XCTAssertEqual(ids("Integrations Apps").first, anchor)
+        for query in ["Darkroom Apps", "Darkroom アプリ", "Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections", "Connected Apps", "Manage Access", "Refresh apps", "Website", "Share agent status"] {
             XCTAssertTrue(ids(query).contains(anchor), query)
         }
         XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), .row(anchor: anchor, category: .integrations))
         for query in ["Install Integrations", "Advanced Setup", "Claude Code", "Codex", "OpenCode", "Browsee MCP"] {
             XCTAssertTrue(ids(query).contains(SettingsItem.installIntegrations.rawValue), query)
         }
+    }
+
+    func testIntegrationSearchKeepsMobileAndAppDestinationsDistinct() {
+        let mobile = SettingsItem.iphoneConnection.rawValue
+        for query in ["Mobile Access", "Mobile Companion", "iPhone Companion", "iPhone Connection", "Pair a phone"] {
+            XCTAssertTrue(ids(query).contains(mobile), query)
+            XCTAssertFalse(ids(query).contains(SettingsItem.discoveredApps.rawValue), query)
+        }
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: mobile), .row(anchor: mobile, category: .integrations))
+        XCTAssertEqual(ids("Task Access").first, SettingsItem.taskAccess.rawValue)
+    }
+
+    func testSessionLinkUsesTheCommonOpenActionAndNamesItsDestination() {
+        let sessions = DarkroomPeer.SettingsAction.sessions
+        XCTAssertEqual(sessions.title, DarkroomPeer.SettingsAction.open.title)
+        XCTAssertTrue(sessions.accessibilityLabel(for: .notetaker).contains("NoteTaker"))
+        XCTAssertNotEqual(sessions.accessibilityLabel(for: .notetaker),
+                          DarkroomPeer.SettingsAction.open.accessibilityLabel(for: .notetaker))
+        XCTAssertEqual(sessions.url?.absoluteString, "notetaker://sessions")
     }
 
     func testCompanionActionsOpenOnlyTheVerifiedAppsOwnDestinations() {
@@ -50,23 +71,157 @@ final class SettingsNavigationTests: XCTestCase {
             (.notetaker, "notetaker://settings/integrations"),
         ]
         for (peer, destination) in destinations {
+            let path = "/fixtures/\(peer.title).app"
             let status = DarkroomPeer.Status(
                 app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: true,
-                running: false, version: nil, path: nil, state: peer == .notetaker ? .available : .disabled
+                running: false, version: "1.2", path: path, state: peer == .notetaker ? .available : .disabled
             )
             XCTAssertEqual(peer.settingsActions(for: status).map(\.url?.absoluteString),
                            [peer == .notetaker ? "notetaker://sessions" : nil, destination])
             XCTAssertTrue(peer.settingsActions(for: nil).isEmpty)
+            XCTAssertNil(peer.website(for: status))
+            XCTAssertNil(peer.website(for: nil))
             XCTAssertTrue((peer == .browsee ? DarkroomPeer.mesinyer : .browsee).settingsActions(for: status).isEmpty)
             var oldVersion = status
             oldVersion.state = .incompatible
             XCTAssertEqual(peer.settingsActions(for: oldVersion), [.open])
+            var absent = status
+            absent.state = .notInstalled
+            XCTAssertTrue(peer.settingsActions(for: absent).isEmpty)
+            let incomplete: [(String?, String?)] = [(nil, "1.2"), ("", "1.2"), (path, nil), (path, "")]
+            for (location, version) in incomplete {
+                let partial = DarkroomPeer.Status(
+                    app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: true,
+                    running: false, version: version, path: location, state: status.state
+                )
+                XCTAssertTrue(peer.settingsActions(for: partial).isEmpty)
+                XCTAssertNil(peer.website(for: partial))
+            }
             let untrusted = DarkroomPeer.Status(
                 app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: false,
-                running: true, version: nil, path: nil, state: .ready, access: .allowed
+                running: true, version: "1.2", path: path, state: .ready, access: .allowed
             )
             XCTAssertTrue(peer.settingsActions(for: untrusted).isEmpty)
+            XCTAssertNil(peer.website(for: untrusted))
         }
+    }
+
+    func testCompanionLaunchRequiresTheDisplayedInstallationAndAction() {
+        let peer = DarkroomPeer.notetaker
+        let app = URL(fileURLWithPath: "/fixtures/NoteTaker.app")
+        var displayed = DarkroomPeer.Status(
+            app: peer.rawValue, bundleID: peer.bundleID, present: true, verified: true,
+            running: false, version: "1.2", path: app.path, state: .available
+        )
+        func allows(
+            _ action: DarkroomPeer.SettingsAction, url: URL, version: String = "1.2",
+            advertised: Bool = true, hasHelper: Bool = true
+        ) -> Bool {
+            peer.allowsSettingsAction(
+                action, displayed: displayed, verifiedURL: url, version: version,
+                advertisesStatus: advertised, hasVerifiedHelper: hasHelper
+            )
+        }
+
+        for action in [DarkroomPeer.SettingsAction.sessions, .settings(peer)] {
+            XCTAssertTrue(allows(action, url: app))
+            XCTAssertFalse(allows(action, url: URL(fileURLWithPath: "/second/NoteTaker.app")))
+            XCTAssertFalse(allows(action, url: app, version: "1.3"))
+            XCTAssertFalse(allows(action, url: app, advertised: false))
+            XCTAssertFalse(allows(action, url: app, hasHelper: false))
+        }
+        XCTAssertFalse(allows(.settings(.browsee), url: app))
+        displayed.state = .incompatible
+        XCTAssertTrue(allows(.open, url: app, advertised: false, hasHelper: false))
+        XCTAssertFalse(allows(.open, url: app, version: "1.3"))
+        XCTAssertFalse(allows(.sessions, url: app))
+    }
+
+    private func missingPeer(
+        _ peer: DarkroomPeer, app: String? = nil, bundleID: String? = nil,
+        present: Bool = false, verified: Bool = false, running: Bool = false,
+        version: String? = nil, path: String? = nil
+    ) -> DarkroomPeer.Status {
+        .init(app: app ?? peer.rawValue, bundleID: bundleID ?? peer.bundleID, present: present,
+              verified: verified, running: running, version: version, path: path, state: .notInstalled)
+    }
+
+    func testCompanionWebsitesRequireUnambiguousAbsence() {
+        let destinations: [(DarkroomPeer, String)] = [
+            (.browsee, "https://browsee.app/"),
+            (.mesinyer, "https://mesinyer.darkroom.engineering/"),
+            (.notetaker, "https://notetaker.darkroom.engineering/"),
+        ]
+        for (peer, website) in destinations {
+            XCTAssertEqual(peer.website(for: missingPeer(peer))?.absoluteString, website)
+            XCTAssertNil(peer.website(for: missingPeer(peer, app: "other")))
+            XCTAssertNil(peer.website(for: missingPeer(peer, bundleID: "other")))
+            XCTAssertNil(peer.website(for: missingPeer(peer, present: true)))
+            XCTAssertNil(peer.website(for: missingPeer(peer, verified: true)))
+            XCTAssertNil(peer.website(for: missingPeer(peer, running: true)))
+            XCTAssertNil(peer.website(for: missingPeer(peer, version: "1.0")))
+            XCTAssertNil(peer.website(for: missingPeer(peer, path: "/fixtures/Example.app")))
+            var unknown = missingPeer(peer)
+            unknown.state = .unavailable
+            XCTAssertNil(peer.website(for: unknown))
+            var disabled = missingPeer(peer)
+            disabled.access = .disabled
+            XCTAssertNil(peer.website(for: disabled))
+            var advertised = missingPeer(peer)
+            advertised.capabilities = ["mcp.stdio"]
+            XCTAssertNil(peer.website(for: advertised))
+        }
+    }
+
+    @MainActor
+    func testCompanionRefreshAnnouncesOnceAcrossAutomaticRestarts() throws {
+        let previous = Dictionary(uniqueKeysWithValues: DarkroomPeer.allCases.map { ($0, missingPeer($0)) })
+        var current = previous
+        current[.browsee] = .init(app: "browsee", bundleID: DarkroomPeer.browsee.bundleID, present: true,
+                                  verified: true, running: true, version: "1", path: "/fixtures/Browsee.app", state: .ready)
+        var discovery = SettingsDarkroomApps.Discovery.loaded(previous)
+        XCTAssertNil(discovery.confirmation)
+        discovery.start(.manual)
+        let manual = try XCTUnwrap(discovery.request)
+        discovery.start(.automatic)
+        let latest = try XCTUnwrap(discovery.request)
+        XCTAssertNil(discovery.finish(current, for: manual))
+        XCTAssertNil(discovery.finish([.mesinyer: missingPeer(.mesinyer)], for: latest))
+        XCTAssertEqual(discovery.statuses.mapValues(\.state), previous.mapValues(\.state))
+        XCTAssertEqual(discovery.request, latest)
+        let completion = try XCTUnwrap(discovery.finish(current, for: latest))
+        XCTAssertFalse(try XCTUnwrap(completion.announcement).isEmpty)
+        XCTAssertEqual(discovery.confirmation, completion.announcement)
+        XCTAssertNil(discovery.request)
+        XCTAssertNil(discovery.finish(previous, for: latest))
+        XCTAssertEqual(discovery.statuses.mapValues(\.state), current.mapValues(\.state))
+
+        discovery.start(.automatic)
+        XCTAssertNil(discovery.confirmation)
+        let automatic = try XCTUnwrap(discovery.request)
+        let quiet = try XCTUnwrap(discovery.finish(previous, for: automatic))
+        XCTAssertNil(quiet.announcement)
+        XCTAssertNil(discovery.confirmation)
+        XCTAssertNil(discovery.request)
+        XCTAssertEqual(discovery.statuses.mapValues(\.state), previous.mapValues(\.state))
+    }
+
+    func testCompanionStatusProbeLimitsArgumentsAndEnvironment() throws {
+        let helper = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let home = URL.homeDirectory.path.replacingOccurrences(of: "'", with: "'\\''")
+        let script = """
+        #!/bin/bash -p
+        [[ $# == 1 && $1 == --app-link-status && $HOME == '\(home)' && $PATH == /usr/bin:/bin ]] || exit 1
+        names=$(compgen -e) || exit 1
+        for name in $names; do
+            case "$name" in HOME|PATH|PWD|OLDPWD|SHLVL|_) ;; *) exit 1 ;; esac
+        done
+        printf ok
+        """
+        try Data(script.utf8).write(to: helper, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: helper) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        XCTAssertEqual(DarkroomPeer.runProbe(helper), Data("ok".utf8))
     }
 
     func testSearchFindsKeyboardShortcutActionsInTheShortcutsCategory() {
@@ -110,6 +265,10 @@ final class SettingsNavigationTests: XCTestCase {
             .map { SettingsSearchIndex.entries(bundle: $0.0, locale: $0.1) }
             .first { entries in entries.contains { $0.title == expected } }
         let entries = try XCTUnwrap(localized, "Expected the index to use Japanese titles")
+        for query in ["アプリ", "Darkroom アプリ", "連携 アプリ"] {
+            let results = SettingsSearchIndex.search(query, in: entries, bundle: jaBundle, locale: japanese)
+            XCTAssertEqual(results.first?.id, SettingsItem.discoveredApps.rawValue, query)
+        }
         XCTAssertEqual(
             SettingsSearchIndex.search(expected, in: entries, bundle: jaBundle, locale: japanese).first?.id,
             SettingsItem.warnBeforeQuit.rawValue
@@ -219,6 +378,66 @@ final class SettingsNavigationTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults
+    }
+
+    func testIntegrationsLinkTargetsAppsWithoutChangingSocketTargetsOrOtherRoutes() throws {
+        func resolve(_ value: String) throws -> SettingsNavigationTarget? {
+            AppReference.settingsNavigationTarget(from: try XCTUnwrap(URL(string: value)))
+        }
+        let anchor = SettingsItem.discoveredApps.rawValue
+        let apps = SettingsNavigationTarget.row(anchor: anchor, category: .integrations)
+        XCTAssertEqual(try resolve("programa://settings/integrations"), apps)
+        XCTAssertEqual(try resolve("programa://settings/INTEGRATIONS"), apps)
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: "integrations"), .category(.integrations))
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), apps)
+        XCTAssertEqual(try resolve("programa://settings/worktrees"), .category(.storage))
+        XCTAssertEqual(try resolve("programa://settings/keyboard-shortcuts"), .keyboardShortcuts)
+        XCTAssertEqual(try resolve("programa://settings/integrations.taskAccess")?.anchor, SettingsItem.taskAccess.rawValue)
+        XCTAssertNil(try resolve("programa://settings/integrations/extra"))
+        XCTAssertNil(try resolve("programa://settings/unknown"))
+        XCTAssertNil(try resolve("programa://other/integrations"))
+        XCTAssertNil(try resolve("https://settings/integrations"))
+    }
+
+    @MainActor
+    func testRepeatedAppsLinksClearSearchAndKeepAccessChoices() throws {
+        let defaults = try scratchDefaults()
+        let mobile = Data(#"{"shareChat":true,"terminalControl":false}"#.utf8)
+        defaults.set(mobile, forKey: "mobileChatCompanion.configuration")
+        defaults.set(false, forKey: ScopedAgentStatusPublisher.preferenceKey)
+        defaults.set(SocketControlMode.off.rawValue, forKey: SocketControlSettings.appStorageKey)
+        let model = SettingsNavigationModel(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "programa://settings/integrations"))
+        let target = try XCTUnwrap(AppReference.settingsNavigationTarget(from: url))
+
+        model.select(.appearance)
+        model.setQuery("font")
+        model.openFromLink(target)
+        let first = try XCTUnwrap(model.state.reveal)
+        XCTAssertEqual(model.state.category, .integrations)
+        XCTAssertEqual(first.anchor, SettingsItem.discoveredApps.rawValue)
+        XCTAssertEqual(model.state.query, "")
+
+        model.setQuery("mobile")
+        model.openFromLink(target)
+        let second = try XCTUnwrap(model.state.reveal)
+        XCTAssertEqual(second.anchor, first.anchor)
+        XCTAssertNotEqual(second.id, first.id)
+        XCTAssertEqual(model.state.query, "")
+        model.finishReveal(first)
+        XCTAssertEqual(model.state.reveal, second)
+        XCTAssertEqual(defaults.data(forKey: "mobileChatCompanion.configuration"), mobile)
+        XCTAssertEqual(defaults.object(forKey: ScopedAgentStatusPublisher.preferenceKey) as? Bool, false)
+        XCTAssertEqual(defaults.string(forKey: SocketControlSettings.appStorageKey), SocketControlMode.off.rawValue)
+
+        model.setQuery("Browsee")
+        model.open(try XCTUnwrap(SettingsNavigationTarget(rawValue: SettingsItem.discoveredApps.rawValue)))
+        XCTAssertEqual(model.state.query, "Browsee")
+        model.open(.category(.integrations))
+        XCTAssertNil(model.state.reveal)
+        XCTAssertEqual(model.state.query, "Browsee")
+        model.openFromLink(.category(.storage))
+        XCTAssertEqual(model.state.query, "Browsee")
     }
 
     @MainActor

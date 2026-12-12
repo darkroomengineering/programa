@@ -5,9 +5,8 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Programa;
 
-/// <summary>Settings › iPhone Companion, as the macOS Settings › Integrations › iPhone Companion
-/// card: turn access on or off, pair a phone with a QR code, choose what the paired phone may see,
-/// and remove it. Its buttons act at once, not on Save, as on macOS.</summary>
+/// <summary>Settings › Integrations › Mobile Access. Pair a phone with a QR code,
+/// choose what it can do, and remove access. Changes take effect immediately.</summary>
 internal sealed class CompanionSettingsView : StackPanel
 {
     private readonly StackPanel _body = new() { Spacing = 12 };
@@ -61,8 +60,15 @@ internal sealed class CompanionSettingsView : StackPanel
                         Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()),
                     },
                 });
-                // One switch, as macOS's: open workspaces, the Global chat, typing into terminals and launching tasks.
-                _body.Children.Add(Toggle("CompanionRemoteControl", "CompanionRemoteControlDetail", Companion.RemoteControlEnabled, on => Companion.RemoteControlEnabled = on));
+                _body.Children.Add(Toggle("CompanionShareWorkspaces", "CompanionShareWorkspacesDetail",
+                    Companion.ShareOpenWorkspaces, on => Companion.ShareOpenWorkspaces = on));
+                _body.Children.Add(Toggle("CompanionShareGlobal", "CompanionShareGlobalDetail",
+                    Companion.ShareGlobalChat, on => Companion.ShareGlobalChat = on));
+                _body.Children.Add(Toggle("CompanionShareTyping", "CompanionShareTypingDetail",
+                    Companion.ShareTerminalControl, on => Companion.ShareTerminalControl = on, Companion.ShareGlobalChat));
+                var hasRepositories = TaskAccess.Shared.Repositories.Count > 0;
+                _body.Children.Add(Toggle("CompanionShareTasks", hasRepositories ? "CompanionShareTasksDetail" : "CompanionShareTasksEmpty",
+                    Companion.ShareTaskRepositories, on => Companion.ShareTaskRepositories = on, hasRepositories));
                 break;
         }
         _body.Children.Add(AppLinks());
@@ -74,6 +80,7 @@ internal sealed class CompanionSettingsView : StackPanel
                 {
                     Companion.Problem.Start => "CompanionErrorStart",
                     Companion.Problem.Invitation => "CompanionErrorInvitation",
+                    Companion.Problem.Save => "CompanionErrorSave",
                     _ => "CompanionErrorRevoke",
                 }),
             });
@@ -187,10 +194,15 @@ internal sealed class CompanionSettingsView : StackPanel
         return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = Localizer.Get("CompanionGetApp") }, links } };
     }
 
-    private static StackPanel Toggle(string key, string detailKey, bool on, Action<bool> changed)
+    private static StackPanel Toggle(string key, string detailKey, bool on, Action<bool> changed, bool enabled = true)
     {
-        var toggle = new ToggleSwitch { Header = Localizer.Get(key), IsOn = on };
-        toggle.Toggled += (_, _) => changed(toggle.IsOn);
+        var device = Companion.PairedId;
+        var toggle = new ToggleSwitch { Header = Localizer.Get(key), IsOn = on, IsEnabled = enabled };
+        AutomationProperties.SetHelpText(toggle, Localizer.Get(detailKey));
+        toggle.Toggled += (_, _) =>
+        {
+            if (device is not null && device == Companion.PairedId) changed(toggle.IsOn);
+        };
         return new StackPanel
         {
             Spacing = 2,

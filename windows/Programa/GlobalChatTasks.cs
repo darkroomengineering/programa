@@ -53,7 +53,7 @@ internal interface IGlobalChatTasks
     /// <summary>Opens a workspace on a new worktree of <paramref name="repository"/> on <paramref name="branch"/>, named
     /// <paramref name="title"/>, starts <paramref name="provider"/> in it and, once its hooks report it running, gives it
     /// <paramref name="prompt"/>. Called on the UI thread.</summary>
-    Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider);
+    Task<GlobalTaskOutcome> StartAsync(TaskRepository repository, string branch, string title, string prompt, GlobalChatProvider provider, Func<bool> allowsTasks);
 }
 
 /// <summary>The checks a task passes before its card is shown, as macOS's GlobalChatController.proposal.</summary>

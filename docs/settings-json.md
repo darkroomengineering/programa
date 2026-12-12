@@ -142,7 +142,7 @@ Native git worktree workflow settings, from Settings > Worktrees & Storage.
 
 ## `shortcuts`
 
-Keyboard shortcut settings from Settings > Shortcuts, where each action has its own row, grouped by area, with Reset to Default and Clear Shortcut. A row whose binding the file sets is disabled and names its `shortcuts.bindings.<action id>` key.
+Keyboard shortcut settings from Settings → Keyboard Shortcuts, where each action has its own row, grouped by area, with Reset to Default and Clear Shortcut. A row whose binding the file sets is disabled and names its `shortcuts.bindings.<action id>` key.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

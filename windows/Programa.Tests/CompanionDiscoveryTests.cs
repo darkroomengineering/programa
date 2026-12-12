@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Darkroom.AppLink.Windows;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using static Darkroom.AppLink.Windows.CompanionDiscovery;
 
@@ -137,6 +139,49 @@ public sealed class CompanionDiscoveryTests
         Assert.AreEqual("unknown", peer.Access);
         Assert.AreEqual(0, peer.Capabilities.Length);
         Assert.AreEqual(0, platform.RunningChecks);
+    }
+
+    [TestMethod]
+    public void InvalidInstallHintsAreLocalMisses()
+    {
+        foreach (var hint in new[] { "", "relative", @"C:relative", @"\\server\share", @"\\?\C:\Apps", "C:\\Apps\0bad" })
+            Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(hint, direct: true, "current", "app.exe"));
+    }
+
+    [TestMethod]
+    public void DirectInstallsRejectJunctionsAtTheRootOrInsideIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("programa-link-");
+        var linked = Path.Combine(directory.FullName, "current");
+        try
+        {
+            var root = directory.FullName;
+            var app = Directory.CreateDirectory(Path.Combine(root, "App")).FullName;
+            var file = Path.Combine(app, "app.exe");
+            File.WriteAllText(file, "fixture");
+            File.WriteAllText(Path.Combine(root, "elsewhere.exe"), "fixture");
+            Assert.AreEqual(file, WindowsCompanionPlatform.ExecutableUnder(root, direct: true, "App", "app.exe"));
+            Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(app, direct: true, "..", "elsewhere.exe"));
+            Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(root, direct: true, "missing", "app.exe"));
+
+            // A local directory junction works without Developer Mode. No paths are interpolated.
+            using var junction = Process.Start(new ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /c mklink /j current App")
+            {
+                WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            })!;
+            Assert.IsTrue(junction.WaitForExit(10_000));
+            Assert.AreEqual(0, junction.ExitCode);
+            Assert.IsTrue(File.Exists(Path.Combine(linked, "app.exe")));
+            Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(root, direct: true, "current", "app.exe"));
+            Assert.IsNull(WindowsCompanionPlatform.ExecutableUnder(linked, direct: true, "app.exe"));
+        }
+        finally
+        {
+            // Recursive removal treats an NTFS junction as a volume mount point.
+            if (Directory.Exists(linked)) Directory.Delete(linked);
+            directory.Delete(recursive: true);
+        }
     }
 
     private sealed class Fixture : Platform

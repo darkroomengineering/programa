@@ -131,7 +131,7 @@ fun WorkspaceFocusScreen(
             is GlobalChatResponse.Failure -> {
                 if (terminalText == null) {
                     loadError = if (response.issue == GlobalChatIssue.DISABLED) {
-                        "Enable Remote Control on your Mac."
+                        "Turn on Share Global Chat under Mobile Access on your computer."
                     } else {
                         "Terminal output unavailable."
                     }
@@ -238,7 +238,7 @@ fun WorkspaceFocusScreen(
                 }
             }
             if (response is GlobalChatResponse.Failure) {
-                actionFeedback = "Could not deliver action. Check Remote Control on your Mac."
+                actionFeedback = "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
             }
             store.refreshGlobalSnapshot()
             refreshOutput()
@@ -252,7 +252,7 @@ fun WorkspaceFocusScreen(
         scope.launch {
             val response = store.global(GlobalChatRequest.Pick(promptID = prompt.id, number = number))
             if (response is GlobalChatResponse.Failure) {
-                actionFeedback = "Could not deliver action. Check Remote Control on your Mac."
+                actionFeedback = "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
             }
             store.refreshGlobalSnapshot()
             refreshOutput()
@@ -289,7 +289,7 @@ fun WorkspaceFocusScreen(
                 delivered = resp is GlobalChatResponse.LiveTerminal
             }
             if (!delivered) {
-                actionFeedback = "Could not deliver action. Check Remote Control on your Mac."
+                actionFeedback = "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
             }
             store.refreshGlobalSnapshot()
             refreshOutput()
@@ -340,7 +340,7 @@ fun WorkspaceFocusScreen(
                 }
             }
             if (!delivered) {
-                actionFeedback = "Could not deliver action. Check Remote Control on your Mac."
+                actionFeedback = "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
             }
             store.refreshGlobalSnapshot()
             refreshOutput()

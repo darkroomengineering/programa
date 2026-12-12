@@ -103,7 +103,7 @@ internal sealed class GlobalChatController
     /// <summary>Raised on the UI thread when a turn or import ends.</summary>
     internal event Action? Changed;
 
-    /// <summary>Whether the paired phone may type into terminals and launch tasks (Mobile Remote Control), asked right
+    /// <summary>Whether the paired phone may type into terminals, asked right
     /// before it does, as macOS's <c>allowsTyping</c>.</summary>
     internal Func<bool> AllowsTyping { get; init; } = () => false;
 
@@ -157,7 +157,19 @@ internal sealed class GlobalChatController
 
     internal bool CanImport => !_history.Imported && _running is null && !_storageFailed;
 
-    internal GlobalChatResponse Handle(GlobalChatRequest request)
+    internal GlobalChatResponse Handle(GlobalChatRequest request, Func<bool>? allowsTasks = null, CancellationToken globalAccess = default)
+    {
+        allowsTasks ??= static () => true;
+        if (globalAccess.IsCancellationRequested) return new GlobalChatResponse.Failure(GlobalChatIssue.Disabled);
+        var response = HandleRequest(request, allowsTasks, globalAccess);
+        if (response is not GlobalChatResponse.Snapshot { Value: var value } || allowsTasks()) return response;
+        return new GlobalChatResponse.Snapshot(value with
+        {
+            PendingTask = null, Cards = value.Cards.Where(card => card.Task is null).ToList(), SupportsDirectTaskLaunch = false,
+        });
+    }
+
+    private GlobalChatResponse HandleRequest(GlobalChatRequest request, Func<bool> allowsTasks, CancellationToken globalAccess)
     {
         if (_storageFailed) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         switch (request)
@@ -216,8 +228,9 @@ internal sealed class GlobalChatController
                 _issue = null;
                 break;
             case GlobalChatRequest.Send send:
-                return Send(send.Id, send.Text, send.WorkspaceId, send.ProviderRevision);
+                return Send(send.Id, send.Text, send.WorkspaceId, send.ProviderRevision, allowsTasks, globalAccess);
             case GlobalChatRequest.Dismiss dismiss:
+                if (_pendingTask?.Id == dismiss.ActionId && !allowsTasks()) return new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable);
                 if (_pendingAction?.Id == dismiss.ActionId) _pendingAction = null;
                 if (_pendingTask?.Id == dismiss.ActionId) _pendingTask = null;
                 _asks?.Dismiss(dismiss.ActionId);
@@ -236,7 +249,7 @@ internal sealed class GlobalChatController
                 if (!_workspaces.SendReply(input.WorkspaceId, input.SurfaceId, input.Text, input.Key, input.PromptId)) return new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
                 break;
             case GlobalChatRequest.LaunchTask launch:
-                return LaunchTask(launch);
+                return LaunchTask(launch, allowsTasks);
             case GlobalChatRequest.TerminalInput typed:
                 // Checked right before the keystrokes, as macOS's terminalInput.
                 return AllowsTyping() && _workspaces.DeliverInput(typed.WorkspaceId, typed.SurfaceId, typed.Typed, typed.Id)
@@ -244,13 +257,13 @@ internal sealed class GlobalChatController
                     : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
             case GlobalChatRequest.Deliver deliver:
                 // A started task's id is a delivery already sent, which DeliverAction answers.
-                if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null);
+                if (_pendingTask?.Id == deliver.ActionId) return StartTask(deliver.ActionId, null, allowsTasks);
                 // Resume on a usage-limit card schedules the continue message.
                 if (_limits?.Resume(deliver.ActionId) is { } scheduled)
                     return scheduled ? new GlobalChatResponse.Snapshot(Snapshot()) : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
-                return _ships?.Card(deliver.ActionId) is not null ? Ship(deliver.ActionId) : DeliverAction(deliver.ActionId);
+                return _ships?.Card(deliver.ActionId) is not null ? Ship(deliver.ActionId, globalAccess) : DeliverAction(deliver.ActionId);
             case GlobalChatRequest.StartTask start:
-                return StartTask(start.ActionId, start.Source);
+                return StartTask(start.ActionId, start.Source, allowsTasks);
         }
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
@@ -282,7 +295,7 @@ internal sealed class GlobalChatController
     }
 
     /// <summary>The owner pressed Ship. GitHub is asked again in the background; the card shows what happened.</summary>
-    private GlobalChatResponse Ship(Guid cardId)
+    private GlobalChatResponse Ship(Guid cardId, CancellationToken globalAccess)
     {
         var choice = _ships!.Ship(cardId, _workspaces.Prepare, _workspaces.Deliver, sent =>
         {
@@ -290,7 +303,7 @@ internal sealed class GlobalChatController
             updated.Messages.Add(new GlobalChatMessage(sent.Id, GlobalChatRole.Activity, sent.Text, DateTimeOffset.UtcNow,
                 WorkspaceId: sent.WorkspaceId, SurfaceId: sent.SurfaceId));
             if (!Store(updated)) _issue = GlobalChatIssue.Storage;
-        });
+        }, globalAccess, AllowsTyping);
         return choice == GlobalChatShips.Choice.Stale ? new GlobalChatResponse.Failure(GlobalChatIssue.Stale) : new GlobalChatResponse.Snapshot(Snapshot());
     }
 
@@ -318,8 +331,9 @@ internal sealed class GlobalChatController
     /// <summary>The owner pressed Start. <paramref name="source"/> is what the card showed; null from a phone that sends
     /// Start without it, which starts only a task in Task Access. The workspace opens in the background and what
     /// happens arrives as messages.</summary>
-    private GlobalChatResponse StartTask(Guid actionId, GlobalChatTaskSource? source)
+    private GlobalChatResponse StartTask(Guid actionId, GlobalChatTaskSource? source, Func<bool> allowsTasks)
     {
+        if (!allowsTasks()) return new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable);
         if (_history.Deliveries.TryGetValue(actionId, out var delivery))
             return delivery == Delivery.Sent ? new GlobalChatResponse.Snapshot(Snapshot()) : new GlobalChatResponse.Failure(GlobalChatIssue.Stale);
         if (_tasks is null || _history.Operations.Contains(actionId) || _pendingTask is not { } task || task.Id != actionId)
@@ -341,15 +355,15 @@ internal sealed class GlobalChatController
         updated.Deliveries[actionId] = Delivery.Sent;
         if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
         _pendingTask = null;
-        _ = RunTaskAsync(_tasks, task, _history.Provider);
+        _ = RunTaskAsync(_tasks, task, _history.Provider, allowsTasks);
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
 
     /// <summary>A task the phone launched itself, as macOS's launchDirectTask: no Ultra turn and no card, straight into a
-    /// Task Access repository, once per id. Only while the owner allows Mobile Remote Control.</summary>
-    private GlobalChatResponse LaunchTask(GlobalChatRequest.LaunchTask launch)
+    /// Task Access repository, once per id. Requires terminal typing and task access.</summary>
+    private GlobalChatResponse LaunchTask(GlobalChatRequest.LaunchTask launch, Func<bool> allowsTasks)
     {
-        if (!AllowsTyping()) return new GlobalChatResponse.Failure(GlobalChatIssue.Disabled);
+        if (!AllowsTyping() || !allowsTasks()) return new GlobalChatResponse.Failure(GlobalChatIssue.Unavailable);
         if (_history.Operations.Contains(launch.Id)) return new GlobalChatResponse.Snapshot(Snapshot());
         var prompt = launch.Prompt.Trim();
         var title = launch.Title.Trim();
@@ -362,13 +376,13 @@ internal sealed class GlobalChatController
         updated.Operations.Add(launch.Id);
         updated.Deliveries[launch.Id] = Delivery.Sent;
         if (!Store(updated)) return new GlobalChatResponse.Failure(GlobalChatIssue.Storage);
-        _ = RunTaskAsync(_tasks, task, launch.Provider ?? _history.Provider);
+        _ = RunTaskAsync(_tasks, task, launch.Provider ?? _history.Provider, allowsTasks);
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
 
     /// <summary>Adds the task's checkout to Task Access when it is not there yet, then opens its workspace and starts the
     /// provider Ultra uses as a visible agent with the prompt. A task that does not start offers its card again.</summary>
-    private async Task RunTaskAsync(IGlobalChatTasks tasks, GlobalChatTaskProposal task, GlobalChatProvider provider)
+    private async Task RunTaskAsync(IGlobalChatTasks tasks, GlobalChatTaskProposal task, GlobalChatProvider provider, Func<bool> allowsTasks)
     {
         var title = task.Title;
         PostTaskMessage(string.Format(GlobalChatText.Get("GlobalTaskStarting", "Starting “{0}”…"), title));
@@ -384,7 +398,7 @@ internal sealed class GlobalChatController
                     PostTaskMessage(string.Format(GlobalChatText.Get("GlobalTaskCheckoutMissing", "I couldn’t find a Git checkout at {0}, so “{1}” didn’t start."), checkout.Path, title));
                     return;
                 }
-                var (granted, refused) = await OnUi(() => tasks.Grant(checkout.Path));
+                var (granted, refused) = await OnUi(() => allowsTasks() ? tasks.Grant(checkout.Path) : throw new OperationCanceledException());
                 if (granted is null)
                 {
                     PostTaskMessage(refused == TaskGrantRefusal.Full
@@ -396,7 +410,9 @@ internal sealed class GlobalChatController
             }
             else repository = await OnUi(() => GlobalChatTasks.Resolve(task.Source, tasks.Repositories())) ?? throw new InvalidOperationException("The repository left Task Access.");
             var found = repository;
-            var outcome = await (await OnUi(() => tasks.StartAsync(found, GlobalChatTasks.Branch(task.Id), title, $"{title}\n\n{task.Prompt}", provider)));
+            var outcome = await (await OnUi(() => allowsTasks()
+                ? tasks.StartAsync(found, GlobalChatTasks.Branch(task.Id), title, $"{title}\n\n{task.Prompt}", provider, allowsTasks)
+                : throw new OperationCanceledException()));
             switch (outcome)
             {
                 case GlobalTaskOutcome.Started started:
@@ -414,16 +430,18 @@ internal sealed class GlobalChatController
                     throw new InvalidOperationException("The task's workspace did not open.");
             }
         }
+        catch (OperationCanceledException) { return; }
         catch (Exception)
         {
             PostTaskMessage(string.Format(GlobalChatText.Get("GlobalTaskOpenFailed", "I couldn’t start “{0}”. Check Settings > Task Access, then press Start below to try again."), title));
         }
-        OfferRetry(task, repository, tasks);
+        OfferRetry(task, repository, tasks, allowsTasks);
     }
 
     /// <summary>A new card with the same title and prompt. A repository added on the way is offered as that grant.</summary>
-    private void OfferRetry(GlobalChatTaskProposal task, TaskRepository? repository, IGlobalChatTasks tasks) => _post(() =>
+    private void OfferRetry(GlobalChatTaskProposal task, TaskRepository? repository, IGlobalChatTasks tasks, Func<bool> allowsTasks) => _post(() =>
     {
+        if (!allowsTasks()) return;
         var source = repository is null ? task.Source : GlobalChatTasks.GrantedSource(repository, tasks.Repositories());
         // A turn that started meanwhile has its own cards.
         if (_running is null) _pendingTask = task with { Id = Guid.NewGuid(), Source = source, RepositoryName = repository?.Name ?? task.RepositoryName };
@@ -452,7 +470,7 @@ internal sealed class GlobalChatController
         return done.Task;
     }
 
-    private GlobalChatResponse Send(Guid id, string input, Guid? workspaceId, Guid providerRevision)
+    private GlobalChatResponse Send(Guid id, string input, Guid? workspaceId, Guid providerRevision, Func<bool> allowsTasks, CancellationToken globalAccess)
     {
         var text = input.Trim();
         if (text.Length == 0 || Utf8Text.Bytes(text) > MaximumPromptBytes) return new GlobalChatResponse.Failure(GlobalChatIssue.Invalid);
@@ -482,15 +500,18 @@ internal sealed class GlobalChatController
         // Codex is the default, so a history set to Claude without the flag was the owner's choice.
         var canFallBack = !(_history.ProviderChosen ?? provider != GlobalChatProvider.Codex);
         var (persona, identity) = _settings();
-        var repositories = _tasks?.Repositories() ?? [];
+        IReadOnlyList<TaskRepository> repositories = allowsTasks() ? _tasks?.Repositories() ?? [] : [];
         var prompt = ProviderPrompt(text, workspaceId, current, _history.Handoff, persona, identity, repositories);
-        _ = RunTurnAsync(id, provider, canFallBack, prompt, _history.SessionId, current, workspaceId, repositories, _turnStop.Token);
+        _ = RunTurnAsync(id, provider, canFallBack, prompt, _history.SessionId, current, workspaceId, repositories, _turnStop.Token, allowsTasks, globalAccess);
         return new GlobalChatResponse.Snapshot(Snapshot());
     }
 
     private async Task RunTurnAsync(Guid id, GlobalChatProvider provider, bool canFallBack, string prompt, string? sessionId,
-        IReadOnlyList<GlobalChatWorkspace> current, Guid? workspaceId, IReadOnlyList<TaskRepository> repositories, CancellationToken stop)
+        IReadOnlyList<GlobalChatWorkspace> current, Guid? workspaceId, IReadOnlyList<TaskRepository> repositories,
+        CancellationToken stop, Func<bool> allowsTasks, CancellationToken globalAccess)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stop, globalAccess);
+        var token = linked.Token;
         var directory = Path.Combine(_directory, "Agent");
         try
         {
@@ -499,27 +520,39 @@ internal sealed class GlobalChatController
             GlobalProviderReply reply;
             try
             {
-                reply = await _runner.RunAsync(provider, prompt, sessionId, directory, stop);
+                token.ThrowIfCancellationRequested();
+                reply = await _runner.RunAsync(provider, prompt, sessionId, directory, token);
             }
-            catch (GlobalProviderException error) when (!stop.IsCancellationRequested && canFallBack && error.Error is GlobalProviderRunError.AuthenticationRequired or GlobalProviderRunError.ExecutableUnavailable)
+            catch (GlobalProviderException error) when (!token.IsCancellationRequested && canFallBack && error.Error is GlobalProviderRunError.AuthenticationRequired or GlobalProviderRunError.ExecutableUnavailable)
             {
                 used = provider == GlobalChatProvider.Codex ? GlobalChatProvider.Claude : GlobalChatProvider.Codex;
                 // When the other provider cannot run either, the first failure is reported, so a
                 // signed-out primary still offers its Sign In action.
                 GlobalProviderReply? fallback;
-                try { fallback = await _runner.RunAsync(used, prompt, null, directory, stop); }
+                token.ThrowIfCancellationRequested();
+                try { fallback = await _runner.RunAsync(used, prompt, null, directory, token); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { fallback = null; }
-                reply = fallback ?? throw error;
+                if (fallback is null) throw;
+                reply = fallback;
             }
+            token.ThrowIfCancellationRequested();
             var chosen = used;
             // A proposed task's repository is checked with git, off the UI thread.
             var answer = ParseAnswer(reply.Text);
             var tasks = _tasks;
-            var task = answer?.Task is { } proposed && tasks is not null
+            var task = answer?.Task is { } proposed && tasks is not null && allowsTasks()
                 ? await Task.Run(() => GlobalChatTasks.Proposal(proposed, repositories, tasks.TopLevel), CancellationToken.None)
                 : null;
-            _post(() => Complete(id, chosen, reply, answer, task, current, workspaceId));
+            _post(() =>
+            {
+                if (globalAccess.IsCancellationRequested) Fail(id, null);
+                else Complete(id, chosen, reply, answer, allowsTasks() ? task : null, current, workspaceId);
+            });
+        }
+        catch (Exception) when (globalAccess.IsCancellationRequested)
+        {
+            _post(() => Fail(id, null));
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
@@ -569,7 +602,7 @@ internal sealed class GlobalChatController
         Changed?.Invoke();
     }
 
-    private void Fail(Guid id, GlobalChatIssue issue)
+    private void Fail(Guid id, GlobalChatIssue? issue)
     {
         if (_running != id) return;
         if (_turnStop is null) { Stopped(id); return; }

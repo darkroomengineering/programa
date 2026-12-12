@@ -22,13 +22,173 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your paired iPhone can type into the terminals it can view, including a shell, and send keys such as Enter and Ctrl-C."
+            "value": "Type commands and send keys to live terminals, including shells. Requires Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ペアリング済みのiPhoneが、表示できるターミナル(シェルを含む)に入力し、EnterやCtrl-Cなどのキーを送れるようになります。"
+            "value": "シェルを含むターミナルにコマンドやキーを入力できます。「グローバルチャットを共有」が必要です。"
+          }
+        }
+      }
+    },
+    "mobileChat.shareTasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Task Repositories"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスク用リポジトリを共有"
+          }
+        }
+      }
+    },
+    "mobileChat.shareTasks.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let this phone see and run tasks in all Task Access repositories. Starting a task in a new repository adds it to Task Access."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンでタスクアクセスのすべてのリポジトリを表示し、タスクを実行できます。新しいリポジトリでタスクを開始すると、そのリポジトリがタスクアクセスに追加されます。"
+          }
+        }
+      }
+    },
+    "mobileChat.shareTasks.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a repository under Task Access first."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まずタスクアクセスでリポジトリを選んでください。"
+          }
+        }
+      }
+    },
+    "mobileChat.removeAll": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove All Repositories…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのリポジトリを削除…"
+          }
+        }
+      }
+    },
+    "mobileChat.removeAll.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all repositories from Task Access?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスクアクセスからすべてのリポジトリを削除しますか？"
+          }
+        }
+      }
+    },
+    "mobileChat.removeAll.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This turns off task sharing for your phone. Your files and worktrees stay on this Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンとのタスク共有がオフになります。ファイルと作業ツリーはこの Mac に残ります。"
+          }
+        }
+      }
+    },
+    "mobileChat.removeAll.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて削除"
+          }
+        }
+      }
+    },
+    "mission.action.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t deliver the action. Check Mobile Access in Programa Settings → Integrations on your computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作を送信できませんでした。パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を確認してください。"
+          }
+        }
+      }
+    },
+    "mission.output.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Share Global Chat under Mobile Access on your computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンで「モバイルアクセス」から「グローバルチャットを共有」をオンにしてください。"
+          }
+        }
+      }
+    },
+    "mission.task.error.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, check Share Task Repositories and Allow Typing in Terminals under Mobile Access."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンの「モバイルアクセス」で「タスク用リポジトリを共有」と「ターミナルへの入力を許可」を確認してください。"
           }
         }
       }
@@ -607,13 +767,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom Apps"
+            "value": "Apps"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom アプリ"
+            "value": "アプリ"
+          }
+        }
+      }
+    },
+    "settings.apps.refreshLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを更新"
           }
         }
       }
@@ -624,13 +801,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check which Darkroom apps are installed and available."
+            "value": "Find installed apps and manage access in their settings."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どの Darkroom アプリがインストールされ、利用可能かを確認します。"
+            "value": "インストール済みのアプリを確認し、各アプリの設定でアクセス権を管理できます。"
           }
         }
       }
@@ -658,13 +835,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Checking availability…"
+            "value": "Checking…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "利用可否を確認中…"
+            "value": "確認中…"
           }
         }
       }
@@ -692,13 +869,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Sessions"
+            "value": "Open NoteTaker sessions"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "セッションを開く"
+            "value": "NoteTaker のセッションを開く"
           }
         }
       }
@@ -726,13 +903,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens sessions without sharing notes"
+            "value": "Opens sessions without sharing notes."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ノートを共有せずにセッションを開きます"
+            "value": "ノートを共有せずにセッションを開きます。"
           }
         }
       }
@@ -760,13 +937,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show whether agents are working, blocked, or idle without sharing their messages."
+            "value": "Mesinyer uses workspace and pane IDs to count working, blocked, and idle agents on this Mac. Messages stay private."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メッセージを共有せずに、エージェントが作業中、ブロック中、待機中のいずれかを表示します。"
+            "value": "Mesinyer はワークスペースとペインの ID を使って、この Mac 上で作業中、ブロック中、待機中のエージェント数を集計します。メッセージは共有されません。"
           }
         }
       }
@@ -794,30 +971,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed · Closed"
+            "value": "Installed"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "インストール済み・未起動"
-          }
-        }
-      }
-    },
-    "settings.apps.ready": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "準備完了"
+            "value": "インストール済み"
           }
         }
       }
@@ -896,13 +1056,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install a signed release, then refresh."
+            "value": "Couldn’t verify this app. Install an official release, then refresh."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "署名済みのリリースをインストールしてから更新してください。"
+            "value": "アプリを確認できませんでした。公式版をインストールしてから更新してください。"
           }
         }
       }
@@ -964,13 +1124,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The app did not confirm readiness. Refresh to check again."
+            "value": "Couldn’t check the connection. Select Refresh to try again."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリを利用できるか確認できませんでした。更新して再確認してください。"
+            "value": "接続を確認できませんでした。「更新」を選んでやり直してください。"
+          }
+        }
+      }
+    },
+    "settings.apps.website": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウェブサイト"
           }
         }
       }
@@ -981,13 +1158,64 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App status updated."
+            "value": "App check complete."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリの状態を更新しました。"
+            "value": "アプリの確認が完了しました。"
+          }
+        }
+      }
+    },
+    "settings.apps.openLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を開く"
+          }
+        }
+      }
+    },
+    "settings.apps.accessLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage access in %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ でアクセス権を管理"
+          }
+        }
+      }
+    },
+    "settings.apps.websiteLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@ website in browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザーで %@ のウェブサイトを開く"
           }
         }
       }
@@ -5870,13 +6098,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable Mobile Remote Control in Programa Settings on your Mac."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac の Programa 設定でモバイルリモートコントロールを有効にしてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }
@@ -6414,13 +6642,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your paired iPhone can read Global chat, view terminals in all open workspaces, send messages to the agents in them, and start tasks that run agents on this Mac."
+            "value": "Share chat, workspace activity and terminal output. Your phone can message agents, approve prompts and revert file changes."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ペアリングしたiPhoneで、グローバルチャットの閲覧、開いているすべてのワークスペースのターミナル表示、そこで動くエージェントへのメッセージ送信、このMacでエージェントが動くタスクの開始ができます。"
+            "value": "チャット、ワークスペースのアクティビティ、ターミナル出力を共有します。スマートフォンからエージェントにメッセージを送り、確認を承認し、ファイルの変更を元に戻せます。"
           }
         }
       }
@@ -6431,13 +6659,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep Programa open and this Mac awake to run jobs from your iPhone."
+            "value": "Keep Programa open and this Mac awake to connect from your phone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneからジョブを実行するには、Programaを開いたままにして、このMacをスリープさせないでください。"
+            "value": "スマートフォンから接続するには、Programa を開いたままにして、この Mac をスリープさせないでください。"
           }
         }
       }
@@ -6510,18 +6738,19 @@
         }
       }
     },
-    "settings.integrations.iphone": {
+    "mobileChat.repositories": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mobile Companion"
+            "value": "Repositories"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モバイルコンパニオン"
+            "value": "リポジトリ"
           }
         }
       }
@@ -6588,6 +6817,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "タスクでアクセスできるリポジトリは%lld件までです。いくつかのGitワークスペースを閉じてから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "mobileChat.error.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programa couldn’t save Mobile Access. Retry before quitting to save the settings shown here. Otherwise, earlier permissions may return."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイルアクセスを保存できませんでした。終了する前に再試行して、表示中の設定を保存してください。保存しないと、以前のアクセス許可に戻る場合があります。"
           }
         }
       }
@@ -6776,13 +7022,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now."
+            "value": "Let tasks from your phone use separate copies of the Git repositories open in Programa."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneからのタスクに、現在Programaで開いているGitリポジトリの独立した作業コピーへのアクセスを許可します。"
+            "value": "スマートフォンからのタスクに、Programa で開いている Git リポジトリの個別の作業コピーを使用することを許可します。"
           }
         }
       }
@@ -6841,13 +7087,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your paired iPhone can see the names and agent status of workspaces across all Mac windows."
+            "value": "Show workspace names and agent status in the Inbox on iPhone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ペアリングしたiPhoneで、Macのすべてのウインドウにあるワークスペースの名前とエージェントの状態を確認できます。"
+            "value": "iPhone の受信箱にワークスペース名とエージェントの状態を表示します。"
           }
         }
       }
@@ -6858,13 +7104,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone Connection"
+            "value": "Mobile Access"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone接続"
+            "value": "モバイルアクセス"
           }
         }
       }
@@ -7005,13 +7251,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pair an iPhone…"
+            "value": "Pair a Phone…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneをペアリング…"
+            "value": "スマートフォンをペアリング…"
           }
         }
       }
@@ -7088,13 +7334,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan this code in Programa on your phone. Pairing enables Mobile Remote Control (viewing workspaces, approving prompts, typing in terminals, launching tasks, and using Ultron), which you can pause or revoke anytime."
+            "value": "Scan this code in Programa on your phone. Pairing leaves all access off. Choose what to share here after pairing."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スマートフォンの Programa でこのコードをスキャンしてください。ペアリングするとモバイルリモートコントロール（ワークスペース表示、プロンプト承認、ターミナル入力、タスク起動、Ultron 利用）が有効になり、いつでも一時停止や解除ができます。"
+            "value": "スマートフォンの Programa でこのコードをスキャンしてください。ペアリング直後はすべてのアクセスがオフです。ペアリング後にここで共有する内容を選んでください。"
           }
         }
       }
@@ -21221,23 +21467,6 @@
         }
       }
     },
-    "settings.tab.shortcuts": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ショートカット"
-          }
-        }
-      }
-    },
     "settings.title": {
       "extractionState": "manual",
       "localizations": {
@@ -29055,13 +29284,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom apps, iPhone companion, and agent CLI hook installers."
+            "value": "Apps, task access, mobile access, and advanced setup."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom アプリ、iPhone 連携、エージェント CLI フックのインストール。"
+            "value": "アプリ、タスクのアクセス権、モバイルアクセス、詳細設定。"
           }
         }
       }
@@ -31355,13 +31584,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Control Is Off"
+            "value": "Global Chat Sharing Is Off"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リモートコントロールがオフです"
+            "value": "グローバルチャットの共有がオフです"
           }
         }
       }
@@ -31371,13 +31600,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Mobile Remote Control in Programa Settings on your Mac to view workspaces and use Ultron."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ワークスペースの表示と Ultron の利用には、Mac の Programa 設定でモバイルリモートコントロールをオンにしてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }
@@ -31483,13 +31712,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Control"
+            "value": "Terminal Access"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リモートコントロール"
+            "value": "ターミナルへのアクセス"
           }
         }
       }
@@ -31563,13 +31792,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Mobile Remote Control in Programa Settings on your Mac."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access and turn on Share Global Chat."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac の Programa 設定でモバイルリモートコントロールをオンにしてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」を開き、「グローバルチャットを共有」をオンにしてください。"
           }
         }
       }
