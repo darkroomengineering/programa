@@ -568,7 +568,9 @@ extension Workspace: @preconcurrency BonsplitDelegate {
                 customTitle: panelCustomTitles[panelId],
                 manuallyUnread: manualUnreadPanelIds.contains(panelId),
                 sourceWorkspaceId: id,
-                agentPresence: panelAgentPresence[panelId]
+                agentPresence: panelAgentPresence[panelId],
+                trackedJobs: trackedJobs.filter { $0.surfaceId == panelId },
+                shellActivityState: panelShellActivityStates[panelId]
             )
             if let originalIndex = undoStageOriginalIndex {
                 if let onTerminalCloseStagedForUndo {

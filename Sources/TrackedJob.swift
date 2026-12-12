@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 private let trackedJobOutcomeLimit = 2
@@ -20,8 +21,32 @@ struct TrackedJob: Equatable, Identifiable {
     var surfaceId: UUID?
     var name: String
     var state: State
+    /// Listening process of an auto-detected server; the port scan owns its lifetime.
     let pid: Int?
     var ports: [Int]
+    /// The `run-job` wrapper that reported an explicit job. Its exit without a final report
+    /// (SIGKILL, a lost socket) ends the job.
+    var reporterPid: Int? = nil
+    var startedAt: Date? = nil
+
+    /// How long an explicit job with no reporter pid may stay running before it is dropped.
+    static let unownedRunningLease: TimeInterval = 12 * 60 * 60
+
+    /// `kill(pid, 0)` without a signal: EPERM still means the process exists.
+    static func isProcessAlive(_ pid: Int) -> Bool {
+        guard pid > 0, let pid = pid_t(exactly: pid) else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    /// Whether an explicit running job has lost its reporter, so no final report can arrive.
+    /// SHORTCUT: liveness is by pid alone. ceiling: a reused pid keeps a dead job running until
+    /// that process exits. upgrade: compare the reporter's kernel start time if that shows up.
+    func isAbandoned(now: Date, isProcessAlive: (Int) -> Bool) -> Bool {
+        guard state == .running, pid == nil else { return false }
+        if let reporterPid { return !isProcessAlive(reporterPid) }
+        guard let startedAt else { return false }
+        return now.timeIntervalSince(startedAt) > Self.unownedRunningLease
+    }
 
     static func displayName(command: String, pid: Int, agentNames: [Int: String]) -> String {
         let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
@@ -53,7 +78,10 @@ struct TrackedJob: Equatable, Identifiable {
 }
 
 extension Workspace {
-    func reportTrackedJob(id: UUID, surfaceId: UUID, name: String?, state: TrackedJob.State) {
+    func reportTrackedJob(
+        id: UUID, surfaceId: UUID, name: String?, state: TrackedJob.State,
+        reporterPid: Int? = nil, now: Date = Date()
+    ) {
         var jobs = trackedJobs
         let jobId = id.uuidString
         if let index = jobs.firstIndex(where: { $0.id == jobId }) {
@@ -63,9 +91,30 @@ extension Workspace {
             jobs.insert(job, at: 0)
         } else {
             guard state == .running, let name else { return }
-            jobs.insert(TrackedJob(id: jobId, surfaceId: surfaceId, name: name, state: state, pid: nil, ports: []), at: 0)
+            jobs.insert(TrackedJob(
+                id: jobId, surfaceId: surfaceId, name: name, state: state, pid: nil, ports: [],
+                reporterPid: reporterPid, startedAt: now
+            ), at: 0)
         }
         updateTrackedJobs(jobs)
+    }
+
+    /// Marks explicit jobs whose wrapper is gone as exited, so they never stay running forever.
+    func reapAbandonedTrackedJobs(now: Date = Date(), isProcessAlive: (Int) -> Bool = TrackedJob.isProcessAlive) {
+        guard trackedJobs.contains(where: { $0.isAbandoned(now: now, isProcessAlive: isProcessAlive) }) else { return }
+        updateTrackedJobs(trackedJobs.map { job in
+            guard job.isAbandoned(now: now, isProcessAlive: isProcessAlive) else { return job }
+            var exited = job
+            exited.state = .exited
+            return exited
+        })
+    }
+
+    /// Takes back a moved or restored terminal's jobs, so its final report still finds them.
+    func restoreTrackedJobs(_ restored: [TrackedJob]) {
+        guard !restored.isEmpty else { return }
+        let restoredIds = Set(restored.map(\.id))
+        updateTrackedJobs(restored + trackedJobs.filter { !restoredIds.contains($0.id) })
     }
 
     func updateServerJobs(

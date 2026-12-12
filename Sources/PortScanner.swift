@@ -163,6 +163,12 @@ final class PortScanner: @unchecked Sendable {
         }
     }
 
+    /// Whether the slow rescan still covers this panel once its startup burst ends.
+    func rescansAfterBurst(workspaceId: UUID, panelId: UUID) -> Bool {
+        let key = PanelKey(workspaceId: workspaceId, panelId: panelId)
+        return queue.sync { runningPanels.contains(key) || listeningPanels.contains(key) }
+    }
+
     func kick(workspaceId: UUID, panelId: UUID) {
         queue.async { [self] in
             let key = PanelKey(workspaceId: workspaceId, panelId: panelId)
