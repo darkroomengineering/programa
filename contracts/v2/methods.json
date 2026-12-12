@@ -452,7 +452,7 @@
     "agent.task.claim": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Atomically claims a shared task for a live terminal surface.",
+      "description": "Claims a shared task for a live terminal. Only the initial claim returns claim_token.",
       "errors": [
         "conflict",
         "invalid_params",
@@ -498,6 +498,11 @@
         "additionalProperties": false,
         "properties": {
           "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "claim_token": {
+            "description": "Required for a shared task to enter a final state.",
             "format": "uuid",
             "type": "string"
           },
@@ -701,6 +706,11 @@
         "additionalProperties": false,
         "properties": {
           "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "claim_token": {
+            "description": "Required for a shared task to enter a final state.",
             "format": "uuid",
             "type": "string"
           },

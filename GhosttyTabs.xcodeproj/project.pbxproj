@@ -427,6 +427,8 @@
 		CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000A /* WorkspaceCommands.swift */; };
 		CC0F0000000000000000000B /* WorktreeCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000C /* WorktreeCommands.swift */; };
 		CCF2249000000000000000001 /* AgentTaskCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCF2249000000000000000002 /* AgentTaskCommands.swift */; };
+		AC2281000000000000000001 /* AgentTaskFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2281000000000000000002 /* AgentTaskFormatter.swift */; };
+		AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2281000000000000000002 /* AgentTaskFormatter.swift */; };
 		CC0F0000000000000000000D /* PaneCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0000000000000000000E /* PaneCommands.swift */; };
 		CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000010 /* TerminalIOCommands.swift */; };
 		CC0F00000000000000000011 /* NotificationCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000012 /* NotificationCommands.swift */; };
@@ -1081,6 +1083,7 @@
 		CC0F0000000000000000000A /* WorkspaceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WorkspaceCommands.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000C /* WorktreeCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/WorktreeCommands.swift"; sourceTree = "<group>"; };
 		CCF2249000000000000000002 /* AgentTaskCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/AgentTaskCommands.swift"; sourceTree = "<group>"; };
+		AC2281000000000000000002 /* AgentTaskFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/AgentTaskFormatter.swift"; sourceTree = "<group>"; };
 		CC0F0000000000000000000E /* PaneCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/PaneCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000010 /* TerminalIOCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/TerminalIOCommands.swift"; sourceTree = "<group>"; };
 		CC0F00000000000000000012 /* NotificationCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands/NotificationCommands.swift"; sourceTree = "<group>"; };
@@ -1708,6 +1711,7 @@
 				CC0F0000000000000000000A /* WorkspaceCommands.swift */,
 				CC0F0000000000000000000C /* WorktreeCommands.swift */,
 				CCF2249000000000000000002 /* AgentTaskCommands.swift */,
+				AC2281000000000000000002 /* AgentTaskFormatter.swift */,
 				CC0F0000000000000000000E /* PaneCommands.swift */,
 				CC0F00000000000000000010 /* TerminalIOCommands.swift */,
 				CC0F00000000000000000012 /* NotificationCommands.swift */,
@@ -2508,6 +2512,7 @@
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */,
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,
 					AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */,
+					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
 					LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */,
 					AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */,
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */,
@@ -2624,6 +2629,7 @@
 				CC0F00000000000000000009 /* WorkspaceCommands.swift in Sources */,
 				CC0F0000000000000000000B /* WorktreeCommands.swift in Sources */,
 				CCF2249000000000000000001 /* AgentTaskCommands.swift in Sources */,
+				AC2281000000000000000001 /* AgentTaskFormatter.swift in Sources */,
 				CC0F0000000000000000000D /* PaneCommands.swift in Sources */,
 				CC0F0000000000000000000F /* TerminalIOCommands.swift in Sources */,
 				CC0F00000000000000000011 /* NotificationCommands.swift in Sources */,

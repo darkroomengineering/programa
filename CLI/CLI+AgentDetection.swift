@@ -68,7 +68,8 @@ extension ProgramaCLI {
     /// this is a manually-kept-in-sync copy, used only to gate `agent-detection scaffold`'s
     /// bundled-shadowing guard below.
     private static let agentDetectionBundledIds: Set<String> = [
-        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider", "antigravity"
+        "claude-code", "codex", "gemini-cli", "opencode", "copilot-cli", "cursor-agent", "aider", "antigravity",
+        "amp", "cline", "droid", "goose", "grok", "kiro", "letta", "pi", "qwen-code",
     ]
 
     private func runAgentDetectionScaffold(

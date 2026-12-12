@@ -21,10 +21,19 @@ final class AgentSupervisionRegistryTests: XCTestCase {
         XCTAssertEqual(task.state, .idle)
         XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: owner))
 
-        let claimed = try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner)
+        let claim = try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner)
+        let claimed = claim.record
+        let token = try XCTUnwrap(claim.token)
+        XCTAssertNil(claimed.payload()["claim_token"])
+        XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: owner))
+        XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: owner, claimToken: UUID()))
+        XCTAssertThrowsError(try registry.finish(id: task.id, ownerSurfaceId: other, claimToken: token))
+        XCTAssertThrowsError(try registry.update(id: task.id, state: .completed, surfaceId: owner))
         XCTAssertEqual(claimed.workspaceId, ownerWorkspace)
         XCTAssertEqual(claimed.state, .working)
-        XCTAssertEqual(try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner), claimed)
+        let retry = try registry.claim(id: task.id, workspaceId: ownerWorkspace, surfaceId: owner)
+        XCTAssertEqual(retry.record, claimed)
+        XCTAssertNil(retry.token)
         XCTAssertThrowsError(try registry.claim(id: task.id, workspaceId: UUID(), surfaceId: other)) { error in
             XCTAssertEqual(error as? AgentSupervisionRegistryError, .claimConflict(task.id, owner: owner))
         }
@@ -32,8 +41,65 @@ final class AgentSupervisionRegistryTests: XCTestCase {
         XCTAssertTrue(try registry.finishActiveSurface(workspaceId: ownerWorkspace, surfaceId: owner).isEmpty)
         registry.retainWorkspaces([])
         XCTAssertEqual(registry.records(shared: true).map(\.surfaceId), [owner])
-        XCTAssertEqual(try registry.finish(id: task.id, ownerSurfaceId: owner).state, .completed)
+        XCTAssertEqual(try registry.finish(id: task.id, ownerSurfaceId: owner, claimToken: token).state, .completed)
         XCTAssertThrowsError(try registry.claim(id: task.id, workspaceId: UUID(), surfaceId: other))
+    }
+
+    func testClosingTerminalCancelsClaimsAndWakesDependent() throws {
+        let registry = AgentSupervisionRegistry.shared
+        let workspace = UUID()
+        let panel = TerminalPanel(workspaceId: workspace)
+        let first = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        defer { registry.discard(id: first.id) }
+        let second = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        defer { registry.discard(id: second.id) }
+        let dependent = try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [first.id, second.id]
+        )
+        defer { registry.discard(id: dependent.id) }
+        for id in [first.id, second.id] {
+            _ = try registry.claim(id: id, workspaceId: workspace, surfaceId: panel.id)
+        }
+        let signal = DispatchSemaphore(value: 0)
+        let token = UUID()
+        try registry.watchDependencies(of: dependent.id, token: token, signal: signal)
+        defer { registry.cancelDependencyWait(token: token) }
+        panel.close()
+        XCTAssertEqual(signal.wait(timeout: .now()), .success)
+        let outcomes = try registry.dependencies(for: dependent.id)
+        XCTAssertEqual(outcomes.map(\.state), [.cancelled, .cancelled])
+        XCTAssertTrue(outcomes.allSatisfy { $0.surfaceId == nil })
+        XCTAssertEqual(registry.record(id: dependent.id)?.state, .idle)
+    }
+
+    func testBoardEvictsOnlyUnreferencedHistory() throws {
+        let registry = AgentSupervisionRegistry(capacity: 3)
+        let workspace = UUID()
+        let surface = UUID()
+        func start(_ dependencies: [UUID] = []) throws -> UUID {
+            try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: dependencies).id
+        }
+        func finish(_ id: UUID) throws {
+            let claim = try registry.claim(id: id, workspaceId: workspace, surfaceId: surface)
+            _ = try registry.finish(id: id, ownerSurfaceId: surface, claimToken: claim.token)
+        }
+        let first = try start()
+        try finish(first)
+        let disposable = try start()
+        try finish(disposable)
+        let active = try start()
+        let dependent = try start([first])
+        XCTAssertNil(registry.record(id: disposable))
+        XCTAssertThrowsError(try start())
+        try finish(active)
+        _ = try start()
+        XCTAssertEqual(registry.records(shared: true).count, 3)
+        XCTAssertEqual(try registry.dependencies(for: dependent).map(\.state), [.completed])
+    }
+
+    func testTaskDescriptionCannotInjectTerminalRowsOrControls() {
+        let task = "日本語 👩‍💻\r\nfake\t\u{1B}[31m\u{7}\u{9B}\u{2028}\u{2029}\u{202E}"
+        XCTAssertEqual(AgentTaskFormatter.description(task), #"日本語 👩‍💻\r\nfake\t\u{1B}[31m\u{7}\u{9B}\u{2028}\u{2029}\u{202E}"#)
     }
 
     func testSharedDependencyWaitSignalsAfterEveryDependencyFinishes() throws {
@@ -49,15 +115,16 @@ final class AgentSupervisionRegistryTests: XCTestCase {
         let dependent = try registry.start(
             host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: [first.id, second.id]
         )
-        _ = try registry.claim(id: first.id, workspaceId: workspace, surfaceId: surface)
-        _ = try registry.claim(id: second.id, workspaceId: workspace, surfaceId: surface)
+        let a = try registry.claim(id: first.id, workspaceId: workspace, surfaceId: surface)
+        let b = try registry.claim(id: second.id, workspaceId: workspace, surfaceId: surface)
+        XCTAssertThrowsError(try registry.finish(id: first.id, ownerSurfaceId: surface, claimToken: b.token))
 
         let signal = DispatchSemaphore(value: 0)
         try registry.watchDependencies(of: dependent.id, token: UUID(), signal: signal)
         XCTAssertEqual(signal.wait(timeout: .now()), .timedOut)
-        _ = try registry.finish(id: second.id, state: .failed, ownerSurfaceId: surface)
+        _ = try registry.finish(id: second.id, state: .failed, ownerSurfaceId: surface, claimToken: b.token)
         XCTAssertEqual(signal.wait(timeout: .now()), .timedOut)
-        _ = try registry.finish(id: first.id, ownerSurfaceId: surface)
+        _ = try registry.finish(id: first.id, ownerSurfaceId: surface, claimToken: a.token)
         XCTAssertEqual(signal.wait(timeout: .now()), .success)
         XCTAssertEqual(try registry.dependencies(for: dependent.id).map(\.state), [.completed, .failed])
 

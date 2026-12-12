@@ -1202,7 +1202,7 @@ below), to seed the new file from the bundled manifest's own patterns.
 
 ### `agent.detection.list`
 
-`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "shadows_bundled", "states"}]}`.
+`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "shadows_bundled", "states"}]}`.
 `source` is `"bundled"` or `"override"`. `shadows_bundled` is `true` when an override exists for
 one of the eight ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
 replaced a working bundled manifest. `states` is the full state-rule list (`bucket`, `priority`,
@@ -1282,7 +1282,9 @@ the paired iPhone, as on macOS, and asks live in memory, so restarting the app d
 The registry backs the sidebar helpers popover and the app-wide shared task board.
 Race and worktree agents can use the board from any workspace in the same Programa
 instance through `programa agent-task`, the MCP `agent_task_*` tools, or these socket methods.
-Board tasks, including finished tasks, live in memory until the app exits.
+The in-memory board holds 256 tasks. A new task evicts the oldest finished task that
+no retained task, incoming dependency, or pending wait references. If none can be
+evicted, creation returns `capacity_reached`.
 
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
 Start, claim, update, and finish return `{"agent": {...}}`. Finish session and list
@@ -1312,21 +1314,23 @@ Reports a running helper or publishes an unclaimed shared task.
 
 Pass the shared task's `agent_id` and your terminal's `surface_id`. The claim atomically sets the
 task to `working` and records your surface and its workspace. Another surface's claim, or a
-finished task, returns `conflict`. The current claimant can retry while the task is active.
+finished task, returns `conflict`. Save the top-level `claim_token` UUID from the first
+successful claim. Same-surface retries return the task without the token.
 
 ### `agent.task.update`
 
 Updates a running helper. Params: `agent_id` (required), and any of `workspace_id`,
 `surface_id`, `session`, `task`, `role` and `state`.
 For shared tasks, supply the claiming terminal's `surface_id`. The workspace recorded
-by the claim is fixed.
+by the claim is fixed. A final state also requires `claim_token`, as for finish.
 
 ### `agent.task.finish`
 
 Marks a helper as done. Params: `agent_id` (required), `state` (`completed`, the default,
 `failed` or `cancelled`), `task`, and `summary`, the final report shown in the helpers popover.
-For shared tasks, supply the claiming terminal's `surface_id`. Claims and task completion
-are explicit. Shell and agent lifecycle events leave board tasks alone.
+For shared tasks, supply the claiming terminal's `surface_id` and its `claim_token`.
+Closing that terminal cancels its outstanding tasks, clears their owner, and wakes
+waiters once all prerequisites have finished.
 
 ### `agent.task.finish_session`
 
@@ -1350,9 +1354,11 @@ A timeout includes the pending dependency UUIDs in `error.data.pending`.
 Publish prerequisites with `programa --json agent-task start "Prepare fixtures"` and use the
 returned `agent.id` with `programa agent-task start "Check fixtures" --depends-on <uuid>`.
 From a race or worktree terminal, run `programa agent-task list` and claim a task with
-`programa agent-task claim <uuid>`. If it has prerequisites, run
+`token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)`. The CLI
+requires redirected claim output to keep the credential out of terminal history.
+If the task has prerequisites, run
 `programa --json agent-task wait <uuid>` before starting work. Report your outcome
-with `programa agent-task finish <uuid>`.
+with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`, using the token saved at claim time.
 
 ## `agent.event` (docs/plans/agent-events.md)
 
