@@ -218,6 +218,10 @@ final class AgentManifestTests: XCTestCase {
         XCTAssertNil(agent("goose", confirmed: "cursor-agent"))
         // An unambiguous name still wins whatever the screen recognized.
         XCTAssertEqual(agent("droid", confirmed: "goose"), "droid")
+        XCTAssertEqual(
+            AgentProcessRecognition.manifest(forCommands: ["goose", "grok"], in: manifests, confirmedAgent: "goose")?.agent,
+            "grok"
+        )
     }
 
     func testPIDLookupIncludesAmbiguousProcessNames() throws {
@@ -248,6 +252,7 @@ final class AgentManifestTests: XCTestCase {
         let loader = AgentManifestLoader.shared
         let goose = try XCTUnwrap(loader.manifest(forAgent: "goose"))
         XCTAssertTrue(goose.recognizes(text: "starting session\n( O)> "))
+        XCTAssertFalse(goose.recognizes(text: "The goose prompt looks like ( O)> in the docs.\n$ "))
         XCTAssertEqual(goose.classify(text: "logging to ~/.goose\n( O)> ")?.bucket, "idle")
         XCTAssertTrue(try XCTUnwrap(loader.manifest(forAgent: "letta")).recognizes(text: "Letta Code v0.4"))
         XCTAssertTrue(try XCTUnwrap(loader.manifest(forAgent: "qwen-code")).recognizes(text: "Qwen Code"))

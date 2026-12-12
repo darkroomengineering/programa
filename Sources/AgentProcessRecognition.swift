@@ -55,7 +55,7 @@ enum AgentProcessRecognition {
     /// contains one of `commands`. Comparison is on the whole command name, case-insensitively:
     /// `p_comm` is the executable's basename, truncated to `MAXCOMLEN`, so `pi` never matches
     /// `pip` or `ping`. `ambiguous_process_names` count only for `confirmedAgent`, the agent the
-    /// screen already recognized in this terminal.
+    /// screen already recognized in this terminal, and only when no unambiguous name matches.
     static func manifest(
         forCommands commands: [String],
         in manifests: [AgentManifest],
@@ -63,12 +63,9 @@ enum AgentProcessRecognition {
     ) -> AgentManifest? {
         guard !commands.isEmpty else { return nil }
         let running = Set(commands.map { $0.lowercased() })
-        return manifests
-            .sorted { $0.agent < $1.agent }
-            .first { manifest in
-                var names = manifest.recognize.processNames
-                if manifest.agent == confirmedAgent { names += manifest.recognize.ambiguousProcessNames }
-                return names.contains { running.contains($0.lowercased()) }
-            }
+        func runs(_ names: [String]) -> Bool { names.contains { running.contains($0.lowercased()) } }
+        let sorted = manifests.sorted { $0.agent < $1.agent }
+        if let match = sorted.first(where: { runs($0.recognize.processNames) }) { return match }
+        return sorted.first { $0.agent == confirmedAgent && runs($0.recognize.ambiguousProcessNames) }
     }
 }

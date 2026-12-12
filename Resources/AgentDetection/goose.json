@@ -8,7 +8,7 @@
       "goose"
     ],
     "screen_patterns": [
-      "\\( O\\)>"
+      "\\( O\\)>\\s*$"
     ]
   },
   "states": [
