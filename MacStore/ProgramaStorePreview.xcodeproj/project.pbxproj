@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0E997F5232BA410D9985C7D1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1D42B57CF5A8415C93EB03A5 /* Assets.xcassets */; };
+		1E5C5E06A443469F92D9C1B7 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1FA1DE78583E47F18A5ED517 /* PrivacyInfo.xcprivacy */; };
+		4D09F3A3868947BEACD814AC /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 45B100B1CD8242EFA71F2198 /* Localizable.xcstrings */; };
 		65C4C7D8F01433D1E50687BE /* ProgramaStorePreviewApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */; };
 		8633E2A803C8E7CAE1757A78 /* GhosttyKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */; };
 		97FA16C8A81C71F3C9E70C80 /* RemoteTerminalSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */; };
@@ -15,7 +18,10 @@
 
 /* Begin PBXFileReference section */
 		194A3A3C8B82CA67974FB7B9 /* RemoteTerminalSSH */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RemoteTerminalSSH; path = RemoteTerminalSSH; sourceTree = SOURCE_ROOT; };
-		8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Programa Remote Preview.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		1D42B57CF5A8415C93EB03A5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1FA1DE78583E47F18A5ED517 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		45B100B1CD8242EFA71F2198 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		8F2E3CB4822851976F708D23 /* Programa Remote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Programa Remote.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		99A7B665716BED3AE9C42549 /* ProgramaStorePreviewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaStorePreviewApp.swift; sourceTree = "<group>"; };
 		B3D734DF378F1742E5E18143 /* RemoteTerminalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalSurface.swift; sourceTree = "<group>"; };
 		E79B7E6971E9AF7940055CC0 /* GhosttyKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyKit.xcframework; path = ../GhosttyKit.xcframework; sourceTree = "<group>"; };
@@ -54,7 +60,7 @@
 		5761D97A118D3C5277711F13 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */,
+				8F2E3CB4822851976F708D23 /* Programa Remote.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -64,6 +70,9 @@
 			children = (
 				E621EDE1EB5915008FC65876 /* Packages */,
 				23162057DB69BEB258617720 /* Sources */,
+				1D42B57CF5A8415C93EB03A5 /* Assets.xcassets */,
+				45B100B1CD8242EFA71F2198 /* Localizable.xcstrings */,
+				1FA1DE78583E47F18A5ED517 /* PrivacyInfo.xcprivacy */,
 				54FD239F8619CCEBA9237CA3 /* Frameworks */,
 				5761D97A118D3C5277711F13 /* Products */,
 			);
@@ -86,6 +95,7 @@
 			buildPhases = (
 				EAD42CD4AB501841E61B4840 /* Sources */,
 				C113D9213F1F9327C6F92881 /* Frameworks */,
+				36D6327D67674CD8BC8654E3 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -96,7 +106,7 @@
 				2D7EAD09756B1295B2BE6696 /* RemoteTerminalSSH */,
 			);
 			productName = ProgramaStorePreview;
-			productReference = 8F2E3CB4822851976F708D23 /* Programa Remote Preview.app */;
+			productReference = 8F2E3CB4822851976F708D23 /* Programa Remote.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -116,6 +126,7 @@
 			knownRegions = (
 				Base,
 				en,
+				ja,
 			);
 			mainGroup = 5BAB48831AD9A272640472D0;
 			minimizedProjectReferenceProxies = 1;
@@ -131,6 +142,19 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		36D6327D67674CD8BC8654E3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0E997F5232BA410D9985C7D1 /* Assets.xcassets in Resources */,
+				4D09F3A3868947BEACD814AC /* Localizable.xcstrings in Resources */,
+				1E5C5E06A443469F92D9C1B7 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		EAD42CD4AB501841E61B4840 /* Sources */ = {
@@ -215,6 +239,7 @@
 				CODE_SIGN_ENTITLEMENTS = ProgramaStorePreview.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -241,8 +266,8 @@
 					"-framework",
 					Carbon,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.darkroom.programa.remote-store-preview";
-				PRODUCT_NAME = "Programa Remote Preview";
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.store;
+				PRODUCT_NAME = "Programa Remote";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};
@@ -311,6 +336,7 @@
 				CODE_SIGN_ENTITLEMENTS = ProgramaStorePreview.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -337,8 +363,8 @@
 					"-framework",
 					Carbon,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.darkroom.programa.remote-store-preview";
-				PRODUCT_NAME = "Programa Remote Preview";
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.store;
+				PRODUCT_NAME = "Programa Remote";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};
