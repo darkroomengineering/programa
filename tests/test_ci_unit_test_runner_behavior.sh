@@ -32,6 +32,22 @@ log_call() {
 }
 
 case "${TEST_SCENARIO:?}" in
+  slow-failure)
+    log_call "$0 $*"
+    echo "SwiftCompile fixture"
+    echo "Ld fixture"
+    echo "Test Case 'PrivateSuite.testExample' started."
+    echo "Private assertion payload"
+    # Wait for evidence while xcodebuild is still running, not just an exit summary.
+    for ((i = 0; i < 50; i++)); do
+      if [[ -s "$GITHUB_STEP_SUMMARY" ]]; then
+        echo "Progress observed before exit"
+        exit 65
+      fi
+      sleep 0.1
+    done
+    exit 1
+    ;;
   stalled-shard)
     log_call "$0 $*"
     if [[ " $* " == *" -test-timeouts-enabled YES "* && " $* " == *" -default-test-execution-time-allowance 300 "* ]]; then
@@ -99,13 +115,14 @@ run_scenario() {
     shard_count=2
   elif [[ "$scenario" == "split-stateful" ]]; then
     unit_scope="split-stateful"
-  elif [[ "$scenario" == "stalled-shard" ]]; then
+  elif [[ "$scenario" == "stalled-shard" || "$scenario" == "slow-failure" ]]; then
     unit_scope="split-stateful"
     shard=2
     shard_count=2
   fi
 
   SCENARIO_STATUS=0
+  GITHUB_ACTIONS=true \
   HOME="$case_dir/home" \
   TEST_SCENARIO="$scenario" \
   TEST_CALL_COUNT="$case_dir/calls" \
@@ -122,6 +139,22 @@ run_scenario() {
   "$runner" > "$case_dir/runner.out" 2>&1 || SCENARIO_STATUS=$?
   SCENARIO_CALLS="$(cat "$case_dir/calls")"
   SCENARIO_DIR="$case_dir"
+}
+
+test_progress_preserves_output_and_failure() {
+  run_scenario slow-failure
+  if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]]; then
+    fail "expected live progress before the stalled test exited 65 without a retry"
+  fi
+  local summary="$SCENARIO_DIR/summary"
+  if [[ ! -s "$summary" ]] || grep -Evq '^- Unit progress pass=timed-shard attempt=1 elapsed=[0-9]+s last_phase=test bytes=[1-9][0-9]* free_mib=[0-9]+$' "$summary"; then
+    fail "progress must contain only the last recognized phase and counters"
+  fi
+  if ! grep -q '^Unit progress ' "$SCENARIO_DIR/runner.out" ||
+     ! grep -q '^Private assertion payload$' "$SCENARIO_DIR/output.log" ||
+     grep -q 'Unit progress' "$SCENARIO_DIR/output.log"; then
+    fail "progress should reach the runner without changing the test output"
+  fi
 }
 
 test_retries_one_real_swiftpm_resolution_failure() {
@@ -360,6 +393,7 @@ if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]] ||
   fail "a stalled shard must report the XCTest timeout and exit 65 without a retry"
 fi
 
+test_progress_preserves_output_and_failure
 test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure
 test_propagates_deterministic_expected_failure
