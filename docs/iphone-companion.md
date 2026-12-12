@@ -39,9 +39,16 @@ New turns from either device use this selection.
 
 ### Choose what to share
 
-Each switch applies to the paired phone. Reconnecting or restarting Programa keeps your choices.
+Each switch applies to the paired phone. Reconnecting or quitting normally keeps your choices.
 **Remove Access** forgets that phone. **Turn Off** also closes the mobile connection. Pairing
 again starts with every switch off, even for a phone with the same name.
+
+If Programa closes unexpectedly or can’t save a change, Mobile Access pauses on the next Mac
+launch. Open **Settings → Integrations → Mobile Access** on that Mac. Check the last saved
+permissions and repository paths. A recent change may be missing. Choose **Resume Mobile Access**
+to restore those choices for the same phone, or **Clear Permissions and Stay Offline** to leave
+sharing off. Resuming after review does not restart queued phone tasks. If the settings are
+unavailable, close other copies of Programa and choose **Retry**.
 
 | Setting | What the phone can do |
 | --- | --- |

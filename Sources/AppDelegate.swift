@@ -761,6 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         sessionAutosave.stopSessionAutosaveTimer()
         TerminalController.shared.stop()
         notificationStore?.clearAll()
+        MobileChatCompanionModel.shared.willTerminate()
         enableSuddenTerminationIfNeeded()
     }
 
