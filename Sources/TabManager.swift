@@ -465,6 +465,7 @@ class TabManager: ObservableObject {
         originalPaneId: PaneID?,
         originalIndex: Int?
     ) {
+        AgentSupervisionRegistry.shared.cancelClaims(surfaceId: transfer.panelId)
         closedTerminalUndoStore.stage(
             restore: { [weak self] in
                 self?.restoreDetachedTerminalTransfer(
