@@ -654,13 +654,12 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
     ) async -> T? {
         let now = ContinuousClock().now
         guard now < deadline, !Task.isCancelled else { return nil }
-        let remaining = now.duration(to: deadline)
         return await withTaskGroup(of: T?.self) { group in
             group.addTask {
                 await operation()
             }
             group.addTask {
-                try? await Task.sleep(for: remaining)
+                try? await Task.sleep(until: deadline, clock: .continuous)
                 return nil
             }
             let first = await group.next() ?? nil
@@ -678,7 +677,8 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
             let source = DispatchSource.makeProcessSource(
                 identifier: pid,
                 eventMask: .exit,
-                queue: .global(qos: .utility)
+                // A user-initiated refresh waits synchronously for this exit signal.
+                queue: .global(qos: .userInitiated)
             )
             source.setEventHandler {
                 semaphore.signal()
@@ -1143,6 +1143,9 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         executableURL: URL,
         timeout: TimeInterval
     ) async -> AppServerOutcome {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
+        guard !Task.isCancelled, clock.now < deadline else { return .failed }
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()
@@ -1166,11 +1169,11 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         let responseReader = Task {
             await collectResponses(from: stdout.fileHandleForReading, into: inbox)
         }
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
         var outcome = AppServerOutcome.failed
 
         do {
+            // Process launch consumes the same budget as the handshake and usage requests.
+            guard !Task.isCancelled, clock.now < deadline else { throw CancellationError() }
             try stdin.fileHandleForWriting.write(contentsOf: initializeRequestPayload())
 
             let initResponses = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {
