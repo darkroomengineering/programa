@@ -27,6 +27,15 @@ final class AgentManifestLoader: @unchecked Sendable {
         "cursor-agent",
         "aider",
         "antigravity",
+        "amp",
+        "cline",
+        "droid",
+        "goose",
+        "grok",
+        "kiro",
+        "letta",
+        "pi",
+        "qwen-code",
     ]
 
     /// Where a loaded manifest came from -- exposed so callers (e.g. the `agent-detection list`

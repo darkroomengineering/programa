@@ -92,7 +92,7 @@ enum WorkspaceTools {
         ProgramaTool(
             name: "agent_task_claim",
             socketMethod: V2MethodNames.agentTaskClaim,
-            description: "Atomically claims a shared task for your terminal surface. A claim by another surface returns a conflict, and retrying your own live claim returns it.",
+            description: "Claims a shared task for your terminal. Save claim_token to finish it. Retries never return the token.",
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Shared task UUID from agent_task_list or agent_task_start."),
@@ -108,6 +108,7 @@ enum WorkspaceTools {
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Helper UUID to update."),
+                    "claim_token": ProgramaToolSchema.string("Required for shared tasks entering a final state. Returned by agent_task_claim."),
                     "workspace_id": ProgramaToolSchema.string("Optional new owning workspace UUID or short ref."),
                     "surface_id": ProgramaToolSchema.string("Terminal surface UUID or short ref. Required for a shared task and must match its claim."),
                     "session": ProgramaToolSchema.string("Optional host session identifier."),
@@ -125,6 +126,7 @@ enum WorkspaceTools {
             inputSchema: ProgramaToolSchema.object(
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Helper UUID to finish."),
+                    "claim_token": ProgramaToolSchema.string("Required for shared tasks entering a final state. Returned by agent_task_claim."),
                     "surface_id": ProgramaToolSchema.string("Required for shared tasks. Use the terminal UUID or short ref that claimed the task."),
                     "state": ProgramaToolSchema.stringEnum("Final state. Defaults to completed.", ["completed", "failed", "cancelled"]),
                     "task": ProgramaToolSchema.string("Optional final task description."),

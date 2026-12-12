@@ -844,9 +844,17 @@ extension TerminalController {
             }
         }
 
-        v2ScheduleSurfaceTelemetryMutation(workspaceId: workspaceId, surfaceId: surfaceId) { _, tab, sid in
-            guard tab.panels[sid] is TerminalPanel else { return }
-            tab.reportTrackedJob(id: jobId, surfaceId: sid, name: name, state: state)
+        let reporterPid = v2Int(params, "pid")
+        if v2HasNonNullParam(params, "pid"), (reporterPid ?? 0) <= 0 {
+            return v2InvalidParam("pid")
+        }
+
+        // The wrapper keeps the workspace id it started in; the terminal may have moved since.
+        DispatchQueue.main.async { @MainActor [weak self] in
+            let owner = AppDelegate.shared?.workspaceContainingPanel(panelId: surfaceId, preferredWorkspaceId: workspaceId)?.workspace
+                ?? self?.tabManager?.tabs.first { $0.panels[surfaceId] != nil }
+            guard let owner, owner.panels[surfaceId] is TerminalPanel else { return }
+            owner.reportTrackedJob(id: jobId, surfaceId: surfaceId, name: name, state: state, reporterPid: reporterPid)
         }
         return .ok(["job_id": jobId.uuidString, "state": state.rawValue])
     }

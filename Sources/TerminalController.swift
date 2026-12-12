@@ -1096,9 +1096,8 @@ class TerminalController {
             object: self,
             userInfo: ["path": activeSocketPath]
         )
-        UltronTaskQueueStore.shared.onEnvelope = { envelope in
-            SocketEventBroadcaster.shared.publishEnvelope(envelope)
-        }
+        SeatPluginHost.shared.startWithBuiltInPlugins()
+        UltronTaskQueueStore.shared.onEnvelope = { SeatPluginHost.shared.dispatch($0) }
         UltronSSEServer.shared.start(socketPath: activeSocketPath)
         UltronTaskQueueStore.shared.recordEnvelope(UltronEventEnvelope(
             source: "programa.health",
@@ -1125,6 +1124,8 @@ class TerminalController {
             AgentScreenDetectionEngine.shared.noteForegroundCommands(
                 workspaceId: workspaceId, panelId: panelId, commands: commands, processIDs: processIDs
             )
+            // Every scan, so a `run-job` wrapper that died without its final report is noticed.
+            AppDelegate.shared?.workspaceFor(tabId: workspaceId)?.reapAbandonedTrackedJobs()
         }
         PortScanner.shared.onAgentPortsUpdated = { [weak self] workspaceId, ports in
             guard let self, let tabManager = self.tabManager else { return }
@@ -1297,6 +1298,7 @@ class TerminalController {
         }
         dilog("socket.listener", "stop path=\(socketPathToUnlink)")
         UltronSSEServer.shared.stop()
+        SeatPluginHost.shared.stop()
         // Only the listener that bound the path may unlink it. `socketPath` holds the stable
         // default until `start` binds, so an instance that never listened (a launch whose window
         // never appeared) would otherwise delete another running app's socket on quit.

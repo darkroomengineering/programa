@@ -66,6 +66,12 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         XCTAssertLessThan(fiveHour.resetsAt, sevenDay.resetsAt)
     }
 
+    func testRejectsBooleanQuotaFieldsEvenWithAValidSibling() {
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(fiveHourPercent: "false")))
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(sevenDayPercent: "true")))
+        XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: payload(updatedAt: "true")))
+    }
+
     func testReturnsNilForMalformedJSON() {
         XCTAssertNil(ClaudeQuotaSnapshotParser.parse(data: Data("{not json".utf8)))
     }
@@ -169,6 +175,77 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
             snapshot.windows.compactMap { $0.resetsAt?.timeIntervalSince1970 },
             [1_785_171_600, 1_785_664_800]
         )
+    }
+
+    func testEngineExportPreservesCacheTimeAndPublishesOnlyPrivateCapacity() throws {
+        guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: payload()) else {
+            return XCTFail("Expected a Claude cache")
+        }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        let export = EngineCapacityExport(snapshots: [snapshot], now: now)
+        try export.save(home: home)
+        let url = home.appendingPathComponent(".engine/programa-capacity.json")
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        let payload = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary
+        XCTAssertEqual(payload, ["capacity": [[
+            "account": "current", "pool": "claude", "observedAt": 1_785_168_986_314, "remaining": 83,
+        ]]] as NSDictionary)
+        let afterReset = EngineCapacityExport(snapshots: [snapshot], now: now.addingTimeInterval(2_000))
+        XCTAssertEqual(afterReset.capacity.first?.remaining, 97)
+        try afterReset.save(home: home)
+        let replacement = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [[String: Any]]]
+        XCTAssertEqual(replacement?["capacity"]?.first?["remaining"] as? Int, 97)
+    }
+
+    func testEngineExcludesTheEntireClaudeReadingWhenEitherPercentageIsClamped() {
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        for data in [payload(fiveHourPercent: "-12"), payload(sevenDayPercent: "145")] {
+            guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: data, now: now) else {
+                return XCTFail("Expected clamped Claude windows in the sidebar")
+            }
+            XCTAssertNotNil(snapshot.observedAt)
+            XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: now).capacity.isEmpty)
+        }
+    }
+
+    func testEngineAcceptsClaudePercentageBoundariesAndRejectsInvalidNumbers() {
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        for percent in [0, 100] {
+            let data = payload(fiveHourPercent: String(percent), sevenDayPercent: "0")
+            guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: data) else {
+                return XCTFail("Expected a valid Claude boundary")
+            }
+            XCTAssertEqual(EngineCapacityExport(snapshots: [snapshot], now: now).capacity.map(\.remaining), [100 - percent])
+        }
+        for invalid in ["-0.1", "100.1", "true", "1e999"] {
+            guard case .failed(.claude, _) = ClaudeUsageSnapshotParser.parse(data: payload(fiveHourPercent: invalid)) else {
+                return XCTFail("Malformed Claude percentage \(invalid) must fail")
+            }
+        }
+    }
+
+    func testEngineExportRejectsLinkedDirectory() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent(".engine"), withDestinationURL: home)
+        XCTAssertThrowsError(try EngineCapacityExport(snapshots: [], now: Date()).save(home: home))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("programa-capacity.json").path))
+    }
+
+    func testEngineIgnoresUnknownProvidersAndUnobservedOrFutureReadings() {
+        let now = Date()
+        let window = ProviderUsageWindow(id: "codex.primary", label: "Quota", usedPercent: 100, resetsAt: now.addingTimeInterval(60))
+        let snapshots = [
+            ProviderUsageSnapshot(provider: .claude, windows: [window], observedAt: now),
+            ProviderUsageSnapshot(provider: .codex, windows: [window]),
+            ProviderUsageSnapshot(provider: .codex, windows: [window], observedAt: now.addingTimeInterval(1)),
+        ]
+        XCTAssertTrue(EngineCapacityExport(snapshots: snapshots, now: now).capacity.isEmpty)
     }
 
     func testNormalizedClaudeParserSurfacesMalformedCacheAsAProviderFailure() {
@@ -573,6 +650,7 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
     }
 
     func testParsesPrimaryAndSecondaryWindowsAndClampsBackendPercentages() throws {
+        let started = Date()
         let result = CodexUsageSnapshotParser.parse(
             accountData: chatGPTAccountResponse,
             rateLimitsData: rateLimitsResponse(
@@ -584,6 +662,8 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
             return XCTFail("Expected an available Codex quota snapshot, got \(result)")
         }
         XCTAssertEqual(snapshot.provider, .codex)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(snapshot.observedAt), started)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(snapshot.observedAt), Date())
         XCTAssertEqual(snapshot.windows.map(\.id), ["codex.primary", "codex.secondary"])
         XCTAssertEqual(snapshot.windows.map(\.label), ["Current window", "Weekly"])
         XCTAssertEqual(snapshot.windows.map(\.usedPercent), [0, 100])
@@ -591,6 +671,43 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
             snapshot.windows.compactMap { $0.resetsAt?.timeIntervalSince1970 },
             [1_785_171_600, 1_785_664_800]
         )
+    }
+
+    private func usage(primary: String, secondary: String) -> ProviderUsageResult {
+        let reset = Int(Date().timeIntervalSince1970) + 3_600
+        return CodexUsageSnapshotParser.parse(
+            accountData: chatGPTAccountResponse,
+            rateLimitsData: rateLimitsResponse("""
+                {"rateLimits":{
+                  "primary":{"usedPercent":\(primary),"windowDurationMins":300,"resetsAt":\(reset)},
+                  "secondary":{"usedPercent":\(secondary),"windowDurationMins":10080,"resetsAt":\(reset)}
+                }}
+                """)
+        )
+    }
+
+    func testEngineChecksBothRawCodexPercentagesBeforeClampingOrRounding() {
+        for (primary, secondary) in [("-4", "16"), ("16", "124"), ("-0.1", "16"), ("16", "100.1")] {
+            guard case let .available(snapshot) = usage(primary: primary, secondary: secondary) else {
+                return XCTFail("Expected clamped Codex windows in the sidebar")
+            }
+            XCTAssertNotNil(snapshot.observedAt)
+            XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.isEmpty)
+        }
+        for invalid in ["true", "false", "1e999", "-1e999"] {
+            guard case .failed(.codex, _) = usage(primary: "16", secondary: invalid) else {
+                return XCTFail("Malformed Codex percentage \(invalid) must fail")
+            }
+        }
+    }
+
+    func testEngineAcceptsCodexPercentageBoundariesAndRoundsInRangeFractions() {
+        for (raw, expected) in [("0", 100), ("100", 0), ("20.4", 80), ("20.5", 79)] {
+            guard case let .available(snapshot) = usage(primary: raw, secondary: "0") else {
+                return XCTFail("Expected a valid Codex percentage \(raw)")
+            }
+            XCTAssertEqual(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.map(\.remaining), [expected])
+        }
     }
 
     func testUsesOnlyUnifiedChatGPTUsageAndIgnoresModelSpecificBuckets() throws {
