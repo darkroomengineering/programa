@@ -2801,6 +2801,71 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         )
     }
 
+    private func prepareReparentedView(_ panel: TerminalPanel, in workspace: Workspace) -> GhosttyNSView {
+        let panelId = panel.id
+        let view = panel.hostedView.surfaceView
+        panel.hostedView.setVisibleInUI(true)
+        view.frame = NSRect(x: 0, y: 0, width: 180, height: 220)
+        panel.hostedView.setFocusHandler { [weak workspace] in
+            workspace?.focusPanel(panelId, trigger: .terminalFirstResponder)
+        }
+        return view
+    }
+
+    func testOnlyLatestReparentFocusTokenCanOpenGate() {
+        var gate = ReparentFocusGate.open
+        let first = gate.suppress()
+        let second = gate.suppress()
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertFalse(gate.clear(token: first))
+        XCTAssertEqual(gate, .suppressed(token: second))
+        XCTAssertTrue(gate.clear(token: second))
+        XCTAssertEqual(gate, .open)
+        XCTAssertFalse(gate.clear(token: second), "A repeated clear must not reassert focus")
+    }
+
+    func testRapidSplitsIgnoreStaleReparentFocusTimer() throws {
+        let workspace = Workspace()
+        let source = try XCTUnwrap(workspace.focusedTerminalPanel)
+        var clears: [@MainActor () -> Void] = []
+        source.hostedView.scheduleReparentFocusClear = { clears.append($0) }
+
+        let first = try XCTUnwrap(workspace.newTerminalSplit(from: source.id, orientation: .horizontal))
+        XCTAssertEqual(workspace.focusedPanelId, first.id)
+        // Split the same terminal again before either layout timer fires.
+        workspace.focusPanel(source.id)
+        let latest = try XCTUnwrap(workspace.newTerminalSplit(from: source.id, orientation: .vertical))
+        XCTAssertEqual(workspace.focusedPanelId, latest.id)
+        guard clears.count == 2 else { return XCTFail("Expected one timer per split on the source terminal") }
+
+        let view = prepareReparentedView(source, in: workspace)
+        clears[0]()
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, latest.id, "Reparenting must not select the old terminal")
+        XCTAssertTrue(view.resignFirstResponder())
+
+        clears[1]()
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, source.id, "The terminal must accept focus once layout settles")
+    }
+
+    func testMarkdownSplitSuppressesFocusOnThePreviouslySelectedTerminal() throws {
+        let workspace = Workspace()
+        let source = try XCTUnwrap(workspace.focusedTerminalPanel)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).md")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let markdown = try XCTUnwrap(workspace.newMarkdownSplit(
+            from: source.id, orientation: .horizontal, filePath: file.path
+        ))
+        defer { markdown.close() }
+
+        let view = prepareReparentedView(source, in: workspace)
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, markdown.id)
+    }
+
     func testTerminalFirstResponderConvergesSplitActiveStateWhenSelectionAlreadyMatches() {
         let workspace = Workspace()
         guard let leftPanelId = workspace.focusedPanelId,
