@@ -146,9 +146,9 @@ extension Workspace {
         setCustomColor(snapshot.customColor)
         isPinned = snapshot.isPinned
         if case .folder(let folderId, let repoRoot, let collapsed) = snapshot.worktreeRole {
-            worktreeRole = normalizedSidebarDirectory(repoRoot).map {
-                .folder(id: folderId, repoRoot: $0, collapsed: collapsed)
-            } ?? .none
+            worktreeRole = .folder(
+                id: folderId, repoRoot: normalizedSidebarDirectory(repoRoot), collapsed: collapsed
+            )
         } else {
             worktreeRole = snapshot.worktreeRole
         }

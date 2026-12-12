@@ -1945,7 +1945,7 @@ struct TabItemView: View, Equatable {
     }
 
     private func promptNewWorktreeWorkspace() {
-        guard case .folder(let folderId, let repoRoot, _) = tab.worktreeRole else { return }
+        guard case .folder(let folderId, let repoRoot?, _) = tab.worktreeRole else { return }
         let parentWorkspaceId = tab.id
         let tabManager = self.tabManager
         WorktreeWorkspaceSheetController.present(repoRoot: repoRoot) { sheetResult in

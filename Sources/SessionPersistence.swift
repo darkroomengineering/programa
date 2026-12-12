@@ -469,7 +469,7 @@ struct SessionWorkspaceSnapshot: Codable, Sendable {
     var logEntries: [SessionLogEntrySnapshot]
     var progress: SessionProgressSnapshot?
     var gitBranch: SessionGitBranchSnapshot?
-    /// Coded below, which also reads the four fields older snapshots saved instead.
+    /// Coded below, which also reads and writes the four fields older builds use.
     var worktreeRole: WorktreeRole = .none
     var worktreeBranch: String? = nil
     var id: UUID? = nil
@@ -483,7 +483,8 @@ extension SessionWorkspaceSnapshot {
         case currentDirectory, focusedPanelId, layout, panels, statusEntries, logEntries
         case progress, gitBranch, worktreeRole, worktreeBranch, id, referenceID
         case worktreeParentWorkspaceId
-        // Read only, from snapshots saved before `worktreeRole`.
+        // The fields snapshots saved before `worktreeRole`. Still written, derived from the role,
+        // so a build that predates `worktreeRole` restores folders from a newer snapshot.
         case worktreeFolderId, worktreeFolderRepoRoot, isWorktreeFolder, isWorktreeFolderCollapsed
     }
 
@@ -535,6 +536,12 @@ extension SessionWorkspaceSnapshot {
         try container.encodeIfPresent(gitBranch, forKey: .gitBranch)
         if worktreeRole != .none {
             try container.encode(worktreeRole, forKey: .worktreeRole)
+            try container.encodeIfPresent(worktreeRole.folderId, forKey: .worktreeFolderId)
+            try container.encodeIfPresent(worktreeRole.folderRepoRoot, forKey: .worktreeFolderRepoRoot)
+        }
+        if worktreeRole.isFolder {
+            try container.encode(true, forKey: .isWorktreeFolder)
+            try container.encode(worktreeRole.isCollapsedFolder, forKey: .isWorktreeFolderCollapsed)
         }
         try container.encodeIfPresent(worktreeBranch, forKey: .worktreeBranch)
         try container.encodeIfPresent(id, forKey: .id)

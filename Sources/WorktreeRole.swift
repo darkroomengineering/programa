@@ -5,8 +5,9 @@ import Foundation
 enum WorktreeRole: Codable, Equatable, Sendable {
     case none
     /// A folder groups the worktrees of `repoRoot`. `id` is the stable identity its children
-    /// persist, because workspace instance IDs change on restore.
-    case folder(id: UUID, repoRoot: String, collapsed: Bool)
+    /// persist, because workspace instance IDs change on restore. `repoRoot` is nil only for a
+    /// restored folder whose saved root was missing or invalid; it keeps its id and children.
+    case folder(id: UUID, repoRoot: String?, collapsed: Bool)
     case child(folderId: UUID)
 
     var isFolder: Bool {
@@ -29,7 +30,7 @@ enum WorktreeRole: Codable, Equatable, Sendable {
     }
 
     var folderRepoRoot: String? {
-        if case .folder(_, let repoRoot, _) = self { return repoRoot }
+        if case .folder(_, let repoRoot?, _) = self { return repoRoot }
         return nil
     }
 
@@ -47,17 +48,12 @@ enum WorktreeRole: Codable, Equatable, Sendable {
 
     /// Builds a role from the four fields snapshots saved before `worktreeRole` existed. Those
     /// fields could disagree; every combination maps to one valid role:
-    /// - a folder flag with both an id and a repo root is a folder, and the collapsed flag
-    ///   counts only there;
-    /// - a folder flag missing its id or repo root is not a folder, and keeps no membership;
+    /// - a folder flag with an id is a folder, and the repo root and collapsed flag count only there;
+    /// - a folder flag without an id is not a folder;
     /// - otherwise an id alone is membership in that folder.
     init(legacyFolderId: UUID?, repoRoot: String?, isFolder: Bool?, isCollapsed: Bool?) {
         if isFolder == true {
-            if let legacyFolderId, let repoRoot {
-                self = .folder(id: legacyFolderId, repoRoot: repoRoot, collapsed: isCollapsed == true)
-            } else {
-                self = .none
-            }
+            self = legacyFolderId.map { .folder(id: $0, repoRoot: repoRoot, collapsed: isCollapsed == true) } ?? .none
         } else if let legacyFolderId {
             self = .child(folderId: legacyFolderId)
         } else {
