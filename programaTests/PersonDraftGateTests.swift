@@ -102,6 +102,18 @@ final class PersonDraftGateTransitionTests: XCTestCase {
         XCTAssertEqual(next(prompt(.auth, draft: draft), .cleared), drafting)
     }
 
+    /// At a question or kindless prompt the person types into the agent's input box, so the first
+    /// key starts a draft that holds socket writes; it does not answer the prompt and let the next
+    /// write through (INC-1248).
+    func testTypingAtAQuestionPromptStartsADraft() {
+        for kind in [nil, ProgramStatusKind.question] {
+            XCTAssertEqual(next(prompt(kind), .typed(at: t0 + 1)), .drafting(PersonDraft(since: t0 + 1, lastKeyAt: t0 + 1)),
+                           "kind \(String(describing: kind))")
+            XCTAssertEqual(next(prompt(kind, draft: draft), .typed(at: t0 + 1)), .drafting(PersonDraft(since: t0, lastKeyAt: t0 + 1)),
+                           "kind \(String(describing: kind)), draft")
+        }
+    }
+
     func testKeysAfterTheAnsweringKeyStartADraft() {
         let answered = next(prompt(.permission), .typed(at: t0 + 1))
         XCTAssertEqual(answered, .open)
