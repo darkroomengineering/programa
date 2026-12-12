@@ -233,6 +233,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unix_socket_round_trip() {
+        assert_unix_socket_round_trip(None);
+        assert_unix_socket_round_trip(Some("fixture"));
+    }
+
+    #[cfg(unix)]
+    fn assert_unix_socket_round_trip(password: Option<&'static str>) {
         use std::os::unix::net::UnixListener;
 
         let dir = std::env::temp_dir().join(format!("programa-cli-test-{}", std::process::id()));
@@ -241,11 +247,20 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
+            if let Some(password) = password {
+                let mut auth = String::new();
+                reader.read_line(&mut auth).unwrap();
+                let login: serde_json::Value = serde_json::from_str(&auth).unwrap();
+                let expected = serde_json::json!({
+                    "id": 0, "method": "auth.login", "params": {"password": password}
+                });
+                assert!(login == expected);
+                stream.write_all(b"{\"id\":0,\"ok\":true}\n").unwrap();
+            }
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
-            let mut stream = stream;
             stream
                 .write_all(b"{\"id\":1,\"ok\":true,\"result\":{\"pong\":true}}\n")
                 .unwrap();
