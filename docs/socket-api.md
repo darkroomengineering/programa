@@ -52,6 +52,32 @@ Rules that follow from the diagram:
   focus or selection. Every other command leaves the user's focus alone.
 - `contracts/v2/methods.json` records each method's `threading` (`main` or `off_main`).
 
+## Retrying `ultron.tasks.create` on macOS
+
+Before the first request and after reconnecting, check that `system.capabilities`
+returns `result.ultron_task_create_receipts: true` and uses the same
+`ultron_task_queue_path`. Older servers can advertise v2 and this method but
+silently ignore `create_event_id`. If the flag was absent on the first attempt,
+is missing now, or the queue changed, do not retry a lost response. Reconcile
+the original task first. Existing one-shot clients can omit the new field.
+
+Set `params.create_event_id` to a unique, stable string for one logical creation.
+Use 1–128 Unicode scalars without control characters or surrounding whitespace.
+Keep the same task parameters on retry, including whether you supplied `params.id`.
+The outer request `id` only correlates the socket response.
+
+After a lost response, resend the same creation to the same local queue. The
+response contains the original `result.task.id` and current state, even after
+an app restart. Replays emit no new event. The queue stores a digest of the
+normalized parameters alongside the two IDs. Receipts survive event log pruning.
+The optional `source` label participates in the digest. Neither `source` nor
+`workspace_id` authenticates the sender. IDs must be unique across producers
+sharing the local queue. Keyed requests reject undocumented fields.
+
+Reusing a create event ID with different task parameters or claiming an existing
+task ID returns `invalid_params`. Use `ultron.tasks.update` to change a task.
+Without a create event ID and explicit task ID, each request creates a new task.
+
 ## Security and discovery
 
 ### Mesinyer agent status

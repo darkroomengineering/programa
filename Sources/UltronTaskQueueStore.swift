@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -180,6 +181,49 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
 
     // MARK: - Tasks
 
+    struct Creation: Encodable {
+        var id: String?
+        let title: String
+        var source: String?
+        var repository: String?
+        var prompt: String?
+        var provider: String?
+        var seatName: String?
+        var rigName: String?
+        var workspaceId: String?
+        var surfaceId: String?
+        var initialState: UltronWorkState = .working
+        var statusDetail: String?
+        var links: [String: String] = [:]
+
+        func digest() throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return Data(SHA256.hash(data: try encoder.encode(self))).base64EncodedString()
+        }
+    }
+
+    enum CreationError: Error { case conflict, persistence }
+
+    private enum CreationMode {
+        case enqueue
+        case create(eventId: String?)
+    }
+
+    func createTask(_ request: Creation, eventId: String? = nil) throws -> UltronTaskRecord {
+        if let id = request.id, id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || id.contains("\0") {
+            throw CreationError.conflict
+        }
+        if let eventId {
+            guard !eventId.isEmpty, eventId.unicodeScalars.count <= 128,
+                  eventId == eventId.trimmingCharacters(in: .whitespacesAndNewlines),
+                  eventId.rangeOfCharacter(from: .controlCharacters) == nil else {
+                throw CreationError.conflict
+            }
+        }
+        return try persistTask(request, mode: .create(eventId: eventId))
+    }
+
     @discardableResult
     public func enqueueTask(
         id: String = UUID().uuidString,
@@ -195,29 +239,45 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         statusDetail: String? = nil,
         links: [String: String] = [:]
     ) -> UltronTaskRecord? {
-        let result: (UltronTaskRecord, [UltronEventEnvelope])? = queue.sync {
-            guard db != nil else { return nil }
+        try? persistTask(Creation(
+            id: id, title: title, repository: repository, prompt: prompt, provider: provider,
+            seatName: seatName, rigName: rigName, workspaceId: workspaceId, surfaceId: surfaceId,
+            initialState: initialState, statusDetail: statusDetail, links: links
+        ), mode: .enqueue)
+    }
+
+    private func persistTask(_ request: Creation, mode: CreationMode) throws -> UltronTaskRecord {
+        guard request.id?.contains("\0") != true else { throw CreationError.conflict }
+        let (record, envelopes): (UltronTaskRecord, [UltronEventEnvelope]) = try queue.sync {
+            guard executeLocked("BEGIN IMMEDIATE") else { throw CreationError.persistence }
+            defer { if sqlite3_get_autocommit(db) == 0 { executeLocked("ROLLBACK") } }
+
+            let id = request.id ?? UUID().uuidString
+            if case .create(let eventId?) = mode,
+               let replay = try claimCreationLocked(eventId: eventId, taskId: id, digest: request.digest()) {
+                return (replay, [])
+            }
             let now = Date().timeIntervalSince1970
-            let sanitizedDetail = UltronEventEnvelope.sanitizeMetadataBody(statusDetail)
             let record = UltronTaskRecord(
                 id: id,
-                title: title,
-                repository: repository,
-                prompt: prompt,
-                provider: provider,
-                seatName: seatName,
-                rigName: rigName,
-                workspaceId: workspaceId,
-                surfaceId: surfaceId,
-                state: initialState,
-                statusDetail: sanitizedDetail,
+                title: request.title,
+                repository: request.repository,
+                prompt: request.prompt,
+                provider: request.provider,
+                seatName: request.seatName,
+                rigName: request.rigName,
+                workspaceId: request.workspaceId,
+                surfaceId: request.surfaceId,
+                state: request.initialState,
+                statusDetail: UltronEventEnvelope.sanitizeMetadataBody(request.statusDetail),
                 createdAt: now,
                 updatedAt: now,
-                links: links
+                links: request.links
             )
 
-            guard insertOrReplaceTaskLocked(record) else {
-                return nil
+            switch mode {
+            case .create: try writeTaskLocked(record, operation: .create)
+            case .enqueue: try writeTaskLocked(record, operation: .enqueue)
             }
 
             let envelope = UltronEventEnvelope(
@@ -229,13 +289,48 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
                 body: record.statusDetail,
                 links: record.links
             )
-            insertEnvelopeLocked(envelope)
+            guard insertEnvelopeLocked(envelope), executeLocked("COMMIT") else { throw CreationError.persistence }
             return (record, [envelope])
         }
 
-        guard let (record, envelopes) = result else { return nil }
         notifyEnvelopes(envelopes)
         return record
+    }
+
+    // Receipts outlive the bounded event log. The write transaction serializes
+    // lookup and insertion across independent connections to the same queue.
+    private func claimCreationLocked(eventId: String, taskId: String, digest: String) throws -> UltronTaskRecord? {
+        let query = "SELECT task_id, payload_digest FROM ultron_create_receipts WHERE event_id = ?"
+        var lookup: OpaquePointer?
+        guard sqlite3_prepare_v2(db, query, -1, &lookup, nil) == SQLITE_OK, let lookup else {
+            throw CreationError.persistence
+        }
+        defer { sqlite3_finalize(lookup) }
+        bindText(lookup, index: 1, value: eventId)
+        switch sqlite3_step(lookup) {
+        case SQLITE_ROW:
+            guard columnText(lookup, index: 1) == digest else { throw CreationError.conflict }
+            guard let originalId = columnText(lookup, index: 0), let original = getTaskLocked(id: originalId) else {
+                throw CreationError.persistence
+            }
+            return original
+        case SQLITE_DONE: break
+        default: throw CreationError.persistence
+        }
+        let sql = "INSERT INTO ultron_create_receipts (event_id, task_id, payload_digest) VALUES (?, ?, ?)"
+        var insert: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &insert, nil) == SQLITE_OK, let insert else {
+            throw CreationError.persistence
+        }
+        defer { sqlite3_finalize(insert) }
+        bindText(insert, index: 1, value: eventId)
+        bindText(insert, index: 2, value: taskId)
+        bindText(insert, index: 3, value: digest)
+        switch sqlite3_step(insert) {
+        case SQLITE_DONE: return nil
+        case SQLITE_CONSTRAINT: throw CreationError.conflict
+        default: throw CreationError.persistence
+        }
     }
 
     @discardableResult
@@ -658,6 +753,14 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         executeLocked("CREATE INDEX IF NOT EXISTS idx_ultron_tasks_updated_at ON ultron_tasks(updated_at);")
 
         executeLocked("""
+            CREATE TABLE IF NOT EXISTS ultron_create_receipts (
+                event_id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL UNIQUE,
+                payload_digest TEXT NOT NULL
+            );
+            """)
+
+        executeLocked("""
             CREATE TABLE IF NOT EXISTS ultron_seat_states (
                 surface_id TEXT PRIMARY KEY,
                 rig_name TEXT,
@@ -723,9 +826,7 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
             existing.statusDetail = nextDetail
             existing.links = mergedLinks
             existing.updatedAt = Date().timeIntervalSince1970
-            guard insertOrReplaceTaskLocked(existing) else {
-                return nil
-            }
+            do { try writeTaskLocked(existing, operation: .transition) } catch { return nil }
             let envelope = UltronEventEnvelope(
                 source: source,
                 kind: .taskUpdate,
@@ -748,9 +849,7 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         existing.links = mergedLinks
         existing.updatedAt = Date().timeIntervalSince1970
 
-        guard insertOrReplaceTaskLocked(existing) else {
-            return nil
-        }
+        do { try writeTaskLocked(existing, operation: .transition) } catch { return nil }
 
         var envelopes: [UltronEventEnvelope] = []
         let updateEnvelope = UltronEventEnvelope(
@@ -782,30 +881,43 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         return (existing, envelopes)
     }
 
-    private func insertOrReplaceTaskLocked(_ record: UltronTaskRecord) -> Bool {
-        guard let db else { return false }
-        let sql = """
+    private enum TaskWrite { case create, enqueue, transition }
+
+    private func writeTaskLocked(_ record: UltronTaskRecord, operation: TaskWrite) throws {
+        guard let db else { throw CreationError.persistence }
+        var sql = """
             INSERT INTO ultron_tasks (
                 id, title, repository, prompt, provider, seat_name, rig_name,
                 workspace_id, surface_id, state, status_detail, created_at, updated_at, links_json
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                title = excluded.title,
-                repository = excluded.repository,
-                prompt = excluded.prompt,
-                provider = excluded.provider,
-                seat_name = excluded.seat_name,
-                rig_name = excluded.rig_name,
-                workspace_id = excluded.workspace_id,
-                surface_id = excluded.surface_id,
-                state = excluded.state,
-                status_detail = excluded.status_detail,
-                updated_at = excluded.updated_at,
-                links_json = excluded.links_json
             """
+        if operation == .create {
+            // SQLite must enforce uniqueness even if the existing task cannot be decoded.
+            sql += " ON CONFLICT(id) DO NOTHING"
+        } else {
+            sql += """
+
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title,
+                    repository = excluded.repository,
+                    prompt = excluded.prompt,
+                    provider = excluded.provider,
+                    seat_name = excluded.seat_name,
+                    rig_name = excluded.rig_name,
+                    workspace_id = excluded.workspace_id,
+                    surface_id = excluded.surface_id,
+                    state = excluded.state,
+                    status_detail = excluded.status_detail,
+                    updated_at = excluded.updated_at,
+                    links_json = excluded.links_json
+                """
+            if operation == .enqueue {
+                sql += " WHERE NOT EXISTS (SELECT 1 FROM ultron_create_receipts WHERE task_id = excluded.id)"
+            }
+        }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-            return false
+            throw CreationError.persistence
         }
         defer { sqlite3_finalize(stmt) }
 
@@ -824,11 +936,12 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
         sqlite3_bind_double(stmt, 13, record.updatedAt)
         bindText(stmt, index: 14, value: encodeLinks(record.links))
 
-        return sqlite3_step(stmt) == SQLITE_DONE
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw CreationError.persistence }
+        guard sqlite3_changes(db) == 1 else { throw CreationError.conflict }
     }
 
     private func getTaskLocked(id: String) -> UltronTaskRecord? {
-        guard let db else { return nil }
+        guard let db, !id.contains("\0") else { return nil }
         let sql = """
             SELECT id, title, repository, prompt, provider, seat_name, rig_name,
                    workspace_id, surface_id, state, status_detail, created_at, updated_at, links_json

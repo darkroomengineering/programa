@@ -2240,6 +2240,7 @@ class TerminalController {
             "socket_path": requestPolicy.socketPath,
             "access_mode": requestPolicy.accessMode.rawValue,
             "methods": V2CommandCatalog.methods.sorted(),
+            "ultron_task_create_receipts": true,
             "ultron_task_queue_path": UltronTaskQueueStore.shared.databaseURL.path
         ]
         if let sseUrl = UltronSSEServer.shared.sseURLString {

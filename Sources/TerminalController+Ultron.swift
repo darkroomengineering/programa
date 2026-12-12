@@ -50,7 +50,10 @@ extension TerminalController {
         return .ok(result)
     }
 
-    nonisolated func v2UltronTasksCreate(params: [String: Any]) -> V2CallResult {
+    nonisolated func v2UltronTasksCreate(
+        params: [String: Any],
+        store: UltronTaskQueueStore = .shared
+    ) -> V2CallResult {
         guard let title = v2String(params, "title")?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else {
             return .err(code: "invalid_params", message: "title is required", data: nil)
@@ -68,11 +71,26 @@ extension TerminalController {
         } else {
             state = .working
         }
-        let links = (params["links"] as? [String: String]) ?? [:]
-        let taskId = v2String(params, "id") ?? UUID().uuidString
-        guard let record = UltronTaskQueueStore.shared.enqueueTask(
+        let eventId = params["create_event_id"] as? String
+        if params["create_event_id"] != nil, eventId == nil { return v2InvalidParam("create_event_id") }
+        let taskId = v2String(params, "id")
+        if params["id"] != nil, taskId == nil { return v2InvalidParam("id") }
+        if eventId != nil {
+            let fields: Set<String> = [
+                "create_event_id", "id", "title", "source", "repository", "prompt", "provider",
+                "seat_name", "rig_name", "workspace_id", "surface_id", "state", "detail",
+            ]
+            for (name, value) in params where name != "links" {
+                guard fields.contains(name), let text = value as? String, !text.contains("\0") else {
+                    return v2InvalidParam("task creation parameters")
+                }
+            }
+            if params["links"] != nil, !(params["links"] is [String: String]) { return v2InvalidParam("links") }
+        }
+        let request = UltronTaskQueueStore.Creation(
             id: taskId,
             title: title,
+            source: v2String(params, "source"),
             repository: v2String(params, "repository"),
             prompt: v2String(params, "prompt"),
             provider: v2String(params, "provider"),
@@ -82,13 +100,19 @@ extension TerminalController {
             surfaceId: v2String(params, "surface_id"),
             initialState: state,
             statusDetail: v2String(params, "detail"),
-            links: links
-        ) else {
+            links: (params["links"] as? [String: String]) ?? [:]
+        )
+        let record: UltronTaskRecord
+        do {
+            record = try store.createTask(request, eventId: eventId)
+        } catch UltronTaskQueueStore.CreationError.conflict {
+            return .err(code: "invalid_params", message: "Invalid or conflicting create_event_id or task id", data: nil)
+        } catch {
             return .err(code: "internal_error", message: "Failed to persist Ultron task", data: nil)
         }
         return .ok([
             "task": record.toDictionary(),
-            "counts": UltronTaskQueueStore.shared.countsByState()
+            "counts": store.countsByState()
         ])
     }
 
@@ -115,7 +139,7 @@ extension TerminalController {
     }
 
     nonisolated func v2UltronTasksUpdate(params: [String: Any]) -> V2CallResult {
-        guard let id = v2String(params, "id"), !id.isEmpty else {
+        guard let id = v2String(params, "id"), !id.contains("\0") else {
             return .err(code: "invalid_params", message: "id is required", data: nil)
         }
         guard let rawState = v2String(params, "state"), let newState = UltronWorkState(rawValue: rawState) else {

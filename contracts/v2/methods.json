@@ -4814,6 +4814,12 @@
         "type": "object"
       },
       "result": {
+        "properties": {
+          "ultron_task_create_receipts": {
+            "description": "True when ultron.tasks.create persists create_event_id and recognizes retries in this queue.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "threading": "off_main"
@@ -5281,6 +5287,12 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "create_event_id": {
+            "description": "Stable ID for retries of this creation in the local queue. Reuse only with the same task parameters. No control characters or surrounding whitespace.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
           "detail": {
             "type": "string"
           },
@@ -5306,6 +5318,10 @@
             "type": "string"
           },
           "seat_name": {
+            "type": "string"
+          },
+          "source": {
+            "description": "Producer label included in the creation digest. Does not establish caller identity.",
             "type": "string"
           },
           "state": {
