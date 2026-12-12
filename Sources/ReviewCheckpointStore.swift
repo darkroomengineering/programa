@@ -208,7 +208,8 @@ enum ReviewCheckpointStore {
         workspaceId: UUID,
         surfaceId: UUID,
         expectedCommit: String? = nil,
-        confirmedConflictPaths: Set<String> = []
+        confirmedConflictPaths: Set<String> = [],
+        beforeReplacing: (String) -> Void = { _ in }
     ) -> Result<Void, ReviewCheckpointError> {
         guard let repoRoot = ReviewDiffProber.repositoryRoot(directory: directory) else {
             return .failure(.notGitRepository)
@@ -269,10 +270,11 @@ enum ReviewCheckpointStore {
                     lateConflicts.append(change.path)
                     continue
                 }
+                beforeReplacing(change.path)
                 if !removeFile(repoRoot: repoRoot, path: change.path) { undeleted.append(change.path) }
             }
             for change in applyOrder where !change.deletesPath {
-                switch checkout(repoRoot: repoRoot, tree: target.tree, change: change) {
+                switch checkout(repoRoot: repoRoot, tree: target.tree, change: change, beforeReplacing: beforeReplacing) {
                 case .success: break
                 case .failure(.conflicts(let paths)): lateConflicts += paths
                 case .failure(let error): throw error
@@ -648,7 +650,9 @@ enum ReviewCheckpointStore {
 
     /// `git checkout <tree> -- <path>` against a throwaway index: the files are written with the
     /// repo's checkout rules (modes, symlinks, smudge filters) while the real index stays as is.
-    private static func checkout(repoRoot: String, tree: String, change: TreeChange) -> Result<Void, ReviewCheckpointError> {
+    private static func checkout(
+        repoRoot: String, tree: String, change: TreeChange, beforeReplacing: (String) -> Void
+    ) -> Result<Void, ReviewCheckpointError> {
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("programa-checkpoint-\(UUID().uuidString)", isDirectory: true)
         do {
@@ -660,6 +664,7 @@ enum ReviewCheckpointStore {
         guard matchesSnapshot(change, repoRoot: repoRoot) else {
             return .failure(.conflicts([change.path]))
         }
+        beforeReplacing(change.path)
         let result = run(
             repoRoot: repoRoot,
             ["--literal-pathspecs", "checkout", tree, "--", change.path],
