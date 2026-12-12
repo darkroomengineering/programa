@@ -404,8 +404,11 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
         _ = manager.addWorkspace(select: false)
         _ = manager.addWorkspace(select: false)
         var snapshot = manager.sessionSnapshot(includeScrollback: false)
+        snapshot.workspaces[0].customTitle = "First"
         snapshot.workspaces[0].worktreeRole = .folder(id: folderId, repoRoot: "/tmp/a", collapsed: false)
+        snapshot.workspaces[1].customTitle = "Second"
         snapshot.workspaces[1].worktreeRole = .folder(id: folderId, repoRoot: "/tmp/b", collapsed: false)
+        snapshot.workspaces[2].customTitle = "Child"
         snapshot.workspaces[2].worktreeRole = .child(folderId: folderId)
         for index in snapshot.workspaces.indices {
             snapshot.workspaces[index].id = nil
@@ -415,10 +418,18 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
         let restored = TabManager()
         restored.restoreSessionSnapshot(snapshot)
 
-        XCTAssertEqual(restored.tabs[0].worktreeRole, snapshot.workspaces[0].worktreeRole)
-        XCTAssertEqual(restored.tabs[1].worktreeRole, .none)
-        XCTAssertEqual(restored.tabs[2].worktreeRole, .child(folderId: folderId))
-        XCTAssertEqual(restored.tabs[2].worktreeParentWorkspaceId, restored.tabs[0].id)
+        func tab(_ title: String) throws -> Workspace {
+            try XCTUnwrap(restored.tabs.first { $0.customTitle == title })
+        }
+        let first = try tab("First")
+        let second = try tab("Second")
+        let child = try tab("Child")
+        XCTAssertEqual(restored.tabs.map(\.customTitle), ["First", "Child", "Second"])
+        XCTAssertEqual(first.worktreeRole, snapshot.workspaces[0].worktreeRole)
+        XCTAssertEqual(second.worktreeRole, .none)
+        XCTAssertNil(second.worktreeParentWorkspaceId)
+        XCTAssertEqual(child.worktreeRole, .child(folderId: folderId))
+        XCTAssertEqual(child.worktreeParentWorkspaceId, first.id)
     }
 
     func testRestoreDetachesInvalidParentReferences() throws {
