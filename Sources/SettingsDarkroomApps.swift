@@ -215,11 +215,13 @@ struct SettingsDarkroomApps: View {
                 showOpenError(peer)
                 return
             }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.allowsRunningApplicationSubstitution = false
             do {
                 if let link = action.url {
-                    try await NSWorkspace.shared.open([link], withApplicationAt: install.url, configuration: .init())
+                    try await NSWorkspace.shared.open([link], withApplicationAt: install.url, configuration: configuration)
                 } else {
-                    try await NSWorkspace.shared.openApplication(at: install.url, configuration: .init())
+                    try await NSWorkspace.shared.openApplication(at: install.url, configuration: configuration)
                 }
             } catch {
                 showOpenError(peer)
