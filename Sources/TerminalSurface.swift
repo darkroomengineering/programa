@@ -309,7 +309,8 @@ final class TerminalSurface: Identifiable, ObservableObject {
             if NSApp?.currentEvent?.type == .keyDown {
                 noteLandmarkUserInput()
             }
-        case .socketWriteDelivered, .agentPrompt, .agentPromptClosed, .expired:
+        case .socketWriteDelivered, .agentPrompt, .agentPromptClosed, .expired,
+             .shellReturned, .shellPromptMarked, .shellCommandStarted:
             break
         }
         let next = PersonDraftGate.next(draftGate, event)
