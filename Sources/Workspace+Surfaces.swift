@@ -211,6 +211,27 @@ extension Workspace {
         return nil
     }
 
+    private func applySplitFocus(to panelId: UUID, focus: Bool, previousFocusedPanelId: UUID?) {
+        // Bonsplit has already selected the new pane. Resolve the terminal from the pre-split selection.
+        let previousHostedView = previousFocusedPanelId.flatMap { terminalPanel(for: $0)?.hostedView }
+        guard focus else {
+            preserveFocusAfterNonFocusSplit(
+                preferredPanelId: previousFocusedPanelId,
+                splitPanelId: panelId,
+                previousHostedView: previousHostedView
+            )
+            return
+        }
+
+        let token = previousHostedView?.suppressReparentFocus()
+        focusPanel(panelId, previousHostedView: previousHostedView)
+        if let previousHostedView, let token {
+            previousHostedView.scheduleReparentFocusClear { [weak previousHostedView] in
+                previousHostedView?.clearSuppressReparentFocus(token: token)
+            }
+        }
+    }
+
     @discardableResult
     func newTerminalSplit(
         from panelId: UUID,
@@ -269,10 +290,6 @@ extension Workspace {
         surfaceIdToPanelId[newTab.id] = newPanel.id
         let previousFocusedPanelId = focusedPanelId
 
-        // Capture the source terminal's hosted view before bonsplit mutates focusedPaneId,
-        // so we can hand it to focusPanel as the "move focus FROM" view.
-        let previousHostedView = focusedTerminalPanel?.hostedView
-
         // Create the split with the new tab already present in the new pane.
         isProgrammaticSplit = true
         defer { isProgrammaticSplit = false }
@@ -289,22 +306,7 @@ extension Workspace {
         dlog("split.created pane=\(paneId.id.uuidString.prefix(5)) orientation=\(orientation)")
 #endif
 
-        // Suppress the old view's becomeFirstResponder side-effects during SwiftUI reparenting.
-        // Without this, reparenting triggers onFocus + ghostty_surface_set_focus on the old view,
-        // stealing focus from the new panel and creating model/surface divergence.
-        if focus {
-            previousHostedView?.suppressReparentFocus()
-            focusPanel(newPanel.id, previousHostedView: previousHostedView)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                previousHostedView?.clearSuppressReparentFocus()
-            }
-        } else {
-            preserveFocusAfterNonFocusSplit(
-                preferredPanelId: previousFocusedPanelId,
-                splitPanelId: newPanel.id,
-                previousHostedView: previousHostedView
-            )
-        }
+        applySplitFocus(to: newPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         owningTabManager?.scheduleInitialWorkspaceGitMetadataRefreshIfPossible(
             workspaceId: id,
@@ -438,20 +440,7 @@ extension Workspace {
             return nil
         }
 
-        let previousHostedView = focusedTerminalPanel?.hostedView
-        if focus {
-            previousHostedView?.suppressReparentFocus()
-            focusPanel(markdownPanel.id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                previousHostedView?.clearSuppressReparentFocus()
-            }
-        } else {
-            preserveFocusAfterNonFocusSplit(
-                preferredPanelId: previousFocusedPanelId,
-                splitPanelId: markdownPanel.id,
-                previousHostedView: previousHostedView
-            )
-        }
+        applySplitFocus(to: markdownPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installMarkdownPanelSubscription(markdownPanel)
         return markdownPanel
@@ -510,20 +499,7 @@ extension Workspace {
         // its own snapshot right after, which bumps the generation and drops this one.
         reviewPanel.refresh()
 
-        let previousHostedView = focusedTerminalPanel?.hostedView
-        if focus {
-            previousHostedView?.suppressReparentFocus()
-            focusPanel(reviewPanel.id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                previousHostedView?.clearSuppressReparentFocus()
-            }
-        } else {
-            preserveFocusAfterNonFocusSplit(
-                preferredPanelId: previousFocusedPanelId,
-                splitPanelId: reviewPanel.id,
-                previousHostedView: previousHostedView
-            )
-        }
+        applySplitFocus(to: reviewPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installReviewPanelSubscription(reviewPanel)
         clearAllReviewNudges()
@@ -611,20 +587,7 @@ extension Workspace {
             return nil
         }
 
-        let previousHostedView = focusedTerminalPanel?.hostedView
-        if focus {
-            previousHostedView?.suppressReparentFocus()
-            focusPanel(modelPanel.id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                previousHostedView?.clearSuppressReparentFocus()
-            }
-        } else {
-            preserveFocusAfterNonFocusSplit(
-                preferredPanelId: previousFocusedPanelId,
-                splitPanelId: modelPanel.id,
-                previousHostedView: previousHostedView
-            )
-        }
+        applySplitFocus(to: modelPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installModelPanelSubscription(modelPanel)
         return modelPanel
@@ -714,20 +677,7 @@ extension Workspace {
 
         racePanel.refresh()
 
-        let previousHostedView = focusedTerminalPanel?.hostedView
-        if focus {
-            previousHostedView?.suppressReparentFocus()
-            focusPanel(racePanel.id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                previousHostedView?.clearSuppressReparentFocus()
-            }
-        } else {
-            preserveFocusAfterNonFocusSplit(
-                preferredPanelId: previousFocusedPanelId,
-                splitPanelId: racePanel.id,
-                previousHostedView: previousHostedView
-            )
-        }
+        applySplitFocus(to: racePanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installRacePanelSubscription(racePanel)
         return racePanel

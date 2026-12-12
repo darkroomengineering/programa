@@ -2968,7 +2968,8 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         leftPanel.hostedView.setActive(true)
         rightPanel.surface.setFocus(false)
         rightPanel.hostedView.setActive(false)
-        rightPanel.hostedView.suppressReparentFocus()
+        let token = rightPanel.hostedView.suppressReparentFocus()
+        defer { rightPanel.hostedView.clearSuppressReparentFocus(token: token) }
 
         guard let rightSurfaceView = surfaceView(in: rightPanel.hostedView) else {
             XCTFail("Expected right terminal surface view")
@@ -3037,7 +3038,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
 
         leftPanel.surface.setFocus(false)
         rightPanel.surface.setFocus(true)
-        leftPanel.hostedView.suppressReparentFocus()
+        let token = leftPanel.hostedView.suppressReparentFocus()
 
         XCTAssertTrue(window.makeFirstResponder(leftSurfaceView))
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
@@ -3055,7 +3056,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         // makeFirstResponder override below. Under a full serial suite run the main queue
         // can carry a backlog of unpredictable, varying depth from hundreds of prior
         // tests, so this can fire anywhere from immediately to well over half a second
-        // late — landing in between our override and clearSuppressReparentFocus() and
+        // late — landing in between our override and clearSuppressReparentFocus(token:) and
         // silently resigning leftSurfaceView's first-responder status back to the window
         // (confirmed via temporary diagnostic logging: firstResponder ends up the NSWindow
         // itself, and `focus.surface.resign ... reason=setActive(false)` fires immediately
@@ -3074,7 +3075,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
             leftPanel.hostedView.isSurfaceViewFirstResponder(),
             "Expected leftSurfaceView to hold first responder stably before exercising clearSuppressReparentFocus"
         )
-        leftPanel.hostedView.clearSuppressReparentFocus()
+        leftPanel.hostedView.clearSuppressReparentFocus(token: token)
         // See the stable-streak comment above: under a full serial suite run the main
         // queue backlog varies unpredictably, so give the focus-reassert path more than
         // a hair-trigger 1s ceiling.
