@@ -7,6 +7,8 @@ public enum SeatResourceKind: String, Codable, Sendable, CaseIterable {
     case watcher = "watcher"
     case subscription = "subscription"
     case custom = "custom"
+    /// A `SeatPlugin`'s own scope on this seat; reaping it disposes everything the plugin made.
+    case plugin = "plugin"
 }
 
 public protocol SeatDisposable: Sendable {

@@ -202,6 +202,8 @@
 		ULTR000007 /* TerminalController+Ultron.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000008 /* TerminalController+Ultron.swift */; };
 		ULTR000009 /* UltronExternalBridges.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000010 /* UltronExternalBridges.swift */; };
 		ULTR000064 /* UltronSeatScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000065 /* UltronSeatScope.swift */; };
+		ULTR000072 /* UltronSeatPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000073 /* UltronSeatPlugin.swift */; };
+		ULTR000074 /* UltronSeatPlugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000075 /* UltronSeatPlugins.swift */; };
 		RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */ = {isa = PBXBuildFile; fileRef = RIGS000006 /* CommandPaletteView+Rigs.swift */; };
 		WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTIS000002 /* WorktreeWorkspaceSheet.swift */; };
 		NRTM00000002 /* TabManager+UITestHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTM00000001 /* TabManager+UITestHarness.swift */; };
@@ -522,6 +524,7 @@
 					ULTR000066 /* UltronSeatScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000067 /* UltronSeatScopeTests.swift */; };
 					ULTR000068 /* UltronSeatScopeLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000069 /* UltronSeatScopeLifecycleTests.swift */; };
 					ULTR000070 /* UltronSeatScopeBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000071 /* UltronSeatScopeBridgeTests.swift */; };
+					ULTR000076 /* UltronSeatPluginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000077 /* UltronSeatPluginTests.swift */; };
 					RTCL000008 /* UltronProofReceiptsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RTCL000009 /* UltronProofReceiptsTests.swift */; };
 					RTCL000010 /* SetupAndDoctorMCPRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RTCL000011 /* SetupAndDoctorMCPRegistrationTests.swift */; };
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */; };
@@ -818,6 +821,8 @@
 			ULTR000008 /* TerminalController+Ultron.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Ultron.swift"; sourceTree = "<group>"; };
 			ULTR000010 /* UltronExternalBridges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronExternalBridges.swift; sourceTree = "<group>"; };
 			ULTR000065 /* UltronSeatScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatScope.swift; sourceTree = "<group>"; };
+			ULTR000073 /* UltronSeatPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatPlugin.swift; sourceTree = "<group>"; };
+			ULTR000075 /* UltronSeatPlugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatPlugins.swift; sourceTree = "<group>"; };
 			RIGS000006 /* CommandPaletteView+Rigs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Rigs.swift"; sourceTree = "<group>"; };
 			WTIS000002 /* WorktreeWorkspaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeWorkspaceSheet.swift; sourceTree = "<group>"; };
 			A1D000000000000000000006 /* CLI+Handoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Handoff.swift"; sourceTree = "<group>"; };
@@ -1168,6 +1173,7 @@
 				ULTR000067 /* UltronSeatScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatScopeTests.swift; sourceTree = "<group>"; };
 				ULTR000069 /* UltronSeatScopeLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatScopeLifecycleTests.swift; sourceTree = "<group>"; };
 				ULTR000071 /* UltronSeatScopeBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatScopeBridgeTests.swift; sourceTree = "<group>"; };
+				ULTR000077 /* UltronSeatPluginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSeatPluginTests.swift; sourceTree = "<group>"; };
 				RTCL000009 /* UltronProofReceiptsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronProofReceiptsTests.swift; sourceTree = "<group>"; };
 				RTCL000011 /* SetupAndDoctorMCPRegistrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAndDoctorMCPRegistrationTests.swift; sourceTree = "<group>"; };
 				A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDraftGateTests.swift; sourceTree = "<group>"; };
@@ -1485,6 +1491,8 @@
 					ULTR000008 /* TerminalController+Ultron.swift */,
 					ULTR000010 /* UltronExternalBridges.swift */,
 					ULTR000065 /* UltronSeatScope.swift */,
+					ULTR000073 /* UltronSeatPlugin.swift */,
+					ULTR000075 /* UltronSeatPlugins.swift */,
 					RIGS000006 /* CommandPaletteView+Rigs.swift */,
 					WTIS000002 /* WorktreeWorkspaceSheet.swift */,
 					A2CV0000000000000000000B /* CommandPaletteView.swift */,
@@ -1900,6 +1908,7 @@
 					ULTR000067 /* UltronSeatScopeTests.swift */,
 					ULTR000069 /* UltronSeatScopeLifecycleTests.swift */,
 					ULTR000071 /* UltronSeatScopeBridgeTests.swift */,
+					ULTR000077 /* UltronSeatPluginTests.swift */,
 					RTCL000009 /* UltronProofReceiptsTests.swift */,
 					RTCL000011 /* SetupAndDoctorMCPRegistrationTests.swift */,
 					A2201D54CD73461762C406A1 /* PersonDraftGateTests.swift */,
@@ -2256,6 +2265,8 @@
 					ULTR000007 /* TerminalController+Ultron.swift in Sources */,
 					ULTR000009 /* UltronExternalBridges.swift in Sources */,
 					ULTR000064 /* UltronSeatScope.swift in Sources */,
+					ULTR000072 /* UltronSeatPlugin.swift in Sources */,
+					ULTR000074 /* UltronSeatPlugins.swift in Sources */,
 					RIGS000005 /* CommandPaletteView+Rigs.swift in Sources */,
 					WTIS000001 /* WorktreeWorkspaceSheet.swift in Sources */,
 					A2CV0000000000000000000A /* CommandPaletteView.swift in Sources */,
@@ -2529,6 +2540,7 @@
 					ULTR000066 /* UltronSeatScopeTests.swift in Sources */,
 					ULTR000068 /* UltronSeatScopeLifecycleTests.swift in Sources */,
 					ULTR000070 /* UltronSeatScopeBridgeTests.swift in Sources */,
+					ULTR000076 /* UltronSeatPluginTests.swift in Sources */,
 					RTCL000008 /* UltronProofReceiptsTests.swift in Sources */,
 					RTCL000010 /* SetupAndDoctorMCPRegistrationTests.swift in Sources */,
 					9166A33CB28B66F70CA1AF4B /* PersonDraftGateTests.swift in Sources */,
