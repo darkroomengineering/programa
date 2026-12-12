@@ -40,6 +40,28 @@ final class AntigravityUsageTests: XCTestCase {
         XCTAssertEqual(readings.map(\.account), ["current", "current"])
     }
 
+    func testEngineRequiresMatchingAntigravityWindowIDsAndDurations() throws {
+        for (id, sibling) in [("5h", "weekly"), ("weekly", "5h")] {
+            for reported in ["daily", sibling] {
+                let json = #"""
+                {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+                  {"name":"Gemini Models","buckets":[
+                    {"id":"gemini-\#(id)","name":"Other","window":"\#(reported)","remaining_fraction":0.1,"reset_time":"2099-12-15T13:45:20Z"},
+                    {"id":"gemini-\#(sibling)","window":"\#(sibling)","remaining_fraction":0.8,"reset_time":"2099-12-15T13:45:20Z"}]},
+                  {"name":"Claude and GPT models","buckets":[
+                    {"id":"3p-\#(id)","name":"Other","window":"\#(reported)","remaining_fraction":0.2,"reset_time":"2099-12-15T13:45:20Z"},
+                    {"id":"3p-\#(sibling)","window":"\#(sibling)","remaining_fraction":0.6,"reset_time":"2099-12-15T13:45:20Z"}]}
+                ]}}}
+                """#
+                let snapshot = try snapshot(json)
+                XCTAssertEqual(snapshot.windows.count, 4)
+                let readings = EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity
+                XCTAssertEqual(readings.map(\.pool), ["agy-claude", "agy-gemini"])
+                XCTAssertEqual(readings.map(\.remaining), [60, 80], "\(id) reported as \(reported)")
+            }
+        }
+    }
+
     func testEngineOmitsMalformedResetTimesWithoutHidingDisplayedUsage() throws {
         let live = Self.report.replacingOccurrences(of: "2026-", with: "2099-")
         for report in [

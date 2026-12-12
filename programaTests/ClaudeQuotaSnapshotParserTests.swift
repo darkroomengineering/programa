@@ -201,6 +201,33 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         XCTAssertEqual(replacement?["capacity"]?.first?["remaining"] as? Int, 97)
     }
 
+    func testEngineExcludesTheEntireClaudeReadingWhenEitherPercentageIsClamped() {
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        for data in [payload(fiveHourPercent: "-12"), payload(sevenDayPercent: "145")] {
+            guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: data, now: now) else {
+                return XCTFail("Expected clamped Claude windows in the sidebar")
+            }
+            XCTAssertNotNil(snapshot.observedAt)
+            XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: now).capacity.isEmpty)
+        }
+    }
+
+    func testEngineAcceptsClaudePercentageBoundariesAndRejectsInvalidNumbers() {
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        for percent in [0, 100] {
+            let data = payload(fiveHourPercent: String(percent), sevenDayPercent: "0")
+            guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: data) else {
+                return XCTFail("Expected a valid Claude boundary")
+            }
+            XCTAssertEqual(EngineCapacityExport(snapshots: [snapshot], now: now).capacity.map(\.remaining), [100 - percent])
+        }
+        for invalid in ["-0.1", "100.1", "true", "1e999"] {
+            guard case .failed(.claude, _) = ClaudeUsageSnapshotParser.parse(data: payload(fiveHourPercent: invalid)) else {
+                return XCTFail("Malformed Claude percentage \(invalid) must fail")
+            }
+        }
+    }
+
     func testEngineExportRejectsLinkedDirectory() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
@@ -644,6 +671,43 @@ final class CodexUsageSnapshotParserTests: XCTestCase {
             snapshot.windows.compactMap { $0.resetsAt?.timeIntervalSince1970 },
             [1_785_171_600, 1_785_664_800]
         )
+    }
+
+    private func usage(primary: String, secondary: String) -> ProviderUsageResult {
+        let reset = Int(Date().timeIntervalSince1970) + 3_600
+        return CodexUsageSnapshotParser.parse(
+            accountData: chatGPTAccountResponse,
+            rateLimitsData: rateLimitsResponse("""
+                {"rateLimits":{
+                  "primary":{"usedPercent":\(primary),"windowDurationMins":300,"resetsAt":\(reset)},
+                  "secondary":{"usedPercent":\(secondary),"windowDurationMins":10080,"resetsAt":\(reset)}
+                }}
+                """)
+        )
+    }
+
+    func testEngineChecksBothRawCodexPercentagesBeforeClampingOrRounding() {
+        for (primary, secondary) in [("-4", "16"), ("16", "124"), ("-0.1", "16"), ("16", "100.1")] {
+            guard case let .available(snapshot) = usage(primary: primary, secondary: secondary) else {
+                return XCTFail("Expected clamped Codex windows in the sidebar")
+            }
+            XCTAssertNotNil(snapshot.observedAt)
+            XCTAssertTrue(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.isEmpty)
+        }
+        for invalid in ["true", "false", "1e999", "-1e999"] {
+            guard case .failed(.codex, _) = usage(primary: "16", secondary: invalid) else {
+                return XCTFail("Malformed Codex percentage \(invalid) must fail")
+            }
+        }
+    }
+
+    func testEngineAcceptsCodexPercentageBoundariesAndRoundsInRangeFractions() {
+        for (raw, expected) in [("0", 100), ("100", 0), ("20.4", 80), ("20.5", 79)] {
+            guard case let .available(snapshot) = usage(primary: raw, secondary: "0") else {
+                return XCTFail("Expected a valid Codex percentage \(raw)")
+            }
+            XCTAssertEqual(EngineCapacityExport(snapshots: [snapshot], now: Date()).capacity.map(\.remaining), [expected])
+        }
     }
 
     func testUsesOnlyUnifiedChatGPTUsageAndIgnoresModelSpecificBuckets() throws {
