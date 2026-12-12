@@ -184,6 +184,52 @@ run_unit_tests() {
   "${xcode_args[@]}" test 2>&1
 }
 
+# Observe tee's file out of band. Hosted logs can truncate during compilation,
+# so keep a bounded, payload-free progress trail in the step summary too.
+report_test_progress() {
+  exec python3 -I -S - "$$" "$1" "$2" "$OUTPUT_FILE" <<'PY'
+import os
+import shutil
+import sys
+import time
+
+parent, mode, attempt, path = sys.argv[1:]
+start = time.monotonic()
+next_report = start + 1
+phase = "startup"
+while os.getppid() == int(parent):
+    time.sleep(1)
+    now = time.monotonic()
+    if now < next_report:
+        continue
+    next_report = now + 60
+    try:
+        with open(path, "rb") as log:
+            size = os.fstat(log.fileno()).st_size
+            log.seek(max(0, size - 131072))
+            for line in log.read(131072).splitlines():
+                if line.startswith((b"Swift", b"Compile", b"Precompile", b"ScanDependencies")):
+                    phase = "compile"
+                elif line.startswith(b"Ld "):
+                    phase = "link"
+                elif line.startswith(b"CodeSign "):
+                    phase = "sign"
+                elif line.startswith((b"Testing started", b"Test Suite ", b"Test Case ", b"Test case ")):
+                    phase = "test"
+                elif line.startswith(b"** TEST "):
+                    phase = "finished"
+        free = shutil.disk_usage(".").free // (1024 * 1024)
+        message = (f"Unit progress pass={mode} attempt={attempt} elapsed={int(now-start)}s "
+                   f"last_phase={phase} bytes={size} free_mib={free}")
+        print(message, flush=True)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print("- " + message, file=summary)
+    except OSError:
+        continue
+PY
+}
+
 run_unit_tests_with_retry() {
   local mode="${1:-serial}"
   local attempt=0
@@ -194,8 +240,17 @@ run_unit_tests_with_retry() {
   while true; do
     seq=$((seq + 1))
     set +e
+    local observer=""
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "$SHARD" ]]; then
+      report_test_progress "$mode" "$seq" &
+      observer=$!
+    fi
     run_unit_tests "$mode" "$seq" | tee "$OUTPUT_FILE"
     EXIT_CODE=${PIPESTATUS[0]}
+    if [[ -n "$observer" ]]; then
+      kill "$observer" 2>/dev/null
+      wait "$observer" 2>/dev/null
+    fi
     OUTPUT="$(cat "$OUTPUT_FILE")"
     set -e
 
