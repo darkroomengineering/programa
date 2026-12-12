@@ -171,6 +171,99 @@ final class UltronPhase4ArtifactsTests: XCTestCase {
         }
     }
 
+    func testVerifiedCheckpointReturnsOnlyPinnedBytesAndRejectsStaleEvidence() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let body = "verified ✓\r\n"
+        let pin = try UltronArtifactStore.publish(repoRoot: repo, slug: "plan", content: body)
+        let manifest = UltronArtifactStore.manifestURL(repoRoot: repo, slug: "plan")
+        let oldHash = UltronArtifactStore.sha256Hex(of: try String(contentsOf: manifest, encoding: .utf8))
+        try UltronArtifactStore.publish(repoRoot: repo, slug: "plan", content: "newer draft")
+        let hash = UltronArtifactStore.sha256Hex(of: try String(contentsOf: manifest, encoding: .utf8))
+
+        func read(_ manifestHash: String, version: Int = 1, count: Int? = nil, digest: String? = nil) throws -> String {
+            try UltronArtifactStore.readVerifiedCheckpoint(
+                repoRoot: repo, slug: "plan", version: version, byteCount: count ?? pin.byteCount,
+                sha256: digest ?? pin.sha256, manifestSHA256: manifestHash
+            )
+        }
+        XCTAssertEqual(Data(try read(hash).utf8), Data(body.utf8))
+        XCTAssertThrowsError(try read(oldHash))
+        for version in [Int.min, 0, 2, Int.max] {
+            XCTAssertThrowsError(try read(hash, version: version))
+        }
+        for count in [-1, body.count, Int.max] {
+            XCTAssertThrowsError(try read(hash, count: count))
+        }
+        for bad in ["", String(hash.dropLast()), String(repeating: "g", count: 64), String(repeating: "0", count: 64)] {
+            XCTAssertThrowsError(try read(bad))
+            XCTAssertThrowsError(try read(hash, digest: bad))
+        }
+        let file = UltronArtifactStore.versionURL(repoRoot: repo, slug: "plan", version: 1)
+        try Data("modified ✓\r\n".utf8).write(to: file)
+        XCTAssertThrowsError(try read(hash))
+        try FileManager.default.removeItem(at: file)
+        XCTAssertThrowsError(try read(hash))
+        XCTAssertEqual(try UltronArtifactStore.read(repoRoot: repo, slug: "plan").content, "newer draft")
+    }
+
+    func testVerifiedCheckpointRejectsAmbiguousOrMalformedPinnedManifest() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let pin = try UltronArtifactStore.publish(repoRoot: repo, slug: "plan", content: "body")
+        let manifest = UltronArtifactStore.manifestURL(repoRoot: repo, slug: "plan")
+        let original = try String(contentsOf: manifest, encoding: .utf8)
+        var ambiguous = try UltronArtifactStore.read(repoRoot: repo, slug: "plan").manifest
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        ambiguous.latestVersion = 2
+        ambiguous.versions.append(pin)
+        for text in [
+            "{",
+            String(decoding: try encoder.encode(ambiguous), as: UTF8.self),
+            "{\"slug\":\"plan\"," + original.dropFirst(),
+            original.replacingOccurrences(of: "\"plan\"", with: "\"other\""),
+            original.replacingOccurrences(of: "\"v1.md\"", with: "\"../plan.md\""),
+            original.replacingOccurrences(of: pin.sha256, with: String(repeating: "0", count: 64)),
+            original + String(repeating: " ", count: 2 * 1024 * 1024),
+        ] {
+            XCTAssertNotEqual(text, original)
+            try Data(text.utf8).write(to: manifest)
+            XCTAssertThrowsError(try UltronArtifactStore.readVerifiedCheckpoint(
+                repoRoot: repo, slug: "plan", version: 1, byteCount: pin.byteCount,
+                sha256: pin.sha256, manifestSHA256: UltronArtifactStore.sha256Hex(of: text)
+            ))
+        }
+    }
+
+    func testVerifiedCheckpointRefusesSymlinksAndLegacyFallbackEvenForMatchingBytes() throws {
+        let repo = try makeTempRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let pin = try UltronArtifactStore.publish(repoRoot: repo, slug: "plan", content: "body")
+        let manifest = UltronArtifactStore.manifestURL(repoRoot: repo, slug: "plan")
+        let hash = UltronArtifactStore.sha256Hex(of: try String(contentsOf: manifest, encoding: .utf8))
+        func read() throws -> String {
+            try UltronArtifactStore.readVerifiedCheckpoint(
+                repoRoot: repo, slug: "plan", version: 1, byteCount: pin.byteCount,
+                sha256: pin.sha256, manifestSHA256: hash
+            )
+        }
+        let fm = FileManager.default
+        let file = UltronArtifactStore.versionURL(repoRoot: repo, slug: "plan", version: 1)
+        for url in [file, manifest, UltronArtifactStore.programaDirectory(repoRoot: repo)] {
+            let moved = repo.appendingPathComponent("moved")
+            try fm.moveItem(at: url, to: moved)
+            try fm.createSymbolicLink(at: url, withDestinationURL: moved)
+            XCTAssertThrowsError(try read())
+            try fm.removeItem(at: url)
+            try fm.moveItem(at: moved, to: url)
+        }
+        try fm.removeItem(at: manifest)
+        XCTAssertThrowsError(try read())
+        XCTAssertEqual(try UltronArtifactStore.read(repoRoot: repo, slug: "plan").content, "body")
+    }
+
     func testDiffReportsLinesAndConvertsToGlobalChatDiff() throws {
         let repo = try makeTempRepo()
         defer { try? FileManager.default.removeItem(at: repo) }
