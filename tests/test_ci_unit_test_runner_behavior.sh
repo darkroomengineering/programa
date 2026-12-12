@@ -268,17 +268,17 @@ EOF
 
   # The heavy class sends one timed suite to each shard. Every class must run exactly once.
   printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests BulkTests \
-    CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests NewTests > "$source"
+    CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests NewTests NewerTests > "$source"
   run_scenario split-stateful 1
-  expect_shard_passes $'NO CodexUsageSnapshotParserTests\nNO AppDelegateShortcutRoutingTests'
+  expect_shard_passes $'NO CodexUsageSnapshotParserTests\nYES NewerTests\nNO AppDelegateShortcutRoutingTests'
   run_scenario split-stateful 2
-  expect_shard_passes $'NO MermaidDiagramViewSecurityTests\nYES BulkTests NewTests'
+  expect_shard_passes $'NO MermaidDiagramViewSecurityTests\nNO BulkTests NewTests'
 
   # Both suites on one shard share one serial pass. An absent suite must never be requested.
   printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests \
     CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests NewTests > "$source"
   run_scenario split-stateful 2
-  expect_shard_passes $'NO CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests\nYES NewTests'
+  expect_shard_passes $'NO CodexUsageSnapshotParserTests MermaidDiagramViewSecurityTests\nNO NewTests'
   run_scenario stalled-shard 2
   if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]]; then
     fail "the timed pass must retain the XCTest timeout and fail without a retry"
@@ -286,7 +286,11 @@ EOF
 
   printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests NewTests > "$source"
   run_scenario split-stateful 2
-  expect_shard_passes 'YES NewTests'
+  expect_shard_passes 'NO NewTests'
+  run_scenario stalled-shard 2
+  if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]]; then
+    fail "the serial remainder must retain the XCTest timeout and fail without a retry"
+  fi
 
   # Empty discovery cannot fall through to an unfiltered invocation.
   : > "$source"
