@@ -49,9 +49,9 @@ struct PairMacView: View {
                 }
                 .disabled(pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } header: {
-                Text(String(localized: "pair.title", defaultValue: "Pair Your Mac"))
+                Text(String(localized: "pair.title", defaultValue: "Pair Your Computer"))
             } footer: {
-                Text(String(localized: "pair.instructions", defaultValue: "Open Programa on your Mac to display a pairing code. Scan it or paste it here."))
+                Text(String(localized: "pair.instructions", defaultValue: "On your computer, open Programa Settings → Integrations → Mobile Access. Turn it on and choose Pair a Phone. Scan or paste the code here."))
             }
             .disabled(isPairing)
 
@@ -117,7 +117,7 @@ private struct PairingScanner: View {
                         String(localized: "pair.cameraUnavailable", defaultValue: "Camera Unavailable"),
                         systemImage: "camera",
                         description: Text(
-                            String(localized: "pair.pasteInstead", defaultValue: "Paste the pairing code from your Mac instead.")
+                            String(localized: "pair.pasteInstead", defaultValue: "Paste the pairing code from your computer instead.")
                         )
                     )
                 }

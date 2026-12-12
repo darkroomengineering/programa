@@ -4168,13 +4168,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Programa on your Mac to display a pairing code. Scan it or paste it here."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access. Turn it on and choose Pair a Phone. Scan or paste the code here."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "MacのProgramaでペアリングコードを表示し、スキャンするか、ここに貼り付けてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」をオンにして、「スマートフォンをペアリング」を選びます。コードをスキャンするか、ここに貼り付けてください。"
           }
         }
       }
@@ -4184,13 +4184,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste the pairing code from your Mac instead."
+            "value": "Paste the pairing code from your computer instead."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "代わりにMacのペアリングコードを貼り付けてください。"
+            "value": "代わりにパソコンのペアリングコードを貼り付けてください。"
           }
         }
       }
@@ -4216,13 +4216,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pair Your Mac"
+            "value": "Pair Your Computer"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macとペアリング"
+            "value": "パソコンとペアリング"
           }
         }
       }
