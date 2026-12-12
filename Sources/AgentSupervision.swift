@@ -121,6 +121,7 @@ enum AgentSupervisionRegistryError: Error, Equatable {
     case notShared(UUID)
     case dependencyMissing(UUID)
     case claimConflict(UUID, owner: UUID?)
+    case invalidClaimToken(UUID)
 }
 
 @MainActor
@@ -164,7 +165,8 @@ final class AgentSupervisionRegistry: ObservableObject {
     private var terminalHelpersBySurface: [UUID: TerminalHelpers] = [:] {
         didSet { refreshHelperCounts() }
     }
-    private var dependencyWaiters: [UUID: (taskId: UUID, signal: DispatchSemaphore)] = [:]
+    private var claimTokens: [UUID: UUID] = [:]
+    private var dependencyWaiters: [UUID: (taskId: UUID, signal: DispatchSemaphore?)] = [:]
 
     private struct TerminalHelpers: Equatable {
         var workspaceId: UUID
@@ -227,6 +229,7 @@ final class AgentSupervisionRegistry: ObservableObject {
             for dependency in dependsOn where recordsById[dependency]?.isShared != true {
                 throw AgentSupervisionRegistryError.dependencyMissing(dependency)
             }
+            try makeRoomForBoardTask(dependingOn: dependsOn)
         } else {
             try makeRoomForNewRecord()
         }
@@ -264,6 +267,7 @@ final class AgentSupervisionRegistry: ObservableObject {
         surfaceId: UUID? = nil,
         progress: Int?? = .none,
         claiming: Bool = false,
+        claimToken: UUID? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
         guard let existing = recordsById[id] else {
@@ -287,8 +291,16 @@ final class AgentSupervisionRegistry: ObservableObject {
             }
         }
         let nextState = state ?? existing.state
+        if existing.isShared && nextState.isFinished {
+            guard let claimToken, claimTokens[id] == claimToken else {
+                throw AgentSupervisionRegistryError.invalidClaimToken(id)
+            }
+            claimTokens.removeValue(forKey: id)
+        }
         let nextSurfaceId: UUID?
-        if let surfaceId {
+        if existing.isShared && nextState == .cancelled {
+            nextSurfaceId = nil
+        } else if let surfaceId {
             nextSurfaceId = surfaceId
         } else if workspaceId == nil {
             nextSurfaceId = existing.surfaceId
@@ -320,8 +332,22 @@ final class AgentSupervisionRegistry: ObservableObject {
         return record
     }
 
-    func claim(id: UUID, workspaceId: UUID, surfaceId: UUID) throws -> AgentTaskRecord {
-        try update(id: id, state: .working, workspaceId: workspaceId, surfaceId: surfaceId, claiming: true)
+    func claim(id: UUID, workspaceId: UUID, surfaceId: UUID) throws -> (record: AgentTaskRecord, token: UUID?) {
+        let record = try update(id: id, state: .working, workspaceId: workspaceId, surfaceId: surfaceId, claiming: true)
+        // A retry can name the original surface without proving ownership.
+        guard claimTokens[id] == nil else { return (record, nil) }
+        let token = UUID()
+        claimTokens[id] = token
+        return (record, token)
+    }
+
+    func cancelClaims(surfaceId: UUID) {
+        let claims = claimTokens.filter { recordsById[$0.key]?.surfaceId == surfaceId }
+        for (id, token) in claims {
+            _ = logFailure("cancel", id: id) {
+                try finish(id: id, state: .cancelled, ownerSurfaceId: surfaceId, claimToken: token)
+            }
+        }
     }
 
     func dependencies(for taskId: UUID) throws -> [AgentTaskRecord] {
@@ -337,11 +363,10 @@ final class AgentSupervisionRegistry: ObservableObject {
 
     /// Check and register on the registry's actor so a finish cannot slip between the two.
     func watchDependencies(of taskId: UUID, token: UUID, signal: DispatchSemaphore) throws {
-        if try dependencies(for: taskId).allSatisfy(\.state.isFinished) {
-            signal.signal()
-        } else {
-            dependencyWaiters[token] = (taskId, signal)
-        }
+        let ready = try dependencies(for: taskId).allSatisfy(\.state.isFinished)
+        // Pin the task until the connection thread reads the result, even on immediate success.
+        dependencyWaiters[token] = (taskId, ready ? nil : signal)
+        if ready { signal.signal() }
     }
 
     func cancelDependencyWait(token: UUID) {
@@ -349,11 +374,11 @@ final class AgentSupervisionRegistry: ObservableObject {
     }
 
     private func signalReadyDependencyWaiters() {
-        let ready = dependencyWaiters.compactMap { token, waiter in
-            (try? dependencies(for: waiter.taskId).allSatisfy(\.state.isFinished)) == false ? nil : token
-        }
-        for token in ready {
-            dependencyWaiters.removeValue(forKey: token)?.signal.signal()
+        for (token, waiter) in dependencyWaiters {
+            guard let signal = waiter.signal,
+                  (try? dependencies(for: waiter.taskId).allSatisfy(\.state.isFinished)) != false else { continue }
+            dependencyWaiters[token]?.signal = nil
+            signal.signal()
         }
     }
 
@@ -364,12 +389,15 @@ final class AgentSupervisionRegistry: ObservableObject {
         task: String? = nil,
         summary: String? = nil,
         ownerSurfaceId: UUID? = nil,
+        claimToken: UUID? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
         guard state.isFinished else {
             throw AgentSupervisionRegistryError.finishStateRequired
         }
-        return try update(id: id, state: state, task: task, summary: summary, surfaceId: ownerSurfaceId, now: now)
+        return try update(
+            id: id, state: state, task: task, summary: summary, surfaceId: ownerSurfaceId, claimToken: claimToken, now: now
+        )
     }
 
     func finishSession(
@@ -452,11 +480,13 @@ final class AgentSupervisionRegistry: ObservableObject {
     }
 
     func removeAll() {
+        claimTokens.removeAll()
         recordsById.removeAll(keepingCapacity: true)
         signalReadyDependencyWaiters()
     }
 
     func discard(id: UUID) {
+        claimTokens.removeValue(forKey: id)
         recordsById.removeValue(forKey: id)
     }
 
@@ -513,6 +543,20 @@ final class AgentSupervisionRegistry: ObservableObject {
         objectWillChange.send()
         runningHelperCounts = running
         finishedHelperCounts = finished
+    }
+
+    private func makeRoomForBoardTask(dependingOn dependencies: [UUID]) throws {
+        guard recordsById.count >= capacity else { return }
+        let board = recordsById.values.filter(\.isShared)
+        guard board.count >= capacity else { return }
+        var pinned = Set(dependencies)
+        pinned.formUnion(dependencyWaiters.values.map(\.taskId))
+        for task in board { pinned.formUnion(task.dependsOn ?? []) }
+        guard let oldest = board.filter({ $0.state.isFinished && !pinned.contains($0.id) })
+            .min(by: { $0.updatedAt < $1.updatedAt }) else {
+            throw AgentSupervisionRegistryError.capacityReached
+        }
+        recordsById.removeValue(forKey: oldest.id)
     }
 
     private func makeRoomForNewRecord() throws {

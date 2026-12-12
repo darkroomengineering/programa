@@ -55,8 +55,18 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
     private let leaseLock = NSLock()
     private var leasedTabsBySeat: [String: Set<String>] = [:]
     private var leaseTokens: [LeaseKey: UUID] = [:]
+    // The scope each lease's release was registered in, so release always unregisters there.
+    private var leaseScopes: [LeaseKey: SeatScope] = [:]
+    private var _leaseScope: @Sendable (_ seatId: String) -> SeatScope = { SeatScopeRegistry.shared.scope(forSeatId: $0) }
 
     public init() {}
+
+    /// Where a new lease registers its release. The default is the seat's own `SeatScope`; the
+    /// Browsee `SeatPlugin` swaps in its plugin scope so unloading the plugin releases leases too.
+    public var leaseScope: @Sendable (_ seatId: String) -> SeatScope {
+        get { leaseLock.withLock { _leaseScope } }
+        set { leaseLock.withLock { _leaseScope = newValue } }
+    }
 
     public func manifestURL() -> URL {
         if let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]?
@@ -170,12 +180,13 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
     public func recordLease(tabId: String, seatId: String) {
         let key = LeaseKey(seatId: seatId, tabId: tabId)
         let leaseToken = UUID()
+        let scope = leaseScope(seatId)
         leaseLock.lock()
         leasedTabsBySeat[seatId, default: []].insert(tabId)
         leaseTokens[key] = leaseToken
+        leaseScopes[key] = scope
         leaseLock.unlock()
 
-        let scope = SeatScopeRegistry.shared.scope(forSeatId: seatId)
         scope.registerBrowseeTabLease(tabId: tabId) { [weak self] in
             self?.releaseTrackedLeaseOffMain(tabId: tabId, seatId: seatId, expectedToken: leaseToken)
         }
@@ -239,7 +250,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
 
     public func releaseLease(tabId: String, seatId: String) async {
         let key = LeaseKey(seatId: seatId, tabId: tabId)
-        let tokenAtCall = leaseLock.withLock { leaseTokens[key] }
+        let (tokenAtCall, scopeAtCall) = leaseLock.withLock { (leaseTokens[key], leaseScopes[key]) }
 
         if let cliPath = browseeCLIPath(from: loadLiveManifest()) {
             _ = await runProcessOffMain(
@@ -256,27 +267,25 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
             removeTrackedLease(tabId: tabId, seatId: seatId)
         }
 
-        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
-            scope.unregister(id: tabId, kind: .browseeTabLease)
-        }
+        scopeAtCall?.unregister(id: tabId, kind: .browseeTabLease)
     }
 
     public func releaseAllLeases(forSeatId seatId: String) {
         leaseLock.lock()
         let tabIds = leasedTabsBySeat.removeValue(forKey: seatId) ?? []
         var releasedTokens: [String: UUID] = [:]
+        var releasedScopes: [String: SeatScope] = [:]
         for tabId in tabIds {
             let key = LeaseKey(seatId: seatId, tabId: tabId)
             if let token = leaseTokens.removeValue(forKey: key) {
                 releasedTokens[tabId] = token
             }
+            releasedScopes[tabId] = leaseScopes.removeValue(forKey: key)
         }
         leaseLock.unlock()
 
-        if let scope = SeatScopeRegistry.shared.existingScope(forSeatId: seatId) {
-            for tabId in tabIds {
-                scope.unregister(id: tabId, kind: .browseeTabLease)
-            }
+        for (tabId, scope) in releasedScopes {
+            scope.unregister(id: tabId, kind: .browseeTabLease)
         }
 
         guard !tabIds.isEmpty else { return }
@@ -336,6 +345,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
         defer { leaseLock.unlock() }
         guard leaseTokens[key] == expectedToken else { return false }
         leaseTokens.removeValue(forKey: key)
+        leaseScopes.removeValue(forKey: key)
         if var tabs = leasedTabsBySeat[seatId] {
             tabs.remove(tabId)
             if tabs.isEmpty {
@@ -352,6 +362,7 @@ public final class BrowseeRuntimeBridge: @unchecked Sendable {
         leaseLock.lock()
         defer { leaseLock.unlock() }
         leaseTokens.removeValue(forKey: key)
+        leaseScopes.removeValue(forKey: key)
         guard var tabs = leasedTabsBySeat[seatId] else { return }
         tabs.remove(tabId)
         if tabs.isEmpty {

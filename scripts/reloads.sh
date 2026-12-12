@@ -9,6 +9,7 @@ NAME_SET=0
 BUNDLE_SET=0
 DERIVED_SET=0
 TAG=""
+ORIGINAL_ARGS=("$@")
 LAST_SOCKET_PATH_DIR="$HOME/Library/Application Support/programa"
 LAST_SOCKET_PATH_FILE="${LAST_SOCKET_PATH_DIR}/last-socket-path"
 ENSURE_GHOSTTYKIT_COMMAND="${PROGRAMA_ENSURE_GHOSTTYKIT_COMMAND:-$PWD/scripts/ensure-ghosttykit.sh}"
@@ -118,6 +119,11 @@ if [[ -n "$TAG" ]]; then
   fi
   if [[ "$DERIVED_SET" -eq 0 ]]; then
     DERIVED_DATA="/tmp/programa-staging-${TAG_SLUG}"
+  fi
+  if [[ "${PROGRAMA_RELOAD_CACHE_MANAGED:-}" != "1" ]]; then
+    # Share the build lock without enrolling staging in Debug cache retention.
+    exec python3 "$(dirname "$APP_LOCATOR")/tagged-build-cache.py" \
+      "$TAG_SLUG" "$DERIVED_DATA" 0 bash "$0" "${ORIGINAL_ARGS[@]}"
   fi
 fi
 

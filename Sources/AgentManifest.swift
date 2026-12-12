@@ -35,10 +35,29 @@ struct AgentManifest: Codable, Sendable, Equatable {
     /// signal exists on the wire (see that file's header for why v1 uses the fallback exclusively).
     struct Recognizer: Codable, Sendable, Equatable {
         let processNames: [String]
+        /// Command names another tool also uses (`agent`, AWS's `copilot`, pressly's `goose`).
+        /// One of these never makes a terminal an agent terminal by itself: it only keeps a
+        /// terminal that `screenPatterns` already recognized as this agent, the way `processNames`
+        /// does. Optional in JSON.
+        let ambiguousProcessNames: [String]
         let screenPatterns: [String]
+
+        init(processNames: [String], ambiguousProcessNames: [String] = [], screenPatterns: [String]) {
+            self.processNames = processNames
+            self.ambiguousProcessNames = ambiguousProcessNames
+            self.screenPatterns = screenPatterns
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            processNames = try container.decode([String].self, forKey: .processNames)
+            ambiguousProcessNames = try container.decodeIfPresent([String].self, forKey: .ambiguousProcessNames) ?? []
+            screenPatterns = try container.decode([String].self, forKey: .screenPatterns)
+        }
 
         enum CodingKeys: String, CodingKey {
             case processNames = "process_names"
+            case ambiguousProcessNames = "ambiguous_process_names"
             case screenPatterns = "screen_patterns"
         }
     }

@@ -83,16 +83,19 @@ extension TerminalController {
             // Resolve the live terminal and claim in the same hop.
             return v2MainSync {
                 guard let workspace = v2WorkspaceContaining(surfaceId: surfaceId),
-                      workspace.panels[surfaceId] is TerminalPanel else {
+                      let panel = workspace.panels[surfaceId] as? TerminalPanel,
+                      panel.surface.canAcceptPortalBinding(expectedSurfaceId: surfaceId, expectedGeneration: nil) else {
                     return .err(code: "not_found", message: "Terminal surface not found", data: [
                         "surface_id": surfaceId.uuidString,
                     ])
                 }
                 do {
-                    let record = try AgentSupervisionRegistry.shared.claim(
+                    let claim = try AgentSupervisionRegistry.shared.claim(
                         id: agentId, workspaceId: workspace.id, surfaceId: surfaceId
                     )
-                    return .ok(["agent": record.payload()])
+                    var result: [String: Any] = ["agent": claim.record.payload()]
+                    result["claim_token"] = claim.token?.uuidString
+                    return .ok(result)
                 } catch {
                     return agentRegistryError(error)
                 }
@@ -113,6 +116,7 @@ extension TerminalController {
             let task = try agentText(params, key: "task", required: false, maximumLength: 2_048)
             let role = try agentText(params, key: "role", required: false, maximumLength: 256)
             let state = try agentOptionalState(params)
+            let claimToken = try agentIdentifier(params, key: "claim_token", required: false)
 
             return v2MainSync {
                 if let workspaceId {
@@ -143,7 +147,8 @@ extension TerminalController {
                         task: task,
                         role: role,
                         workspaceId: workspaceId,
-                        surfaceId: surfaceId
+                        surfaceId: surfaceId,
+                        claimToken: claimToken
                     )
                     return .ok(["agent": record.payload()])
                 } catch {
@@ -161,6 +166,7 @@ extension TerminalController {
         do {
             let agentId = try agentIdentifier(params, key: "agent_id", required: true)!
             let surfaceId = try agentUUID(params, key: "surface_id", required: false)
+            let claimToken = try agentIdentifier(params, key: "claim_token", required: false)
             let state = try agentState(params, default: .completed)
             let task = try agentText(params, key: "task", required: false, maximumLength: 2_048)
             let summary = try agentText(params, key: "summary", required: false, maximumLength: 16_384)
@@ -174,7 +180,8 @@ extension TerminalController {
             return v2MainSync {
                 do {
                     let record = try AgentSupervisionRegistry.shared.finish(
-                        id: agentId, state: state, task: task, summary: summary, ownerSurfaceId: surfaceId
+                        id: agentId, state: state, task: task, summary: summary, ownerSurfaceId: surfaceId,
+                        claimToken: claimToken
                     )
                     return .ok(["agent": record.payload()])
                 } catch {
@@ -636,13 +643,15 @@ extension TerminalController {
         case AgentSupervisionRegistryError.capacityReached:
             return .err(
                 code: "capacity_reached",
-                message: "Too many helpers are active; finish one before starting another",
+                message: "Task capacity reached. Finish outstanding work before starting another task.",
                 data: nil
             )
         case AgentSupervisionRegistryError.notShared(let id):
             return .err(code: "invalid_params", message: "Task is not shared", data: ["agent_id": id.uuidString])
         case AgentSupervisionRegistryError.dependencyMissing(let id):
             return .err(code: "not_found", message: "Shared dependency task not found", data: ["dependency_id": id.uuidString])
+        case AgentSupervisionRegistryError.invalidClaimToken(let id):
+            return .err(code: "conflict", message: "A valid claim_token is required", data: ["agent_id": id.uuidString])
         case AgentSupervisionRegistryError.claimConflict(let id, let owner):
             var data = ["agent_id": id.uuidString]
             if let owner { data["surface_id"] = owner.uuidString }

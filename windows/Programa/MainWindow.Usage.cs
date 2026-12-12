@@ -13,12 +13,18 @@ namespace Programa;
 public sealed partial class MainWindow
 {
     /// <summary>The last answer, shown while a new read runs; account-wide, so every window shares it.</summary>
-    private static List<UsageResult>? s_usageResults;
+    private static readonly ProviderUsageCache Usage = new();
 
     private bool _showProviderUsage = AppSettings.Load().ShowProviderUsage;
     private AppBarButton? _usageButton;
-    private StackPanel? _usageBody;
-    private CancellationTokenSource? _usageRefresh;
+    private UsagePanel? _usagePanel;
+
+    private sealed class UsagePanel
+    {
+        internal StackPanel Body { get; } = new() { Spacing = 12, Width = 280 };
+        internal ProviderUsageCache.Refresh Refresh { get; } = Usage.BeginRefresh();
+        internal List<Task<UsageResult>> Pending { get; } = [];
+    }
 
     private AppBarButton UsageButton()
     {
@@ -33,22 +39,32 @@ public sealed partial class MainWindow
     private void ShowUsagePanel()
     {
         if (_usageButton?.XamlRoot is null) return;
-        _usageBody = new StackPanel { Spacing = 12, Width = 280 };
-        var flyout = new Flyout { Content = new ScrollViewer { Content = _usageBody, MaxHeight = 480 } };
-        // Closing stops a read still running, as on macOS.
-        flyout.Closed += (_, _) => { _usageRefresh?.Cancel(); _usageBody = null; };
-        RenderUsage(refreshing: true);
+        StopUsageRefresh();
+        var panel = _usagePanel = new UsagePanel();
+        var flyout = new Flyout { Content = new ScrollViewer { Content = panel.Body, MaxHeight = 480 } };
+        Closed += UsageWindowClosed;
+        flyout.Closed += (_, _) => { if (_usagePanel == panel) StopUsageRefresh(); };
+        RenderUsage(panel.Body, refreshing: true);
         ShowFooterFlyout(flyout, _usageButton);
-        _ = RefreshUsageAsync();
+        if (_usagePanel == panel) _ = RefreshUsageAsync(panel);
+    }
+
+    private void UsageWindowClosed(object sender, WindowEventArgs args) => StopUsageRefresh();
+
+    private void StopUsageRefresh()
+    {
+        if (_usagePanel is not { } panel) return;
+        Closed -= UsageWindowClosed;
+        _usagePanel = null;
+        panel.Refresh.Cancel();
     }
 
     /// <summary>Each provider's answer replaces its last one as it comes, so a slow Antigravity read never holds
     /// up Claude and OpenAI; the refresh ring stays until the last one answers.</summary>
-    private async Task RefreshUsageAsync()
+    private async Task RefreshUsageAsync(UsagePanel panel)
     {
-        _usageRefresh?.Cancel();
-        var refresh = _usageRefresh = new CancellationTokenSource();
-        var pending = ProviderUsage.FetchEach(refresh.Token).ToList();
+        var pending = panel.Pending;
+        pending.AddRange(ProviderUsage.FetchEach(panel.Refresh.Token));
         while (pending.Count > 0)
         {
             var done = await Task.WhenAny(pending);
@@ -56,18 +72,22 @@ public sealed partial class MainWindow
             UsageResult result;
             try { result = await done; }
             catch (OperationCanceledException) { return; }
-            if (refresh.IsCancellationRequested) return;
-            s_usageResults = ProviderUsage.Merge(s_usageResults, result);
-            if (_usageRefresh == refresh) RenderUsage(refreshing: pending.Count > 0);
+            if (_usagePanel != panel) return;
+            // A sign-out must also clear a panel that finished reading in another window.
+            var accepted = Usage.Merge(panel.Refresh, result);
+            foreach (var window in WindowRegistry.Windows)
+            {
+                if (window._usagePanel is { } open && (accepted || open == panel))
+                    RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
+            }
         }
     }
 
-    private void RenderUsage(bool refreshing)
+    private static void RenderUsage(StackPanel body, bool refreshing)
     {
-        if (_usageBody is not { } body) return;
         body.Children.Clear();
         // Until something has usage to show or an error, a read still running shows as loading, not as empty.
-        if (s_usageResults is not { } results || (refreshing && results.All(result => result.State == "unavailable")))
+        if (Usage.Results is not { } results || (refreshing && results.All(result => result.State == "unavailable")))
         {
             var loading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 80 };
             loading.Children.Add(new ProgressRing { IsActive = true, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center });
