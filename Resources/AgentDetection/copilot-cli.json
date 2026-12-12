@@ -4,6 +4,7 @@
   "display_name": "GitHub Copilot CLI",
   "recognize": {
     "process_names": [],
+    "ambiguous_process_names": ["copilot"],
     "screen_patterns": ["GitHub Copilot"]
   },
   "states": [
