@@ -22581,6 +22581,74 @@
         }
       }
     },
+    "sidebar.usage.engine.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves local quota readings only. Account identity is unverified."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用枠の情報のみをローカルに保存します。アカウントの本人確認は行いません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.engine.export": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save usage for Engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine 用に使用量を保存"
+          }
+        }
+      }
+    },
+    "sidebar.usage.engine.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save. Check that ~/.engine is a private directory."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存できませんでした。~/.engine が本人のみアクセス可能なディレクトリか確認してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.engine.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to ~/.engine/programa-capacity.json"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.engine/programa-capacity.json に保存しました"
+          }
+        }
+      }
+    },
     "sidebar.usage.error.claudeInvalid": {
       "extractionState": "manual",
       "localizations": {
