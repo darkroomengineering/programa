@@ -136,6 +136,9 @@ test_retries_one_real_swiftpm_resolution_failure() {
 
 test_does_not_retry_ordinary_xctest_failure() {
   run_scenario ordinary-xctest-failure
+  if [[ "$(grep '^::error::' "$SCENARIO_DIR/runner.out")" != $'::error::SampleTests.testFailure()\n::error::-[SampleTests testOther]' ]]; then
+    fail "check annotations should contain only failing test identifiers"
+  fi
   if [[ "$(cat "$SCENARIO_DIR/summary")" != $'### Failed tests (first 50)\n\n    SampleTests.testFailure()\n    -[SampleTests testOther]' ]]; then
     fail "summary should list only the failing test identifiers"
   fi
