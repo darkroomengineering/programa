@@ -43,6 +43,10 @@ struct SidebarQuotaPresentation {
 /// Provider usage content hosted by the sidebar footer's on-demand popover.
 struct SidebarQuotaFooter: View {
     @ObservedObject var store: ProviderUsageStore
+    private enum ExportState: Equatable {
+        case ready, saving, saved([ProviderUsageSnapshot]), failed
+    }
+    @State private var exportState: ExportState = .ready
 
     private var presentation: SidebarQuotaPresentation {
         SidebarQuotaPresentation(results: store.results)
@@ -73,6 +77,10 @@ struct SidebarQuotaFooter: View {
                             failureSection(provider: failure.provider, message: failure.message)
                         }
 
+                        if !presentation.availableSnapshots.isEmpty {
+                            Divider()
+                            exportSection
+                        }
                     }
                 }
                 .padding(14)
@@ -92,6 +100,40 @@ struct SidebarQuotaFooter: View {
         .frame(width: 280)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxHeight: 480, alignment: .top)
+    }
+
+    private var exportSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(String(localized: "sidebar.usage.engine.export", defaultValue: "Save usage for Engine")) {
+                let snapshots = presentation.availableSnapshots
+                exportState = .saving
+                Task {
+                    let saved = await Task.detached(priority: .utility) {
+                        do {
+                            try EngineCapacityExport(snapshots: snapshots, now: Date()).save()
+                            return true
+                        } catch {
+                            return false
+                        }
+                    }.value
+                    exportState = saved ? .saved(snapshots) : .failed
+                }
+            }
+            .disabled(store.isRefreshing || exportState == .saving)
+            Group {
+                switch exportState {
+                case .saved(let snapshots) where !store.isRefreshing && snapshots == presentation.availableSnapshots:
+                    Text(String(localized: "sidebar.usage.engine.saved", defaultValue: "Saved to ~/.engine/programa-capacity.json"))
+                case .ready, .saving, .saved:
+                    Text(String(localized: "sidebar.usage.engine.detail", defaultValue: "Saves local quota readings only. Account identity is unverified."))
+                case .failed:
+                    Text(String(localized: "sidebar.usage.engine.failed", defaultValue: "Could not save. Check that ~/.engine is a private directory."))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var loadingState: some View {

@@ -5,8 +5,8 @@ import Foundation
 
 /// One rate-limit window ("5h" or "7d") read from `~/.claude/tmp/rate-limits.json`.
 struct ClaudeQuotaWindow: Equatable {
-    /// Percent of the window's quota already USED (0-100), not remaining.
-    let usedPercent: Int
+    let reportedPercent: Int
+    var usedPercent: Int { min(max(reportedPercent, 0), 100) }
     let resetsAt: Date
 }
 
@@ -35,7 +35,7 @@ enum ClaudeQuotaSnapshotParser {
             let fiveHour = optionalWindow(json["five_hour"]),
             let sevenDay = optionalWindow(json["seven_day"]),
             fiveHour != nil || sevenDay != nil,
-            let updatedAtMillis = json["updated_at"] as? Int
+            let updatedAtMillis = integer(json["updated_at"])
         else {
             return nil
         }
@@ -53,9 +53,14 @@ enum ClaudeQuotaSnapshotParser {
         return .some(window)
     }
 
+    private static func integer(_ raw: Any?) -> Int? {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number as? Int
+    }
+
     private static func parseWindow(_ raw: [String: Any]) -> ClaudeQuotaWindow? {
         guard
-            let usedPercentage = raw["used_percentage"] as? Int,
+            let usedPercentage = integer(raw["used_percentage"]),
             let resetsAtString = raw["resets_at"] as? String,
             let resetsAtEpochSeconds = Double(resetsAtString),
             resetsAtEpochSeconds.isFinite,
@@ -65,9 +70,8 @@ enum ClaudeQuotaSnapshotParser {
             return nil
         }
 
-        let clampedPercent = min(max(usedPercentage, 0), 100)
         return ClaudeQuotaWindow(
-            usedPercent: clampedPercent,
+            reportedPercent: usedPercentage,
             resetsAt: Date(timeIntervalSince1970: resetsAtEpochSeconds)
         )
     }
@@ -147,15 +151,91 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
     let provider: ProviderUsageProvider
     let windows: [ProviderUsageWindow]
     let summary: ProviderUsageSummary?
+    let observedAt: Date?
+    /// Engine needs the original range check, before the sidebar rounds or clamps a percentage.
+    let percentagesInRange: Bool
 
     init(
         provider: ProviderUsageProvider,
         windows: [ProviderUsageWindow],
-        summary: ProviderUsageSummary? = nil
+        summary: ProviderUsageSummary? = nil,
+        observedAt: Date? = nil,
+        percentagesInRange: Bool = true
     ) {
         self.provider = provider
         self.windows = windows
         self.summary = summary
+        self.observedAt = observedAt
+        self.percentagesInRange = percentagesInRange && windows.allSatisfy { (0...100).contains($0.usedPercent) }
+    }
+}
+
+/// Only the currently signed-in seat can be described by the sidebar.
+/// Engine owns model availability, project authorization and freshness checks.
+struct EngineCapacityExport: Encodable, Sendable {
+    struct Reading: Encodable, Sendable {
+        let account = "current"
+        let pool: String
+        let observedAt: Int64
+        let remaining: Int
+    }
+
+    let capacity: [Reading]
+
+    init(snapshots: [ProviderUsageSnapshot], now: Date) {
+        capacity = snapshots.flatMap { snapshot -> [Reading] in
+            guard snapshot.percentagesInRange,
+                  let observed = snapshot.observedAt, observed <= now,
+                  let milliseconds = Int64(exactly: (observed.timeIntervalSince1970 * 1000).rounded()),
+                  milliseconds >= 0 else { return [] }
+            var remaining: [String: Int] = [:]
+            for window in snapshot.windows {
+                if let reset = window.resetsAt {
+                    guard reset > now else { continue }
+                } else if snapshot.provider != .antigravity || window.usedPercent != 0 {
+                    continue
+                }
+                let pool: String
+                switch (snapshot.provider, window.id, window.durationMinutes) {
+                case (.claude, "claude.five_hour", _), (.claude, "claude.seven_day", _): pool = "claude"
+                case (.codex, "codex.primary", _), (.codex, "codex.secondary", _): pool = "codex"
+                case (.antigravity, "antigravity.gemini-5h", 300),
+                     (.antigravity, "antigravity.gemini-weekly", 10_080):
+                    pool = "agy-gemini"
+                case (.antigravity, "antigravity.3p-5h", 300),
+                     (.antigravity, "antigravity.3p-weekly", 10_080):
+                    pool = "agy-claude"
+                default: continue
+                }
+                remaining[pool] = min(remaining[pool] ?? 100, 100 - window.usedPercent)
+            }
+            return remaining.map { Reading(pool: $0.key, observedAt: milliseconds, remaining: $0.value) }
+        }.sorted { $0.pool < $1.pool }
+    }
+
+    func save(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        let directory = home.appendingPathComponent(".engine", isDirectory: true)
+        guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        // Anchor creation and publication to the same private directory.
+        let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(dir) }
+        var info = stat()
+        guard fstat(dir, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let temporary = ".capacity-\(UUID().uuidString)"
+        let fd = openat(dir, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { unlinkat(dir, temporary, 0) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: JSONEncoder().encode(self))
+        try handle.close()
+        guard renameat(dir, temporary, dir, "programa-capacity.json") == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 }
 
@@ -374,7 +454,11 @@ enum ClaudeUsageSnapshotParser {
             ProviderUsageSnapshot(
                 provider: .claude,
                 windows: windows,
-                summary: summary
+                summary: summary,
+                observedAt: snapshot.updatedAt,
+                percentagesInRange: [snapshot.fiveHour, snapshot.sevenDay].compactMap { $0 }.allSatisfy {
+                    (0...100).contains($0.reportedPercent)
+                }
             )
         )
     }
@@ -578,13 +662,12 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
     ) async -> T? {
         let now = ContinuousClock().now
         guard now < deadline, !Task.isCancelled else { return nil }
-        let remaining = now.duration(to: deadline)
         return await withTaskGroup(of: T?.self) { group in
             group.addTask {
                 await operation()
             }
             group.addTask {
-                try? await Task.sleep(for: remaining)
+                try? await Task.sleep(until: deadline, clock: .continuous)
                 return nil
             }
             let first = await group.next() ?? nil
@@ -602,7 +685,8 @@ struct ClaudeProviderUsageFetcher: ProviderUsageFetching {
             let source = DispatchSource.makeProcessSource(
                 identifier: pid,
                 eventMask: .exit,
-                queue: .global(qos: .utility)
+                // A user-initiated refresh waits synchronously for this exit signal.
+                queue: .global(qos: .userInitiated)
             )
             source.setEventHandler {
                 semaphore.signal()
@@ -792,11 +876,14 @@ enum CodexUsageSnapshotParser {
             return failure()
         }
         var windows: [ProviderUsageWindow] = []
+        var percentagesInRange = true
         for (name, rawWindow) in [("primary", primary), ("secondary", secondary)] {
             guard let rawWindow else { continue }
-            guard let window = parseWindow(rawWindow, id: "codex.\(name)") else {
+            guard let percent = finiteNumber(rawWindow["usedPercent"]),
+                  let window = parseWindow(rawWindow, id: "codex.\(name)", usedPercentNumber: percent) else {
                 return failure()
             }
+            if !(0...100).contains(percent) { percentagesInRange = false }
             windows.append(window)
         }
 
@@ -807,7 +894,9 @@ enum CodexUsageSnapshotParser {
             ProviderUsageSnapshot(
                 provider: .codex,
                 windows: windows,
-                summary: parseSummary(aggregate: aggregate, rateResult: rateResult)
+                summary: parseSummary(aggregate: aggregate, rateResult: rateResult),
+                observedAt: Date(),
+                percentagesInRange: percentagesInRange
             )
         )
     }
@@ -825,10 +914,10 @@ enum CodexUsageSnapshotParser {
 
     private static func parseWindow(
         _ raw: [String: Any],
-        id: String
+        id: String,
+        usedPercentNumber: Double
     ) -> ProviderUsageWindow? {
         guard
-            let usedPercentNumber = finiteNumber(raw["usedPercent"]),
             let durationNumber = finiteNumber(raw["windowDurationMins"]),
             let resetsAt = finiteNumber(raw["resetsAt"])
         else {
@@ -1066,6 +1155,9 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         executableURL: URL,
         timeout: TimeInterval
     ) async -> AppServerOutcome {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
+        guard !Task.isCancelled, clock.now < deadline else { return .failed }
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()
@@ -1089,11 +1181,11 @@ struct CodexProviderUsageFetcher: ProviderUsageFetching {
         let responseReader = Task {
             await collectResponses(from: stdout.fileHandleForReading, into: inbox)
         }
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .milliseconds(Int64(max(timeout, 0) * 1_000)))
         var outcome = AppServerOutcome.failed
 
         do {
+            // Process launch consumes the same budget as the handshake and usage requests.
+            guard !Task.isCancelled, clock.now < deadline else { throw CancellationError() }
             try stdin.fileHandleForWriting.write(contentsOf: initializeRequestPayload())
 
             let initResponses = await ClaudeProviderUsageFetcher.awaitUntilDeadline(deadline: deadline) {

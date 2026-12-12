@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject mutable external GitHub Action references in workflow files."""
+"""Reject mutable external action references in workflows and local actions."""
 
 from __future__ import annotations
 
@@ -34,8 +34,12 @@ def parse_scalar(raw: str) -> str:
 
 
 def workflow_files(root: Path) -> list[Path]:
-    workflow_root = root / ".github" / "workflows"
-    return sorted((*workflow_root.rglob("*.yml"), *workflow_root.rglob("*.yaml")))
+    return sorted(
+        path
+        for directory in ("workflows", "actions")
+        for pattern in ("*.yml", "*.yaml")
+        for path in (root / ".github" / directory).rglob(pattern)
+    )
 
 
 def main() -> int:

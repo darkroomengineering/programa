@@ -24,6 +24,33 @@ internal sealed record UsageResult(string Provider, string State, IReadOnlyList<
     internal static UsageResult Failed(string provider, string error) => new(provider, "failed", [], null, error);
 }
 
+/// <summary>The windows share this cache on the UI thread. Each provider advances independently.</summary>
+internal sealed class ProviderUsageCache
+{
+    internal sealed class Refresh(long order)
+    {
+        private readonly CancellationTokenSource _stop = new();
+        internal long Order { get; } = order;
+        internal CancellationToken Token => _stop.Token;
+        internal void Cancel() => _stop.Cancel();
+    }
+
+    private long _next;
+    private readonly Dictionary<string, long> _published = [];
+    internal List<UsageResult>? Results { get; private set; }
+
+    internal Refresh BeginRefresh() => new(++_next);
+
+    internal bool Merge(Refresh refresh, UsageResult result)
+    {
+        // A sign-out or a read error supersedes any older answer too.
+        if (refresh.Token.IsCancellationRequested || _published.GetValueOrDefault(result.Provider) >= refresh.Order) return false;
+        _published[result.Provider] = refresh.Order;
+        Results = ProviderUsage.Merge(Results, result);
+        return true;
+    }
+}
+
 /// <summary>Provider usage as on macOS (Sources/ClaudeQuotaMonitor.swift): Claude from the statusline's
 /// ~/.claude/tmp/rate-limits.json when `claude auth status` says signed in, OpenAI from `codex app-server`'s
 /// account and rate-limit RPCs, Antigravity from `agy -p /usage --output-format json`

@@ -4,6 +4,7 @@
   "display_name": "Cursor Agent",
   "recognize": {
     "process_names": ["cursor-agent"],
+    "ambiguous_process_names": ["agent"],
     "screen_patterns": ["Cursor Agent"]
   },
   "states": [

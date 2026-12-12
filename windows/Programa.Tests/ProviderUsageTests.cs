@@ -240,4 +240,47 @@ public sealed class ProviderUsageTests
         Assert.AreEqual(3, merged.Count);
         Assert.AreEqual("available", merged[2].State);
     }
+
+    [TestMethod]
+    public void LateAnswersCannotUndoSignOutOrReplaceANewerError()
+    {
+        var cache = new ProviderUsageCache();
+        var first = cache.BeginRefresh();
+        var second = cache.BeginRefresh();
+        Assert.IsTrue(cache.Merge(second, UsageResult.Unavailable("codex")));
+        cache.Merge(second, UsageResult.Failed("claude", "claudeRead"));
+        Assert.IsFalse(cache.Merge(first, new UsageResult("codex", "available", [])));
+        cache.Merge(first, new UsageResult("claude", "available", []));
+        // The newer panel is still waiting on Antigravity.
+        cache.Merge(first, new UsageResult("antigravity", "available", []));
+
+        var rows = cache.Results!;
+        CollectionAssert.AreEqual(new[] { "claude", "codex", "antigravity" }, rows.Select(row => row.Provider).ToArray());
+        CollectionAssert.AreEqual(new[] { "failed", "unavailable", "available" }, rows.Select(row => row.State).ToArray());
+        cache.Merge(second, UsageResult.Failed("antigravity", "antigravityRead"));
+        Assert.AreEqual("antigravityRead", cache.Results![2].Error);
+    }
+
+    [TestMethod]
+    public void ClosingARefreshLeavesOtherWindowsFreeToFillUnansweredProviders()
+    {
+        var cache = new ProviderUsageCache();
+        var first = cache.BeginRefresh();
+        var second = cache.BeginRefresh();
+        var current = new UsageResult("codex", "available", [new UsageWindow("codex.primary", "window", 300, 31, null)]);
+        cache.Merge(second, current);
+        second.Cancel();
+        Assert.IsFalse(cache.Merge(second, UsageResult.Unavailable("claude")));
+        cache.Merge(first, new UsageResult("claude", "available", []));
+        cache.Merge(first, UsageResult.Failed("codex", "codexRead"));
+
+        Assert.AreEqual("available", cache.Results![0].State);
+        Assert.AreEqual(current, cache.Results[1]);
+        var intervening = cache.BeginRefresh();
+        var next = cache.BeginRefresh();
+        cache.Merge(next, current);
+        cache.Merge(intervening, UsageResult.Unavailable("codex"));
+        cache.Merge(first, UsageResult.Unavailable("codex"));
+        Assert.AreEqual(current, cache.Results![1]);
+    }
 }

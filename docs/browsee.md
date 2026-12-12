@@ -10,17 +10,19 @@ of a Chrome extension.
 
 In a Programa terminal, the bundled Claude Code and Codex launchers discover and register
 the installed production browsee for that invocation. Custom browsee registrations keep
-their settings. Enable **Let other apps control my tabs** in Browsee > Settings > Agents
-to let the terminal's agents connect.
+their settings. In **Programa → Settings → Integrations → Darkroom Apps**, use the
+**Manage Access** button next to Browsee to open **Permissions**. Turn on **Let other apps
+control my tabs** to let the terminal’s agents connect. Programa checks access when
+you return.
 
 ```bash
-programa apps status --json      # discover Browsee and Mesinyer and check access
+programa apps status --json      # check Browsee, Mesinyer and NoteTaker availability
 programa browsee status          # show the legacy registration for each agent
 ```
 
 Outside Programa, use `programa browsee install-mcp` to register browsee persistently with
 Claude Code and Codex. It previews changes and asks first. `programa browsee uninstall-mcp`
-removes the registration. **Settings → Integrations → Browsee MCP** opens a read-only
+removes the registration. **Settings → Integrations → Advanced Setup → Browsee MCP** opens a read-only
 registration report in a new workspace.
 
 ## What the agent gets

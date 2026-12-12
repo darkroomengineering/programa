@@ -64,6 +64,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CANDIDATE_HELPER="${ROOT_DIR}/scripts/publish_release_candidate.sh"
 ROLLING_HELPER="${ROOT_DIR}/scripts/publish_rolling_release.sh"
 
+node --test "${ROOT_DIR}/scripts/release_attestation.test.js"
+
 [[ -x "${CANDIDATE_HELPER}" ]] || {
   echo "FAIL: missing executable candidate publisher at scripts/publish_release_candidate.sh" >&2
   exit 1
