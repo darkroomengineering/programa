@@ -249,6 +249,57 @@ final class TabManagerChildExitCloseTests: XCTestCase {
 
 @MainActor
 final class InterruptedAgentBannerShellStateTests: XCTestCase {
+    func testInterruptedBannerFollowsForegroundAgentWithoutHooks() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panel = try XCTUnwrap(workspace.focusedTerminalPanel)
+        let engine = AgentScreenDetectionEngine(resolveWorkspace: { _, _ in workspace })
+        let window = NSWindow(
+            contentRect: NSRect(x: -10000, y: -10000, width: 800, height: 500),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        let content = WorkspaceContentView(
+            workspace: workspace, isWorkspaceVisible: true, isWorkspaceInputActive: true,
+            isFullScreen: false, workspacePortalPriority: 2, onThemeRefreshRequest: nil
+        )
+        window.contentView = NSHostingView(rootView: content.environmentObject(TerminalNotificationStore.shared))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        func banner() -> AgentInterruptedBanner? {
+            panel.hostedView.subviews.compactMap { ($0 as? NSHostingView<AgentInterruptedBanner>)?.rootView }.first
+        }
+
+        workspace.interruptedAgentPanels[panel.id] = .shellAlive
+        waitForCondition { banner()?.state == .shellAlive }
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panel.id, commands: ["agy"])
+        XCTAssertEqual(workspace.panelAgentPresence[panel.id]?.source, .inferred)
+        waitForCondition { banner() == nil }
+
+        engine.noteForegroundCommands(workspaceId: workspace.id, panelId: panel.id, commands: ["zsh"])
+        XCTAssertNil(workspace.panelAgentPresence[panel.id])
+        waitForCondition { banner()?.state == .shellAlive }
+        try XCTUnwrap(banner()).onAction(.dismiss)
+        waitForCondition { banner() == nil }
+        XCTAssertNil(workspace.interruptedAgentPanels[panel.id])
+    }
+
+    func testScreenPresencePreventsALateDismissFromConsumingAnInterruption() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelId = try XCTUnwrap(workspace.focusedPanelId)
+        workspace.interruptedAgentPanels[panelId] = .shellAlive
+
+        workspace.updatePanelAgentState(panelId: panelId, state: .working, source: .inferred, inferredAgent: "antigravity")
+        workspace.handleInterruptedAgentAction(.dismiss, panelId: panelId)
+        XCTAssertEqual(workspace.interruptedAgentPanels[panelId], .shellAlive)
+
+        workspace.clearPanelAgentState(panelId: panelId, source: .inferred)
+        workspace.handleInterruptedAgentAction(.dismiss, panelId: panelId)
+        XCTAssertNil(workspace.interruptedAgentPanels[panelId])
+    }
+
     func testShellAliveBannerClearsWhenTheShellRunsACommand() throws {
         let manager = TabManager()
         let workspace = try XCTUnwrap(manager.selectedWorkspace)
