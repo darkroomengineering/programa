@@ -607,13 +607,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom Apps"
+            "value": "Apps"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom アプリ"
+            "value": "アプリ"
+          }
+        }
+      }
+    },
+    "settings.apps.refreshLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを更新"
           }
         }
       }
@@ -624,13 +641,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check which Darkroom apps are installed and available."
+            "value": "Find installed apps and manage access in their settings."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "どの Darkroom アプリがインストールされ、利用可能かを確認します。"
+            "value": "インストール済みのアプリを確認し、各アプリの設定でアクセス権を管理できます。"
           }
         }
       }
@@ -658,13 +675,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Checking availability…"
+            "value": "Checking…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "利用可否を確認中…"
+            "value": "確認中…"
           }
         }
       }
@@ -692,13 +709,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Sessions"
+            "value": "Open NoteTaker sessions"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "セッションを開く"
+            "value": "NoteTaker のセッションを開く"
           }
         }
       }
@@ -726,13 +743,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens sessions without sharing notes"
+            "value": "Opens sessions without sharing notes."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ノートを共有せずにセッションを開きます"
+            "value": "ノートを共有せずにセッションを開きます。"
           }
         }
       }
@@ -760,13 +777,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show whether agents are working, blocked, or idle without sharing their messages."
+            "value": "Mesinyer uses workspace and pane IDs to count working, blocked, and idle agents on this Mac. Messages stay private."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メッセージを共有せずに、エージェントが作業中、ブロック中、待機中のいずれかを表示します。"
+            "value": "Mesinyer はワークスペースとペインの ID を使って、この Mac 上で作業中、ブロック中、待機中のエージェント数を集計します。メッセージは共有されません。"
           }
         }
       }
@@ -794,30 +811,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed · Closed"
+            "value": "Installed"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "インストール済み・未起動"
-          }
-        }
-      }
-    },
-    "settings.apps.ready": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "準備完了"
+            "value": "インストール済み"
           }
         }
       }
@@ -896,13 +896,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install a signed release, then refresh."
+            "value": "Couldn’t verify this app. Install an official release, then refresh."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "署名済みのリリースをインストールしてから更新してください。"
+            "value": "アプリを確認できませんでした。公式版をインストールしてから更新してください。"
           }
         }
       }
@@ -964,13 +964,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The app did not confirm readiness. Refresh to check again."
+            "value": "Couldn’t check the connection. Select Refresh to try again."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリを利用できるか確認できませんでした。更新して再確認してください。"
+            "value": "接続を確認できませんでした。「更新」を選んでやり直してください。"
           }
         }
       }
@@ -998,13 +998,64 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App status updated."
+            "value": "App check complete."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリの状態を更新しました。"
+            "value": "アプリの確認が完了しました。"
+          }
+        }
+      }
+    },
+    "settings.apps.openLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を開く"
+          }
+        }
+      }
+    },
+    "settings.apps.accessLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage access in %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ でアクセス権を管理"
+          }
+        }
+      }
+    },
+    "settings.apps.websiteLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@ website in browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザーで %@ のウェブサイトを開く"
           }
         }
       }
@@ -6448,13 +6499,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep Programa open and this Mac awake to run jobs from your iPhone."
+            "value": "Keep Programa open and this Mac awake to connect from your phone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneからジョブを実行するには、Programaを開いたままにして、このMacをスリープさせないでください。"
+            "value": "スマートフォンから接続するには、Programa を開いたままにして、この Mac をスリープさせないでください。"
           }
         }
       }
@@ -6527,18 +6578,53 @@
         }
       }
     },
-    "settings.integrations.iphone": {
+    "mobileChat.repositories": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mobile Companion"
+            "value": "Repositories"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モバイルコンパニオン"
+            "value": "リポジトリ"
+          }
+        }
+      }
+    },
+    "mobileChat.remoteControl": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Mobile Remote Control"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイルリモートコントロールを有効にする"
+          }
+        }
+      }
+    },
+    "mobileChat.remoteControl.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your paired phone can view open workspaces, approve prompts, type in live terminals, launch tasks, and use Ultron."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングしたスマートフォンで、開いているワークスペースの表示、プロンプトの承認、実行中のターミナルへの入力、タスクの起動、Ultron の利用ができます。"
           }
         }
       }
@@ -6793,13 +6879,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allow tasks from your iPhone to work in isolated copies of the Git repositories open in Programa now."
+            "value": "Let tasks from your phone use separate copies of the Git repositories open in Programa."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneからのタスクに、現在Programaで開いているGitリポジトリの独立した作業コピーへのアクセスを許可します。"
+            "value": "スマートフォンからのタスクに、Programa で開いている Git リポジトリの個別の作業コピーを使用することを許可します。"
           }
         }
       }
@@ -6875,13 +6961,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone Connection"
+            "value": "Mobile Access"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone接続"
+            "value": "モバイルアクセス"
           }
         }
       }
@@ -7022,13 +7108,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pair an iPhone…"
+            "value": "Pair a Phone…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneをペアリング…"
+            "value": "スマートフォンをペアリング…"
           }
         }
       }
@@ -21238,23 +21324,6 @@
         }
       }
     },
-    "settings.tab.shortcuts": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ショートカット"
-          }
-        }
-      }
-    },
     "settings.title": {
       "extractionState": "manual",
       "localizations": {
@@ -29072,13 +29141,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom apps, iPhone companion, and agent CLI hook installers."
+            "value": "Apps, task access, mobile access, and advanced setup."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darkroom アプリ、iPhone 連携、エージェント CLI フックのインストール。"
+            "value": "アプリ、タスクのアクセス権、モバイルアクセス、詳細設定。"
           }
         }
       }

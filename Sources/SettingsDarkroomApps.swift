@@ -20,9 +20,16 @@ extension DarkroomPeer {
 
         var title: String {
             switch self {
-            case .open: String(localized: "settings.apps.launch", defaultValue: "Open")
-            case .sessions: String(localized: "settings.apps.sessions", defaultValue: "Open Sessions")
+            case .open, .sessions: String(localized: "settings.apps.launch", defaultValue: "Open")
             case .settings: String(localized: "settings.apps.manage", defaultValue: "Manage Access…")
+            }
+        }
+
+        func accessibilityLabel(for peer: DarkroomPeer) -> String {
+            switch self {
+            case .open: String(localized: "settings.apps.openLabel", defaultValue: "Open \(peer.title)")
+            case .sessions: String(localized: "settings.apps.sessions", defaultValue: "Open NoteTaker sessions")
+            case .settings: String(localized: "settings.apps.accessLabel", defaultValue: "Manage access in \(peer.title)")
             }
         }
     }
@@ -65,17 +72,22 @@ struct SettingsDarkroomApps: View {
             case automatic, manual
 
             var announcement: String? {
-                self == .manual ? String(localized: "settings.apps.refreshed", defaultValue: "App status updated.") : nil
+                self == .manual ? String(localized: "settings.apps.refreshed", defaultValue: "App check complete.") : nil
             }
         }
 
         case checking(previous: Statuses, origin: Origin, id: UUID = UUID())
-        case loaded(Statuses)
+        case loaded(Statuses, origin: Origin = .automatic)
+
+        var confirmation: String? {
+            guard case .loaded(_, let origin) = self else { return nil }
+            return origin.announcement
+        }
 
         var statuses: Statuses {
             switch self {
             case .checking(let previous, _, _): previous
-            case .loaded(let statuses): statuses
+            case .loaded(let statuses, _): statuses
             }
         }
 
@@ -95,7 +107,7 @@ struct SettingsDarkroomApps: View {
 
         mutating func finish(_ results: Statuses, for id: UUID) -> Origin? {
             guard case .checking(_, let origin, id) = self, results.count == DarkroomPeer.allCases.count else { return nil }
-            self = .loaded(results)
+            self = .loaded(results, origin: origin)
             return origin
         }
     }
@@ -109,12 +121,15 @@ struct SettingsDarkroomApps: View {
             ForEach(DarkroomPeer.allCases, id: \.self) { peer in
                 appRow(peer, status: discovery.statuses[peer])
             }
+            if let confirmation = discovery.confirmation {
+                Text(confirmation).font(.callout).foregroundStyle(.secondary)
+            }
             if ScopedAgentStatusPublisher.available {
                 Toggle(isOn: $shareAgentStatus) {
                     Text(String(localized: "settings.apps.mesinyer.shareAgentStatus", defaultValue: "Share agent status with Mesinyer"))
                     Text(String(
                         localized: "settings.apps.mesinyer.shareAgentStatus.description",
-                        defaultValue: "Show whether agents are working, blocked, or idle without sharing their messages."
+                        defaultValue: "Mesinyer uses workspace and pane IDs to count working, blocked, and idle agents on this Mac. Messages stay private."
                     ))
                 }
                 .onChange(of: shareAgentStatus) { _, _ in
@@ -131,14 +146,12 @@ struct SettingsDarkroomApps: View {
                         .controlSize(.small)
                         .accessibilityHidden(true)
                 }
-                Button {
+                Button(String(localized: "settings.apps.refresh", defaultValue: "Refresh")) {
                     recheck(.manual)
-                } label: {
-                    Label(String(localized: "settings.apps.refresh", defaultValue: "Refresh"), systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
                 .disabled(discovery.request != nil)
+                .accessibilityLabel(String(localized: "settings.apps.refreshLabel", defaultValue: "Refresh apps"))
                 .accessibilityIdentifier("SettingsDarkroomAppsRefresh")
             }
         }
@@ -163,6 +176,7 @@ struct SettingsDarkroomApps: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     Text(verbatim: peer.title)
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     buttons(actions, for: peer, displayed: status)
                 }
@@ -175,6 +189,12 @@ struct SettingsDarkroomApps: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if actions.contains(.sessions) {
+                Text(String(localized: "settings.apps.sessionsOnly", defaultValue: "Opens sessions without sharing notes."))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let error = openErrors[peer] {
                 Text(error).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -192,11 +212,11 @@ struct SettingsDarkroomApps: View {
                 Link(destination: website) {
                     Label(title, systemImage: "arrow.up.right.square")
                 }
-                .accessibilityLabel(Text(verbatim: "\(peer.title), \(title)"))
+                .accessibilityLabel(String(localized: "settings.apps.websiteLabel", defaultValue: "Open \(peer.title) website in browser"))
             }
             ForEach(actions, id: \.self) { action in
                 Button(action.title) { open(peer, action: action, displayed: displayed) }
-                    .accessibilityLabel(Text(verbatim: "\(peer.title), \(action.title)"))
+                    .accessibilityLabel(Text(verbatim: action.accessibilityLabel(for: peer)))
             }
         }
         .fixedSize()
@@ -204,46 +224,42 @@ struct SettingsDarkroomApps: View {
 
     private func detail(_ peer: DarkroomPeer, status: DarkroomPeer.Status?, actions: [DarkroomPeer.SettingsAction]) -> String {
         guard let status else {
-            return String(localized: "settings.apps.checking", defaultValue: "Checking availability…")
+            return String(localized: "settings.apps.checking", defaultValue: "Checking…")
         }
         guard status.present else {
             return String(localized: "settings.apps.notFound", defaultValue: "Not installed")
         }
         guard status.verified else {
-            return String(localized: "settings.apps.unverified", defaultValue: "Install a signed release, then refresh.")
+            return String(localized: "settings.apps.unverified", defaultValue: "Couldn’t verify this app. Install an official release, then refresh.")
         }
+        let presence = status.running
+            ? String(localized: "settings.apps.running", defaultValue: "Running")
+            : String(localized: "settings.apps.closed", defaultValue: "Installed")
         if actions.isEmpty || status.state == .incompatible {
-            return String(localized: "settings.apps.update", defaultValue: "Update the app to connect it to Programa.")
+            return presence + " · " + String(localized: "settings.apps.update", defaultValue: "Update the app to connect it to Programa.")
         }
         if status.state == .unavailable || (status.state == .notRunning && status.running) {
-            return String(localized: "settings.apps.tryAgain", defaultValue: "The app did not confirm readiness. Refresh to check again.")
+            return presence + " · " + String(localized: "settings.apps.tryAgain", defaultValue: "Couldn’t check the connection. Select Refresh to try again.")
         }
         switch status.state {
         case .disabled, .denied:
             switch peer {
             case .browsee:
-                return String(localized: "settings.apps.browsee.reviewAccess", defaultValue: "Tab access is off. Review Permissions in Browsee.")
+                return presence + " · " + String(localized: "settings.apps.browsee.reviewAccess", defaultValue: "Tab access is off. Review Permissions in Browsee.")
             case .mesinyer:
-                return String(localized: "settings.apps.mesinyer.reviewAccess", defaultValue: "Review workspace access in Mesinyer’s AI Tools settings.")
+                return presence + " · " + String(localized: "settings.apps.mesinyer.reviewAccess", defaultValue: "Review workspace access in Mesinyer’s AI Tools settings.")
             case .notetaker:
-                return String(localized: "settings.apps.accessDisabled", defaultValue: "Access disabled")
+                return presence + " · " + String(localized: "settings.apps.accessDisabled", defaultValue: "Access disabled")
             }
         default:
             break
         }
 
-        let presence = status.running
-            ? String(localized: "settings.apps.running", defaultValue: "Running")
-            : String(localized: "settings.apps.closed", defaultValue: "Installed · Closed")
-        if peer == .notetaker {
-            return presence + " · " + String(localized: "settings.apps.sessionsOnly", defaultValue: "Opens sessions without sharing notes")
-        }
-        guard status.access == .allowed else { return presence }
-        let ready = status.running ? String(localized: "settings.apps.ready", defaultValue: "Ready") : presence
+        guard peer != .notetaker, status.access == .allowed else { return presence }
         let capability = peer == .browsee
             ? String(localized: "settings.apps.browsee.allowed", defaultValue: "Available to Programa panes")
             : String(localized: "settings.apps.mesinyer.allowed", defaultValue: "Access follows workspace permissions")
-        return ready + " · " + capability
+        return presence + " · " + capability
     }
 
     private func recheck(_ origin: Discovery.Origin) {

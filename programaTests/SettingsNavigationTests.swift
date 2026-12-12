@@ -34,13 +34,34 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testSearchOpensDarkroomAppsFromPeerNamesAndAliases() {
         let anchor = SettingsItem.discoveredApps.rawValue
-        for query in ["Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections", "Connected Apps", "Manage Access"] {
+        XCTAssertEqual(anchor, "integrations.darkroomApps")
+        XCTAssertEqual(ids("Integrations Apps").first, anchor)
+        for query in ["Darkroom Apps", "Darkroom アプリ", "Browsee", "Mesinyer", "NoteTaker", "MCP", "Connections", "Connected Apps", "Manage Access", "Refresh apps", "Website", "Share agent status"] {
             XCTAssertTrue(ids(query).contains(anchor), query)
         }
         XCTAssertEqual(SettingsNavigationTarget(rawValue: anchor), .row(anchor: anchor, category: .integrations))
         for query in ["Install Integrations", "Advanced Setup", "Claude Code", "Codex", "OpenCode", "Browsee MCP"] {
             XCTAssertTrue(ids(query).contains(SettingsItem.installIntegrations.rawValue), query)
         }
+    }
+
+    func testIntegrationSearchKeepsMobileAndAppDestinationsDistinct() {
+        let mobile = SettingsItem.iphoneConnection.rawValue
+        for query in ["Mobile Access", "Mobile Companion", "iPhone Companion", "iPhone Connection", "Pair a phone"] {
+            XCTAssertTrue(ids(query).contains(mobile), query)
+            XCTAssertFalse(ids(query).contains(SettingsItem.discoveredApps.rawValue), query)
+        }
+        XCTAssertEqual(SettingsNavigationTarget(rawValue: mobile), .row(anchor: mobile, category: .integrations))
+        XCTAssertEqual(ids("Task Access").first, SettingsItem.taskAccess.rawValue)
+    }
+
+    func testSessionLinkUsesTheCommonOpenActionAndNamesItsDestination() {
+        let sessions = DarkroomPeer.SettingsAction.sessions
+        XCTAssertEqual(sessions.title, DarkroomPeer.SettingsAction.open.title)
+        XCTAssertTrue(sessions.accessibilityLabel(for: .notetaker).contains("NoteTaker"))
+        XCTAssertNotEqual(sessions.accessibilityLabel(for: .notetaker),
+                          DarkroomPeer.SettingsAction.open.accessibilityLabel(for: .notetaker))
+        XCTAssertEqual(sessions.url?.absoluteString, "notetaker://sessions")
     }
 
     func testCompanionActionsOpenOnlyTheVerifiedAppsOwnDestinations() {
@@ -159,6 +180,7 @@ final class SettingsNavigationTests: XCTestCase {
         current[.browsee] = .init(app: "browsee", bundleID: DarkroomPeer.browsee.bundleID, present: true,
                                   verified: true, running: true, version: "1", path: "/fixtures/Browsee.app", state: .ready)
         var discovery = SettingsDarkroomApps.Discovery.loaded(previous)
+        XCTAssertNil(discovery.confirmation)
         discovery.start(.manual)
         let manual = try XCTUnwrap(discovery.request)
         discovery.start(.automatic)
@@ -169,14 +191,17 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(discovery.request, latest)
         let completion = try XCTUnwrap(discovery.finish(current, for: latest))
         XCTAssertFalse(try XCTUnwrap(completion.announcement).isEmpty)
+        XCTAssertEqual(discovery.confirmation, completion.announcement)
         XCTAssertNil(discovery.request)
         XCTAssertNil(discovery.finish(previous, for: latest))
         XCTAssertEqual(discovery.statuses.mapValues(\.state), current.mapValues(\.state))
 
         discovery.start(.automatic)
+        XCTAssertNil(discovery.confirmation)
         let automatic = try XCTUnwrap(discovery.request)
         let quiet = try XCTUnwrap(discovery.finish(previous, for: automatic))
         XCTAssertNil(quiet.announcement)
+        XCTAssertNil(discovery.confirmation)
         XCTAssertNil(discovery.request)
         XCTAssertEqual(discovery.statuses.mapValues(\.state), previous.mapValues(\.state))
     }
@@ -240,6 +265,10 @@ final class SettingsNavigationTests: XCTestCase {
             .map { SettingsSearchIndex.entries(bundle: $0.0, locale: $0.1) }
             .first { entries in entries.contains { $0.title == expected } }
         let entries = try XCTUnwrap(localized, "Expected the index to use Japanese titles")
+        for query in ["アプリ", "Darkroom アプリ", "連携 アプリ"] {
+            let results = SettingsSearchIndex.search(query, in: entries, bundle: jaBundle, locale: japanese)
+            XCTAssertEqual(results.first?.id, SettingsItem.discoveredApps.rawValue, query)
+        }
         XCTAssertEqual(
             SettingsSearchIndex.search(expected, in: entries, bundle: jaBundle, locale: japanese).first?.id,
             SettingsItem.warnBeforeQuit.rawValue

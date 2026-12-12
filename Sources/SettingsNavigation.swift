@@ -32,7 +32,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .storage: String(localized: "settings.category.storage", defaultValue: "Worktrees & Storage", bundle: bundle, locale: locale)
         case .automation: String(localized: "settings.tab.automation", defaultValue: "Automation", bundle: bundle, locale: locale)
         case .integrations: String(localized: "settings.tab.integrations", defaultValue: "Integrations", bundle: bundle, locale: locale)
-        case .shortcuts: String(localized: "settings.tab.shortcuts", defaultValue: "Shortcuts", bundle: bundle, locale: locale)
+        case .shortcuts: String(localized: "settings.section.keyboardShortcuts", defaultValue: "Keyboard Shortcuts", bundle: bundle, locale: locale)
         }
     }
 
@@ -81,7 +81,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .automation:
             String(localized: "settings.summary.automation", defaultValue: "Local control socket access and trusted project command folders.", bundle: bundle, locale: locale)
         case .integrations:
-            String(localized: "settings.summary.integrations", defaultValue: "Darkroom apps, iPhone companion, and agent CLI hook installers.", bundle: bundle, locale: locale)
+            String(localized: "settings.summary.integrations", defaultValue: "Apps, task access, mobile access, and advanced setup.", bundle: bundle, locale: locale)
         case .shortcuts:
             String(localized: "settings.summary.shortcuts", defaultValue: "Customize keyboard shortcuts and multi-step chords.", bundle: bundle, locale: locale)
         }

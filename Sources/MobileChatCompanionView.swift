@@ -760,7 +760,8 @@ struct MobileChatCompanionSettings: View {
                     .disabled(!model.canChangeTaskAccess)
                 }
             } label: {
-                SettingsItem.taskAccess.label
+                Text(String(localized: "mobileChat.repositories", defaultValue: "Repositories"))
+                Text(SettingsItem.taskAccess.help())
             }
             .settingsRow(.taskAccess)
             LabeledContent(String(localized: "mobileChat.primaryRepository", defaultValue: "Primary Repository")) {
@@ -797,7 +798,7 @@ struct MobileChatCompanionSettings: View {
                 }
             }
         } header: {
-            Text(String(localized: "settings.integrations.iphone", defaultValue: "Mobile Companion"))
+            Text(SettingsItem.taskAccess.title())
         }
         .alert(item: $confirmation, content: alert(for:))
 
