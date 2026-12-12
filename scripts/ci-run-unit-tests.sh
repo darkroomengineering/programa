@@ -155,11 +155,13 @@ run_unit_tests() {
       xcode_args+=("-skip-testing:${STATEFUL_TEST_CLASS}")
       xcode_args+=("-parallel-testing-enabled" "YES")
       ;;
-    timed-shard|parallel-shard)
+    timed-shard|parallel-shard|serial-shard)
       if [[ "$mode" == "timed-shard" ]]; then
         xcode_args+=("-parallel-testing-enabled" "NO" "${timed_filters[@]}")
+      elif [[ "$mode" == "serial-shard" ]]; then
+        xcode_args+=("-parallel-testing-enabled" "NO" "${remaining_filters[@]}")
       else
-        xcode_args+=("-parallel-testing-enabled" "YES" "${parallel_filters[@]}")
+        xcode_args+=("-parallel-testing-enabled" "YES" "${remaining_filters[@]}")
       fi
       # Fail a hung test while XCTest can still write its diagnostics to the result bundle.
       xcode_args+=("-test-timeouts-enabled" "YES" "-default-test-execution-time-allowance" "300")
@@ -317,23 +319,27 @@ if [[ "$TEST_SCOPE" == "split-stateful" ]]; then
       exit 1
     fi
 
-    # Keep the weighted assignment. Give subprocess deadlines and WebKit startup a fresh
-    # host before parallel clones compete for the same runner.
+    # Keep the weighted assignment. Give subprocess deadlines and WebKit startup a fresh host.
     timed_filters=()
-    parallel_filters=()
+    remaining_filters=()
     while IFS= read -r class; do
       case "$class" in
         CodexUsageSnapshotParserTests|MermaidDiagramViewSecurityTests)
           timed_filters+=("-only-testing:programaTests/$class") ;;
-        *) parallel_filters+=("-only-testing:programaTests/$class") ;;
+        *) remaining_filters+=("-only-testing:programaTests/$class") ;;
       esac
     done <<< "$assigned_classes"
 
     if (( ${#timed_filters[@]} )); then
       run_suite timed-shard "Timing-sensitive unit tests (shard ${SHARD}/${SHARD_COUNT})"
     fi
-    if (( ${#parallel_filters[@]} )); then
-      run_suite parallel-shard "Parallel unit tests (shard ${SHARD}/${SHARD_COUNT})"
+    if (( ${#remaining_filters[@]} )); then
+      # Shard 2 can stop producing results in parallel clones. Keep the same filters in one host.
+      if [[ "$SHARD" == "2" && "$SHARD_COUNT" == "2" ]]; then
+        run_suite serial-shard "Serial unit tests (shard ${SHARD}/${SHARD_COUNT})"
+      else
+        run_suite parallel-shard "Parallel unit tests (shard ${SHARD}/${SHARD_COUNT})"
+      fi
     fi
     if [[ "$SHARD" == "1" ]]; then
       run_suite stateful "Stateful unit tests"
