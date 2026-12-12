@@ -572,11 +572,21 @@ extension ProgramaCLI {
     /// A finished tool: the reporting agent's question is closed, and a finished AskUserQuestion
     /// is remembered so its async PreToolUse, landing late, does not reopen it.
     func closeClaudeQuestion(store: ClaudeHookSessionStore, parsed: ClaudeHookParsedInput) {
-        clearClaudePendingQuestion(store: store, parsed: parsed)
         guard parsed.object?["tool_name"] as? String == "AskUserQuestion", let sessionId = parsed.sessionId,
-              let toolUseId = parsed.object?["tool_use_id"] as? String, !toolUseId.isEmpty,
-              store.lookup(sessionId: sessionId)?.answeredQuestionToolUseId != toolUseId else { return }
-        try? store.update(sessionId: sessionId) { $0.answeredQuestionToolUseId = toolUseId }
+              let toolUseId = parsed.object?["tool_use_id"] as? String, !toolUseId.isEmpty else {
+            return clearClaudePendingQuestion(store: store, parsed: parsed)
+        }
+        let owner = ClaudePermissionRequest.owner(of: parsed.object)
+        try? store.update(sessionId: sessionId) {
+            // In the same update as the mark, so a PreToolUse that saved the question meanwhile loses it.
+            if $0.questionOwner == owner {
+                $0.pendingQuestion = nil
+                $0.pendingQuestionLabels = nil
+                $0.pendingQuestionOwner = nil
+            }
+            // A few, since agents can ask in parallel; a late PreToolUse trails its own call closely.
+            $0.answeredQuestionToolUseIds = Array((($0.answeredQuestionToolUseIds ?? []).filter { $0 != toolUseId } + [toolUseId]).suffix(8))
+        }
     }
 
     /// Claude Code's PreToolUse for AskUserQuestion: saves the question, keyed by the asking agent,
@@ -586,14 +596,12 @@ extension ProgramaCLI {
         guard ctx.parsed.object?["tool_name"] as? String == "AskUserQuestion",
               let question = describeAskUserQuestion(ctx.parsed.object),
               let sessionId = ctx.parsed.sessionId else { return false }
-        let existing = ctx.store.lookup(sessionId: sessionId)
-        if let toolUseId = ctx.parsed.object?["tool_use_id"] as? String, !toolUseId.isEmpty,
-           toolUseId == existing?.answeredQuestionToolUseId { return true }
+        let toolUseId = (ctx.parsed.object?["tool_use_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         // Keep SessionStart's surface: "" would aim notifications at the wrong workspace.
         try? ctx.store.upsert(
-            sessionId: sessionId, workspaceId: workspaceId, surfaceId: existing?.surfaceId ?? "", cwd: ctx.parsed.cwd,
-            lastSubtitle: "Waiting", lastBody: question,
-            pendingQuestion: (question, askUserQuestionOptionLabels(ctx.parsed.object), ClaudePermissionRequest.owner(of: ctx.parsed.object))
+            sessionId: sessionId, workspaceId: workspaceId, surfaceId: ctx.store.lookup(sessionId: sessionId)?.surfaceId ?? "",
+            cwd: ctx.parsed.cwd, lastSubtitle: "Waiting", lastBody: question,
+            pendingQuestion: (question, askUserQuestionOptionLabels(ctx.parsed.object), ClaudePermissionRequest.owner(of: ctx.parsed.object), toolUseId)
         )
         return true
     }

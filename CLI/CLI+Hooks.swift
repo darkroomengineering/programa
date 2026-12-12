@@ -25,8 +25,8 @@ struct ClaudeHookSessionRecord: Codable, Equatable {
     var pendingQuestionLabels: [String]? = nil
     /// `ClaudePermissionRequest.owner` of the agent that asked; nil (an older record) is `main`.
     var pendingQuestionOwner: String? = nil
-    /// The last AskUserQuestion call that finished, so its late async PreToolUse cannot reopen it.
-    var answeredQuestionToolUseId: String? = nil
+    /// The latest AskUserQuestion calls that finished, so a late async PreToolUse cannot reopen one.
+    var answeredQuestionToolUseIds: [String]? = nil
     /// The open tool approval, from its PermissionRequest until its Notification reads it.
     var pendingPermission: ClaudePendingPermission? = nil
     var startedAt: TimeInterval
@@ -87,7 +87,7 @@ final class ClaudeHookSessionStore {
         pid: Int? = nil,
         lastSubtitle: String? = nil,
         lastBody: String? = nil,
-        pendingQuestion: (text: String, labels: [String]?, owner: String)? = nil,
+        pendingQuestion: (text: String, labels: [String]?, owner: String, toolUseId: String?)? = nil,
         transcriptPath: String? = nil
     ) throws {
         let normalized = normalizeSessionId(sessionId)
@@ -121,7 +121,9 @@ final class ClaudeHookSessionStore {
             if let body = normalizeOptional(lastBody) {
                 record.lastBody = body
             }
-            if let pendingQuestion, let text = normalizeOptional(pendingQuestion.text) {
+            // Checked under the lock: the call's PostToolUse may have finished it while this PreToolUse ran.
+            if let pendingQuestion, let text = normalizeOptional(pendingQuestion.text),
+               !(pendingQuestion.toolUseId.map { record.answeredQuestionToolUseIds?.contains($0) == true } ?? false) {
                 record.pendingQuestion = text
                 record.pendingQuestionLabels = pendingQuestion.labels
                 record.pendingQuestionOwner = pendingQuestion.owner

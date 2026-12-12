@@ -185,6 +185,7 @@ extension ProgramaCLI {
             emitClaudeSubagentStatus(parseClaudeHookInput(rawInput: rawInput), scope: scope, state: "working")
             emitProgramStatus(state: "working", app: app)
         case "permission-request" where command == "claude-hook":
+            failOpenClearClaudeHookStore(subcommand: subcommand, rawInput: rawInput)
             recordClaudePermissionRequest(rawInput: rawInput)
         case "prompt-submit", "pre-tool-use":
             emitProgramStatus(state: "working", app: app)
@@ -225,7 +226,8 @@ extension ProgramaCLI {
     /// The session store is a local file, so with programa unreachable the hooks still close what
     /// they close online; otherwise a stale question would be read by the next Notification once
     /// programa is back. A new prompt drops the saved question and message, a Stop the main
-    /// agent's question and saved approval, a finished tool its agent's question and saved approval.
+    /// agent's question and saved approval, a finished tool its agent's question and saved approval,
+    /// and an approval for any tool but AskUserQuestion its agent's question.
     private func failOpenClearClaudeHookStore(subcommand: String, rawInput: String) {
         let store = ClaudeHookSessionStore()
         let parsed = parseClaudeHookInput(rawInput: rawInput)
@@ -235,6 +237,8 @@ extension ProgramaCLI {
             clearClaudePendingQuestion(store: store, parsed: parsed, anyOwner: true)
             try? store.clearSavedMessage(sessionId: sessionId)
             if record.pendingPermission != nil { try? store.update(sessionId: sessionId) { $0.pendingPermission = nil } }
+        case "permission-request":
+            if parsed.object?["tool_name"] as? String != "AskUserQuestion" { clearClaudePendingQuestion(store: store, parsed: parsed) }
         case "stop", "post-tool-use":
             closeClaudeQuestion(store: store, parsed: parsed)
             let owner = ClaudePermissionRequest.owner(of: parsed.object)
