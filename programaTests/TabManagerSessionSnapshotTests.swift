@@ -105,14 +105,14 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
             path: "/tmp/worktrees/feature", branch: "feature", repoRoot: "/tmp/project", select: true
         )
         XCTAssertEqual(child.worktreeParentWorkspaceId, selected.id)
-        XCTAssertNil(child.worktreeFolderId)
+        XCTAssertNil(child.worktreeRole.folderId)
 
         let folderChild = manager.addWorktreeWorkspace(
             path: "/tmp/worktrees/other", branch: "other", repoRoot: "/tmp/project",
             parentWorkspaceId: folder.id, select: true
         )
         XCTAssertEqual(folderChild.worktreeParentWorkspaceId, folder.id)
-        XCTAssertEqual(folderChild.worktreeFolderId, folder.worktreeFolderId)
+        XCTAssertEqual(folderChild.worktreeRole.folderId, folder.worktreeRole.folderId)
     }
 
     func testWorktreeParentDoesNotMatchSiblingRepositoryPathPrefix() throws {
@@ -257,14 +257,14 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
         let restoredGrandchild = try tab("Grandchild")
 
         XCTAssertTrue(restoredFolder.isWorktreeFolder)
-        XCTAssertTrue(restoredFolder.isWorktreeFolderCollapsed, "collapsed state must survive the round trip")
+        XCTAssertTrue(restoredFolder.worktreeRole.isCollapsedFolder, "collapsed state must survive the round trip")
         XCTAssertEqual(
             Set(restored.worktreeChildren(of: restoredFolder).map(\.id)),
             Set([restoredFolderChildA.id, restoredFolderChildB.id]),
             "both folder children must reattach to the folder, and only to the folder"
         )
-        XCTAssertEqual(restoredFolderChildA.worktreeFolderId, restoredFolder.worktreeFolderId)
-        XCTAssertEqual(restoredFolderChildB.worktreeFolderId, restoredFolder.worktreeFolderId)
+        XCTAssertEqual(restoredFolderChildA.worktreeRole.folderId, restoredFolder.worktreeRole.folderId)
+        XCTAssertEqual(restoredFolderChildB.worktreeRole.folderId, restoredFolder.worktreeRole.folderId)
 
         XCTAssertEqual(
             restored.worktreeChildren(of: restoredOrdinaryParent).map(\.id), [restoredOrdinaryChild.id],
@@ -275,7 +275,7 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
             "a two-level ordinary chain must preserve both links, not just the first level"
         )
         XCTAssertNil(
-            restoredGrandchild.worktreeFolderId,
+            restoredGrandchild.worktreeRole.folderId,
             "a grandchild under a non-folder parent must never inherit folder membership"
         )
 
@@ -306,7 +306,119 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
         let restoredFolder = try XCTUnwrap(restored.tabs.first { $0.isWorktreeFolder })
         let child = try XCTUnwrap(restored.tabs.first { !$0.isWorktreeFolder })
         XCTAssertEqual(child.worktreeParentWorkspaceId, restoredFolder.id)
-        XCTAssertEqual(child.worktreeFolderId, restoredFolder.worktreeFolderId)
+        XCTAssertEqual(child.worktreeRole.folderId, restoredFolder.worktreeRole.folderId)
+    }
+
+    /// Snapshots saved before `worktreeRole` stored four fields that could disagree. Restore
+    /// must rebuild the folder hierarchy from them and leave no workspace half folder, half child.
+    func testLegacyFourFieldSnapshotRestoresConsistentFolderHierarchy() throws {
+        let manager = TabManager()
+        let folder = try XCTUnwrap(manager.selectedWorkspace)
+        folder.setCustomTitle("Folder")
+        manager.enableWorktreeFolder(folder, repoRoot: "/tmp/project")
+        let child = manager.addWorktreeWorkspace(
+            path: "/tmp/worktrees/feature", branch: "feature", repoRoot: "/tmp/project",
+            parentWorkspaceId: folder.id, select: false
+        )
+        child.setCustomTitle("Child")
+        let broken = manager.addWorkspace(workingDirectory: "/tmp/other", select: false)
+        broken.setCustomTitle("Broken")
+        manager.setWorktreeFolderCollapsed(folder, collapsed: true)
+        let folderId = try XCTUnwrap(folder.worktreeRole.folderId)
+
+        let snapshot = manager.sessionSnapshot(includeScrollback: false)
+        var root = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
+        )
+        var workspaces = try XCTUnwrap(root["workspaces"] as? [[String: Any]])
+        for index in workspaces.indices {
+            // The oldest snapshots saved neither workspace ids nor parent links.
+            for key in ["worktreeRole", "id", "worktreeParentWorkspaceId"] {
+                workspaces[index].removeValue(forKey: key)
+            }
+            switch workspaces[index]["customTitle"] as? String {
+            case "Folder":
+                workspaces[index].merge([
+                    "worktreeFolderId": folderId.uuidString, "worktreeFolderRepoRoot": "/tmp/project",
+                    "isWorktreeFolder": true, "isWorktreeFolderCollapsed": true,
+                ]) { _, new in new }
+            case "Child":
+                // Folder-only fields on a child must not make it a folder.
+                workspaces[index].merge([
+                    "worktreeFolderId": folderId.uuidString, "isWorktreeFolder": false,
+                    "isWorktreeFolderCollapsed": true,
+                ]) { _, new in new }
+            default:
+                // A folder flag with no identity is not a folder.
+                workspaces[index].merge([
+                    "worktreeFolderRepoRoot": "/tmp/other", "isWorktreeFolder": true,
+                    "isWorktreeFolderCollapsed": true,
+                ]) { _, new in new }
+            }
+        }
+        root["workspaces"] = workspaces
+        let legacy = try JSONDecoder().decode(
+            SessionTabManagerSnapshot.self, from: JSONSerialization.data(withJSONObject: root)
+        )
+        let restored = TabManager()
+        restored.restoreSessionSnapshot(legacy)
+
+        func tab(_ title: String) throws -> Workspace {
+            try XCTUnwrap(restored.tabs.first { $0.customTitle == title })
+        }
+        let restoredFolder = try tab("Folder")
+        let restoredChild = try tab("Child")
+        let restoredBroken = try tab("Broken")
+        XCTAssertEqual(restoredFolder.worktreeRole, .folder(id: folderId, repoRoot: "/tmp/project", collapsed: true))
+        XCTAssertEqual(restoredChild.worktreeRole, .child(folderId: folderId))
+        XCTAssertEqual(restoredChild.worktreeParentWorkspaceId, restoredFolder.id)
+        XCTAssertEqual(restored.worktreeChildren(of: restoredFolder).map(\.id), [restoredChild.id])
+        XCTAssertEqual(restoredBroken.worktreeRole, .none)
+        XCTAssertNil(restoredBroken.worktreeParentWorkspaceId)
+    }
+
+    func testFolderChildPromotedToFolderGetsItsOwnIdentity() throws {
+        let manager = TabManager()
+        let folder = try XCTUnwrap(manager.selectedWorkspace)
+        manager.enableWorktreeFolder(folder, repoRoot: "/tmp/project")
+        let child = manager.addWorktreeWorkspace(
+            path: "/tmp/worktrees/feature", branch: "feature", repoRoot: "/tmp/project",
+            parentWorkspaceId: folder.id, select: false
+        )
+        let folderId = try XCTUnwrap(folder.worktreeRole.folderId)
+        XCTAssertEqual(child.worktreeRole, .child(folderId: folderId))
+
+        manager.enableWorktreeFolder(child, repoRoot: "/tmp/worktrees/feature")
+
+        XCTAssertTrue(child.isWorktreeFolder)
+        XCTAssertNotEqual(child.worktreeRole.folderId, folderId)
+        XCTAssertNil(child.worktreeParentWorkspaceId)
+        XCTAssertEqual(folder.worktreeRole, .folder(id: folderId, repoRoot: "/tmp/project", collapsed: false))
+    }
+
+    /// Two folders saved with one identity: the first keeps it, the second becomes an ordinary
+    /// workspace, and the child stays with the first.
+    func testRestoreKeepsFirstOfTwoFoldersSharingAnIdentity() throws {
+        let folderId = UUID()
+        let manager = TabManager()
+        _ = manager.addWorkspace(select: false)
+        _ = manager.addWorkspace(select: false)
+        var snapshot = manager.sessionSnapshot(includeScrollback: false)
+        snapshot.workspaces[0].worktreeRole = .folder(id: folderId, repoRoot: "/tmp/a", collapsed: false)
+        snapshot.workspaces[1].worktreeRole = .folder(id: folderId, repoRoot: "/tmp/b", collapsed: false)
+        snapshot.workspaces[2].worktreeRole = .child(folderId: folderId)
+        for index in snapshot.workspaces.indices {
+            snapshot.workspaces[index].id = nil
+            snapshot.workspaces[index].worktreeParentWorkspaceId = nil
+        }
+
+        let restored = TabManager()
+        restored.restoreSessionSnapshot(snapshot)
+
+        XCTAssertEqual(restored.tabs[0].worktreeRole, snapshot.workspaces[0].worktreeRole)
+        XCTAssertEqual(restored.tabs[1].worktreeRole, .none)
+        XCTAssertEqual(restored.tabs[2].worktreeRole, .child(folderId: folderId))
+        XCTAssertEqual(restored.tabs[2].worktreeParentWorkspaceId, restored.tabs[0].id)
     }
 
     func testRestoreDetachesInvalidParentReferences() throws {
@@ -350,7 +462,7 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
             }
             XCTAssertTrue(manager.tabs.contains { $0.id == child.id })
             XCTAssertNil(child.worktreeParentWorkspaceId)
-            XCTAssertNil(child.worktreeFolderId)
+            XCTAssertNil(child.worktreeRole.folderId)
             XCTAssertEqual(child.worktreeBranch, "feature")
         }
     }

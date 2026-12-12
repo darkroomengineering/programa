@@ -2247,24 +2247,89 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertNil(resolved)
     }
 
-    func testWorktreeFolderMetadataRoundTrips() throws {
+    func testWorktreeRoleRoundTripsEveryCase() throws {
         let folderId = UUID()
-        var snapshot = makeSnapshot(version: SessionSnapshotSchema.currentVersion)
-        snapshot.windows[0].tabManager.workspaces[0].worktreeFolderId = folderId
-        snapshot.windows[0].tabManager.workspaces[0].worktreeFolderRepoRoot = "/repo"
-        snapshot.windows[0].tabManager.workspaces[0].isWorktreeFolder = true
-        snapshot.windows[0].tabManager.workspaces[0].isWorktreeFolderCollapsed = true
-        snapshot.windows[0].tabManager.workspaces[0].worktreeBranch = "feature/sidebar"
+        let roles: [WorktreeRole] = [
+            .none,
+            .folder(id: folderId, repoRoot: "/repo", collapsed: true),
+            .folder(id: folderId, repoRoot: "/repo", collapsed: false),
+            .child(folderId: folderId),
+        ]
+        for role in roles {
+            var snapshot = makeSnapshot(version: SessionSnapshotSchema.currentVersion)
+            snapshot.windows[0].tabManager.workspaces[0].worktreeRole = role
+            snapshot.windows[0].tabManager.workspaces[0].worktreeBranch = "feature/sidebar"
 
-        let data = try JSONEncoder().encode(snapshot)
-        let decoded = try JSONDecoder().decode(AppSessionSnapshot.self, from: data)
-        let workspace = try XCTUnwrap(decoded.windows.first?.tabManager.workspaces.first)
+            let data = try JSONEncoder().encode(snapshot)
+            let decoded = try JSONDecoder().decode(AppSessionSnapshot.self, from: data)
+            let workspace = try XCTUnwrap(decoded.windows.first?.tabManager.workspaces.first)
 
-        XCTAssertEqual(workspace.worktreeFolderId, folderId)
-        XCTAssertEqual(workspace.worktreeFolderRepoRoot, "/repo")
-        XCTAssertEqual(workspace.isWorktreeFolder, true)
-        XCTAssertEqual(workspace.isWorktreeFolderCollapsed, true)
-        XCTAssertEqual(workspace.worktreeBranch, "feature/sidebar")
+            XCTAssertEqual(workspace.worktreeRole, role)
+            XCTAssertEqual(workspace.worktreeBranch, "feature/sidebar")
+            let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+            XCTAssertFalse(json.contains("isWorktreeFolder"), "the legacy fields are read, never written")
+        }
+    }
+
+    func testLegacyWorktreeFieldsDecodeIntoOneConsistentRole() throws {
+        let folderId = UUID()
+        let cases: [(name: String, legacy: [String: Any], expected: WorktreeRole)] = [
+            ("collapsed folder",
+             ["worktreeFolderId": folderId.uuidString, "worktreeFolderRepoRoot": "/repo",
+              "isWorktreeFolder": true, "isWorktreeFolderCollapsed": true],
+             .folder(id: folderId, repoRoot: "/repo", collapsed: true)),
+            ("folder without collapsed flag",
+             ["worktreeFolderId": folderId.uuidString, "worktreeFolderRepoRoot": "/repo", "isWorktreeFolder": true],
+             .folder(id: folderId, repoRoot: "/repo", collapsed: false)),
+            ("child",
+             ["worktreeFolderId": folderId.uuidString, "isWorktreeFolder": false],
+             .child(folderId: folderId)),
+            ("child without folder flag", ["worktreeFolderId": folderId.uuidString], .child(folderId: folderId)),
+            ("child carrying folder-only fields",
+             ["worktreeFolderId": folderId.uuidString, "worktreeFolderRepoRoot": "/repo",
+              "isWorktreeFolderCollapsed": true],
+             .child(folderId: folderId)),
+            ("folder flag without id",
+             ["worktreeFolderRepoRoot": "/repo", "isWorktreeFolder": true, "isWorktreeFolderCollapsed": true],
+             .none),
+            ("folder flag without repo root",
+             ["worktreeFolderId": folderId.uuidString, "isWorktreeFolder": true],
+             .none),
+            ("collapsed without folder", ["isWorktreeFolderCollapsed": true, "worktreeFolderRepoRoot": "/repo"], .none),
+            ("no fields", [:], .none),
+        ]
+        for testCase in cases {
+            let data = try legacySnapshotData(worktreeFields: testCase.legacy)
+            let decoded = try JSONDecoder().decode(AppSessionSnapshot.self, from: data)
+            let workspace = try XCTUnwrap(decoded.windows.first?.tabManager.workspaces.first)
+            XCTAssertEqual(workspace.worktreeRole, testCase.expected, testCase.name)
+        }
+    }
+
+    func testSavedWorktreeRoleWinsOverLegacyFields() throws {
+        let folderId = UUID()
+        var fields: [String: Any] = ["worktreeFolderId": UUID().uuidString, "isWorktreeFolder": false]
+        let role = WorktreeRole.folder(id: folderId, repoRoot: "/repo", collapsed: false)
+        fields["worktreeRole"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(role))
+        let decoded = try JSONDecoder().decode(
+            AppSessionSnapshot.self, from: try legacySnapshotData(worktreeFields: fields)
+        )
+        XCTAssertEqual(decoded.windows.first?.tabManager.workspaces.first?.worktreeRole, role)
+    }
+
+    /// A snapshot JSON whose one workspace carries `worktreeFields` in place of `worktreeRole`.
+    private func legacySnapshotData(worktreeFields: [String: Any]) throws -> Data {
+        let data = try JSONEncoder().encode(makeSnapshot(version: SessionSnapshotSchema.currentVersion))
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var windows = try XCTUnwrap(root["windows"] as? [[String: Any]])
+        var tabManager = try XCTUnwrap(windows[0]["tabManager"] as? [String: Any])
+        var workspaces = try XCTUnwrap(tabManager["workspaces"] as? [[String: Any]])
+        workspaces[0].removeValue(forKey: "worktreeRole")
+        workspaces[0].merge(worktreeFields) { _, new in new }
+        tabManager["workspaces"] = workspaces
+        windows[0]["tabManager"] = tabManager
+        root["windows"] = windows
+        return try JSONSerialization.data(withJSONObject: root)
     }
 
     func testSnapshotOwnershipProtectsExpiredSessionsAndDefersOnCorruption() throws {
