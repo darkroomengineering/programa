@@ -294,23 +294,23 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
             [weak pane, weak splitController] requestedIndex in
             guard let pane, let splitController,
                   requestedIndex >= 0, requestedIndex <= pane.tabs.count,
-                  let draggedTab = splitController.activeDragTab ?? splitController.draggingTab,
-                  let sourcePaneID = splitController.activeDragSourcePaneId ?? splitController.dragSourcePaneId,
-                  let sourcePane = splitController.rootNode.findPane(sourcePaneID),
-                  let sourceIndex = sourcePane.tabs.firstIndex(where: { $0.id == draggedTab.id }) else {
+                  let session = splitController.dragSession,
+                  let sourcePane = splitController.rootNode.findPane(session.sourcePaneId),
+                  let sourceIndex = sourcePane.tabs.firstIndex(where: { $0.id == session.tab.id }) else {
                 return nil
             }
+            let draggedTab = session.tab
             // PaneState keeps pinned tabs in one leading run. Normalize the visual
             // insertion marker to the same boundary that insertTab/moveTab enforce.
             let pinnedCount = pane.tabs.lazy.filter(\.isPinned).count
             let targetIndex = draggedTab.isPinned
                 ? min(requestedIndex, pinnedCount)
                 : max(requestedIndex, pinnedCount)
-            if sourcePaneID == pane.id,
+            if session.sourcePaneId == pane.id,
                targetIndex == sourceIndex || targetIndex == sourceIndex + 1 {
                 return nil
             }
-            return (draggedTab, sourcePaneID, targetIndex)
+            return (draggedTab, session.sourcePaneId, targetIndex)
         }
 
         let descriptor = BonsplitPaneChromeDescriptor(
@@ -349,22 +349,13 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
             dragPasteboardData: { [weak pane, weak splitController] tabID in
                 guard let pane, let splitController,
                       let tab = pane.tabs.first(where: { $0.id == tabID.id }) else { return nil }
-                splitController.dragGeneration += 1
-                splitController.draggingTab = tab
-                splitController.dragSourcePaneId = pane.id
-                splitController.activeDragTab = tab
-                splitController.activeDragSourcePaneId = pane.id
+                splitController.beginDrag(tab: tab, sourcePaneId: pane.id)
                 let transfer = TabTransferData(tab: tab, sourcePaneId: pane.id.id)
                 return try? JSONEncoder().encode(transfer)
             },
             onDragStateChanged: { [weak splitController] tabID, isDragging in
                 guard let splitController, !isDragging else { return }
-                guard splitController.activeDragTab?.id == tabID.id ||
-                        splitController.draggingTab?.id == tabID.id else { return }
-                splitController.draggingTab = nil
-                splitController.dragSourcePaneId = nil
-                splitController.activeDragTab = nil
-                splitController.activeDragSourcePaneId = nil
+                splitController.endDrag(tabId: tabID.id)
             },
             validatedDropIndex: { nativeDropTarget($0)?.targetIndex },
             onDropTab: { [weak pane, weak bonsplitController] requestedIndex in
@@ -520,7 +511,7 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
     }
 
     private var isTabDragActive: Bool {
-        controller.draggingTab != nil || controller.activeDragTab != nil
+        controller.dragSession != nil
     }
 
     private var usesNativePaneChrome: Bool {
@@ -610,12 +601,11 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Clear drop state when drag ends elsewhere (cancelled, dropped in another pane, etc.)
-        .onChange(of: controller.draggingTab) { _, newValue in
+        .onChange(of: controller.dragSession) { _, newValue in
 #if DEBUG
             dlog(
                 "pane.dragState pane=\(pane.id.id.uuidString.prefix(5)) " +
-                "draggingTab=\(newValue != nil ? 1 : 0) " +
-                "activeDragTab=\(controller.activeDragTab != nil ? 1 : 0) " +
+                "hasDrag=\(newValue != nil ? 1 : 0) " +
                 "dropHit=\(isTabDragActive ? 1 : 0)"
             )
 #endif
@@ -787,13 +777,12 @@ struct UnifiedPaneDropDelegate: DropDelegate {
 
     private func effectiveZone(for info: DropInfo) -> DropZone {
         let defaultZone = zoneForLocation(info.location)
-        guard let draggedTab = controller.activeDragTab ?? controller.draggingTab,
-              let sourcePaneId = controller.activeDragSourcePaneId ?? controller.dragSourcePaneId else {
+        guard let session = controller.dragSession else {
             return defaultZone
         }
         return adjacentPaneMoveZone(
-            for: draggedTab,
-            sourcePaneId: sourcePaneId,
+            for: session.tab,
+            sourcePaneId: session.sourcePaneId,
             defaultZone: defaultZone
         ) ?? defaultZone
     }
@@ -831,16 +820,12 @@ struct UnifiedPaneDropDelegate: DropDelegate {
 #if DEBUG
         dlog(
             "pane.drop pane=\(pane.id.id.uuidString.prefix(5)) zone=\(zone) " +
-            "source=\(controller.dragSourcePaneId?.id.uuidString.prefix(5) ?? "nil") " +
-            "hasDrag=\(controller.draggingTab != nil ? 1 : 0) " +
-            "hasActive=\(controller.activeDragTab != nil ? 1 : 0)"
+            "source=\(controller.dragSession?.sourcePaneId.id.uuidString.prefix(5) ?? "nil") " +
+            "hasDrag=\(controller.dragSession != nil ? 1 : 0)"
         )
 #endif
 
-        // Read from non-observable drag state — @Observable writes from createItemProvider
-        // may not have propagated yet when performDrop runs.
-        guard let draggedTab = controller.activeDragTab ?? controller.draggingTab,
-              let sourcePaneId = controller.activeDragSourcePaneId ?? controller.dragSourcePaneId else {
+        guard let session = controller.dragSession else {
             guard let transfer = TabTransferData.fromDragPasteboard(),
                   transfer.isFromCurrentProcess else {
                 return false
@@ -871,13 +856,11 @@ struct UnifiedPaneDropDelegate: DropDelegate {
             return handled
         }
 
-        // Clear both observable and non-observable drag state.
+        let draggedTab = session.tab
+        let sourcePaneId = session.sourcePaneId
         dropLifecycle = .idle
         activeDropZone = nil
-        controller.draggingTab = nil
-        controller.dragSourcePaneId = nil
-        controller.activeDragTab = nil
-        controller.activeDragSourcePaneId = nil
+        controller.endDrag()
 
         if zone == .center {
             if sourcePaneId != pane.id {
@@ -922,8 +905,7 @@ struct UnifiedPaneDropDelegate: DropDelegate {
 #if DEBUG
         dlog(
             "pane.dropEntered pane=\(pane.id.id.uuidString.prefix(5)) zone=\(zone) " +
-            "hasDrag=\(controller.draggingTab != nil ? 1 : 0) " +
-            "hasActive=\(controller.activeDragTab != nil ? 1 : 0)"
+            "hasDrag=\(controller.dragSession != nil ? 1 : 0)"
         )
 #endif
     }
@@ -961,13 +943,13 @@ struct UnifiedPaneDropDelegate: DropDelegate {
             return false
         }
         // The custom UTType alone is sufficient — only Bonsplit tab drags produce it.
-        // Do NOT gate on draggingTab != nil: @Observable changes from createItemProvider
-        // may not have propagated to the drop delegate yet, causing false rejections.
+        // Do NOT gate on dragSession != nil: a drag from another Bonsplit controller has
+        // no session here and is validated by its pasteboard payload below.
         let hasType = info.hasItemsConforming(to: [.tabTransfer])
         guard hasType else { return false }
 
         // Local drags use in-memory state and are always same-process.
-        if controller.activeDragTab != nil || controller.draggingTab != nil {
+        if controller.dragSession != nil {
             return true
         }
 
@@ -977,11 +959,9 @@ struct UnifiedPaneDropDelegate: DropDelegate {
             return false
         }
 #if DEBUG
-        let hasDrag = controller.draggingTab != nil
-        let hasActive = controller.activeDragTab != nil
         dlog(
             "pane.validateDrop pane=\(pane.id.id.uuidString.prefix(5)) " +
-            "allowed=\(hasType ? 1 : 0) hasDrag=\(hasDrag ? 1 : 0) hasActive=\(hasActive ? 1 : 0)"
+            "allowed=\(hasType ? 1 : 0) hasDrag=0 external=1"
         )
 #endif
         return true
