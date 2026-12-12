@@ -689,6 +689,8 @@ jobs:
 
       - name: Run unit tests
         if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        # Leave time in the 45-minute job for symbol collection and result uploads.
+        timeout-minutes: 30
         env:
           PROGRAMA_UNIT_TEST_SCOPE: split-stateful
         run: ./scripts/ci-run-unit-tests.sh

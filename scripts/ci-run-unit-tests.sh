@@ -157,6 +157,8 @@ run_unit_tests() {
       ;;
     parallel-shard)
       xcode_args+=("-parallel-testing-enabled" "YES")
+      # Fail a hung test while XCTest can still write its diagnostics to the result bundle.
+      xcode_args+=("-test-timeouts-enabled" "YES" "-default-test-execution-time-allowance" "300")
       local shard_class
       for shard_class in $(shard_classes); do
         xcode_args+=("-only-testing:programaTests/${shard_class}")
