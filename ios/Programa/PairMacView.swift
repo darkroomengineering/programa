@@ -71,6 +71,8 @@ struct PairMacView: View {
                 Text(String(localized: "sample.intro", defaultValue: "Explore fictional workspaces and answer a question without connecting to a computer."))
             }
             .disabled(isPairing)
+
+            CompanionHelpSection()
         }
         .sheet(isPresented: $scanner) {
             PairingScanner { code in
