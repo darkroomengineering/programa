@@ -18,7 +18,8 @@ final class Workspace: Identifiable, ObservableObject {
     @Published var currentDirectory: String
 
     /// Runtime link to the parent workspace for sidebar nesting. Session persistence rebuilds
-    /// this UUID from `worktreeFolderId` because workspace instance IDs change on restore.
+    /// this UUID from the saved parent id (or `worktreeRole` folder membership) because
+    /// workspace instance IDs change on restore.
     @Published var worktreeParentWorkspaceId: UUID?
     /// Transient parent used for helpers that run in their own nested workspace. Agent
     /// relationships intentionally do not persist: restored workspaces return to the top level.
@@ -34,12 +35,9 @@ final class Workspace: Identifiable, ObservableObject {
     /// The git branch checked out in this workspace's worktree, if it was created/opened via
     /// `worktree.create`/`worktree.open`. Used for the sidebar badge tooltip.
     @Published var worktreeBranch: String?
-    /// Stable persisted identity shared by a worktree folder and its child workspaces.
-    @Published var worktreeFolderId: UUID?
-    /// Canonical repository root captured when the user enables worktree-folder behavior.
-    @Published var worktreeFolderRepoRoot: String?
-    @Published var isWorktreeFolder = false
-    @Published var isWorktreeFolderCollapsed = false
+    /// This workspace's place in a worktree folder: a folder, a folder's child, or neither.
+    @Published var worktreeRole: WorktreeRole = .none
+    var isWorktreeFolder: Bool { worktreeRole.isFolder }
 
     /// Ordinal for PROGRAMA_PORT range assignment (monotonically increasing per app session)
     var portOrdinal: Int = 0
