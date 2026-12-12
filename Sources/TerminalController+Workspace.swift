@@ -42,8 +42,8 @@ extension TerminalController {
             "branch": v2OrNull(branch),
             "pull_request": v2OrNull(pullRequest),
             "worktree_parent_workspace_id": v2OrNull(workspace.worktreeParentWorkspaceId?.uuidString),
-            "worktree_folder_id": v2OrNull(workspace.worktreeFolderId?.uuidString),
-            "worktree_folder_repo_root": v2OrNull(workspace.worktreeFolderRepoRoot),
+            "worktree_folder_id": v2OrNull(workspace.worktreeRole.folderId?.uuidString),
+            "worktree_folder_repo_root": v2OrNull(workspace.worktreeRole.folderRepoRoot),
             "is_worktree_folder": workspace.isWorktreeFolder,
             "agent_parent_workspace_id": v2OrNull(workspace.agentParentWorkspaceId?.uuidString),
             "agent_state": v2OrNull(AgentSupervisionMetadata.currentActivityState(

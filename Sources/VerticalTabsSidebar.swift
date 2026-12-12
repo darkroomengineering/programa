@@ -179,7 +179,7 @@ struct VerticalTabsSidebar: View {
                 id: $0.id,
                 parentId: $0.worktreeParentWorkspaceId ?? $0.agentParentWorkspaceId,
                 isFolder: $0.isWorktreeFolder,
-                isCollapsed: $0.isWorktreeFolderCollapsed
+                isCollapsed: $0.worktreeRole.isCollapsedFolder
             )
         }
         let tabsById = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
@@ -284,7 +284,7 @@ struct VerticalTabsSidebar: View {
                                         settings: tabItemSettings,
                                         showsWorktreeBadge: showsWorktreeBadge,
                                         isWorktreeFolder: tab.isWorktreeFolder,
-                                        isWorktreeFolderCollapsed: tab.isWorktreeFolderCollapsed,
+                                        isWorktreeFolderCollapsed: tab.worktreeRole.isCollapsedFolder,
                                         worktreeChildCount: worktreeChildCount,
                                         runningHelperCount: runningHelperCounts[tab.id] ?? 0,
                                         finishedHelperCount: finishedHelperCounts[tab.id] ?? 0,
