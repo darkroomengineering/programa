@@ -285,18 +285,22 @@ final class UltronSeatPluginTests: XCTestCase {
         XCTAssertEqual(store.listTasks().map(\.id), [dispatched.task.id])
         XCTAssertEqual(dispatched.envelope.source, "mesinyer")
         XCTAssertEqual(dispatched.envelope.kind, .taskUpdate)
-        XCTAssertEqual(published.envelopes.map(\.id), [dispatched.envelope.id])
+        // enqueueTask records its own programa.ultron envelope before the dispatcher-sourced one.
+        let afterDispatch = published.envelopes
+        XCTAssertEqual(afterDispatch.map(\.source), [MesinyerDispatchSeatPlugin.defaultSource, "mesinyer"])
+        XCTAssertEqual(afterDispatch.map(\.taskId), [dispatched.task.id, dispatched.task.id])
+        XCTAssertEqual(afterDispatch.last?.id, dispatched.envelope.id)
 
         // A seat-targeted envelope reaches the plugin twice (host and seat) but publishes once.
         let seat = seatId()
         registry.openScope(forSeatId: seat)
         let seatEnvelope = UltronEventEnvelope(source: "test", kind: .seatState, title: "seat", links: ["surfaceId": seat])
         store.recordEnvelope(seatEnvelope)
-        XCTAssertEqual(published.envelopes.map(\.id), [dispatched.envelope.id, seatEnvelope.id])
+        XCTAssertEqual(published.envelopes.map(\.id), afterDispatch.map(\.id) + [seatEnvelope.id])
 
         // Without the plugin loaded nothing is published.
         host.unload(pluginId: MesinyerDispatchSeatPlugin.pluginId)
         store.recordEnvelope(UltronEventEnvelope(source: "test", kind: .healthChange, title: "after unload"))
-        XCTAssertEqual(published.envelopes.count, 2)
+        XCTAssertEqual(published.envelopes.count, afterDispatch.count + 1)
     }
 }
