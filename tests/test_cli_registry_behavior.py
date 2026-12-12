@@ -1171,7 +1171,8 @@ def main() -> int:
     # tool's input. While another agent's request is open a finished tool sends nothing, so a
     # parallel helper's finished Read cannot flip a showing dialog back to Working or clear its
     # notification. With no recorded request a finished tool resumes. A nested session's Stop or
-    # SessionEnd drops only its own requests, online and with programa unreachable.
+    # SessionEnd drops only its own requests, online and with programa unreachable. The main
+    # agent's Stop drops only the main agent's request: a background helper's stays open.
     resume_methods_set = {"surface.report_agent_state", "agent.event", "notification.clear"}
     with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
         keyed_env = dict(hook_env, PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
@@ -1238,14 +1239,14 @@ def main() -> int:
             check_resumed("the first helper's post-tool-use once no request is left",
                           keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "first", tool_use_id="toolu_1st")))
 
-            keyed_hook("permission-request", tool_call(HELPER_AGENT_ID, "parent"))
+            keyed_hook("permission-request", tool_call(None, "parent"))
             keyed_hook("stop", {"session_id": "nested-session"})
             keyed_hook("session-end", {"session_id": "nested-session"})
             check_held("a post-tool-use after a nested session ended",
-                       keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_nested")))
+                       keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "x", tool_use_id="toolu_nested")))
             keyed_hook("stop", {})
             check_resumed("a post-tool-use after the parent session's stop",
-                          keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_parent")))
+                          keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "x", tool_use_id="toolu_parent")))
 
             dead_socket = os.path.join(directory, "missing.sock")
 
@@ -1255,13 +1256,13 @@ def main() -> int:
                 check(ran.returncode == 0 and ran.stdout.strip() == "OK",
                       f"claude-hook {event} on a dead socket failed: {merged_output(ran)!r}")
 
-            dead_hook("permission-request", tool_call(HELPER_AGENT_ID, "offline"))
+            dead_hook("permission-request", tool_call(None, "offline"))
             dead_hook("stop", {"session_id": "nested-session"})
             check_held("a post-tool-use after a nested session's offline stop",
-                       keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_offline_nested")))
+                       keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "x", tool_use_id="toolu_offline_nested")))
             dead_hook("stop", {})
             check_resumed("a post-tool-use after the parent session's offline stop",
-                          keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_offline_parent")))
+                          keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "x", tool_use_id="toolu_offline_parent")))
 
             # A helper that ends, say after a denied tool, drops its own request at SubagentStop.
             # SubagentStop never resumes itself; the next finished tool decides.
@@ -1283,6 +1284,26 @@ def main() -> int:
             dead_hook("subagent-stop", {"agent_id": HELPER_AGENT_ID, "agent_type": "Explore"})
             check_resumed("a post-tool-use after a helper's offline subagent-stop",
                           keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_offline_end")))
+
+            # The main agent's Stop ends its own turn, not a background helper's open request: the
+            # request stays, the Stop reports no idle state over the stop for input, and only the
+            # helper's own finished tool resumes. The same holds with programa unreachable.
+            keyed_hook("permission-request", tool_call(HELPER_AGENT_ID, "background"))
+            stopped = keyed_hook("stop", {})
+            check(not any(r.get("state") == "idle" for r in state_reports(stopped)),
+                  f"the main agent's stop reported idle while a helper's request was open: {stopped!r}")
+            check_held("the main agent's post-tool-use after its stop during a helper's request",
+                       keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_stop_main")))
+            check_resumed("the helper's post-tool-use after the main agent's stop",
+                          keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "background",
+                                                                tool_use_id="toolu_stop_helper")))
+            dead_hook("permission-request", tool_call(HELPER_AGENT_ID, "offline-background"))
+            dead_hook("stop", {})
+            check_held("the main agent's post-tool-use after its offline stop during a helper's request",
+                       keyed_hook("post-tool-use", tool_call(None, "x", tool_use_id="toolu_offline_stop_main")))
+            check_resumed("the helper's post-tool-use after the main agent's offline stop",
+                          keyed_hook("post-tool-use", tool_call(HELPER_AGENT_ID, "offline-background",
+                                                                tool_use_id="toolu_offline_stop_helper")))
 
     # Saved session state never overrides a live Notification hook. A question left open by
     # AskUserQuestion is closed by the next finished tool, so a later permission_prompt is a real
@@ -1423,6 +1444,81 @@ def main() -> int:
             # The session store holds prompts and commands, so only its owner may read it.
             store_mode = (Path(directory) / "sessions.json").stat().st_mode & 0o777
             check(store_mode == 0o600, f"the hook session store is not owner-only: {oct(store_mode)}")
+
+    # A question belongs to the agent that asked it. A question reaches the app as `question`, which
+    # the socket may type into, so a helper's approval never reads as the main agent's open
+    # question: not when the main agent's async PreToolUse lands after the helper's
+    # PermissionRequest, and not when the helper's Notification carries no agent id. A helper's
+    # tools never close the main agent's question. With programa unreachable, a finished tool, a
+    # new prompt and a Stop still close it, and a late PreToolUse never reopens an answered one.
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        owner_env = dict(hook_env, PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
+                         TMPDIR=directory, PROGRAMA_CLAUDE_NATIVE_STATUS="0", TMUX="1")
+        dead_owner_socket = os.path.join(directory, "missing.sock")
+        with SocketRecorder(directory) as recorder:
+            def owner_hook(event: str, payload: dict[str, Any], online: bool = True) -> list[dict[str, Any]]:
+                before = len(recorder.frames)
+                ran = run_cli(recorder.path if online else dead_owner_socket, ["claude-hook", event],
+                              env_overrides=owner_env,
+                              input_text=json.dumps({"session_id": "owner-session", "cwd": "/tmp/proj", **payload}))
+                check(ran.returncode == 0 and ran.stdout.strip() == "OK",
+                      f"claude-hook {event} (online={online}) failed: {merged_output(ran)!r}")
+                return recorder.frames[before:]
+
+            def prompt_kind(payload: dict[str, Any]) -> str:
+                sent = [f.get("params", {}) for f in owner_hook("notification", payload)
+                        if f.get("method") == "agent.needs_input"]
+                return str(sent[0].get("kind")) if len(sent) == 1 else repr(sent)
+
+            ask = {"tool_name": "AskUserQuestion", "tool_input": {
+                "questions": [{"question": "Which one?", "options": [{"label": "A"}]}]}}
+            helper_bash = {"tool_name": "Bash", "agent_id": HELPER_AGENT_ID, "tool_input": {"command": "ls"}}
+            bash_prompt = {"notification_type": "permission_prompt",
+                           "message": "Claude needs your permission to use Bash"}
+            ask_prompt = {"notification_type": "permission_prompt",
+                          "message": "Claude needs your permission to use AskUserQuestion"}
+
+            owner_hook("session-start", {})
+            owner_hook("prompt-submit", {})
+            owner_hook("permission-request", helper_bash)
+            owner_hook("pre-tool-use", dict(ask, tool_use_id="toolu_ask_1"))
+            kind = prompt_kind(dict(bash_prompt, agent_id=HELPER_AGENT_ID))
+            check(kind == "permission", f"a helper's approval read as the main agent's open question: {kind}")
+            kind = prompt_kind(bash_prompt)
+            check(kind == "permission",
+                  f"a helper's approval without an agent id read as the main agent's open question: {kind}")
+            owner_hook("post-tool-use", dict(helper_bash, tool_use_id="toolu_helper_1"))
+            kind = prompt_kind(ask_prompt)
+            check(kind == "question", f"a helper's finished tool closed the main agent's question: {kind}")
+            owner_hook("permission-request", helper_bash)
+            kind = prompt_kind(dict(bash_prompt, agent_id=HELPER_AGENT_ID))
+            check(kind == "permission", f"a helper's second approval read as the main agent's question: {kind}")
+            owner_hook("post-tool-use", dict(helper_bash, tool_use_id="toolu_helper_2"))
+            kind = prompt_kind(ask_prompt)
+            check(kind == "question", f"a helper's permission request closed the main agent's question: {kind}")
+
+            owner_hook("post-tool-use", dict(ask, tool_use_id="toolu_ask_1"), online=False)
+            kind = prompt_kind(bash_prompt)
+            check(kind == "permission", f"an offline post-tool-use left the question open: {kind}")
+
+            owner_hook("pre-tool-use", dict(ask, tool_use_id="toolu_ask_2"))
+            owner_hook("prompt-submit", {}, online=False)
+            fresh = [f.get("params", {}) for f in owner_hook("notification", {
+                "notification_type": "elicitation_dialog", "message": "Claude needs your attention"})
+                if f.get("method") == "agent.needs_input"]
+            check(len(fresh) == 1 and "Which one?" not in json.dumps(fresh[0]),
+                  f"an offline prompt-submit kept the saved question: {fresh!r}")
+
+            owner_hook("pre-tool-use", dict(ask, tool_use_id="toolu_ask_3"))
+            owner_hook("stop", {}, online=False)
+            kind = prompt_kind(bash_prompt)
+            check(kind == "permission", f"an offline stop left the question open: {kind}")
+
+            owner_hook("prompt-submit", {})
+            owner_hook("post-tool-use", dict(ask, tool_use_id="toolu_ask_4"))
+            owner_hook("pre-tool-use", dict(ask, tool_use_id="toolu_ask_4"))
+            kind = prompt_kind(bash_prompt)
+            check(kind == "permission", f"a late pre-tool-use reopened an answered question: {kind}")
 
     if failures:
         print(f"FAIL: {len(failures)} CLI registry behavior assertion(s) failed")
