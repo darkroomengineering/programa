@@ -79,6 +79,8 @@
   <data name="UsageResetCredits" xml:space="preserve"><value>{0} reset credits</value></data>
   <data name="UsageErrorClaudeInvalid" xml:space="preserve"><value>Claude usage data is invalid.</value></data>
   <data name="UsageErrorClaudeRead" xml:space="preserve"><value>Claude usage could not be read.</value></data>
+  <data name="UsageErrorClaudeSignedOut" xml:space="preserve"><value>Claude Code is signed out. Run `claude auth login` to view usage.</value></data>
+  <data name="UsageErrorClaudeNoActiveWindow" xml:space="preserve"><value>Signed in to Claude Code. Start a Claude turn to refresh usage.</value></data>
   <data name="UsageErrorCodexInvalid" xml:space="preserve"><value>OpenAI returned invalid usage data.</value></data>
   <data name="UsageErrorCodexRead" xml:space="preserve"><value>OpenAI usage could not be read.</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
