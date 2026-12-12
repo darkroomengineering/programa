@@ -1197,7 +1197,7 @@ below), to seed the new file from the bundled manifest's own patterns.
 
 ### `agent.detection.list`
 
-`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "shadows_bundled", "states"}]}`.
+`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "shadows_bundled", "states"}]}`.
 `source` is `"bundled"` or `"override"`. `shadows_bundled` is `true` when an override exists for
 one of the eight ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
 replaced a working bundled manifest. `states` is the full state-rule list (`bucket`, `priority`,

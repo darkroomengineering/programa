@@ -47,19 +47,28 @@ enum AgentProcessRecognition {
     /// The pid of the process a manifest's `process_names` matched, among `processIDs` as
     /// `foregroundPIDs` returns them.
     static func pid(for manifest: AgentManifest, in processIDs: [String: pid_t]) -> pid_t? {
-        manifest.recognize.processNames.lazy.compactMap { processIDs[$0.lowercased()] }.first
+        let names = manifest.recognize.processNames + manifest.recognize.ambiguousProcessNames
+        return names.lazy.compactMap { processIDs[$0.lowercased()] }.first
     }
 
     /// The first manifest (ordered by agent id, so the choice is stable) whose `process_names`
     /// contains one of `commands`. Comparison is on the whole command name, case-insensitively:
-    /// `p_comm` is the executable's basename, truncated to `MAXCOMLEN`.
-    static func manifest(forCommands commands: [String], in manifests: [AgentManifest]) -> AgentManifest? {
+    /// `p_comm` is the executable's basename, truncated to `MAXCOMLEN`, so `pi` never matches
+    /// `pip` or `ping`. `ambiguous_process_names` count only for `confirmedAgent`, the agent the
+    /// screen already recognized in this terminal.
+    static func manifest(
+        forCommands commands: [String],
+        in manifests: [AgentManifest],
+        confirmedAgent: String? = nil
+    ) -> AgentManifest? {
         guard !commands.isEmpty else { return nil }
         let running = Set(commands.map { $0.lowercased() })
         return manifests
             .sorted { $0.agent < $1.agent }
             .first { manifest in
-                manifest.recognize.processNames.contains { running.contains($0.lowercased()) }
+                var names = manifest.recognize.processNames
+                if manifest.agent == confirmedAgent { names += manifest.recognize.ambiguousProcessNames }
+                return names.contains { running.contains($0.lowercased()) }
             }
     }
 }
