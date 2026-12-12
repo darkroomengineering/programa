@@ -938,6 +938,140 @@ mod tests {
     }
 
     #[test]
+    fn codex_keeps_the_largest_complete_response_in_either_order() {
+        let path = temp("codex-repeats").join("usage.jsonl");
+        let record = |id: &str, input: i64, cached: i64, output: i64| {
+            json!({"type": "token_usage_record", "payload": {
+                "response_id": id, "usage": {
+                    "input_tokens": input, "cached_input_tokens": cached, "output_tokens": output
+                }
+            }})
+            .to_string()
+        };
+        let full = record("r1", 20, 8, 10);
+        let partial = record("r1", 0, 0, 0);
+        let tied = record("r1", 25, 0, 5);
+        let missing = record("", 99, 0, 1);
+        for [first, second] in [[&full, &partial], [&partial, &full]] {
+            let lines = [first, second, &tied, &missing].map(String::as_str);
+            fs::write(&path, lines.join("\n")).unwrap();
+            assert_eq!(
+                codex_tokens(&path),
+                Some(Tokens {
+                    input: 12,
+                    output: 10,
+                    cache_read: 8,
+                    cache_write: 0
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn codex_ignores_malformed_counts_before_ranking_or_falling_back() {
+        let path = temp("codex-invalid").join("usage.jsonl");
+        let record = |usage: Value| {
+            json!({"type":"token_usage_record","payload":{"response_id":"r","usage":usage}})
+                .to_string()
+        };
+        let valid =
+            record(json!({"input_tokens":20,"output_tokens":10,"cache_write_input_tokens":2}));
+        let legacy = json!({"type":"event_msg","payload":{"type":"token_count","info":{
+            "total_token_usage":{"input_tokens":80,"cached_input_tokens":20,"output_tokens":5,"total_tokens":85}
+        }}}).to_string();
+        for usage in [
+            json!({}),
+            json!({"input_tokens":90}),
+            json!({"output_tokens":90}),
+            json!({"input_tokens":true,"output_tokens":90}),
+            json!({"input_tokens":90,"output_tokens":"1"}),
+            json!({"input_tokens":90.5,"output_tokens":1}),
+            json!({"input_tokens":90,"output_tokens":1,"cached_input_tokens":91}),
+            json!({"input_tokens":90,"output_tokens":1,"cached_input_tokens":-1}),
+            json!({"input_tokens":90,"output_tokens":1,"cache_write_input_tokens":-1}),
+            json!({"input_tokens":90,"output_tokens":1,"cache_write_input_tokens":false}),
+            json!({"input_tokens":90,"output_tokens":1,"reasoning_output_tokens":2}),
+            json!({"input_tokens":i64::MAX,"output_tokens":1}),
+            json!({"input_tokens":i64::MAX,"output_tokens":0,"cache_write_input_tokens":1}),
+        ] {
+            let bad = record(usage);
+            for lines in [[&bad, &valid], [&valid, &bad]] {
+                fs::write(&path, lines.map(String::as_str).join("\n")).unwrap();
+                let result = codex_tokens(&path).unwrap();
+                assert_eq!(
+                    (result.input, result.output, result.cache_write),
+                    (20, 10, 2),
+                    "{bad}"
+                );
+            }
+            fs::write(&path, format!("{legacy}\n{bad}")).unwrap();
+            assert_eq!(codex_tokens(&path).unwrap().total(), 85, "{bad}");
+        }
+    }
+
+    #[test]
+    fn codex_running_totals_must_match_input_and_output() {
+        let path = temp("codex-running").join("usage.jsonl");
+        let running = |usage: Value| {
+            json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":usage}}})
+                .to_string()
+        };
+        let valid = json!({"input_tokens":80,"output_tokens":5,"cached_input_tokens":20,"cache_write_input_tokens":3});
+        let mut reported = valid.clone();
+        reported["total_tokens"] = json!(85);
+        let others = [
+            running(json!({"input_tokens":1,"output_tokens":1,"total_tokens":999})),
+            running(json!({"input_tokens":90,"output_tokens":5,"cache_write_input_tokens":2,"total_tokens":97})),
+            running(json!({"input_tokens":100,"output_tokens":5,"total_tokens":"105"})),
+            running(json!({"input_tokens":79,"output_tokens":5,"cache_write_input_tokens":100})),
+        ]
+        .join("\n");
+        for record in [running(reported), running(valid)] {
+            for lines in [format!("{record}\n{others}"), format!("{others}\n{record}")] {
+                fs::write(&path, &lines).unwrap();
+                assert_eq!(
+                    codex_tokens(&path),
+                    Some(Tokens {
+                        input: 60,
+                        output: 5,
+                        cache_read: 20,
+                        cache_write: 3,
+                    }),
+                    "{lines}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn oversized_codex_sums_are_skipped_without_losing_other_sessions() {
+        let dir = temp("codex-overflow");
+        let record = |id: &str, n: i64| {
+            json!({"type":"token_usage_record","payload":{
+                "response_id":id,"usage":{"input_tokens":n,"output_tokens":0}
+            }})
+            .to_string()
+        };
+        let small = record("a", 1);
+        let large = record("b", i64::MAX);
+        fs::write(dir.join("both"), format!("{small}\n{large}")).unwrap();
+        fs::write(dir.join("first"), small).unwrap();
+        fs::write(dir.join("second"), large).unwrap();
+        let sessions = ["both", "first", "second"].map(|id| Session {
+            agent: Agent::Codex,
+            session_id: id.to_owned(),
+            workspace_id: None,
+            live: true,
+            transcript: Some(dir.join(id).to_string_lossy().into_owned()),
+            updated: 0.0,
+        });
+        let result = report(&[], &sessions, &|_| None);
+        assert_eq!(result["tokens"]["total"], 1);
+        assert_eq!(result["skipped"][0]["session_id"], "both");
+        assert_eq!(result["skipped"][1]["session_id"], "second");
+    }
+
+    #[test]
     fn codex_sessions_are_recorded_and_counted_from_their_rollout() {
         let dir = temp("codex");
         let rollout = dir.join("sessions").join("2026").join("11").join("19");
