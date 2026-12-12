@@ -384,6 +384,84 @@ final class SessionWALCoreTests: XCTestCase {
         )
     }
 
+    private func legacyMeta(at paths: SessionWALPaths, fields: [String: Any] = [:]) throws -> SessionWALMeta {
+        var record = fields
+        record["schemaVersion"] = 1
+        record["sessionId"] = paths.sessionDirectory.lastPathComponent
+        record["lastHeartbeatAt"] = "2026-01-01T00:00:00Z"
+        record["childPID"] = 4242
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SessionWALMeta.self, from: JSONSerialization.data(withJSONObject: record))
+    }
+
+    private let heldFields: [String: Any] = [
+        "escrowed": true, "escrowSocketPath": "/tmp/holder.sock", "escrowToken": "aabb"
+    ]
+
+    func testLegacyEscrowRecordsRoundTripWithoutRetainingRevokedCredentials() throws {
+        var revoked = heldFields
+        revoked["escrowed"] = false
+        for (fields, expected) in [
+            ([:], nil), (heldFields, true), (revoked, false),
+            (["escrowed": true, "escrowSocketPath": "/tmp/holder.sock"], nil),
+            (["escrowed": true, "escrowToken": "aabb"], nil)
+        ] as [([String: Any], Bool?)] {
+            let paths = makePaths()
+            let legacy = try legacyMeta(at: paths, fields: fields)
+            try SessionWALCore.persistMeta(legacy, to: paths)
+            let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
+            XCTAssertEqual(saved.childPID, 4242)
+            XCTAssertEqual(saved.escrowed, expected)
+            XCTAssertEqual(saved.escrowSocketPath, expected == true ? "/tmp/holder.sock" : nil)
+            XCTAssertEqual(saved.escrowToken, expected == true ? "aabb" : nil)
+        }
+    }
+
+    func testClearedEscrowWinsInEitherSnapshotOrder() throws {
+        for clearFirst in [false, true] {
+            let paths = makePaths()
+            let held = try legacyMeta(at: paths, fields: heldFields)
+            let cleared = try legacyMeta(at: paths, fields: ["escrowed": false])
+            try SessionWALCore.persistMeta(clearFirst ? cleared : held, to: paths)
+            let merged = try SessionWALCore.persistMeta(clearFirst ? held : cleared, to: paths)
+            XCTAssertEqual(merged.escrowed, false)
+            XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowed, false)
+        }
+    }
+
+    func testClearSurvivesStaleHeartbeatAndRotation() throws {
+        let paths = makePaths()
+        let stale = try legacyMeta(at: paths, fields: heldFields)
+        try SessionWALCore.persistMeta(stale, to: paths)
+        try SessionWALCore.persistMeta(legacyMeta(at: paths), to: paths)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowToken, "aabb")
+        try SessionWALCore.clearEscrowClaim(at: paths, ifSocketMatches: "/tmp/holder.sock")
+        _ = try SessionWALCore.append(Data("rotate".utf8), to: paths, walCapBytes: 1, synchronize: true)
+        try SessionWALCore.persistMeta(legacyMeta(at: paths), to: paths)
+        try SessionWALCore.persistMeta(stale, to: paths)
+        let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
+        XCTAssertEqual(saved.walGeneration, 1)
+        XCTAssertEqual(saved.escrowed, false)
+        XCTAssertNil(saved.escrowSocketPath)
+        XCTAssertNil(saved.escrowToken)
+    }
+
+    func testFallbackCleanupKeepsTombstoneAgainstDelayedEscrowAcknowledgement() throws {
+        let id = UUID().uuidString
+        let paths = try XCTUnwrap(SessionWALPaths.make(sessionId: id, appSupportDirectory: temporaryRoot))
+        let stale = try legacyMeta(at: paths, fields: heldFields)
+        try SessionWALCore.persistMeta(stale, to: paths)
+        try SessionWALCore.clearEscrowClaim(at: paths, ifSocketMatches: "/tmp/holder.sock")
+        let discarded = expectation(description: "fallback cleanup completed")
+        SessionWALStore.shared.discardOrphanedSession(sessionId: id, appSupportDirectory: temporaryRoot) {
+            discarded.fulfill()
+        }
+        wait(for: [discarded], timeout: 5)
+        try SessionWALCore.persistMeta(stale, to: paths)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.escrowed, false)
+    }
+
     func testDisabledPolicySuppressesContentButPreservesSessionMetadata() throws {
         let paths = makePaths()
         let policy = try SessionScrollbackPolicyStore.transition(enabled: false, at: policyPaths)
