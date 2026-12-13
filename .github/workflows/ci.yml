@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "Sources/**"
+      - "MacStore/**"
       - "MobileChat/**"
       - "CLI/**"
       - "CLI-MCP/**"
@@ -409,6 +410,10 @@ jobs:
         if: steps.cache-ghosttykit-app.outputs.cache-hit != 'true'
         run: |
           ./scripts/download-prebuilt-ghosttykit.sh
+
+      - name: Verify Programa Remote terminal callbacks
+        if: github.event_name == 'pull_request'
+        run: bash MacStore/test-surface.sh
 
       - name: Cache DerivedData
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
