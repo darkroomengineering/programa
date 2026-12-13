@@ -6,6 +6,24 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-13
+
+### Added
+- **Nine more recognized coding agents on macOS and Windows:** Terminals running Amp, Cline, Droid, Goose, Grok, Kiro, Letta, Pi, and Qwen Code now automatically show their badge and live activity state (along with an Aider monogram badge), while short or ambiguous command names wait for screen confirmation before matching.
+- **Unified Settings and explicit phone permissions:** Settings now uses one consistent layout across macOS and Windows. After pairing your phone, you choose what access it has, and granting a paired phone browser-control access through Browsee requires its own separate opt-in.
+- **Saved Engine recommendation viewer:** Open a saved Engine recommendation report from Usage on macOS or Windows to inspect the recommended model and account, see why other choices are blocked, and watch freshness and expiration warnings update as time passes.
+- **Verified checkpoint recaps and retriable tasks:** Resuming a role from a saved recap verifies the pinned snapshot before reading it, and creating local Ultron tasks can be retried safely without creating duplicates.
+- **Verified companion app links on Windows:** Selecting a companion app in Windows Settings verifies the installed app before opening its access settings.
+
+### Fixed
+- **Phone access paused after a crash until reviewed:** If Programa exits unexpectedly while a phone is paired, remote phone access pauses automatically until you review and re-enable it on your Mac.
+- **Safer Review undo:** Undoing an agent turn never overwrites changes you saved in the meantime, records only the files actually reverted, and restores deleted files reliably.
+- **Interrupted-agent banner clears when an agent returns:** On both macOS and Windows, the interruption banner disappears as soon as a live agent resumes reporting activity, even without hook events.
+- **Tracked jobs stay accurate across exits and tab moves:** On both macOS and Windows, background jobs end promptly when their wrapper process exits and stay tracked when you move panes or tabs.
+- **Focus and typing stability:** Rapid split-pane creation keeps focus on the newly opened pane, typing an answer to an agent question holds incoming writes so your reply isn't clobbered, and helper approvals no longer read as the main agent's own question.
+- **Windows Provider Usage and bracketed paste parity:** Claude stays visible in the Windows Provider Usage panel with your plan badge and clear signed-out or waiting states, and multi-line bracketed pastes send clean single line breaks into coding agents.
+- **Cleaner sidebar, drag, and session recovery:** Restoring saved workspaces keeps folder hierarchy consistent, canceling or finishing a tab drag resets cleanly, cleared session holds cannot be revived by older saved writes, and shared task claims release automatically when their terminal closes.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added
