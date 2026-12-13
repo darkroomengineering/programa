@@ -12,9 +12,20 @@ internal sealed record AgentIndicator(string State, string LabelKey, string Glyp
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>The logo asset of an agent, as macOS TerminalTabAgentIconResolver: screen-manifest
-    /// ids, hook provider names and the agents' short names. Aider has none (Lobe Icons has no mark).</summary>
+    /// ids, hook provider names and the agents' short names. Aider, Factory Droid, Letta and Pi have no published
+    /// mark, so they use the monograms drawn for Programa (Assets.xcassets/AgentIcons/ATTRIBUTIONS.md).</summary>
     internal static string? LogoAsset(string? agent) => agent?.Trim().ToLowerInvariant() switch
     {
+        "aider" => "AgentIconAider",
+        "amp" => "AgentIconAmp",
+        "cline" => "AgentIconCline",
+        "droid" or "factory-droid" => "AgentIconDroid",
+        "goose" => "AgentIconGoose",
+        "grok" or "grok-build" => "AgentIconGrok",
+        "kiro" or "kiro-cli" => "AgentIconKiro",
+        "letta" or "letta-code" => "AgentIconLetta",
+        "pi" => "AgentIconPi",
+        "qwen-code" or "qwen" => "AgentIconQwen",
         "antigravity" or "agy" => "AgentIconAntigravity",
         "claude-code" or "claude" => "AgentIconClaudeCode",
         "codex" => "AgentIconCodex",
