@@ -275,7 +275,6 @@
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
-		PDIF00000001 /* ReviewDiffWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDIF00000002 /* ReviewDiffWebView.swift */; };
 		MCMP000001 /* MarkdownCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCMP000002 /* MarkdownCompareView.swift */; };
 		RVPN00000000000000000002 /* ReviewComment.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000001 /* ReviewComment.swift */; };
 		RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000003 /* ReviewCommentSerializer.swift */; };
@@ -291,7 +290,6 @@
 		ULTR000045 /* CLI+Race.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000046 /* CLI+Race.swift */; };
 		FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000004 /* CLI+HookSettingsIO.swift */; };
 		FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000002 /* CLI+AgentDetection.swift */; };
-		A5001290 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = A5001291 /* MarkdownUI */; };
 		A5001405 /* PanelContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001415 /* PanelContentView.swift */; };
 		A5001406 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001416 /* Workspace.swift */; };
 		NRWS00000000000000000028 /* Workspace+Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRWS00000000000000000027 /* Workspace+Persistence.swift */; };
@@ -303,6 +301,7 @@
 			E3E96C3E34893DE5905D6218 /* SessionAutosaveCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E68FD3C9918B5717603304 /* SessionAutosaveCoordinator.swift */; };
 			5B5711B8348F309563272B9D /* ShortcutRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE5A5F043A04829779CF356 /* ShortcutRouting.swift */; };
 			NRAD1001 /* MainWindowHostingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRAD0001 /* MainWindowHostingView.swift */; };
+			AINT0001 /* ProgramaAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AINT0002 /* ProgramaAppIntents.swift */; };
 			SPLT5851 /* MainSidebarSplitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5850 /* MainSidebarSplitViewController.swift */; };
 			SPLT5853 /* MainWindowToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5852 /* MainWindowToolbar.swift */; };
 			DTBR0002A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */; };
@@ -505,8 +504,6 @@
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */; };
 		DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000001 /* Localizable.xcstrings */; };
 		DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000002 /* InfoPlist.xcstrings */; };
-		MRMD000003 /* mermaid.min.js in Resources */ = {isa = PBXBuildFile; fileRef = MRMD000004 /* mermaid.min.js */; };
-		PDIF00000003 /* review-diff-viewer in Resources */ = {isa = PBXBuildFile; fileRef = PDIF00000004 /* review-diff-viewer */; };
 					46F6AC15863EC84DCD3770A2 /* TerminalAndGhosttyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */; };
 					6B524A0BA34FD46A771335AB /* WorkspaceUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */; };
 					063BC42CEE257D6213A2E30C /* WindowAndDragTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */; };
@@ -956,7 +953,6 @@
 		A5001419 /* MarkdownPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanelView.swift; sourceTree = "<group>"; };
 		MDRD00000000000000000002 /* MarkdownDocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownDocumentView.swift; sourceTree = "<group>"; };
 		MRMD000002 /* MermaidDiagramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MermaidDiagramView.swift; sourceTree = "<group>"; };
-		PDIF00000002 /* ReviewDiffWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewDiffWebView.swift; sourceTree = "<group>"; };
 		MCMP000002 /* MarkdownCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownCompareView.swift; sourceTree = "<group>"; };
 		A5001416 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		NRWS00000000000000000027 /* Workspace+Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+Persistence.swift"; sourceTree = "<group>"; };
@@ -968,6 +964,7 @@
 		C5E68FD3C9918B5717603304 /* SessionAutosaveCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAutosaveCoordinator.swift; sourceTree = "<group>"; };
 		DDE5A5F043A04829779CF356 /* ShortcutRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRouting.swift; sourceTree = "<group>"; };
 		NRAD0001 /* MainWindowHostingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowHostingView.swift; sourceTree = "<group>"; };
+		AINT0002 /* ProgramaAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaAppIntents.swift; sourceTree = "<group>"; };
 		SPLT5850 /* MainSidebarSplitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSidebarSplitViewController.swift; sourceTree = "<group>"; };
 		SPLT5852 /* MainWindowToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowToolbar.swift; sourceTree = "<group>"; };
 		DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTitlebarBackdropView.swift; sourceTree = "<group>"; };
@@ -1158,8 +1155,6 @@
 				A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStoreTests.swift; sourceTree = "<group>"; };
 		DA7A10CA710E000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DA7A10CA710E000000000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
-		MRMD000004 /* mermaid.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mermaid.min.js; sourceTree = "<group>"; };
-		PDIF00000004 /* review-diff-viewer */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "review-diff-viewer"; sourceTree = "<group>"; };
 				02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAndGhosttyTests.swift; sourceTree = "<group>"; };
 				71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceUnitTests.swift; sourceTree = "<group>"; };
 				BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAndDragTests.swift; sourceTree = "<group>"; };
@@ -1244,7 +1239,6 @@
 				files = (
 					A5001006 /* GhosttyKit.xcframework in Frameworks */,
 					A5001230 /* Sparkle in Frameworks */,
-					A5001290 /* MarkdownUI in Frameworks */,
 					AB1C00000000000000000005 /* IrohLib in Frameworks */,
 				);
 				runOnlyForDeploymentPostprocessing = 0;
@@ -1292,8 +1286,6 @@
 				AMDT000007 /* AgentDetection in Resources */,
 				DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */,
 				DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */,
-				MRMD000003 /* mermaid.min.js in Resources */,
-				PDIF00000003 /* review-diff-viewer in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1650,9 +1642,9 @@
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
-				PDIF00000002 /* ReviewDiffWebView.swift */,
 				MCMP000002 /* MarkdownCompareView.swift */,
 				A5001415 /* PanelContentView.swift */,
+				AINT0002 /* ProgramaAppIntents.swift */,
 				A5001211 /* UpdateController.swift */,
 				A5001212 /* UpdateDelegate.swift */,
 				A5001213 /* UpdateDriver.swift */,
@@ -1818,8 +1810,6 @@
 				A6SC00000000000000000001 /* restore-node-options.cjs */,
 				DA7A10CA710E000000000001 /* Localizable.xcstrings */,
 				DA7A10CA710E000000000002 /* InfoPlist.xcstrings */,
-				MRMD000004 /* mermaid.min.js */,
-				PDIF00000004 /* review-diff-viewer */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -2016,7 +2006,6 @@
 				packageProductDependencies = (
 					A5001231 /* Sparkle */,
 					A5001261 /* Bonsplit */,
-					A5001291 /* MarkdownUI */,
 					AB1C00000000000000000022 /* IrohLib */,
 				);
 			name = GhosttyTabs;
@@ -2119,7 +2108,6 @@
 			mainGroup = A5001040;
 			packageReferences = (
 				A5001232 /* XCRemoteSwiftPackageReference "Sparkle" */,
-				A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				A5001260 /* XCLocalSwiftPackageReference "bonsplit" */,
 				05A57C4D24BA3C92ED8757AB /* XCRemoteSwiftPackageReference "swift-sdk" */,
 				TOML0001 /* XCRemoteSwiftPackageReference "swift-toml" */,
@@ -2439,9 +2427,9 @@
 				A5001421 /* MarkdownPanelView.swift in Sources */,
 				MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */,
 				MRMD000001 /* MermaidDiagramView.swift in Sources */,
-				PDIF00000001 /* ReviewDiffWebView.swift in Sources */,
 				MCMP000001 /* MarkdownCompareView.swift in Sources */,
 				A5001405 /* PanelContentView.swift in Sources */,
+				AINT0001 /* ProgramaAppIntents.swift in Sources */,
 				A5001201 /* UpdateController.swift in Sources */,
 				A5001202 /* UpdateDelegate.swift in Sources */,
 				A5001203 /* UpdateDriver.swift in Sources */,
@@ -3045,14 +3033,6 @@
 				minimumVersion = 2.10.1;
 			};
 		};
-		A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/swift-markdown-ui";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.4.1;
-			};
-		};
 		A5001260 /* XCLocalSwiftPackageReference "bonsplit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = vendor/bonsplit;
@@ -3093,11 +3073,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A5001260 /* XCLocalSwiftPackageReference "bonsplit" */;
 			productName = Bonsplit;
-		};
-		A5001291 /* MarkdownUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
-			productName = MarkdownUI;
 		};
 		8B642EDBCCB415DF7E33F5C4 /* MCP */ = {
 			isa = XCSwiftPackageProductDependency;

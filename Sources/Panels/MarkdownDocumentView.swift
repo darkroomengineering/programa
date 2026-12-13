@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import MarkdownUI
 import SwiftUI
 
 /// Renderer-neutral presentation values supplied by the panel container.
@@ -9,9 +8,7 @@ struct MarkdownDocumentPresentation {
 
     /// Follows the system text-surface color so the panel matches native
     /// app chrome in both light and dark mode instead of a fixed light
-    /// background. `textBackgroundColor` is the same semantic surface
-    /// AppKit text/document views use, so it reads correctly against the
-    /// system appearance without any manual light/dark branching.
+    /// background.
     var backgroundColor: Color {
         Color(nsColor: .textBackgroundColor)
     }
@@ -20,11 +17,7 @@ struct MarkdownDocumentPresentation {
 // MARK: - System text sizes
 
 /// Point sizes resolved from macOS's Dynamic Type text styles, so headings
-/// and body text track the user's system text-size preference the same way
-/// `.system(.largeTitle)` etc. do in plain SwiftUI. MarkdownUI's `FontSize`
-/// text style only accepts a raw point value or a relative multiplier, not a
-/// `Font.TextStyle` directly, so this resolves the point size once via
-/// `NSFont.preferredFont(forTextStyle:)` and feeds that into `FontSize`.
+/// and body text track the user's system text-size preference.
 private enum SystemTextSize {
     static func points(_ style: NSFont.TextStyle) -> CGFloat {
         NSFont.preferredFont(forTextStyle: style).pointSize
@@ -61,10 +54,7 @@ enum MarkdownAlertKind: String {
         }
     }
 
-    /// The reserved GFM alert keyword, title-cased for display. Not run
-    /// through `String(localized:)`: this mirrors a fixed English marker
-    /// from the markdown source itself (like a code fence's language tag),
-    /// not free-form UI copy.
+    /// The reserved GFM alert keyword, title-cased for display.
     var displayName: String {
         switch self {
         case .note: return "Note"
@@ -75,9 +65,7 @@ enum MarkdownAlertKind: String {
         }
     }
 
-    /// Semantic macOS accent color per alert kind. These wrap dynamic
-    /// `NSColor`s that already adapt between light and dark appearance, so
-    /// no manual light/dark branching is needed here.
+    /// Semantic macOS accent color per alert kind.
     var tintColor: Color {
         switch self {
         case .note: return Color(nsColor: .systemBlue)
@@ -89,9 +77,8 @@ enum MarkdownAlertKind: String {
     }
 }
 
-/// A single top-level chunk of a document: plain Markdown handed to
-/// MarkdownUI as-is, a recognized GitHub-style alert blockquote, or a
-/// `:::compare` before/after code block, each rendered with a dedicated view.
+/// A single top-level chunk of a document: plain Markdown, a recognized
+/// GitHub-style alert blockquote, or a `:::compare` before/after code block.
 enum MarkdownDocumentSegment {
     case markdown(String)
     case alert(kind: MarkdownAlertKind, body: String)
@@ -99,15 +86,14 @@ enum MarkdownDocumentSegment {
 }
 
 /// Plain-text Find presentation, using the same segments as the formatted view.
-/// MarkdownUI's plain-text rendering can differ from its HTML/table presentation.
 enum MarkdownDocumentSearch {
     static func text(from content: String) -> String {
         MarkdownAlertParser.segments(from: content).map { segment in
             switch segment {
             case .markdown(let markdown):
-                return MarkdownContent(markdown).renderPlainText()
+                return NativeMarkdownParser.renderPlainText(markdown)
             case .alert(let kind, let body):
-                return kind.displayName + "\n" + MarkdownContent(body).renderPlainText()
+                return kind.displayName + "\n" + NativeMarkdownParser.renderPlainText(body)
             case .compare(let language, let before, let after):
                 let beforeTitle = String(localized: "markdown.compare.before", defaultValue: "Before")
                 let afterTitle = String(localized: "markdown.compare.after", defaultValue: "After")
@@ -119,11 +105,8 @@ enum MarkdownDocumentSearch {
 }
 
 /// Splits raw Markdown source into segments, extracting GitHub-style alert
-/// blockquotes (`> [!NOTE]` ...) so they render as styled callouts instead of
-/// plain blockquotes. swift-markdown-ui 2.4.1 has no native GFM-alert support
-/// and its `BlockquoteConfiguration` only exposes the rendered label (no raw
-/// text), so alert detection happens here, on the raw source, before content
-/// reaches MarkdownUI. Everything else passes through untouched.
+/// blockquotes (`> [!NOTE]` ...) and `:::compare` blocks while preserving
+/// fenced code blocks verbatim.
 enum MarkdownAlertParser {
     private static let markerPattern = try! NSRegularExpression(
         pattern: #"^\s{0,3}>\s?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$"#,
@@ -204,9 +187,6 @@ enum MarkdownAlertParser {
                     result.append(segment)
                     index = cursor + 1
                 } else {
-                    // Malformed `:::compare` block (missing closing `:::`, or
-                    // not exactly two fenced code blocks inside): degrade to
-                    // plain text rather than dropping content.
                     plainBuffer.append(line)
                     index += 1
                 }
@@ -249,13 +229,6 @@ enum MarkdownAlertParser {
         return compareEndPattern.firstMatch(in: line, range: range) != nil
     }
 
-    /// Parses the lines between `:::compare` and `:::` into a `.compare`
-    /// segment. Expects exactly two fenced code blocks; each fence's info
-    /// string is `<language> [before|after]` (e.g. ```swift before```). If a
-    /// fence carries a `before`/`after` label, that decides its side;
-    /// otherwise the first fence found is treated as "before" and the second
-    /// as "after". Returns nil if the block does not contain exactly two
-    /// fenced code blocks, so the caller can fall back to plain text.
     private static func compareSegment(from bodyLines: [String]) -> MarkdownDocumentSegment? {
         struct Fence {
             let language: String
@@ -283,7 +256,6 @@ enum MarkdownAlertParser {
                 cursor += 1
             }
             guard cursor < bodyLines.count else {
-                // Unclosed fence inside the compare block.
                 return nil
             }
             fences.append(Fence(language: language, label: label, code: codeLines.joined(separator: "\n")))
@@ -298,11 +270,363 @@ enum MarkdownAlertParser {
     }
 }
 
-/// A GitHub-style alert callout (`> [!NOTE]`, `> [!WARNING]`, etc.) rendered
-/// as a native macOS callout: a tinted rounded container with a leading
-/// accent bar and an SF Symbol, instead of GitHub's pastel web treatment.
-/// The alert body is itself rendered as Markdown so inline formatting,
-/// links, and code spans inside the alert keep working.
+// MARK: - Native Markdown Block Parser
+
+private enum NativeMarkdownBlock {
+    case heading(level: Int, text: String)
+    case paragraph(String)
+    case codeBlock(language: String?, code: String)
+    case blockquote([NativeMarkdownBlock])
+    case list([ListItem])
+    case table(headers: [String], rows: [[String]])
+    case thematicBreak
+
+    struct ListItem {
+        let marker: String
+        let isTask: Bool
+        let isChecked: Bool
+        let text: String
+        let indentLevel: Int
+    }
+}
+
+private enum NativeMarkdownParser {
+    static func parseBlocks(_ markdown: String) -> [NativeMarkdownBlock] {
+        let lines = markdown.components(separatedBy: "\n")
+        var blocks: [NativeMarkdownBlock] = []
+        var index = 0
+
+        while index < lines.count {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.isEmpty {
+                index += 1
+                continue
+            }
+
+            // Fenced code block (``` or ~~~)
+            if let fence = parseFenceOpen(line) {
+                var codeLines: [String] = []
+                index += 1
+                while index < lines.count {
+                    if isFenceClose(lines[index], character: fence.character, count: fence.count) {
+                        index += 1
+                        break
+                    }
+                    codeLines.append(lines[index])
+                    index += 1
+                }
+                blocks.append(.codeBlock(language: fence.language, code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Thematic break (---, ***, ___)
+            if isThematicBreak(trimmed) {
+                blocks.append(.thematicBreak)
+                index += 1
+                continue
+            }
+
+            // ATX Heading (# ... ######)
+            if let heading = parseHeading(trimmed) {
+                blocks.append(.heading(level: heading.level, text: heading.text))
+                index += 1
+                continue
+            }
+
+            // Blockquote
+            if trimmed.hasPrefix(">") {
+                var quoteLines: [String] = []
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    if candidate.hasPrefix(">") {
+                        var rest = candidate.dropFirst()
+                        if rest.first == " " { rest = rest.dropFirst() }
+                        quoteLines.append(String(rest))
+                        index += 1
+                    } else if candidate.isEmpty {
+                        break
+                    } else {
+                        break
+                    }
+                }
+                let inner = parseBlocks(quoteLines.joined(separator: "\n"))
+                blocks.append(.blockquote(inner))
+                continue
+            }
+
+            // GFM Table (header row + separator row)
+            if index + 1 < lines.count,
+               let headers = parseTableRow(line),
+               isTableSeparatorRow(lines[index + 1], columnCount: headers.count) {
+                index += 2
+                var rows: [[String]] = []
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    if candidate.isEmpty || !candidate.contains("|") { break }
+                    if let row = parseTableRow(lines[index]) {
+                        rows.append(normalizeTableRow(row, count: headers.count))
+                        index += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                continue
+            }
+
+            // List (unordered, ordered, or task list)
+            if parseListItem(line) != nil {
+                var items: [NativeMarkdownBlock.ListItem] = []
+                while index < lines.count {
+                    if let item = parseListItem(lines[index]) {
+                        items.append(item)
+                        index += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(.list(items))
+                continue
+            }
+
+            // Paragraph (until blank line or next block opener)
+            var paragraphLines: [String] = []
+            while index < lines.count {
+                let candidate = lines[index]
+                let candidateTrimmed = candidate.trimmingCharacters(in: .whitespaces)
+                if candidateTrimmed.isEmpty { break }
+                if !paragraphLines.isEmpty {
+                    if parseFenceOpen(candidate) != nil
+                        || isThematicBreak(candidateTrimmed)
+                        || parseHeading(candidateTrimmed) != nil
+                        || candidateTrimmed.hasPrefix(">")
+                        || parseListItem(candidate) != nil {
+                        break
+                    }
+                    if index + 1 < lines.count,
+                       let headers = parseTableRow(candidate),
+                       isTableSeparatorRow(lines[index + 1], columnCount: headers.count) {
+                        break
+                    }
+                }
+                paragraphLines.append(candidate)
+                index += 1
+            }
+            if !paragraphLines.isEmpty {
+                blocks.append(.paragraph(paragraphLines.joined(separator: "\n")))
+            }
+        }
+
+        return blocks
+    }
+
+    static func inlineAttributedString(
+        _ source: String,
+        baseURL: URL?,
+        fontSize: CGFloat = SystemTextSize.body,
+        weight: Font.Weight = .regular,
+        textColor: Color = Color(nsColor: .labelColor)
+    ) -> AttributedString {
+        var options = AttributedString.MarkdownParsingOptions()
+        options.interpretedSyntax = .inlineOnlyPreservingWhitespace
+        var attributed = (try? AttributedString(markdown: source, options: options, baseURL: baseURL))
+            ?? AttributedString(source)
+
+        attributed.foregroundColor = textColor
+        attributed.font = .system(size: fontSize, weight: weight)
+
+        for run in attributed.runs {
+            let range = run.range
+            if let inlineIntent = run.inlinePresentationIntent {
+                if inlineIntent.contains(.code) {
+                    attributed[range].font = .system(size: max(11, fontSize - 1), design: .monospaced)
+                    attributed[range].foregroundColor = Color(nsColor: .systemPurple)
+                    attributed[range].backgroundColor = Color(nsColor: .quaternaryLabelColor)
+                } else {
+                    var runFont: Font = .system(
+                        size: fontSize,
+                        weight: inlineIntent.contains(.stronglyEmphasized) ? .semibold : weight
+                    )
+                    if inlineIntent.contains(.emphasized) {
+                        runFont = runFont.italic()
+                    }
+                    attributed[range].font = runFont
+                }
+                if inlineIntent.contains(.strikethrough) {
+                    attributed[range].strikethroughStyle = .single
+                }
+            }
+            if run.link != nil {
+                attributed[range].foregroundColor = Color.accentColor
+            }
+        }
+
+        return attributed
+    }
+
+    static func renderPlainText(_ markdown: String) -> String {
+        parseBlocks(markdown).map(plainText(of:)).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private static func plainText(of block: NativeMarkdownBlock) -> String {
+        switch block {
+        case .heading(_, let text):
+            return inlinePlainText(text)
+        case .paragraph(let text):
+            return inlinePlainText(text)
+        case .codeBlock(_, let code):
+            return code
+        case .blockquote(let children):
+            return children.map(plainText(of:)).joined(separator: "\n")
+        case .list(let items):
+            return items.map { inlinePlainText($0.text) }.joined(separator: "\n")
+        case .table(let headers, let rows):
+            let headerLine = headers.map(inlinePlainText).joined(separator: "\t")
+            let bodyLines = rows.map { $0.map(inlinePlainText).joined(separator: "\t") }
+            return ([headerLine] + bodyLines).joined(separator: "\n")
+        case .thematicBreak:
+            return ""
+        }
+    }
+
+    private static func inlinePlainText(_ source: String) -> String {
+        var options = AttributedString.MarkdownParsingOptions()
+        options.interpretedSyntax = .inlineOnlyPreservingWhitespace
+        if let parsed = try? AttributedString(markdown: source, options: options) {
+            return String(parsed.characters)
+        }
+        return source
+    }
+
+    private struct FenceOpen {
+        let character: Character
+        let count: Int
+        let language: String?
+    }
+
+    private static func parseFenceOpen(_ line: String) -> FenceOpen? {
+        let trimmed = line.drop(while: { $0 == " " })
+        let leadingSpaces = line.count - trimmed.count
+        guard leadingSpaces <= 3, let first = trimmed.first, first == "`" || first == "~" else {
+            return nil
+        }
+        let runCount = trimmed.prefix(while: { $0 == first }).count
+        guard runCount >= 3 else { return nil }
+        let info = trimmed.dropFirst(runCount).trimmingCharacters(in: .whitespaces)
+        // Backtick fences cannot have backticks in the info string per CommonMark.
+        if first == "`", info.contains("`") { return nil }
+        let language = info.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
+        return FenceOpen(character: first, count: runCount, language: language)
+    }
+
+    private static func isFenceClose(_ line: String, character: Character, count: Int) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= count else { return false }
+        return trimmed.allSatisfy { $0 == character }
+    }
+
+    private static func isThematicBreak(_ trimmed: String) -> Bool {
+        let stripped = trimmed.filter { !$0.isWhitespace }
+        guard stripped.count >= 3, let first = stripped.first,
+              first == "-" || first == "*" || first == "_" else {
+            return false
+        }
+        return stripped.allSatisfy { $0 == first }
+    }
+
+    private static func parseHeading(_ trimmed: String) -> (level: Int, text: String)? {
+        let hashes = trimmed.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(hashes) else { return nil }
+        let rest = trimmed.dropFirst(hashes)
+        guard rest.isEmpty || rest.first == " " || rest.first == "\t" else { return nil }
+        var title = rest.trimmingCharacters(in: .whitespaces)
+        // Strip optional closing ATX hashes (`## Title ##`).
+        while title.hasSuffix("#") {
+            let withoutHash = title.dropLast()
+            if withoutHash.last == " " || withoutHash.last == "#" || withoutHash.isEmpty {
+                title = String(withoutHash)
+            } else {
+                break
+            }
+        }
+        return (hashes, title.trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func parseListItem(_ line: String) -> NativeMarkdownBlock.ListItem? {
+        let leadingSpaces = line.prefix(while: { $0 == " " }).count
+        let indentLevel = leadingSpaces / 2
+        let trimmed = line.dropFirst(leadingSpaces)
+
+        // Unordered: -, *, +
+        if let first = trimmed.first, (first == "-" || first == "*" || first == "+") {
+            let afterMarker = trimmed.dropFirst()
+            guard afterMarker.first == " " || afterMarker.first == "\t" else { return nil }
+            let body = afterMarker.dropFirst().trimmingCharacters(in: .whitespaces)
+            return parseTaskOrPlainItem(marker: "•", body: body, indentLevel: indentLevel)
+        }
+
+        // Ordered: 1. or 1)
+        let digits = trimmed.prefix(while: { $0.isNumber })
+        if !digits.isEmpty {
+            let afterDigits = trimmed.dropFirst(digits.count)
+            if let punct = afterDigits.first, punct == "." || punct == ")" {
+                let afterPunct = afterDigits.dropFirst()
+                if afterPunct.first == " " || afterPunct.first == "\t" {
+                    let body = afterPunct.dropFirst().trimmingCharacters(in: .whitespaces)
+                    return parseTaskOrPlainItem(marker: "\(digits).", body: body, indentLevel: indentLevel)
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static func parseTaskOrPlainItem(
+        marker: String,
+        body: String,
+        indentLevel: Int
+    ) -> NativeMarkdownBlock.ListItem {
+        if body.hasPrefix("[ ] ") {
+            return .init(marker: marker, isTask: true, isChecked: false, text: String(body.dropFirst(4)), indentLevel: indentLevel)
+        }
+        if body.hasPrefix("[x] ") || body.hasPrefix("[X] ") {
+            return .init(marker: marker, isTask: true, isChecked: true, text: String(body.dropFirst(4)), indentLevel: indentLevel)
+        }
+        return .init(marker: marker, isTask: false, isChecked: false, text: body, indentLevel: indentLevel)
+    }
+
+    private static func parseTableRow(_ line: String) -> [String]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("|") else { return nil }
+        var inner = trimmed
+        if inner.hasPrefix("|") { inner.removeFirst() }
+        if inner.hasSuffix("|") { inner.removeLast() }
+        let cells = inner.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        return cells.isEmpty ? nil : cells
+    }
+
+    private static func isTableSeparatorRow(_ line: String, columnCount: Int) -> Bool {
+        guard let cells = parseTableRow(line), cells.count == columnCount else { return false }
+        return cells.allSatisfy { cell in
+            let stripped = cell.trimmingCharacters(in: .whitespaces)
+            guard !stripped.isEmpty else { return false }
+            let core = stripped.trimmingCharacters(in: CharacterSet(charactersIn: ":"))
+            return core.count >= 3 && core.allSatisfy { $0 == "-" }
+        }
+    }
+
+    private static func normalizeTableRow(_ row: [String], count: Int) -> [String] {
+        if row.count == count { return row }
+        if row.count > count { return Array(row.prefix(count)) }
+        return row + Array(repeating: "", count: count - row.count)
+    }
+}
+
+// MARK: - Alert Callout & Code Block Views
+
 private struct MarkdownAlertCalloutView: View {
     let kind: MarkdownAlertKind
     let text: String
@@ -319,11 +643,11 @@ private struct MarkdownAlertCalloutView: View {
                 Text(kind.displayName)
                     .font(.system(size: SystemTextSize.callout, weight: .semibold))
                     .foregroundColor(kind.tintColor)
-                Markdown(text, baseURL: baseURL)
-                    .markdownTextStyle {
-                        ForegroundColor(Color(nsColor: .labelColor))
-                        FontSize(SystemTextSize.body)
-                    }
+                NativeMarkdownBlocksView(
+                    blocks: NativeMarkdownParser.parseBlocks(text),
+                    baseURL: baseURL,
+                    isDark: isDark
+                )
             }
         }
         .padding(12)
@@ -345,27 +669,199 @@ private struct MarkdownAlertCalloutView: View {
     }
 }
 
-// MARK: - Code blocks
-
-/// The default (non-Mermaid) code block presentation, extracted so it can
-/// also be used as the graceful-degradation fallback for Mermaid blocks when
-/// the bundled mermaid.js asset is unavailable.
+/// Native code block presentation used for non-Mermaid fenced code blocks.
 struct MarkdownCodeBlockView: View {
-    let configuration: CodeBlockConfiguration
+    let language: String?
+    let code: String
     let isDark: Bool
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: true) {
-            configuration.label
-                .markdownTextStyle {
-                    FontFamilyVariant(.monospaced)
-                    FontSize(SystemTextSize.body)
-                    ForegroundColor(Color(nsColor: .labelColor))
-                }
+            Text(verbatim: code)
+                .font(.system(size: SystemTextSize.body, design: .monospaced))
+                .foregroundColor(Color(nsColor: .labelColor))
                 .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(nsColor: .underPageBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+// MARK: - Native Markdown Blocks Renderer
+
+private struct NativeMarkdownBlocksView: View {
+    let blocks: [NativeMarkdownBlock]
+    let baseURL: URL?
+    let isDark: Bool
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: NativeMarkdownBlock) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            headingView(level: level, text: text)
+
+        case .paragraph(let text):
+            Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+
+        case .codeBlock(let language, let code):
+            Group {
+                if MermaidBlockView.isMermaidLanguage(language) {
+                    MermaidBlockView(source: code, isDark: isDark)
+                } else {
+                    MarkdownCodeBlockView(language: language, code: code, isDark: isDark)
+                }
+            }
+            .padding(.vertical, 8)
+
+        case .blockquote(let children):
+            HStack(alignment: .top, spacing: 0) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(width: 3)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(children.enumerated()), id: \.offset) { _, child in
+                        if case .paragraph(let text) = child {
+                            Text(NativeMarkdownParser.inlineAttributedString(
+                                text,
+                                baseURL: baseURL,
+                                textColor: Color(nsColor: .secondaryLabelColor)
+                            ))
+                            .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            AnyView(blockView(child))
+                        }
+                    }
+                }
+                .padding(.leading, 12)
+            }
+            .padding(.vertical, 8)
+
+        case .list(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .top, spacing: 6) {
+                        if item.isTask {
+                            Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+                                .foregroundColor(item.isChecked ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
+                                .font(.system(size: SystemTextSize.callout))
+                                .padding(.top, 2)
+                        } else {
+                            Text(verbatim: item.marker)
+                                .font(.system(size: SystemTextSize.body))
+                                .foregroundColor(Color(nsColor: .secondaryLabelColor))
+                                .frame(minWidth: 14, alignment: .trailing)
+                        }
+                        Text(NativeMarkdownParser.inlineAttributedString(item.text, baseURL: baseURL))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, CGFloat(item.indentLevel) * 16)
+                }
+            }
+            .padding(.vertical, 4)
+
+        case .table(let headers, let rows):
+            tableView(headers: headers, rows: rows)
+                .padding(.vertical, 8)
+
+        case .thematicBreak:
+            Divider()
+                .padding(.vertical, 16)
+        }
+    }
+
+    @ViewBuilder
+    private func headingView(level: Int, text: String) -> some View {
+        switch level {
+        case 1:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL, fontSize: SystemTextSize.largeTitle, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+            }
+            .padding(.top, 24)
+            .padding(.bottom, 16)
+        case 2:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL, fontSize: SystemTextSize.title, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 12)
+        case 3:
+            Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL, fontSize: SystemTextSize.title2, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
+        case 4:
+            Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL, fontSize: SystemTextSize.title3, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+        case 5:
+            Text(NativeMarkdownParser.inlineAttributedString(text, baseURL: baseURL, fontSize: SystemTextSize.headline, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+        default:
+            Text(NativeMarkdownParser.inlineAttributedString(
+                text,
+                baseURL: baseURL,
+                fontSize: SystemTextSize.subheadline,
+                weight: .medium,
+                textColor: Color(nsColor: .secondaryLabelColor)
+            ))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func tableView(headers: [String], rows: [[String]]) -> some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+                        Text(NativeMarkdownParser.inlineAttributedString(header, baseURL: baseURL, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.8))
+
+                Divider()
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(NativeMarkdownParser.inlineAttributedString(cell, baseURL: baseURL))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .background(rowIndex.isMultiple(of: 2) ? Color.clear : Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
     }
 }
 
@@ -392,10 +888,7 @@ enum MarkdownLinkRouter {
 
 // MARK: - MarkdownDocumentView
 
-/// The full-document Markdown rendering boundary.
-///
-/// MarkdownUI types and styling stay private to this view so the panel and its
-/// model remain independent of the concrete renderer.
+/// The full-document native Markdown rendering boundary.
 struct MarkdownDocumentView: View {
     let content: String
     let baseURL: URL?
@@ -406,159 +899,34 @@ struct MarkdownDocumentView: View {
     }
 
     var body: some View {
+        let isDark = presentation.colorScheme == .dark
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .markdown(let text):
-                    Markdown(text, baseURL: baseURL)
-                        .markdownTheme(theme)
-                        .textSelection(.enabled)
+                    NativeMarkdownBlocksView(
+                        blocks: NativeMarkdownParser.parseBlocks(text),
+                        baseURL: baseURL,
+                        isDark: isDark
+                    )
+                    .textSelection(.enabled)
                 case .alert(let kind, let text):
                     MarkdownAlertCalloutView(
                         kind: kind,
                         text: text,
                         baseURL: baseURL,
-                        isDark: presentation.colorScheme == .dark
+                        isDark: isDark
                     )
                 case .compare(let language, let before, let after):
                     MarkdownCompareView(
                         language: language,
                         beforeCode: before,
                         afterCode: after,
-                        isDark: presentation.colorScheme == .dark
+                        isDark: isDark
                     )
                 }
             }
         }
         .environment(\.openURL, OpenURLAction { MarkdownLinkRouter.open($0) })
-    }
-
-    private var theme: Theme {
-        let isDark = presentation.colorScheme == .dark
-
-        return Theme()
-            .text {
-                ForegroundColor(Color(nsColor: .labelColor))
-                FontSize(SystemTextSize.body)
-            }
-            .heading1 { configuration in
-                VStack(alignment: .leading, spacing: 8) {
-                    configuration.label
-                        .markdownTextStyle {
-                            FontWeight(.bold)
-                            FontSize(SystemTextSize.largeTitle)
-                            ForegroundColor(Color(nsColor: .labelColor))
-                        }
-                    Divider()
-                }
-                .markdownMargin(top: 24, bottom: 16)
-            }
-            .heading2 { configuration in
-                VStack(alignment: .leading, spacing: 6) {
-                    configuration.label
-                        .markdownTextStyle {
-                            FontWeight(.bold)
-                            FontSize(SystemTextSize.title)
-                            ForegroundColor(Color(nsColor: .labelColor))
-                        }
-                    Divider()
-                }
-                .markdownMargin(top: 20, bottom: 12)
-            }
-            .heading3 { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontWeight(.semibold)
-                        FontSize(SystemTextSize.title2)
-                        ForegroundColor(Color(nsColor: .labelColor))
-                    }
-                    .markdownMargin(top: 16, bottom: 8)
-            }
-            .heading4 { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontWeight(.semibold)
-                        FontSize(SystemTextSize.title3)
-                        ForegroundColor(Color(nsColor: .labelColor))
-                    }
-                    .markdownMargin(top: 12, bottom: 6)
-            }
-            .heading5 { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontWeight(.medium)
-                        FontSize(SystemTextSize.headline)
-                        ForegroundColor(Color(nsColor: .labelColor))
-                    }
-                    .markdownMargin(top: 10, bottom: 4)
-            }
-            .heading6 { configuration in
-                configuration.label
-                    .markdownTextStyle {
-                        FontWeight(.medium)
-                        FontSize(SystemTextSize.subheadline)
-                        ForegroundColor(Color(nsColor: .secondaryLabelColor))
-                    }
-                    .markdownMargin(top: 8, bottom: 4)
-            }
-            .codeBlock { configuration in
-                Group {
-                    if MermaidBlockView.isMermaidLanguage(configuration.language) {
-                        MermaidBlockView(source: configuration.content, isDark: isDark)
-                    } else {
-                        MarkdownCodeBlockView(configuration: configuration, isDark: isDark)
-                    }
-                }
-                .markdownMargin(top: 8, bottom: 8)
-            }
-            .code {
-                FontFamilyVariant(.monospaced)
-                FontSize(SystemTextSize.callout)
-                ForegroundColor(Color(nsColor: .systemPurple))
-                BackgroundColor(Color(nsColor: .quaternaryLabelColor))
-            }
-            .blockquote { configuration in
-                HStack(spacing: 0) {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Color(nsColor: .separatorColor))
-                        .frame(width: 3)
-                    configuration.label
-                        .markdownTextStyle {
-                            ForegroundColor(Color(nsColor: .secondaryLabelColor))
-                            FontSize(SystemTextSize.body)
-                        }
-                        .padding(.leading, 12)
-                }
-                .markdownMargin(top: 8, bottom: 8)
-            }
-            .link {
-                ForegroundColor(Color.accentColor)
-            }
-            .strong {
-                FontWeight(.semibold)
-            }
-            .table { configuration in
-                configuration.label
-                    .markdownTableBorderStyle(.init(color: Color(nsColor: .separatorColor)))
-                    .markdownTableBackgroundStyle(
-                        .alternatingRows(
-                            Color(nsColor: .controlBackgroundColor).opacity(0.6),
-                            Color.clear
-                        )
-                    )
-                    .markdownMargin(top: 8, bottom: 8)
-            }
-            .thematicBreak {
-                Divider()
-                    .markdownMargin(top: 16, bottom: 16)
-            }
-            .listItem { configuration in
-                configuration.label
-                    .markdownMargin(top: 4, bottom: 4)
-            }
-            .paragraph { configuration in
-                configuration.label
-                    .markdownMargin(top: 4, bottom: 8)
-            }
     }
 }

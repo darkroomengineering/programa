@@ -1,6 +1,5 @@
 import XCTest
 import AppKit
-import WebKit
 
 #if canImport(Programa_DEV)
 @testable import Programa_DEV
@@ -112,48 +111,42 @@ final class SidebarMarkdownRendererTests: XCTestCase {
     }
 }
 
-@MainActor
-final class MermaidDiagramViewSecurityTests: XCTestCase {
-    private func waitUntilNotLoading(_ webView: WKWebView) async throws {
-        let deadline = Date().addingTimeInterval(8)
-        while webView.isLoading, Date() < deadline {
-            try await Task.sleep(nanoseconds: 25_000_000)
+final class MermaidDiagramParserTests: XCTestCase {
+    func testFlowchartParsesNodesEdgesAndDirectionWithoutScriptExecution() throws {
+        let source = """
+        graph TD
+        A[Start] --> B{Decide}
+        B -->|Yes| C(Done)
+        """
+        let diagram = try XCTUnwrap(MermaidDiagramParser.parse(source))
+        guard case .flowchart(let chart) = diagram else {
+            return XCTFail("Expected flowchart diagram")
         }
-        XCTAssertFalse(webView.isLoading, "Timed out waiting for the Mermaid HTML document to finish loading")
+        XCTAssertEqual(chart.direction, .topDown)
+        XCTAssertEqual(chart.nodes.map(\.id), ["A", "B", "C"])
+        XCTAssertEqual(chart.nodes.map(\.label), ["Start", "Decide", "Done"])
+        XCTAssertEqual(chart.edges.count, 2)
+        XCTAssertEqual(chart.edges[1].label, "Yes")
     }
 
-    private func evaluateString(_ script: String, in webView: WKWebView) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            webView.evaluateJavaScript(script) { value, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if let value = value as? String {
-                    continuation.resume(returning: value)
-                } else {
-                    continuation.resume(throwing: NSError(
-                        domain: "MermaidDiagramViewSecurityTests", code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "Expected a string JavaScript result"]
-                    ))
-                }
-            }
+    func testSequenceDiagramParsesParticipantsAndMessages() throws {
+        let source = """
+        sequenceDiagram
+        participant Client as App
+        Client->>Server: Request
+        Server-->>Client: Response
+        """
+        let diagram = try XCTUnwrap(MermaidDiagramParser.parse(source))
+        guard case .sequence(let sequence) = diagram else {
+            return XCTFail("Expected sequence diagram")
         }
+        XCTAssertEqual(sequence.participants.map(\.label), ["App", "Server"])
+        XCTAssertEqual(sequence.messages.count, 2)
+        XCTAssertTrue(sequence.messages[1].isDashed)
     }
 
-    func testMermaidSourceCannotEscapeInlineScriptToInjectHTML() async throws {
-        let maliciousSource = "graph TD; A-->B\n</script><script>window.__mermaidPwned = true;</script>"
-        let html = MermaidWebView.html(source: maliciousSource, isDark: false, scriptFileName: "mermaid.min.js")
-
-        XCTAssertFalse(
-            html.contains("</script><script>window.__mermaidPwned"),
-            "The raw script/HTML delimiters from the Mermaid source must never appear verbatim in the generated document"
-        )
-
-        let webView = WKWebView(frame: .zero)
-        webView.loadHTMLString(html, baseURL: nil)
-        try await waitUntilNotLoading(webView)
-
-        let pwned = try await evaluateString("String(window.__mermaidPwned === true)", in: webView)
-        XCTAssertEqual(pwned, "false", "Injected markup in a Mermaid fence must not execute in the document")
+    func testUnsupportedDiagramReturnsNilForFallbackCodeRendering() {
+        XCTAssertNil(MermaidDiagramParser.parse("gantt\ntitle Roadmap"))
     }
 }
 
