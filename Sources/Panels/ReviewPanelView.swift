@@ -152,7 +152,7 @@ final class ReviewPanelRowPlanner {
 }
 
 extension ReviewNotDiffableReason {
-    /// Shown in place of the file's hunks, in the native list and in the Pierre viewer.
+    /// Shown in place of the file's hunks in the Review panel.
     var label: String {
         switch self {
         case .binary:
@@ -168,9 +168,7 @@ extension ReviewNotDiffableReason {
 
 /// SwiftUI view for a `ReviewPanel`: per-file collapsible diff sections, click-a-line (or
 /// shift-click a range) to attach a comment, and a "Send to agent" action. Modeled on
-/// `MarkdownPanelView.swift`'s structure (focus-flash overlay, read-only content). The diff body
-/// is drawn by `ReviewDiffWebView` unless `app.reviewDiffRenderer` is `native`; the native list
-/// renders colored +/- rows in a monospace font, without syntax highlighting.
+/// `MarkdownPanelView.swift`'s structure (focus-flash overlay, read-only content).
 /// See docs/plans/diff-review-panel.md §1/§3.
 struct ReviewPanelView: View {
     @ObservedObject var panel: ReviewPanel
@@ -187,7 +185,6 @@ struct ReviewPanelView: View {
     @State private var isShowingTurnTimeline = false
     @State private var pendingTimelineRevertCheckpoint: ReviewCheckpoint?
     @FocusState private var isComposerFocused: Bool
-    @AppStorage(ReviewDiffRendererSettings.rendererKey) private var diffRenderer = ReviewDiffRendererSettings.defaultRenderer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct InlineComposerState {
@@ -216,27 +213,23 @@ struct ReviewPanelView: View {
                     .padding(.vertical, 10)
             }
             Divider()
-            if diffRenderer == .pierre, let bundleDirectory = ReviewDiffWebView.bundleDirectory {
-                pierreDiffContent(bundleDirectory: bundleDirectory)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if let lastError = panel.lastError {
-                            errorBanner(for: lastError)
-                                .padding(16)
-                        } else if panel.files.isEmpty {
-                            emptyStateView
-                                .padding(24)
-                        } else {
-                            ForEach(reviewRows) { row in
-                                reviewRow(row)
-                            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let lastError = panel.lastError {
+                        errorBanner(for: lastError)
+                            .padding(16)
+                    } else if panel.files.isEmpty {
+                        emptyStateView
+                            .padding(24)
+                    } else {
+                        ForEach(reviewRows) { row in
+                            reviewRow(row)
                         }
+                    }
 
-                        if !panel.comments.isEmpty {
-                            pendingCommentsSection
-                                .padding(16)
-                        }
+                    if !panel.comments.isEmpty {
+                        pendingCommentsSection
+                            .padding(16)
                     }
                 }
             }
@@ -311,73 +304,6 @@ struct ReviewPanelView: View {
                     .allowsHitTesting(false)
             } animation: { phaseIndex in
                 flash.phaseAnimation(at: phaseIndex)
-            }
-        }
-    }
-
-    // MARK: - Pierre diff viewer
-
-    /// Same states as the native list, but the diff rows come from `ReviewDiffWebView`, which
-    /// scrolls itself. The composer and pending comments stay native below it.
-    private func pierreDiffContent(bundleDirectory: URL) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let lastError = panel.lastError {
-                errorBanner(for: lastError)
-                    .padding(16)
-                Spacer(minLength: 0)
-            } else if panel.files.isEmpty {
-                emptyStateView
-                    .padding(24)
-                Spacer(minLength: 0)
-            } else {
-                // Mounted while the tab is hidden too (Bonsplit keeps every tab's view), so
-                // switching tabs keeps the page and its scroll position instead of reloading.
-                ReviewDiffWebView(
-                    patch: panel.viewerPatch,
-                    files: panel.files,
-                    editablePaths: panel.inlineEditablePaths,
-                    revision: panel.filesRevision,
-                    style: .split,
-                    isVisibleInUI: isVisibleInUI,
-                    bundleDirectory: bundleDirectory,
-                    onLoadFile: { [weak panel] path, completion in
-                        guard let panel else { return completion(.failure(.notEditable)) }
-                        panel.loadEditableFile(path: path, completion: completion)
-                    },
-                    onSaveFile: { [weak panel] path, contents, token, completion in
-                        guard let panel else { return completion(.failure(.notEditable)) }
-                        panel.saveEditedFile(path: path, contents: contents, token: token, completion: completion)
-                    }
-                ) { selection in
-                    composer = InlineComposerState(
-                        filePath: selection.filePath,
-                        anchorLine: selection.startLine,
-                        startLine: selection.startLine,
-                        endLine: selection.endLine
-                    )
-                    isComposerFocused = true
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            if let composer {
-                Divider()
-                Text(verbatim: "\(composer.filePath):\(composer.startLine == composer.endLine ? "\(composer.startLine)" : "\(composer.startLine)-\(composer.endLine)")")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                inlineComposer(composer)
-                    .padding(.bottom, 4)
-            }
-
-            if !panel.comments.isEmpty {
-                ScrollView {
-                    pendingCommentsSection
-                        .padding(16)
-                }
-                .frame(maxHeight: 240)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

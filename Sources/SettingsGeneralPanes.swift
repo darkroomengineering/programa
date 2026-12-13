@@ -13,8 +13,6 @@ struct SettingsGeneralPane: View {
     private var confirmCloseLastPane = LastPaneCloseWarningSettings.defaultConfirmCloseLastPane
     @AppStorage(CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey)
     private var commandPaletteSearchAllSurfaces = CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces
-    @AppStorage(ReviewDiffRendererSettings.rendererKey)
-    private var reviewDiffRenderer = ReviewDiffRendererSettings.defaultRenderer.rawValue
     @AppStorage(ReviewPanelSettings.key)
     private var reviewPanel = ReviewPanelSettings.defaultOpens.rawValue
     @State private var isConfirmingReset = false
@@ -64,15 +62,6 @@ struct SettingsGeneralPane: View {
                 Toggle(isOn: $commandPaletteSearchAllSurfaces) { SettingsItem.commandPaletteSearchesAllSurfaces.label }
                     .accessibilityIdentifier("CommandPaletteSearchAllSurfacesToggle")
                     .settingsRow(.commandPaletteSearchesAllSurfaces)
-
-                Picker(selection: $reviewDiffRenderer) {
-                    ForEach(ReviewDiffRendererSettings.Renderer.allCases, id: \.rawValue) { renderer in
-                        Text(renderer.displayName).tag(renderer.rawValue)
-                    }
-                } label: {
-                    SettingsItem.reviewDiffRenderer.label
-                }
-                .settingsRow(.reviewDiffRenderer)
 
                 Picker(selection: $reviewPanel) {
                     ForEach(ReviewPanelSettings.Opens.allCases, id: \.rawValue) { opens in
@@ -153,7 +142,6 @@ enum SettingsReset {
             LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey: LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
             KeepAwakeSettings.keepAwakeKey: KeepAwakeSettings.defaultKeepAwake,
             CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey: CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
-            ReviewDiffRendererSettings.rendererKey: ReviewDiffRendererSettings.defaultRenderer.rawValue,
             ReviewPanelSettings.key: ReviewPanelSettings.defaultOpens.rawValue,
             ShortcutHintDebugSettings.alwaysShowHintsKey: ShortcutHintDebugSettings.defaultAlwaysShowHints,
             WorkspacePlacementSettings.placementKey: WorkspacePlacementSettings.defaultPlacement.rawValue,
