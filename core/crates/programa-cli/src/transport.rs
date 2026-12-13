@@ -21,8 +21,16 @@ pub const ENDPOINT_KIND: &str = "socket";
 /// Connects to `path`, writes `request_line` plus a newline, and returns the
 /// first line the server sends back (without its line terminator).
 pub fn round_trip(path: &str, request_line: &str) -> Result<String, TransportError> {
+    round_trip_with_password(path, request_line, socket_password().as_deref())
+}
+
+fn round_trip_with_password(
+    path: &str,
+    request_line: &str,
+    password: Option<&str>,
+) -> Result<String, TransportError> {
     let mut stream = connect(path).map_err(|_| TransportError::NotRunning)?;
-    login(&mut stream, socket_password().as_deref()).map_err(TransportError::Io)?;
+    login(&mut stream, password).map_err(TransportError::Io)?;
     exchange(stream, request_line).map_err(TransportError::Io)
 }
 
@@ -225,7 +233,7 @@ mod tests {
     fn missing_pipe_is_not_running() {
         let path = format!(r"\\.\pipe\programa-cli-test-missing-{}", std::process::id());
         assert!(matches!(
-            round_trip(&path, "{}"),
+            round_trip_with_password(&path, "{}", None),
             Err(TransportError::NotRunning)
         ));
     }
@@ -233,6 +241,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unix_socket_round_trip() {
+        assert_unix_socket_round_trip(None);
+        assert_unix_socket_round_trip(Some("fixture"));
+    }
+
+    #[cfg(unix)]
+    fn assert_unix_socket_round_trip(password: Option<&'static str>) {
         use std::os::unix::net::UnixListener;
 
         let dir = std::env::temp_dir().join(format!("programa-cli-test-{}", std::process::id()));
@@ -241,17 +255,27 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
+            if let Some(password) = password {
+                let mut auth = String::new();
+                reader.read_line(&mut auth).unwrap();
+                let login: serde_json::Value = serde_json::from_str(&auth).unwrap();
+                let expected = serde_json::json!({
+                    "id": 0, "method": "auth.login", "params": {"password": password}
+                });
+                assert!(login == expected);
+                stream.write_all(b"{\"id\":0,\"ok\":true}\n").unwrap();
+            }
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
-            let mut stream = stream;
             stream
                 .write_all(b"{\"id\":1,\"ok\":true,\"result\":{\"pong\":true}}\n")
                 .unwrap();
             line
         });
-        let response = round_trip(path.to_str().unwrap(), r#"{"id":1}"#).unwrap();
+        let response =
+            round_trip_with_password(path.to_str().unwrap(), r#"{"id":1}"#, password).unwrap();
         assert_eq!(response, r#"{"id":1,"ok":true,"result":{"pong":true}}"#);
         assert_eq!(server.join().unwrap(), "{\"id\":1}\n");
         let _ = std::fs::remove_dir_all(&dir);
@@ -265,7 +289,7 @@ mod tests {
             std::process::id()
         ));
         assert!(matches!(
-            round_trip(path.to_str().unwrap(), "{}"),
+            round_trip_with_password(path.to_str().unwrap(), "{}", None),
             Err(TransportError::NotRunning)
         ));
     }
