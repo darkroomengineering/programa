@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "1.0",
+  "project": "programa",
+  "revision": "2026-12-13.1",
+  "surfaces": ["macos", "windows", "ios", "web"],
+  "clauses": {
+    "J-START-1": {
+      "text": "Launching Programa opens a window, reaches the shell's first prompt, and accepts input in the focused pane.",
+      "surfaces": ["macos", "windows"],
+      "verifiedBy": ["tests_v2/test_workspace_churn_up_arrow_lag.py"]
+    },
+    "J-TYPE-1": {
+      "text": "Typing reaches the focused PTY, paints output in order, and stays responsive after visiting other workspaces.",
+      "surfaces": ["macos", "windows"],
+      "verifiedBy": ["tests_v2/test_workspace_churn_up_arrow_lag.py"]
+    },
+    "J-SWITCH-1": {
+      "text": "Selecting a workspace or resizing splits displays the target pane, moves focus and input to it, and preserves hidden PTYs, output, and scrollback.",
+      "surfaces": ["macos", "windows"],
+      "verifiedBy": ["programaUITests/BonsplitTabDragUITests.swift"]
+    },
+    "J-RESTORE-1": {
+      "text": "Relaunching restores saved workspaces, split layouts, and readable scrollback, and the restored pane accepts input.",
+      "surfaces": ["macos"],
+      "verifiedBy": ["tests_v2/test_restored_scrollback_survives_relaunch.py"]
+    },
+    "J-IDLE-1": {
+      "text": "A quiet focused prompt remains ready while hidden renderers release unused buffers and preserve terminal state.",
+      "surfaces": ["macos"],
+      "verifiedBy": [
+        "tests_v2/test_idle_cpu.py",
+        "programaTests/RendererRealizationPlannerTests.swift"
+      ]
+    },
+    "J-REVIEW-1": {
+      "text": "Opening a Review panel renders file diffs natively, supports line-range comments, and serializes comments to send back to an agent.",
+      "surfaces": ["macos", "windows"],
+      "verifiedBy": [
+        "programaTests/ReviewPanelViewTests.swift",
+        "windows/Programa.Tests/ReviewTests.cs"
+      ]
+    },
+    "J-MARKDOWN-1": {
+      "text": "Opening a Markdown document renders headings, tables, alerts, compare blocks, and Mermaid diagrams with accurate displayed-text Find.",
+      "surfaces": ["macos", "windows"],
+      "verifiedBy": [
+        "programaTests/SidebarMarkdownRendererTests.swift",
+        "windows/Programa.Tests/MarkdownPanelTests.cs"
+      ]
+    },
+    "J-DISCOVER-1": {
+      "text": "OS discovery actions open or create workspaces and recover cleanly when a referenced workspace is no longer open.",
+      "surfaces": ["macos", "ios"],
+      "verifiedBy": [
+        "Sources/ProgramaAppIntents.swift",
+        "ios/Programa/ProgramaAppIntents.swift"
+      ]
+    },
+    "J-WEB-1": {
+      "text": "The landing page renders full documentation links and download paths as static HTML and CSS with zero client JavaScript.",
+      "surfaces": ["web"],
+      "verifiedBy": ["site/scripts/build.ts"]
+    }
+  },
+  "journeys": {
+    "start-terminal": {
+      "clauses": ["J-START-1"],
+      "surfaces": ["macos", "windows"],
+      "preconditions": { "cacheState": "cold", "fixture": "single-workspace-clean-profile" },
+      "interactions": ["launch", "wait-first-prompt", "type-command"]
+    },
+    "type-and-read-output": {
+      "clauses": ["J-TYPE-1"],
+      "surfaces": ["macos", "windows"],
+      "preconditions": { "cacheState": "warm", "fixture": "ten-workspace-churn" },
+      "interactions": ["switch-workspaces", "focus-terminal", "type-keys", "read-echo"]
+    },
+    "switch-workspace-and-resize-splits": {
+      "clauses": ["J-SWITCH-1"],
+      "surfaces": ["macos", "windows"],
+      "preconditions": { "cacheState": "warm", "fixture": "multi-split-workspaces" },
+      "interactions": ["select-workspace", "drag-divider", "select-workspace", "verify-scrollback"]
+    },
+    "restore-after-relaunch": {
+      "clauses": ["J-RESTORE-1"],
+      "surfaces": ["macos"],
+      "preconditions": { "cacheState": "cold", "fixture": "saved-ten-workspace-session" },
+      "interactions": ["relaunch", "restore-workspaces", "visit-all-workspaces", "type-in-restored-pane"]
+    },
+    "leave-prompt-idle": {
+      "clauses": ["J-IDLE-1"],
+      "surfaces": ["macos"],
+      "preconditions": { "cacheState": "warm", "fixture": "ten-workspace-post-churn" },
+      "interactions": ["settle-60s", "verify-reclamation", "return-to-prompt"]
+    },
+    "review-diff": {
+      "clauses": ["J-REVIEW-1"],
+      "surfaces": ["macos", "windows"],
+      "interactions": ["open-review-panel", "select-line-range", "add-comment", "send-to-agent"]
+    },
+    "render-markdown-document": {
+      "clauses": ["J-MARKDOWN-1"],
+      "surfaces": ["macos", "windows"],
+      "interactions": ["open-markdown-file", "render-blocks-and-mermaid", "find-in-document"]
+    },
+    "discover-workspace": {
+      "clauses": ["J-DISCOVER-1"],
+      "surfaces": ["macos", "ios"],
+      "interactions": ["invoke-os-action", "focus-or-create-workspace"]
+    },
+    "web-landing": {
+      "clauses": ["J-WEB-1"],
+      "surfaces": ["web"],
+      "interactions": ["load-home", "navigate-docs"]
+    }
+  }
+}
