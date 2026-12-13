@@ -12,7 +12,7 @@ use super::{
 };
 
 /// The bundled agent ids a scaffold refuses to shadow without `--force` (AgentManifestLoader).
-const BUNDLED: [&str; 8] = [
+const BUNDLED: [&str; 17] = [
     "claude-code",
     "codex",
     "gemini-cli",
@@ -21,6 +21,15 @@ const BUNDLED: [&str; 8] = [
     "cursor-agent",
     "aider",
     "antigravity",
+    "amp",
+    "cline",
+    "droid",
+    "goose",
+    "grok",
+    "kiro",
+    "letta",
+    "pi",
+    "qwen-code",
 ];
 
 pub(crate) fn params(

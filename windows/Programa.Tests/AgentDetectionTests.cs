@@ -59,6 +59,38 @@ public sealed class AgentDetectionTests
     }
 
     [TestMethod]
+    public void ASharedCommandNameOnlyKeepsAnAgentTheScreenRecognized()
+    {
+        var manifests = AgentDetection.Load(Bundled, Path.Combine(Bundled, "no-user-folder"));
+        // AWS's copilot, pressly's goose and any `agent` never make a terminal an agent terminal on their own.
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, ["copilot.exe"]));
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, ["goose.exe"]));
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, ["agent.exe"], "codex"));
+        // Once the screen said which agent this is, its shared name keeps it.
+        Assert.AreEqual("copilot-cli", AgentDetection.RecognizeProcess(manifests, ["copilot.exe"], "copilot-cli")?.Agent);
+        Assert.AreEqual("goose", AgentDetection.RecognizeProcess(manifests, ["Goose.EXE"], "goose")?.Agent);
+        // An unambiguous name wins over the confirmed agent's shared one.
+        Assert.AreEqual("codex", AgentDetection.RecognizeProcess(manifests, ["agent.exe", "codex.exe"], "cursor-agent")?.Agent);
+        // The whole name counts: pi is Pi, pip and ping are not.
+        Assert.AreEqual("pi", AgentDetection.RecognizeProcess(manifests, ["pi.exe"])?.Agent);
+        Assert.IsNull(AgentDetection.RecognizeProcess(manifests, ["pip.exe", "PING.EXE"]));
+        CollectionAssert.AreEqual(new[] { "goose" }, manifests.Single(manifest => manifest.Agent == "goose").AmbiguousProcessNames);
+        CollectionAssert.AreEqual(Array.Empty<string>(), manifests.Single(manifest => manifest.Agent == "codex").AmbiguousProcessNames);
+    }
+
+    [TestMethod]
+    public void TheNewerAgentsAreRecognizedOnScreen()
+    {
+        var manifests = AgentDetection.Load(Bundled, Path.Combine(Bundled, "no-user-folder"));
+        foreach (var agent in new[] { "amp", "cline", "droid", "goose", "grok", "kiro", "letta", "pi", "qwen-code" })
+            Assert.IsTrue(manifests.Any(manifest => manifest.Agent == agent), agent);
+        var goose = AgentDetection.Recognize(manifests, "starting session\n( O)> ");
+        Assert.AreEqual("goose", goose?.Agent);
+        Assert.AreEqual("idle", goose!.Classify("( O)> "));
+        Assert.AreEqual("blocked", goose.Classify("Run rm -rf build?\nAllow? (y/n)\n( O)> "));
+    }
+
+    [TestMethod]
     public void ListAndClassifyReportSourcesRejectsAndTheMatch()
     {
         var user = Directory.CreateTempSubdirectory("programa-detect-").FullName;
