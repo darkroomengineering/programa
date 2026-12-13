@@ -86,7 +86,10 @@ public sealed partial class MainWindow
         foreach (var workspace in _snapshot.Workspaces)
             TrackedJobs.UpdateServers(workspace.Id,
                 ports.Where(entry => entry.WorkspaceId == workspace.Id).Select(entry => ((string?)entry.SurfaceId, entry.Pid, entry.Command, (IReadOnlyList<int>)[entry.Port])),
-                workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => surface.Id).ToHashSet(StringComparer.Ordinal));
+                // A tab closed moments ago can still be reopened with its jobs, as macOS undo-close carries them.
+                workspace.Panes.SelectMany(pane => pane.Surfaces).Select(surface => surface.Id)
+                    .Concat(_closedTerminals.Where(closed => closed.WorkspaceId == workspace.Id).Select(closed => closed.Terminal.SurfaceId))
+                    .ToHashSet(StringComparer.Ordinal));
         _leftRunning = orphans.Select(item => new LeftRunningEntry(item.Key, _portOwners[item.Key].Command, item.Value, _portOwners[item.Key].WorkspaceTitle, _portOwners[item.Key].ClosedAt!.Value)).ToList();
         UpdatePortsButton();
         RefreshSidebarPorts();
