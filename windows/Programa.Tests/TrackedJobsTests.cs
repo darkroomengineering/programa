@@ -85,18 +85,21 @@ public sealed class TrackedJobsTests
     [TestMethod]
     public void ARunJobFollowsItsTabToAnotherWorkspace()
     {
+        // The jobs are app-wide: ids no other test uses, so their jobs never move here.
         var (from, to) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
-        TrackedJobs.Report(from, "run", "tab", "Tests", "running", reporterPid: 7);
-        TrackedJobs.Report(from, "stay", "other", "Lint", "running");
-        Assert.IsTrue(TrackedJobs.FollowSurfaces(new Dictionary<string, string> { ["tab"] = to, ["other"] = from }));
-        Assert.AreEqual("stay", TrackedJobs.Of(from).Single().Id);
-        Assert.AreEqual(("run", 7), (TrackedJobs.Of(to).Single().Id, TrackedJobs.Of(to).Single().ReporterPid));
-        Assert.IsFalse(TrackedJobs.FollowSurfaces(new Dictionary<string, string> { ["tab"] = to, ["other"] = from }));
+        var (tab, other, run, stay) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        TrackedJobs.Report(from, run, tab, "Tests", "running", reporterPid: 7);
+        TrackedJobs.Report(from, stay, other, "Lint", "running");
+        var layout = new Dictionary<string, string> { [tab] = to, [other] = from };
+        Assert.IsTrue(TrackedJobs.FollowSurfaces(layout));
+        Assert.AreEqual(stay, TrackedJobs.Of(from).Single().Id);
+        Assert.AreEqual((run, 7), (TrackedJobs.Of(to).Single().Id, TrackedJobs.Of(to).Single().ReporterPid));
+        Assert.IsFalse(TrackedJobs.FollowSurfaces(layout));
         // The wrapper still names the workspace it started in; its final report lands where the job is now.
-        Assert.IsTrue(TrackedJobs.Report(from, "run", "tab", null, "succeeded"));
+        Assert.IsTrue(TrackedJobs.Report(from, run, tab, null, "succeeded"));
         Assert.AreEqual("succeeded", TrackedJobs.Of(to).Single().State);
         // The tab's new workspace still has it open, so the job stays there.
-        TrackedJobs.UpdateServers(to, [], new HashSet<string>(["tab"]));
+        TrackedJobs.UpdateServers(to, [], new HashSet<string>([tab]));
         Assert.AreEqual(1, TrackedJobs.Of(to).Count);
     }
 
