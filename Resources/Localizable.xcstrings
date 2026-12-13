@@ -6853,19 +6853,104 @@
         }
       }
     },
+    "mobileChat.review.paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile Access is paused. Review the last saved permissions on this Mac before reconnecting. Changes made before Programa closed may be missing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイルアクセスを一時停止しています。再接続する前に、このMacで最後に保存されたアクセス許可を確認してください。Programaの終了直前の変更は保存されていない場合があります。"
+          }
+        }
+      }
+    },
+    "mobileChat.review.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permissions will be restored."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元されるアクセス許可はありません。"
+          }
+        }
+      }
+    },
+    "mobileChat.review.resume": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume Mobile Access"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイルアクセスを再開"
+          }
+        }
+      }
+    },
+    "mobileChat.review.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Permissions and Stay Offline"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセス許可を取り消してオフラインを維持"
+          }
+        }
+      }
+    },
+    "mobileChat.review.storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile Access is paused. Programa can’t verify its settings. Close any other copy of Programa and retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイルアクセスを一時停止しています。設定を確認できません。ほかに起動しているProgramaを閉じて、もう一度お試しください。"
+          }
+        }
+      }
+    },
     "mobileChat.error.save": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Programa couldn’t save Mobile Access. Retry before quitting to save the settings shown here. Otherwise, earlier permissions may return."
+            "value": "Programa couldn’t save Mobile Access. Retry to save these choices. If you quit now, you’ll need to review access on this Mac."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モバイルアクセスを保存できませんでした。終了する前に再試行して、表示中の設定を保存してください。保存しないと、以前のアクセス許可に戻る場合があります。"
+            "value": "モバイルアクセスを保存できませんでした。再試行して設定を保存してください。今すぐ終了すると、このMacでアクセス許可の確認が必要になります。"
           }
         }
       }
