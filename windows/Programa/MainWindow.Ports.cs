@@ -74,6 +74,15 @@ public sealed partial class MainWindow
             else if (!ports.Any(entry => entry.Pid == pid)) _portOwners.Remove(pid);
         }
         _ports = ports;
+        // Run-jobs follow a tab moved to another workspace, and end once their wrapper is gone (macOS reaps on every scan).
+        // Every window's tabs, so a tab dragged to another window keeps its jobs whichever window scans first.
+        var surfaceWorkspaces = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var window in WindowRegistry.Windows.Append(this).Distinct())
+            foreach (var workspace in window._snapshot.Workspaces)
+                foreach (var surface in workspace.Panes.SelectMany(pane => pane.Surfaces)) surfaceWorkspaces.TryAdd(surface.Id, workspace.Id);
+        TrackedJobs.FollowSurfaces(surfaceWorkspaces);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var workspace in _snapshot.Workspaces) TrackedJobs.ReapAbandoned(workspace.Id, now, TrackedJob.IsProcessAlive);
         foreach (var workspace in _snapshot.Workspaces)
             TrackedJobs.UpdateServers(workspace.Id,
                 ports.Where(entry => entry.WorkspaceId == workspace.Id).Select(entry => ((string?)entry.SurfaceId, entry.Pid, entry.Command, (IReadOnlyList<int>)[entry.Port])),

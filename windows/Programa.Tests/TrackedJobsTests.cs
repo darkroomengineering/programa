@@ -51,6 +51,56 @@ public sealed class TrackedJobsTests
     }
 
     [TestMethod]
+    public void ARunJobWhoseWrapperDiedEnds()
+    {
+        var workspace = Guid.NewGuid().ToString();
+        var start = DateTimeOffset.UtcNow;
+        var alive = new HashSet<int> { 41 };
+        TrackedJobs.Report(workspace, "owned", "tab", "Tests", "running", reporterPid: 41, now: start);
+        TrackedJobs.Report(workspace, "unowned", "tab", "Build", "running", now: start);
+        TrackedJobs.UpdateServers(workspace, [("tab", 10u, "node", [3000])], OpenTabs);
+
+        Assert.IsFalse(TrackedJobs.ReapAbandoned(workspace, start.AddMinutes(1), alive.Contains), "its wrapper still runs");
+        alive.Clear();
+        Assert.IsTrue(TrackedJobs.ReapAbandoned(workspace, start.AddMinutes(1), alive.Contains));
+        Assert.AreEqual("exited", TrackedJobs.Of(workspace).Single(job => job.Id == "owned").State);
+        // A job that named no wrapper keeps running for 12 hours; a server's lifetime is the port scan's.
+        Assert.AreEqual("running", TrackedJobs.Of(workspace).Single(job => job.Id == "unowned").State);
+        Assert.AreEqual("running", TrackedJobs.Of(workspace).Single(job => job.Pid == 10).State);
+        Assert.IsTrue(TrackedJobs.ReapAbandoned(workspace, start + TrackedJob.UnownedRunningLease + TimeSpan.FromSeconds(1), alive.Contains));
+        Assert.AreEqual("exited", TrackedJobs.Of(workspace).Single(job => job.Id == "unowned").State);
+        Assert.AreEqual("running", TrackedJobs.Of(workspace).Single(job => job.Pid == 10).State);
+        // A late final report changes nothing.
+        Assert.IsFalse(TrackedJobs.Report(workspace, "owned", "tab", null, "succeeded"));
+    }
+
+    [TestMethod]
+    public void TheCurrentProcessIsAliveAndAnUnusedPidIsNot()
+    {
+        Assert.IsTrue(TrackedJob.IsProcessAlive(Environment.ProcessId));
+        Assert.IsFalse(TrackedJob.IsProcessAlive(0));
+        Assert.IsFalse(TrackedJob.IsProcessAlive(-5));
+    }
+
+    [TestMethod]
+    public void ARunJobFollowsItsTabToAnotherWorkspace()
+    {
+        var (from, to) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        TrackedJobs.Report(from, "run", "tab", "Tests", "running", reporterPid: 7);
+        TrackedJobs.Report(from, "stay", "other", "Lint", "running");
+        Assert.IsTrue(TrackedJobs.FollowSurfaces(new Dictionary<string, string> { ["tab"] = to, ["other"] = from }));
+        Assert.AreEqual("stay", TrackedJobs.Of(from).Single().Id);
+        Assert.AreEqual(("run", 7), (TrackedJobs.Of(to).Single().Id, TrackedJobs.Of(to).Single().ReporterPid));
+        Assert.IsFalse(TrackedJobs.FollowSurfaces(new Dictionary<string, string> { ["tab"] = to, ["other"] = from }));
+        // The wrapper still names the workspace it started in; its final report lands where the job is now.
+        Assert.IsTrue(TrackedJobs.Report(from, "run", "tab", null, "succeeded"));
+        Assert.AreEqual("succeeded", TrackedJobs.Of(to).Single().State);
+        // The tab's new workspace still has it open, so the job stays there.
+        TrackedJobs.UpdateServers(to, [], new HashSet<string>(["tab"]));
+        Assert.AreEqual(1, TrackedJobs.Of(to).Count);
+    }
+
+    [TestMethod]
     public void AtMostThreePortsShow()
     {
         Assert.AreEqual(0, TrackedJobs.Capped([1, 2, 3]).More);

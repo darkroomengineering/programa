@@ -578,7 +578,11 @@ through and returns the command's exit status. A zero exit is `succeeded`, a non
 
 `surface.report_job` accepts `workspace_id`, `surface_id`, a caller-generated UUID `job_id`,
 and `state`. Send `running` with a short display `name` before sending a terminal state for
-the same ID. Reports are queued asynchronously and duplicate updates are safe.
+the same ID. Reports are queued asynchronously and duplicate updates are safe. The `running`
+report may carry the wrapper's `pid` (a positive integer): once that process is gone with no
+terminal report, the next port scan marks the job `exited`, and a `running` job with no `pid`
+becomes `exited` after 12 hours. A job follows its terminal when the terminal moves to another
+workspace, so the terminal report still lands. `run-job` sends its pid on macOS and Windows.
 
 `programa --json list-workspaces` (or the `workspace.list` RPC) returns each workspace's
 `jobs` array. Each job has `id`, `name`, `state`, `surface_id`, `pid`, and `ports`.

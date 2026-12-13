@@ -171,7 +171,13 @@ public sealed partial class MainWindow
                 var name = Text(p, "name")?.Trim();
                 if (state == "running" && (string.IsNullOrEmpty(name) || Encoding.UTF8.GetByteCount(name) > 128 || name.Contains('\n') || name.Contains('\r')))
                     throw InvalidParam("name");
-                if (Target(optional: false) is { } surface && !IsPanel(surface) && TrackedJobs.Report(workspaceId, jobId, surface, name, state))
+                // The wrapper's pid: once it is gone with no final report, the next port scan ends the job.
+                int? reporterPid = null;
+                if (p.TryGetProperty("pid", out var rawPid) && rawPid.ValueKind != JsonValueKind.Null)
+                    reporterPid = Number(p, "pid") is int reporter && reporter > 0 ? reporter : throw InvalidParam("pid");
+                // A final report finds its job wherever the tab has moved since (another workspace or window).
+                var reporting = state == "running" ? Target(optional: false) : requested;
+                if (reporting is { } surface && !IsPanel(surface) && TrackedJobs.Report(workspaceId, jobId, surface, name, state, reporterPid))
                     RefreshSidebarPorts();
                 return new { job_id = jobId, state };
             }
