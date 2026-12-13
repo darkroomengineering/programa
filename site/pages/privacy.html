@@ -31,13 +31,17 @@
         <article class="article">
           <h1 class="prose-heading">Programa privacy policy</h1>
           <p>Programa has no Darkroom accounts, analytics or crash reporting. Darkroom Engineering runs no server for your terminals or sessions.</p>
-          <p><strong>Programa Remote for Mac.</strong> You choose an SSH server and enter its host key fingerprint. The app verifies that fingerprint before authenticating. If you choose an SSH key file, the app uses the key locally to sign the authentication request. If you use a password, it goes to the server through the encrypted connection. The server receives your terminal input, including text you paste. Its operator controls logging and retention.</p>
+          <p><strong>Programa Remote for Mac.</strong> You choose an SSH server and enter its host key fingerprint. The app verifies that fingerprint before authenticating. If you choose an SSH key file, the app uses the key locally to sign the authentication request. If you use a password, it goes to the server through the encrypted connection. The server receives your terminal input, including text you paste. Its operator controls logging and retention. On Mac, iPhone pairing is available only in the direct download of Programa.</p>
           <p><strong>Updates.</strong> The Mac App Store handles updates for Programa Remote. Once a day the direct Mac download of Programa checks the update feed on GitHub and downloads a new version when available. It sends no system profile with the check. GitHub handles the request under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" class="text-link">GitHub's privacy statement</a>.</p>
           <p><strong>Pull request status.</strong> To show a branch's pull request and checks in the sidebar, the direct Mac download runs the GitHub CLI (<code>gh</code>) installed on your computer, signed in as you. Those requests go from your computer to GitHub, the same as running <code>gh</code> yourself.</p>
-          <p><strong>iPhone companion.</strong> When you turn on iPhone access, your Mac and the paired iPhone connect with Iroh, encrypted between the two devices. When they cannot reach each other directly, for example over cellular, the connection passes through Iroh's public relay servers, which see routing metadata such as IP addresses and timing but not what you send.</p>
+          <p><strong>iPhone companion.</strong> You choose whether to pair your iPhone with Programa on a Mac or Windows PC. Your iPhone sends the pairing code and its device name to that computer and saves the pairing details in the iPhone Keychain.</p>
+          <p>Iroh encrypts the connection between your devices. They connect directly when possible. If they use an Iroh relay, the relay can see IP addresses and connection times. The content stays encrypted between the devices.</p>
+          <p>Depending on the features your computer supports and the access you allow, your iPhone can receive workspace names, session history, replies and terminal output. You can send prompts and replies from your phone. If you enable terminal control, you can also send text and keystrokes to the terminal.</p>
+          <p><strong>Notifications.</strong> If you allow notifications, your iPhone sends its Apple push notification token to the paired computer. A Mac configured for notifications can send alerts through Apple when you share Global chat. Apple receives the token, alert text and identifiers for the workspace, terminal or question so it can deliver the alert.</p>
+          <p>Alerts can include workspace and agent names, a summary of a question or the name of a tool requesting approval. To hide this text, turn off notification previews in iPhone Settings.</p>
           <p><strong>What runs in a terminal.</strong> The agents and programs you start in a terminal can make their own network requests under their own policies.</p>
-          <p>Questions: <a href="https://github.com/darkroomengineering/programa/issues" class="text-link">open an issue on GitHub</a>.</p>
-          <p>Last updated December 12, 2026.</p>
+          <p>For privacy questions, email <a href="mailto:hi@darkroom.engineering" class="text-link">hi@darkroom.engineering</a>.</p>
+          <p>Last updated December 13, 2026.</p>
         </article>
       </div>
     </main>
