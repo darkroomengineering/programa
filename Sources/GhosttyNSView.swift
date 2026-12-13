@@ -5,6 +5,24 @@ import QuartzCore
 import Bonsplit
 import UniformTypeIdentifiers
 
+/// Only the split that most recently suppressed this terminal can restore its focus callbacks.
+enum ReparentFocusGate: Equatable {
+    case open
+    case suppressed(token: UUID)
+
+    mutating func suppress() -> UUID {
+        let token = UUID()
+        self = .suppressed(token: token)
+        return token
+    }
+
+    mutating func clear(token: UUID) -> Bool {
+        guard self == .suppressed(token: token) else { return false }
+        self = .open
+        return true
+    }
+}
+
 // MARK: - Ghostty Surface View
 // Keyboard/mouse/drag/accessibility/IME/render-stats live in GhosttyTerminalView+*.swift.
 
@@ -115,7 +133,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
 
     var desiredFocus: Bool = false
-    var suppressingReparentFocus: Bool = false
+    var reparentFocusGate: ReparentFocusGate = .open
     var tabId: UUID?
     var onFocus: (() -> Void)?
     var onTriggerFlash: (() -> Void)?
