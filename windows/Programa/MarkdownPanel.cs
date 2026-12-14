@@ -889,7 +889,7 @@ public sealed partial class MarkdownPanel : Grid, IPanel
             MarkdownEmphasisInline { IsItalic: true } italic => Wrap(new Italic(), italic.Children, insideLink),
             MarkdownEmphasisInline other => Wrap(new Span(), other.Children, insideLink),
             MarkdownLinkInline link when !insideLink => BuildHyperlink(link, palette),
-            MarkdownLinkInline link => Wrap(new Span(), link.Children, insideLink: true),
+            MarkdownLinkInline link => Wrap(new Span(), link.Children, true),
             MarkdownImageInline image => new Run { Text = string.IsNullOrWhiteSpace(image.Alt) ? image.Target : image.Alt },
             _ => new Run { Text = string.Empty },
         };
@@ -1020,7 +1020,7 @@ public sealed partial class MarkdownPanel : Grid, IPanel
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            UIElement marker;
+            FrameworkElement marker;
             if (item.IsChecked is { } isChecked)
             {
                 marker = new Border
