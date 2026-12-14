@@ -261,6 +261,12 @@ final class GlobalWorkspaceAccess {
     /// The id the next event will be above.
     var lastEventID: Int64 { sequence }
 
+    /// Whether the terminal is currently showing an authentication/sign-in prompt.
+    func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
+    }
+
     /// Whether the terminal shows a question, approval or sign-in, whose screen text Ultra never relays.
     func hasPromptUp(workspaceID: UUID, surfaceID: UUID) -> Bool {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
