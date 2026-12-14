@@ -144,6 +144,7 @@ internal static class AgentDetection
                 source = manifest.Source,
                 process_names = manifest.ProcessNames ?? [],
                 ambiguous_process_names = manifest.AmbiguousProcessNames ?? [],
+                screen_patterns = manifest.ScreenPatterns.Select(pattern => pattern.ToString()).ToList(),
                 shadows_bundled = manifest.Source == "override" && bundled.Contains(manifest.Agent),
                 states = manifest.States.Select(state => new
                 {
