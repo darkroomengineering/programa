@@ -75,6 +75,10 @@
 			AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */; };
 			AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */; };
 			AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */; };
+			DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */; };
+			DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */; };
+			DKBD0005A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */; };
+			DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */; };
 			LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */; };
 			AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */; };
 			AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */; };
@@ -740,6 +744,10 @@
 			AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentSupervision.swift"; sourceTree = "<group>"; };
 			AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRPCDispatcher.swift; sourceTree = "<group>"; };
 			AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervisionTests.swift; sourceTree = "<group>"; };
+			DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardClient.swift; sourceTree = "<group>"; };
+			DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardCoordinator.swift; sourceTree = "<group>"; };
+			DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+DarkyBoard.swift"; sourceTree = "<group>"; };
+			DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardBridgeTests.swift; sourceTree = "<group>"; };
 			LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftoverProcessReaperTests.swift; sourceTree = "<group>"; };
 			AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopover.swift; sourceTree = "<group>"; };
 			AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopoverTests.swift; sourceTree = "<group>"; };
@@ -1428,6 +1436,8 @@
 					7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */,
 					C7A3000002 /* AgentEventNormalizer.swift */,
 					AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */,
+					DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */,
+					DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */,
 					AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */,
 					AMDT000002 /* AgentManifest.swift */,
 					AMDT000004 /* AgentManifestLoader.swift */,
@@ -1569,6 +1579,7 @@
 				NRTC0003 /* TerminalController+Window.swift */,
 				NRTC0004 /* TerminalController+Workspace.swift */,
 				AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */,
+				DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */,
 				AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */,
 				WTMG000004 /* TerminalController+Worktree.swift */,
 				WTST000004 /* TerminalController+Storage.swift */,
@@ -1899,6 +1910,7 @@
 					D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */,
 					MRMD000006 /* MermaidDiagramParserTests.swift */,
 					AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */,
+					DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */,
 					LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */,
 					AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */,
 					B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */,
@@ -2203,6 +2215,8 @@
 					7501A0000000000000000003 /* GhosttyApp+ProgramStatus.swift in Sources */,
 					C7A3000001 /* AgentEventNormalizer.swift in Sources */,
 					AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */,
+					DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */,
+					DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */,
 					AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */,
 					AMDT000001 /* AgentManifest.swift in Sources */,
 					AMDT000003 /* AgentManifestLoader.swift in Sources */,
@@ -2349,6 +2363,7 @@
 				NRTC0013 /* TerminalController+Window.swift in Sources */,
 				NRTC0014 /* TerminalController+Workspace.swift in Sources */,
 				AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */,
+				DKBD0005A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift in Sources */,
 				AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */,
 				WTMG000003 /* TerminalController+Worktree.swift in Sources */,
 				WTST000003 /* TerminalController+Storage.swift in Sources */,
@@ -2534,6 +2549,7 @@
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,
 					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */,
 					AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */,
+					DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */,
 					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
 					LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */,
 					AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */,
