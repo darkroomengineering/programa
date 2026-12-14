@@ -64,6 +64,44 @@ final class SidebarHelpMenuUITests: XCTestCase {
         )
     }
 
+    func testSettingsWindowFollowsSidebarSelection() throws {
+        let categories = [
+            "general", "appearance", "terminal", "shortcuts", "agents",
+            "integrations", "notifications", "storage", "automation",
+        ]
+        for (language, appearance) in [("en", "light"), ("ja", "dark")] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(\(language))", "-appearanceMode", appearance]
+            app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
+            launchAndActivate(app)
+            app.typeKey(",", modifierFlags: .command)
+            let window = app.windows["programa.settings"]
+            XCTAssertTrue(window.waitForExistence(timeout: 8))
+
+            for category in categories {
+                let row = window.staticTexts["SettingsCategory.\(category)"]
+                XCTAssertTrue(row.waitForExistence(timeout: 5), category)
+                let title = try XCTUnwrap(row.value as? String)
+                XCTAssertFalse(title.isEmpty)
+                row.click()
+                XCTAssertTrue(sidebarHelpPollUntil(timeout: 5) { window.title == title }, title)
+                let capture = XCTAttachment(screenshot: window.screenshot())
+                capture.name = "Settings-\(language)-\(appearance)-\(category)"
+                capture.lifetime = .keepAlways
+                add(capture)
+            }
+
+            let search = window.searchFields.firstMatch
+            search.click()
+            search.typeText("unmatchedsettingsfixture")
+            XCTAssertTrue(window.descendants(matching: .any)["SettingsSearchNoResults"].waitForExistence(timeout: 5))
+            search.typeKey("a", modifierFlags: .command)
+            search.typeKey(.delete, modifierFlags: [])
+            XCTAssertTrue(window.staticTexts["SettingsCategory.automation"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
     func testHelpMenuOpensKeyboardShortcutsSection() {
         let app = XCUIApplication()
         app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
