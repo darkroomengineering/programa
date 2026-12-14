@@ -903,6 +903,114 @@
       },
       "threading": "off_main"
     },
+    "blueprint.launch": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Git-backed workspace blueprints. (launch).",
+      "errors": [
+        "blueprint_not_found",
+        "branch_checked_out",
+        "cleanup_failed",
+        "git_command_failed",
+        "internal_error",
+        "invalid_params",
+        "layout_not_found",
+        "not_a_git_repo",
+        "not_found",
+        "storage_failed",
+        "unavailable",
+        "worktree_path_exists"
+      ],
+      "focus_intent": false,
+      "handler": "v2BlueprintLaunch",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "base_branch": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "layout": {
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "tab:N",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wait_for_setup": {
+            "type": "boolean"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "blueprint.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Git-backed workspace blueprints. (list).",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2BlueprintList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.app.activate": {
       "auth_required": true,
       "debug_only": true,

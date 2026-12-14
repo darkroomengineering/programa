@@ -31,6 +31,8 @@ enum V2CommandCatalog {
         "app.browsers",
         "app.reload_config",
         "auth.login",
+        "blueprint.launch",
+        "blueprint.list",
         "feedback.open",
         "feedback.submit",
         "layout.apply",
