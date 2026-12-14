@@ -163,6 +163,8 @@ pub(crate) fn run_scaffold(
     let result = (|| -> Result<bool, String> {
         let mut seed = None;
         let mut seed_process_names = None;
+        let mut seed_ambiguous_process_names = None;
+        let mut seed_screen_patterns = None;
         if BUNDLED.contains(&agent.as_str()) {
             if !force {
                 return Err(format!("agent-detection scaffold: '{agent}' is one of programa's bundled agents. A user override at {} fully replaces its bundled manifest (no merge) -- and a freshly scaffolded manifest starts with empty patterns, so screen-based detection for '{agent}' would silently stop working until you fill them back in. Pass --force to proceed anyway; the bundled manifest's existing patterns will be seeded into the new file so you start from a working copy, not a blank one.", file.display()));
@@ -174,6 +176,8 @@ pub(crate) fn run_scaffold(
             {
                 seed = Some(items(entry, "states").to_vec());
                 seed_process_names = Some(items(entry, "process_names").to_vec());
+                seed_ambiguous_process_names = Some(items(entry, "ambiguous_process_names").to_vec());
+                seed_screen_patterns = Some(items(entry, "screen_patterns").to_vec());
             }
         }
         let mut read = Map::new();
@@ -195,11 +199,13 @@ pub(crate) fn run_scaffold(
                 folder.display()
             )
         })?;
-        let text = scaffold_json(
+        let text = scaffold_json_with_recognition(
             &agent,
             str_or_empty(&screen, "text"),
             seed.as_deref(),
             seed_process_names.as_deref(),
+            seed_ambiguous_process_names.as_deref(),
+            seed_screen_patterns.as_deref(),
         );
         std::fs::write(&file, text).map_err(|error| {
             format!(
@@ -241,6 +247,19 @@ pub(crate) fn scaffold_json(
     screen: &str,
     seed: Option<&[Value]>,
     seed_process_names: Option<&[Value]>,
+) -> String {
+    scaffold_json_with_recognition(agent, screen, seed, seed_process_names, None, None)
+}
+
+/// Like `scaffold_json` but also seeds `recognize.screen_patterns` and (when non-empty)
+/// `recognize.ambiguous_process_names` from the bundled manifest.
+pub(crate) fn scaffold_json_with_recognition(
+    agent: &str,
+    screen: &str,
+    seed: Option<&[Value]>,
+    seed_process_names: Option<&[Value]>,
+    seed_ambiguous_process_names: Option<&[Value]>,
+    seed_screen_patterns: Option<&[Value]>,
 ) -> String {
     let quote = |text: &str| Value::String(text.to_owned()).to_string();
     let display: String = agent
@@ -306,11 +325,23 @@ pub(crate) fn scaffold_json(
         Some(names) => Value::Array(names.to_vec()).to_string(),
         None => format!("[{}]", quote(agent)),
     };
+    let screen_patterns = match seed_screen_patterns {
+        Some(patterns) => Value::Array(patterns.to_vec()).to_string(),
+        None => "[]".to_owned(),
+    };
+    let ambiguous = match seed_ambiguous_process_names {
+        Some(names) if !names.is_empty() => {
+            format!(",\n    \"ambiguous_process_names\": {}", Value::Array(names.to_vec()).to_string())
+        }
+        _ => String::new(),
+    };
     format!(
-        "{{\n  \"version\": 1,\n  \"agent\": {},\n  \"display_name\": {},\n  \"recognize\": {{\n    \"process_names\": {},\n    \"screen_patterns\": []\n  }},\n  \"states\": [\n{}\n  ]\n}}",
+        "{{\n  \"version\": 1,\n  \"agent\": {},\n  \"display_name\": {},\n  \"recognize\": {{\n    \"process_names\": {},\n    \"screen_patterns\": {}{}\n  }},\n  \"states\": [\n{}\n  ]\n}}",
         quote(agent),
         quote(&display),
         process_names,
+        screen_patterns,
+        ambiguous,
         states.join(",\n")
     )
 }
@@ -427,5 +458,38 @@ mod tests {
         let none: Value =
             serde_json::from_str(&scaffold_json("copilot-cli", "", Some(&[]), Some(&[]))).unwrap();
         assert_eq!(none["recognize"]["process_names"], json!([]));
+    }
+
+    #[test]
+    fn a_forced_scaffold_keeps_screen_patterns_and_ambiguous_process_names() {
+        let screen_patterns: Vec<Value> = vec![json!("GitHub Copilot")];
+        let ambiguous: Vec<Value> = vec![json!("copilot")];
+        let process_names: Vec<Value> = vec![];
+        let text = scaffold_json_with_recognition(
+            "copilot-cli",
+            "",
+            None,
+            Some(&process_names),
+            Some(&ambiguous),
+            Some(&screen_patterns),
+        );
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["recognize"]["process_names"], json!([]));
+        assert_eq!(value["recognize"]["ambiguous_process_names"], json!(["copilot"]));
+        assert_eq!(value["recognize"]["screen_patterns"], json!(["GitHub Copilot"]));
+
+        // empty ambiguous_process_names is omitted
+        let empty_ambiguous: Vec<Value> = vec![];
+        let text2 = scaffold_json_with_recognition(
+            "copilot-cli",
+            "",
+            None,
+            Some(&process_names),
+            Some(&empty_ambiguous),
+            Some(&screen_patterns),
+        );
+        let value2: Value = serde_json::from_str(&text2).unwrap();
+        assert!(value2["recognize"].get("ambiguous_process_names").is_none());
+        assert_eq!(value2["recognize"]["screen_patterns"], json!(["GitHub Copilot"]));
     }
 }
