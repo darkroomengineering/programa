@@ -120,7 +120,7 @@ final class PhonePushNotifier {
     static let teamIDKey = "phonePush.teamID"
 
     private var host: MobileChatHost?
-    /// Bind queued alerts to the enrollment that was sharing Global when the event occurred.
+    /// Bind queued alerts to the enrollment that was allowing workspace viewing when the event occurred.
     var sharingPairingID: @MainActor () -> String? = { nil }
     private let client = APNsClient()
     private var loggedMissingKey = false
@@ -145,8 +145,8 @@ final class PhonePushNotifier {
         return APNsCredentials(keyPath: path, keyID: keyID, teamID: teamID)
     }
 
-    /// Sends the alert `admit` returns, once the phone is paired, not looking at the app, and the owner shares Global
-    /// chat. `admit` runs last, so an alert the phone never needed does not use up the limits.
+    /// Sends the alert `admit` returns, once the phone is paired, not looking at the app, and the owner allows viewing
+    /// workspaces. `admit` runs last, so an alert the phone never needed does not use up the limits.
     func deliver(admit: @escaping @MainActor () -> APNsAlert?) {
         guard let host, let pairingID = sharingPairingID() else { return }
         guard let credentials = Self.credentials() else {

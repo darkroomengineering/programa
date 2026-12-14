@@ -667,12 +667,8 @@ class CompanionWireTest {
         store.refreshGlobalSnapshot()
         assertEquals(GlobalChatIssue.UNAVAILABLE, store.state.value.globalIssue)
         assertEquals(snapshot, store.state.value.globalSnapshot)
-        assertTrue(store.state.value.supportsDirectTaskLaunch)
-        assertEquals(true, store.state.value.allowsTerminalControl)
         assertTrue(store.state.value.supportsLiveTerminal)
-        assertTrue(store.state.value.canLaunchTask)
-        assertFalse(store.state.value.copy(repositories = emptyList()).canLaunchTask)
-        assertFalse(store.state.value.copy(globalSnapshot = snapshot.copy(allowsTerminalControl = false)).canLaunchTask)
+        assertTrue(store.state.value.canUseGlobalChat)
 
         val input = GlobalChatRequest.Input("workspace", "surface", text = "test")
         val fresh = GlobalChatResponse.Snapshot(snapshot.copy(providerRevision = "REV-2"))
@@ -710,31 +706,17 @@ class CompanionWireTest {
         fun assertAccessCleared() {
             assertEquals(GlobalChatIssue.DISABLED, store.state.value.globalIssue)
             assertNull(store.state.value.globalSnapshot)
-            assertFalse(store.state.value.canLaunchTask)
-            assertFalse(store.state.value.supportsDirectTaskLaunch)
-            assertNull(store.state.value.allowsTerminalControl)
             assertFalse(store.state.value.supportsLiveTerminal)
+            assertFalse(store.state.value.canUseGlobalChat)
         }
 
         nextGlobalResponse = GlobalChatResponse.Failure(GlobalChatIssue.DISABLED)
         store.refreshGlobalSnapshot()
         assertAccessCleared()
-        assertEquals(nextGlobalResponse, store.launchTask("R1", "title", "prompt", null))
-        assertEquals("R1", store.state.value.repositories.single().id)
         store.refresh()
         assertAccessCleared()
         nextGlobalResponse = GlobalChatResponse.Snapshot(snapshot)
         store.refreshGlobalSnapshot()
-        nextGlobalResponse = GlobalChatResponse.Snapshot(
-            snapshot.copy(supportsDirectTaskLaunch = false, allowsTerminalControl = false)
-        )
-        store.refreshGlobalSnapshot()
-        assertFalse(store.state.value.supportsDirectTaskLaunch)
-        assertEquals(false, store.state.value.allowsTerminalControl)
-        assertEquals(
-            GlobalChatResponse.Failure(GlobalChatIssue.UNAVAILABLE),
-            store.launchTask("R1", "title", "prompt", null)
-        )
         assertNotNull(store.state.value.globalSnapshot)
         // An earlier poll completing first must not supersede a newer withdrawal.
         val earlier = CompletableDeferred<GlobalChatResponse>()
@@ -755,8 +737,6 @@ class CompanionWireTest {
         unauthorized = true
         store.refreshGlobalSnapshot()
         assertAccessCleared()
-        assertTrue(store.state.value.repositories.isEmpty())
-        assertTrue(store.state.value.jobs.isEmpty())
 
         store.forgetMac()
         assertNull(store.state.value.globalIssue)

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.UI.Dispatching;
 
 namespace Programa;
@@ -22,29 +23,48 @@ internal static partial class Companion
 
     internal sealed record Invitation(string Url, string Token, int Width, bool[] Dark, DateTimeOffset Expires);
 
-    internal sealed class Configuration
+    /// <summary>configuration.json. Three grants: View Workspaces (read only), Control Workspaces (every change, and typing
+    /// from the Global chat; needs View), and the Global chat (on its own). A file written before them keeps its
+    /// choices: View is what Share Open Workspaces or Share Global Chat granted, Control what Allow Typing granted.</summary>
+    internal sealed class Configuration : IJsonOnDeserialized
     {
         public bool Enabled { get; set; }
-        public bool? ShareOpenWorkspaces { get; set; }
+        public bool? ViewWorkspaces { get; set; }
+        public bool? ControlWorkspaces { get; set; }
         public bool? ShareGlobalChat { get; set; }
-        public bool? ShareTerminalControl { get; set; }
-        public bool? ShareTaskRepositories { get; set; }
+        public WorkspaceScope? WorkspaceScope { get; set; }
         public string? PairingId { get; set; }
         /// <summary>The session that wrote this file; settings without one predate the crash review.</summary>
         public Guid? SessionId { get; set; }
 
-        internal void Bind(Peer? peer, bool hasRepositories)
+        /// <summary>Read from older files only, then folded into the grants above and never written again.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShareOpenWorkspaces { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShareTerminalControl { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShareTaskRepositories { get; set; }
+
+        void IJsonOnDeserialized.OnDeserialized() => Migrate();
+
+        /// <summary>Folds the older grants into the three, once; a file that already has them keeps them as they are.</summary>
+        internal void Migrate()
         {
-            if (peer is { EnrollmentId: null } && PairingId is null && ShareTaskRepositories is null)
+            if (ViewWorkspaces is null && ControlWorkspaces is null && (ShareOpenWorkspaces is not null || ShareGlobalChat is not null || ShareTerminalControl is not null))
             {
-                // On Windows, the paired phone's repository list follows its terminal control permission.
-                ShareTaskRepositories = ShareGlobalChat == true && ShareTerminalControl == true && hasRepositories;
+                ViewWorkspaces = ShareOpenWorkspaces == true || ShareGlobalChat == true;
+                ControlWorkspaces = ViewWorkspaces == true && ShareTerminalControl == true;
             }
-            else if (peer is null || peer.PairingId != PairingId)
-            {
-                ShareOpenWorkspaces = ShareGlobalChat = ShareTerminalControl = ShareTaskRepositories = false;
-            }
-            if (!hasRepositories) ShareTaskRepositories = false;
+            ShareOpenWorkspaces = ShareTerminalControl = ShareTaskRepositories = null;
+            if (ViewWorkspaces != true && ControlWorkspaces == true) ControlWorkspaces = false;
+        }
+
+        internal void Bind(Peer? peer)
+        {
+            // A phone paired before enrollment ids keeps the choices made for it; any other phone starts with nothing.
+            if (!(peer is { EnrollmentId: null } && PairingId is null) && (peer is null || peer.PairingId != PairingId))
+                ViewWorkspaces = ControlWorkspaces = ShareGlobalChat = false;
+            if (ViewWorkspaces != true) ControlWorkspaces = false;
             PairingId = peer?.PairingId;
         }
     }
@@ -95,64 +115,68 @@ internal static partial class Companion
     private static string ConfigurationPath => Path.Combine(Directory, "configuration.json");
     private static string IdentityPath => Path.Combine(Directory, "identity.bin");
 
-    internal static bool ShareOpenWorkspaces
+    /// <summary>View Workspaces: the phone reads workspaces, terminals and diffs. Turning it off turns Control off too.</summary>
+    internal static bool ViewWorkspaces
     {
-        get => _configuration.ShareOpenWorkspaces == true && HasPairedPhone;
+        get => _configuration.ViewWorkspaces == true && HasPairedPhone;
         set
         {
             if (!HasPairedPhone) return;
-            _configuration.ShareOpenWorkspaces = value;
+            _configuration.ViewWorkspaces = value;
+            if (!value) _configuration.ControlWorkspaces = false;
             Save();
             Changed?.Invoke();
         }
     }
 
+    /// <summary>Control Workspaces: every change the phone can make, and typing into terminals from the Global chat.
+    /// Needs View Workspaces.</summary>
+    internal static bool ControlWorkspaces
+    {
+        get => _configuration.ControlWorkspaces == true && ViewWorkspaces;
+        set
+        {
+            if (!ViewWorkspaces) return;
+            _configuration.ControlWorkspaces = value;
+            Save();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The Global chat (Ultron), independent of the workspace grants.</summary>
     internal static bool ShareGlobalChat
     {
         get => _configuration.ShareGlobalChat == true && HasPairedPhone;
         set
         {
             if (!HasPairedPhone) return;
-            if (!value || !ShareGlobalChat) _configuration.ShareTerminalControl = false;
             _configuration.ShareGlobalChat = value;
             Save();
             Changed?.Invoke();
         }
     }
 
-    internal static bool ShareTerminalControl
+    internal static WorkspaceScope Scope
     {
-        get => _configuration.ShareTerminalControl == true && ShareGlobalChat;
+        get => _configuration.WorkspaceScope ?? WorkspaceScope.AllowedFolders;
         set
         {
-            if (!ShareGlobalChat) return;
-            _configuration.ShareTerminalControl = value;
+            if (!HasPairedPhone || value == Scope) return;
+            _configuration.WorkspaceScope = value;
             Save();
             Changed?.Invoke();
         }
     }
 
-    internal static bool ShareTaskRepositories
-    {
-        get => HasPairedPhone && _configuration.ShareTaskRepositories == true && TaskAccess.Shared.Repositories.Count > 0;
-        set
-        {
-            if (!HasPairedPhone || (value && TaskAccess.Shared.Repositories.Count == 0)) return;
-            _configuration.ShareTaskRepositories = value;
-            Save();
-            Changed?.Invoke();
-        }
-    }
+    /// <summary>What the paired phone may do right now.</summary>
+    internal static CompanionGrant Grant => new(ViewWorkspaces, ControlWorkspaces, ShareGlobalChat, Scope);
 
-    private static void RepositoriesChanged()
-    {
-        if (TaskAccess.Shared.Repositories.Count == 0 && _configuration.ShareTaskRepositories == true)
-        {
-            _configuration.ShareTaskRepositories = false;
-            Save();
-        }
-        Changed?.Invoke();
-    }
+    private static CompanionWorkspaceService? _workspaceService;
+
+    /// <summary>The phone's workspace requests; made on the UI thread on first use.</summary>
+    private static CompanionWorkspaceService WorkspaceService => _workspaceService ??= new(MainWindow.CompanionWorkspaceHost.Shared);
+
+    private static void RepositoriesChanged() => Changed?.Invoke();
 
     /// <summary>At launch: reads the settings and starts the connection when it was on, unless the last
     /// run did not end cleanly (macOS INC-2598).</summary>
@@ -162,7 +186,8 @@ internal static partial class Companion
         TaskAccess.Shared.Changed += RepositoriesChanged;
         TaskAccess.Shared.Removed += () =>
         {
-            if (ShareTaskRepositories) InvalidateAccess();
+            // A removed repository is out of the phone's reach at once, even mid-request.
+            if (ControlWorkspaces) InvalidateAccess();
         };
         LoadSession();
     }
@@ -205,25 +230,25 @@ internal static partial class Companion
     internal static Guid Review => _review;
 
     /// <summary>The permissions Resume would restore, as resource keys, in the order Settings shows them.</summary>
-    internal static IReadOnlyList<string> SavedPermissions(Configuration saved, bool hasRepositories)
+    internal static IReadOnlyList<string> SavedPermissions(Configuration saved)
     {
         if (string.IsNullOrEmpty(saved.PairingId)) return [];
         var keys = new List<string>();
-        if (saved.ShareOpenWorkspaces == true) keys.Add("CompanionShareWorkspaces");
-        if (saved.ShareGlobalChat == true)
+        if (saved.ViewWorkspaces == true)
         {
-            keys.Add("CompanionShareGlobal");
-            if (saved.ShareTerminalControl == true) keys.Add("CompanionShareTyping");
+            keys.Add("CompanionViewWorkspaces");
+            if (saved.ControlWorkspaces == true) keys.Add("CompanionControlWorkspaces");
+            if (saved.WorkspaceScope == WorkspaceScope.DeveloperAndOpenWorkspaces) keys.Add("CompanionScopeDeveloper");
         }
-        if (saved.ShareTaskRepositories == true && hasRepositories) keys.Add("CompanionShareTasks");
+        if (saved.ShareGlobalChat == true) keys.Add("CompanionGlobalChat");
         return keys;
     }
 
-    internal static IReadOnlyList<string> SavedPermissionKeys => Current == State.ReviewRequired
-        ? SavedPermissions(_configuration, TaskAccess.Shared.Repositories.Count > 0) : [];
+    internal static IReadOnlyList<string> SavedPermissionKeys => Current == State.ReviewRequired ? SavedPermissions(_configuration) : [];
 
+    /// <summary>The Task Access folders Resume would put back in the phone's reach (with Control Workspaces).</summary>
     internal static IReadOnlyList<string> SavedTaskPaths =>
-        SavedPermissionKeys.Contains("CompanionShareTasks") ? TaskAccess.Shared.Repositories.Select(item => item.Checkout).ToList() : [];
+        SavedPermissionKeys.Contains("CompanionControlWorkspaces") ? TaskAccess.Shared.Repositories.Select(item => item.Checkout).ToList() : [];
 
     /// <summary>The owner's answer to the review: Resume keeps the saved choices for the same phone and
     /// reconnects; Clear turns every permission and the connection off. Either is written as this session's.</summary>
@@ -231,7 +256,7 @@ internal static partial class Companion
     {
         if (Current != State.ReviewRequired || review != _review || _session is null) return false;
         var next = _configuration;
-        if (!resume || string.IsNullOrEmpty(next.PairingId)) next.Bind(null, hasRepositories: false);
+        if (!resume || string.IsNullOrEmpty(next.PairingId)) next.Bind(null);
         if (!resume) next.Enabled = false;
         if (!StillSaved() || !Persist(next))
         {
@@ -300,7 +325,7 @@ internal static partial class Companion
             _identity = identity;
             _transport = transport;
             transport.SetPolicy(identity.Peer?.Id, false);
-            _configuration.Bind(identity.Peer, TaskAccess.Shared.Repositories.Count > 0);
+            _configuration.Bind(identity.Peer);
             _configuration.Enabled = true;
             Save();
             Current = identity.Peer is null ? State.Unpaired : State.Paired;
@@ -321,7 +346,7 @@ internal static partial class Companion
         if (Current is not (State.Stopped or State.Unpaired or State.Preparing or State.Inviting or State.Paired)
             || (Current == State.Stopped && !_configuration.Enabled)) return;
         Current = State.Stopping;
-        _configuration.Bind(null, hasRepositories: false);
+        _configuration.Bind(null);
         Save();
         Changed?.Invoke();
         var transport = _transport;
@@ -409,7 +434,7 @@ internal static partial class Companion
         if (Current != State.Paired || _identity is not { } identity) return;
         var previous = identity.Peer;
         Current = State.Stopping;
-        _configuration.Bind(null, hasRepositories: false);
+        _configuration.Bind(null);
         Save();
         Changed?.Invoke();
         _transport?.SetPolicy(null, false);
@@ -426,7 +451,7 @@ internal static partial class Companion
         {
             if (Current != State.Stopping) return;
             _transport?.SetPolicy(previous?.Id, false);
-            _configuration.Bind(previous, TaskAccess.Shared.Repositories.Count > 0);
+            _configuration.Bind(previous);
             Current = State.Paired;
             Issue = Problem.Revoke;
         }
@@ -442,7 +467,7 @@ internal static partial class Companion
         bool SameConnection() => transport == _transport && identity == _identity;
         bool SamePairing() => SameConnection() && IsPairedPeer(peer);
         byte[]? Rejection() => SameConnection() && revision == _accessRevision
-            ? null : AccessChanged(bytes, SamePairing(), ShareGlobalChat);
+            ? null : AccessChanged(bytes, SamePairing(), ShareGlobalChat, ViewWorkspaces);
         if (_dispatcher?.TryEnqueue(async () =>
             {
                 if (Rejection() is { } rejection)
@@ -460,27 +485,39 @@ internal static partial class Companion
             transport?.Respond(request, CompanionWire.Failed(CompanionWire.Failure.Unavailable));
     }
 
-    // Unauthorized drops the pairing on the phone. Disabled clears its entire Global conversation.
-    internal static byte[] AccessChanged(byte[] bytes, bool samePairing, bool shareGlobalChat)
+    // Unauthorized drops the pairing on the phone. Disabled clears its entire Global conversation, or its workspace list.
+    internal static byte[] AccessChanged(byte[] bytes, bool samePairing, bool shareGlobalChat, bool viewWorkspaces)
     {
         if (!samePairing) return UnauthorizedAnswer;
-        return CompanionWire.Decode(bytes) is CompanionWire.Request.Global
-            ? CompanionWire.Global(new GlobalChatResponse.Failure(shareGlobalChat ? GlobalChatIssue.Unavailable : GlobalChatIssue.Disabled))
-            : CompanionWire.Failed(CompanionWire.Failure.Unavailable);
+        return CompanionWire.Decode(bytes) switch
+        {
+            CompanionWire.Request.Global => CompanionWire.Global(new GlobalChatResponse.Failure(shareGlobalChat ? GlobalChatIssue.Unavailable : GlobalChatIssue.Disabled)),
+            CompanionWire.Request.Workspace => CompanionWire.WorkspaceAnswer(new WorkspaceResponse.Failure(viewWorkspaces ? WorkspaceIssue.Unavailable : WorkspaceIssue.Disabled)),
+            _ => CompanionWire.Failed(CompanionWire.Failure.Unavailable),
+        };
     }
 
-    /// <summary>The phone's diff and its review actions run git, so they are answered once it is done, off the UI
-    /// thread; everything else at once.</summary>
+    /// <summary>The phone's diff and its review actions run git, and workspace requests may run git or gh, so they are
+    /// answered once that is done, off the UI thread; everything else at once.</summary>
     private static async Task<byte[]> AnswerAsync(string peer, byte[] bytes, Func<bool> samePairing)
     {
-        if (samePairing() && CompanionWire.Decode(bytes) is CompanionWire.Request.Global { Value: var global }
-            && MainWindow.IsDiffRequest(global))
+        var decoded = samePairing() ? CompanionWire.Decode(bytes) : null;
+        if (decoded is CompanionWire.Request.Workspace { Value: var workspace })
+        {
+            var revision = _accessRevision;
+            var access = revision.Token;
+            CompanionGrant Granted() => revision == _accessRevision && samePairing() ? Grant : CompanionGrant.None;
+            var response = await WorkspaceService.HandleAsync(workspace, Granted, access);
+            return revision == _accessRevision && samePairing() ? CompanionWire.WorkspaceAnswer(response)
+                : AccessChanged(bytes, samePairing(), ShareGlobalChat, ViewWorkspaces);
+        }
+        if (decoded is CompanionWire.Request.Global { Value: var global } && MainWindow.IsDiffRequest(global))
         {
             var revision = _accessRevision;
             bool Authorized() => revision == _accessRevision && samePairing() && ShareGlobalChat;
             if (!Authorized()) return CompanionWire.Global(new GlobalChatResponse.Failure(GlobalChatIssue.Disabled));
-            var response = await MainWindow.HandleDiffAsync(global, Authorized, () => Authorized() && ShareTerminalControl);
-            return Authorized() ? CompanionWire.Global(response) : AccessChanged(bytes, samePairing(), ShareGlobalChat);
+            var response = await MainWindow.HandleDiffAsync(global, Authorized, () => Authorized() && ControlWorkspaces);
+            return Authorized() ? CompanionWire.Global(response) : AccessChanged(bytes, samePairing(), ShareGlobalChat, ViewWorkspaces);
         }
         return Answer(peer, bytes);
     }
@@ -501,7 +538,7 @@ internal static partial class Companion
             try { IdentityStore.Save(IdentityPath, replacement); }
             catch (Exception) { return CompanionWire.Failed(CompanionWire.Failure.Storage); }
             _identity = replacement;
-            _configuration.Bind(replacement.Peer, TaskAccess.Shared.Repositories.Count > 0);
+            _configuration.Bind(replacement.Peer);
             Save();
             EndInvitation();
             _transport?.SetPolicy(peer, false);
@@ -515,11 +552,12 @@ internal static partial class Companion
         {
             null => CompanionWire.Failed(CompanionWire.Failure.InvalidRequest),
             CompanionWire.Request.Global global => CompanionWire.Global(ShareGlobalChat
-                ? MainWindow.GlobalChat.Handle(global.Value, () => revision == _accessRevision && ShareGlobalChat && ShareTaskRepositories,
+                // Tasks change this PC's workspaces, so they follow Control Workspaces.
+                ? MainWindow.GlobalChat.Handle(global.Value, () => revision == _accessRevision && ShareGlobalChat && ControlWorkspaces,
                     globalAccess: revision.Token)
                 : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled)),
-            CompanionWire.Request.List => CompanionWire.Snapshot(ShareOpenWorkspaces ? OpenWorkspaces() : null,
-                ShareTaskRepositories ? TaskAccess.Shared.Repositories : null),
+            CompanionWire.Request.List => CompanionWire.Snapshot(ViewWorkspaces ? OpenWorkspaces() : null,
+                ControlWorkspaces ? TaskAccess.Shared.Repositories : null),
             _ => CompanionWire.Failed(CompanionWire.Failure.Unavailable),
         };
     }
@@ -569,6 +607,9 @@ internal static partial class Companion
     {
         if (_session is not { } session) return false;
         value.SessionId = session.Id;
+        // Written grants are never null, so the next read can tell this file from one that predates them (Migrate).
+        value.ViewWorkspaces ??= false;
+        value.ControlWorkspaces ??= false;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
         try
         {
@@ -607,7 +648,7 @@ internal static partial class Companion
             return;
         }
         // The file may still hold the earlier grants: a quit now leaves no receipt, so the next launch reviews.
-        _configuration.Bind(null, hasRepositories: false);
+        _configuration.Bind(null);
         _configuration.PairingId = PairedId;
         Issue = Problem.Save;
     }

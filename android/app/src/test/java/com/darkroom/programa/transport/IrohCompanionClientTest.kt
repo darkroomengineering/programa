@@ -7,6 +7,8 @@ import com.darkroom.programa.wire.MobileChatRequest
 import com.darkroom.programa.wire.MobileChatResponse
 import com.darkroom.programa.wire.MobileChatSnapshot
 import com.darkroom.programa.wire.MobileChatWire
+import com.darkroom.programa.wire.WorkspaceResponse
+import com.darkroom.programa.wire.WorkspaceWireTest
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -105,6 +107,9 @@ class IrohCompanionClientTest {
                 MobileChatSnapshot(repositories = emptyList(), jobs = emptyList())
             )
         )
+        // The host's Swift encoder escapes slashes; the frame must still decode.
+        val push3Json = """{"epoch":"E-1","sequence":3,"topic":"workspaces","response":{"workspace":{"_0":""" +
+            """{"snapshot":{"_0":${WorkspaceWireTest.SNAPSHOT_JSON.replace("\"directory\":\"programa\"", "\"directory\":\"\\/src\\/programa\"")}}}}}}"""
         val framedStream = ByteArrayOutputStream().apply {
             write(
                 MobileChatWire.frame(
@@ -118,6 +123,7 @@ class IrohCompanionClientTest {
                         .toByteArray(StandardCharsets.UTF_8)
                 )
             )
+            write(MobileChatWire.frame(push3Json.toByteArray(StandardCharsets.UTF_8)))
         }.toByteArray()
 
         val backend = object : IrohBackend {
@@ -154,10 +160,13 @@ class IrohCompanionClientTest {
         runCatching {
             client.pushes(null, null, PairedMac("t", "Mac")).toList(received)
         }
-        assertEquals(2, received.size)
+        assertEquals(3, received.size)
         assertEquals(1L, received[0].sequence)
         assertEquals(2L, received[1].sequence)
         assertEquals(MobileChatPush.Topic.LIST, received[1].topic)
+        assertEquals(MobileChatPush.Topic.WORKSPACES, received[2].topic)
+        val workspaces = (received[2].response as MobileChatResponse.Workspace).response as WorkspaceResponse.Snapshot
+        assertEquals("/src/programa", workspaces.snapshot.workspaces.single().directory)
     }
 
     @Test
