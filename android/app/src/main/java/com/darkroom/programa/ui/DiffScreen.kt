@@ -17,28 +17,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,246 +46,136 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.ui.theme.ProgramaColors
 import com.darkroom.programa.wire.GlobalChatDiff
-import com.darkroom.programa.wire.GlobalChatIssue
-import com.darkroom.programa.wire.GlobalChatRequest
-import com.darkroom.programa.wire.GlobalChatResponse
+import com.darkroom.programa.wire.WorkspaceIssue
+import com.darkroom.programa.wire.WorkspaceRequest
+import com.darkroom.programa.wire.WorkspaceResponse
 import kotlinx.coroutines.launch
 
 private data class CommentAnchor(val path: String, val line: Int)
 private data class RevertTarget(val path: String, val revision: String)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** What the Changes tab shows; one state so a stale diff never sits beside a failure. */
+private sealed interface DiffLoad {
+    data object Loading : DiffLoad
+    data class Loaded(val diff: GlobalChatDiff) : DiffLoad
+    data class Failed(val issue: WorkspaceIssue) : DiffLoad
+}
+
+/**
+ * The Changes tab of a workspace: the surface's uncommitted diff, with line comments, Send to Agent, Ask to Fix
+ * and Revert when [actionsEnabled].
+ */
 @Composable
-fun DiffScreen(
+fun DiffContent(
     store: CompanionStore,
-    actionsEnabled: Boolean,
     workspaceID: String,
     surfaceID: String,
-    onBack: () -> Unit
+    actionsEnabled: Boolean,
+    snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    var response by remember { mutableStateOf<GlobalChatResponse?>(null) }
+    var load by remember(surfaceID) { mutableStateOf<DiffLoad>(DiffLoad.Loading) }
     var working by remember { mutableStateOf(false) }
     var commentAnchor by remember { mutableStateOf<CommentAnchor?>(null) }
     var commentDraft by remember { mutableStateOf("") }
     var revertTarget by remember { mutableStateOf<RevertTarget?>(null) }
 
-    LaunchedEffect(workspaceID, surfaceID) {
-        response = store.global(GlobalChatRequest.Diff(workspaceID = workspaceID, surfaceID = surfaceID))
-    }
-
-    fun runAction(request: GlobalChatRequest, sentNotice: String? = null, onSuccess: (() -> Unit)? = null) {
-        if (working) return
-        working = true
-        scope.launch {
-            val result = store.global(request)
-            working = false
-            when (result) {
-                is GlobalChatResponse.Diff -> {
-                    response = result
-                    onSuccess?.invoke()
-                    if (sentNotice != null) {
-                        snackbarHostState.showSnackbar(sentNotice)
-                    }
-                }
-                is GlobalChatResponse.Failure -> {
-                    snackbarHostState.showSnackbar(diffActionErrorLabel(result.issue))
-                }
-                else -> {
-                    snackbarHostState.showSnackbar(diffActionErrorLabel(GlobalChatIssue.UNAVAILABLE))
-                }
-            }
+    suspend fun reload() {
+        load = when (val response = store.workspace(WorkspaceRequest.Diff(workspaceID, surfaceID))) {
+            is WorkspaceResponse.Diff -> DiffLoad.Loaded(response.diff)
+            is WorkspaceResponse.Failure -> DiffLoad.Failed(response.issue)
+            else -> DiffLoad.Failed(WorkspaceIssue.UNAVAILABLE)
         }
     }
 
-    val diff = (response as? GlobalChatResponse.Diff)?.diff
-    val pendingComments = diff?.comments.orEmpty()
+    LaunchedEffect(workspaceID, surfaceID) { reload() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Changes") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (actionsEnabled && pendingComments.isNotEmpty()) {
-                Surface(tonalElevation = 3.dp) {
-                    Button(
-                        onClick = {
-                            runAction(
-                                GlobalChatRequest.ReviewSend(workspaceID = workspaceID, surfaceID = surfaceID),
-                                sentNotice = "Sent to the agent."
-                            )
-                        },
-                        enabled = !working,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            if (pendingComments.size == 1) {
-                                "Send 1 comment to the agent"
+    fun runAction(request: WorkspaceRequest, sentNotice: String? = null, onSuccess: (() -> Unit)? = null) {
+        if (working) return
+        working = true
+        scope.launch {
+            val result = store.workspace(request)
+            working = false
+            if (result is WorkspaceResponse.Failure) {
+                snackbar.showSnackbar(diffActionErrorLabel(result.issue))
+                return@launch
+            }
+            if (result is WorkspaceResponse.Diff) load = DiffLoad.Loaded(result.diff) else reload()
+            onSuccess?.invoke()
+            if (sentNotice != null) snackbar.showSnackbar(sentNotice)
+        }
+    }
+
+    val pendingComments = (load as? DiffLoad.Loaded)?.diff?.comments.orEmpty()
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when (val current = load) {
+                DiffLoad.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                is DiffLoad.Failed -> CenteredNote(current.issue.label)
+                is DiffLoad.Loaded -> {
+                    val d = current.diff
+                    when {
+                        d.note != null -> CenteredNote(
+                            if (d.note == GlobalChatDiff.Note.NOT_REPOSITORY) {
+                                "This terminal isn't in a git repository."
                             } else {
-                                "Send ${pendingComments.size} comments to the agent"
+                                "Programa couldn't read the changes. Try again."
+                            }
+                        )
+                        d.files.isEmpty() && d.comments.isNullOrEmpty() -> CenteredNote("No uncommitted changes.")
+                        else -> DiffList(
+                            diff = d,
+                            actionsEnabled = actionsEnabled && !working,
+                            deleteEnabled = actionsEnabled && !working,
+                            onTapLine = { path, line -> commentAnchor = CommentAnchor(path, line) },
+                            onAskToFix = { path ->
+                                runAction(
+                                    WorkspaceRequest.AskToFix(workspaceID, surfaceID, path),
+                                    sentNotice = "Sent to the agent."
+                                )
+                            },
+                            onRevert = { path, revision -> revertTarget = RevertTarget(path, revision) },
+                            onDeleteComment = { commentID ->
+                                runAction(WorkspaceRequest.ReviewRemoveComment(workspaceID, surfaceID, commentID))
                             }
                         )
                     }
                 }
             }
         }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            when (val current = response) {
-                null -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                is GlobalChatResponse.Failure -> {
-                    val label = if (current.issue == GlobalChatIssue.DISABLED) {
-                        "Enable Global Chat access in Programa on your Mac."
-                    } else {
-                        "The changes are unavailable. Try again."
-                    }
+        if (actionsEnabled && pendingComments.isNotEmpty()) {
+            Surface(tonalElevation = 3.dp) {
+                Button(
+                    onClick = {
+                        runAction(WorkspaceRequest.ReviewSend(workspaceID, surfaceID), sentNotice = "Sent to the agent.")
+                    },
+                    enabled = !working,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(24.dp)
+                        if (pendingComments.size == 1) {
+                            "Send 1 comment to the agent"
+                        } else {
+                            "Send ${pendingComments.size} comments to the agent"
+                        }
                     )
                 }
-                is GlobalChatResponse.Diff -> {
-                    val d = current.diff
-                    when {
-                        d.note != null -> {
-                            val noteText = if (d.note == GlobalChatDiff.Note.NOT_REPOSITORY) {
-                                "This terminal isn't in a git repository."
-                            } else {
-                                "Programa couldn't read the changes. Try again."
-                            }
-                            Text(
-                                text = noteText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(24.dp)
-                            )
-                        }
-                        d.files.isEmpty() && d.comments.isNullOrEmpty() -> {
-                            Text(
-                                text = "No uncommitted changes.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(24.dp)
-                            )
-                        }
-                        else -> {
-                            val shownPaths = remember(d.files) { d.files.map { it.path }.toSet() }
-                            val otherComments = remember(d.comments, shownPaths) {
-                                d.comments.orEmpty().filterNot { shownPaths.contains(it.filePath) }
-                            }
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = 8.dp)
-                            ) {
-                                items(d.files, key = { it.path }) { file ->
-                                    DiffFileSection(
-                                        file = file,
-                                        comments = d.comments.orEmpty().filter { it.filePath == file.path },
-                                        actionsEnabled = actionsEnabled && !working,
-                                        onTapLine = { line ->
-                                            commentAnchor = CommentAnchor(path = file.path, line = line)
-                                        },
-                                        onAskToFix = {
-                                            runAction(
-                                                GlobalChatRequest.AskToFix(
-                                                    workspaceID = workspaceID,
-                                                    surfaceID = surfaceID,
-                                                    filePath = file.path
-                                                ),
-                                                sentNotice = "Sent to the agent."
-                                            )
-                                        },
-                                        onRevert = { revision ->
-                                            revertTarget = RevertTarget(path = file.path, revision = revision)
-                                        },
-                                        onDeleteComment = { commentID ->
-                                            runAction(
-                                                GlobalChatRequest.ReviewRemoveComment(
-                                                    workspaceID = workspaceID,
-                                                    surfaceID = surfaceID,
-                                                    commentID = commentID
-                                                )
-                                            )
-                                        }
-                                    )
-                                    HorizontalDivider()
-                                }
-
-                                if (otherComments.isNotEmpty()) {
-                                    item(key = "other-comments-header") {
-                                        Text(
-                                            text = "Comments on other files",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                        )
-                                    }
-                                    items(otherComments, key = { it.id }) { comment ->
-                                        CommentRow(
-                                            comment = comment,
-                                            showsPath = true,
-                                            enabled = !working,
-                                            onDelete = {
-                                                runAction(
-                                                    GlobalChatRequest.ReviewRemoveComment(
-                                                        workspaceID = workspaceID,
-                                                        surfaceID = surfaceID,
-                                                        commentID = comment.id
-                                                    )
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-
-                                if (d.omittedFiles > 0) {
-                                    item(key = "omitted-files") {
-                                        Text(
-                                            text = "${d.omittedFiles} more changed files not shown. Open the Review panel on your Mac to see them.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             }
         }
     }
 
-    val anchor = commentAnchor
-    if (anchor != null) {
+    commentAnchor?.let { anchor ->
         AlertDialog(
             onDismissRequest = { commentAnchor = null },
             title = { Text("${anchor.path}:${anchor.line}") },
@@ -311,65 +195,96 @@ fun DiffScreen(
                         val text = commentDraft.trim()
                         commentAnchor = null
                         runAction(
-                            GlobalChatRequest.ReviewComment(
-                                workspaceID = workspaceID,
-                                surfaceID = surfaceID,
-                                filePath = anchor.path,
-                                startLine = anchor.line,
-                                endLine = anchor.line,
-                                text = text
-                            ),
+                            WorkspaceRequest.ReviewComment(workspaceID, surfaceID, anchor.path, anchor.line, anchor.line, text),
                             onSuccess = { commentDraft = "" }
                         )
                     },
                     enabled = commentDraft.trim().isNotEmpty()
-                ) {
-                    Text("Add")
-                }
+                ) { Text("Add") }
             },
-            dismissButton = {
-                TextButton(onClick = { commentAnchor = null }) {
-                    Text("Cancel")
-                }
-            }
+            dismissButton = { TextButton(onClick = { commentAnchor = null }) { Text("Cancel") } }
         )
     }
 
-    val target = revertTarget
-    if (target != null) {
-        AlertDialog(
-            onDismissRequest = { revertTarget = null },
-            title = { Text("Revert this file?") },
-            text = {
-                Text("This discards your changes to ${target.path} and restores the last commit. It can't be undone.")
+    revertTarget?.let { target ->
+        ConfirmDestructiveDialog(
+            title = "Revert this file?",
+            detail = "This discards your changes to ${target.path} and restores the last commit. It can't be undone.",
+            confirmLabel = "Revert",
+            onConfirm = {
+                revertTarget = null
+                runAction(WorkspaceRequest.RevertFile(workspaceID, surfaceID, target.path, target.revision))
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        revertTarget = null
-                        runAction(
-                            GlobalChatRequest.RevertFile(
-                                workspaceID = workspaceID,
-                                surfaceID = surfaceID,
-                                filePath = target.path,
-                                revision = target.revision
-                            )
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text("Revert")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { revertTarget = null }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { revertTarget = null }
         )
+    }
+}
+
+@Composable
+private fun CenteredNote(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun DiffList(
+    diff: GlobalChatDiff,
+    actionsEnabled: Boolean,
+    deleteEnabled: Boolean,
+    onTapLine: (path: String, line: Int) -> Unit,
+    onAskToFix: (path: String) -> Unit,
+    onRevert: (path: String, revision: String) -> Unit,
+    onDeleteComment: (commentID: String) -> Unit
+) {
+    val comments = diff.comments.orEmpty()
+    val shownPaths = remember(diff.files) { diff.files.map { it.path }.toSet() }
+    val otherComments = remember(comments, shownPaths) { comments.filterNot { it.filePath in shownPaths } }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        items(diff.files, key = { it.path }) { file ->
+            DiffFileSection(
+                file = file,
+                comments = comments.filter { it.filePath == file.path },
+                actionsEnabled = actionsEnabled,
+                onTapLine = { line -> onTapLine(file.path, line) },
+                onAskToFix = { onAskToFix(file.path) },
+                onRevert = { revision -> onRevert(file.path, revision) },
+                onDeleteComment = onDeleteComment
+            )
+            HorizontalDivider()
+        }
+        if (otherComments.isNotEmpty()) {
+            item(key = "other-comments-header") {
+                Text(
+                    text = "Comments on other files",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+            items(otherComments, key = { it.id }) { comment ->
+                CommentRow(
+                    comment = comment,
+                    showsPath = true,
+                    enabled = deleteEnabled,
+                    onDelete = { onDeleteComment(comment.id) }
+                )
+            }
+        }
+        if (diff.omittedFiles > 0) {
+            item(key = "omitted-files") {
+                Text(
+                    text = "${diff.omittedFiles} more changed files not shown. Open the Review panel on your computer to see them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
     }
 }
 
@@ -434,10 +349,7 @@ private fun DiffFileSection(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "File Actions")
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
                             text = { Text("Ask the Agent to Fix") },
                             onClick = {
@@ -466,7 +378,7 @@ private fun DiffFileSection(
             Text(
                 text = hunk.header,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -497,8 +409,7 @@ private fun DiffFileSection(
                     Text(
                         text = line.ifEmpty { " " },
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         softWrap = false,
                         modifier = rowModifier
                     )
@@ -506,8 +417,7 @@ private fun DiffFileSection(
             }
         }
 
-        val skip = file.skip
-        if (skip != null) {
+        file.skip?.let { skip ->
             Text(
                 text = skipLabel(skip),
                 style = MaterialTheme.typography.bodySmall,
@@ -556,12 +466,10 @@ private fun CommentRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onDelete, enabled = enabled) {
-            Icon(
-                Icons.Default.Delete,
-                contentDescription = "Delete Comment",
-                tint = MaterialTheme.colorScheme.error
-            )
+        if (enabled) {
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete Comment", tint = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -573,10 +481,9 @@ private fun skipLabel(skip: GlobalChatDiff.Skip): String = when (skip) {
     GlobalChatDiff.Skip.TRUNCATED -> "The rest of this file's changes are cut off to keep this short."
 }
 
-private fun diffActionErrorLabel(issue: GlobalChatIssue): String = when (issue) {
-    GlobalChatIssue.BUSY ->
+private fun diffActionErrorLabel(issue: WorkspaceIssue): String = when (issue) {
+    WorkspaceIssue.BUSY ->
         "The agent can't take this right now. It may be waiting on an approval, or you may have unsent text in the terminal."
-    GlobalChatIssue.STALE ->
-        "This changed since you opened it. Reopen Changes and look again."
-    else -> "That didn't work. Try again."
+    WorkspaceIssue.STALE -> "This changed since you opened it. Look again and retry."
+    else -> issue.label
 }
