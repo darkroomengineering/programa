@@ -10,7 +10,7 @@ struct ClaudeQuotaWindow: Equatable {
     let resetsAt: Date
 }
 
-/// A single point-in-time read of the cc-settings statusline's local rate-limit file.
+/// A single point-in-time read of the Engine statusline's local rate-limit file.
 ///
 /// Claude Code writes only the windows it currently has, so either may be absent; at least one is
 /// always present.
@@ -24,7 +24,7 @@ struct ClaudeQuotaSnapshot: Equatable {
 ///
 /// Parsing is total: any missing key, wrong type, or unparseable timestamp yields `nil`
 /// rather than throwing or producing a partial/garbage value. The file is written by an
-/// external tool (cc-settings) we don't control, so this must never crash on malformed
+/// external tool (Engine) we don't control, so this must never crash on malformed
 /// input.
 enum ClaudeQuotaSnapshotParser {
     static func parse(data: Data) -> ClaudeQuotaSnapshot? {
