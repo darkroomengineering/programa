@@ -6,6 +6,21 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
+### Added
+- **Workspaces-first companion app on iPhone, Android, macOS, and Windows:** Manage both open workspaces and brand-new ones from your phone. Browse workspaces with live status, branch, pull request, and port badges, stream live terminals with an inline expandable keyboard bar, inspect and revert changes, stop listening ports, ship pull requests, start new agent or terminal workspaces, or clone a GitHub repository straight into a new workspace. Phone access settings are now simplified into three clear levels — View Workspaces, Control Workspaces, and optional Global Chat.
+- **Live Engine recommendations and one-click split launch:** Opening Engine recommendations from Usage on macOS now checks your active workspace directly against your local Engine setup instead of asking you to browse for a saved file, shows why models and accounts are selected or blocked, and lets you confirm a seat and open it in a split with one click. Windows now matches macOS recommendation warnings and confirmation behavior.
+- **Git-backed Workspace Blueprints:** Save repeatable workspace recipes — layout, worktree, branch, initial command, or coding agent — in your repository or personal config and launch them with one tap from desktop, the CLI, or your phone.
+- **Automatic CI failure alerts in Workspace Attention:** Failing pull request checks now surface concise, scrubbed failure summaries in Workspace Attention with a one-tap action to send the failure straight to a waiting coding agent when it is safe to do so.
+- **Structured milestone approval gates:** Coding agents can pause at a milestone with attached verification results and diff summaries so you can approve and proceed, request changes with a note, or hold from desktop or your phone.
+- **Shared agent board integration with offline fallback:** Connect shared multi-agent tasks to Darky's board while keeping standalone local tasks working offline.
+
+### Fixed
+- **Pending attention cards and scheduled resumes survive restarts:** Unresolved companion cards and scheduled usage-limit resumes are now restored automatically after restarts or app updates while keeping private workspaces off disk.
+- **No more hung provider usage checks on Windows:** Timed-out provider startup probes on Windows now cancel promptly when their deadline expires instead of waiting indefinitely.
+- **Safer custom agent detection scaffolding:** Generating a custom agent detection config from the CLI now preserves seeded screen-recognition patterns and ambiguous process rules.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added
