@@ -32,6 +32,7 @@ enum ProgramaRouteAction: Sendable, Equatable {
     case prompt(text: String, whenBusy: ProgramaRouteWhenBusy)
     case run(command: String, timeoutMs: Int?)
     case review(mode: ReviewDiffMode?, baseBranch: String?)
+    case attention(title: String, body: String?, actionLabel: String?, prompt: String?)
 }
 
 enum ProgramaRouteWhenBusy: String, Sendable, Equatable, CaseIterable {
@@ -215,10 +216,12 @@ enum ProgramaRouteField {
 
     static let identifiers: Set<String> = [
         "topic", "workspace_id", "surface_id", "state", "previous_state", "source", "kind",
-        "worktree", "ts",
+        "worktree", "ts", "pr_number", "head_sha",
     ]
     /// `provider` is whatever the agent's hook passed to `agent.needs_input`, so it is free text.
-    static let freeText: Set<String> = ["title", "subtitle", "body", "provider", "cwd", "git_branch"]
+    static let freeText: Set<String> = [
+        "title", "subtitle", "body", "provider", "cwd", "git_branch", "failing_checks",
+    ]
     static let programStatusPrefix = "program_status."
 
     static func trust(of field: String) -> Trust? {
@@ -323,15 +326,16 @@ private struct ProgramaRouteScalar: Decodable {
 extension ProgramaRouteDefinition: Decodable {
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case name, on, when, debounceMs, throttleMs, key
-        case notify, send, prompt, run, review
+        case notify, send, prompt, run, review, attention
     }
 
-    private static let actionKeys: [CodingKeys] = [.notify, .send, .prompt, .run, .review]
+    private static let actionKeys: [CodingKeys] = [.notify, .send, .prompt, .run, .review, .attention]
 
     private enum NotifyKeys: String, CodingKey { case title, subtitle, body }
     private enum TextKeys: String, CodingKey { case text, whenBusy }
     private enum RunKeys: String, CodingKey { case command, timeoutMs }
     private enum ReviewKeys: String, CodingKey { case mode, baseBranch }
+    private enum AttentionKeys: String, CodingKey { case title, body, actionLabel, prompt }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -507,7 +511,7 @@ extension ProgramaRouteDefinition: Decodable {
     private static func decodeAction(from container: KeyedDecodingContainer<CodingKeys>) throws -> ProgramaRouteAction {
         let present = actionKeys.filter { container.contains($0) }
         guard let actionKey = present.first else {
-            throw ProgramaRouteValidationError("a route needs one action: notify, send, prompt, run or review")
+            throw ProgramaRouteValidationError("a route needs one action: notify, send, prompt, run, review or attention")
         }
         guard present.count == 1 else {
             let names = present.map(\.stringValue).joined(separator: ", ")
@@ -571,8 +575,22 @@ extension ProgramaRouteDefinition: Decodable {
             }
             return .review(mode: mode, baseBranch: try review.decodeIfPresent(String.self, forKey: .baseBranch))
 
+        case .attention:
+            let attention = try container.nestedContainer(keyedBy: AttentionKeys.self, forKey: .attention)
+            let title = try attention.decode(String.self, forKey: .title)
+            let body = try attention.decodeIfPresent(String.self, forKey: .body)
+            let actionLabel = try attention.decodeIfPresent(String.self, forKey: .actionLabel)
+            let prompt = try attention.decodeIfPresent(String.self, forKey: .prompt)
+            try ProgramaRouteField.validateTemplate(title, at: "attention.title")
+            try ProgramaRouteField.validateTemplate(body ?? "", at: "attention.body")
+            try ProgramaRouteField.validateTemplate(actionLabel ?? "", at: "attention.actionLabel")
+            if let prompt {
+                try ProgramaRouteField.validateTemplate(prompt, at: "attention.prompt", agentBound: true)
+            }
+            return .attention(title: title, body: body, actionLabel: actionLabel, prompt: prompt)
+
         default:
-            throw ProgramaRouteValidationError("a route needs one action: notify, send, prompt, run or review")
+            throw ProgramaRouteValidationError("a route needs one action: notify, send, prompt, run, review or attention")
         }
     }
 

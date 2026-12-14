@@ -104,6 +104,8 @@ struct RouteActionEnvironment {
     var onMain: @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void
     var loginShell: () -> String
     var now: @MainActor () -> Date = Date.init
+    /// Enqueues a non-focus-stealing Workspace Attention item for `.attention` routes.
+    var enqueueAttention: @MainActor (WorkspaceAttentionTriggerPayload) -> Void = { _ in }
 }
 
 /// The one builder of text a route sends to an agent. It substitutes identifier fields only (load
@@ -164,6 +166,30 @@ final class RouteActions: RouteActionExecutor {
             ))
         case .review(let mode, let baseBranch):
             review(fire, mode: mode, baseBranch: baseBranch, engine: engine)
+        case .attention(let title, let body, let actionLabel, let prompt):
+            let values = fire.event.values
+            guard let workspaceId = values["workspace_id"].flatMap(UUID.init(uuidString:)) else {
+                engine.recordError("attention: the event names no workspace", for: fire)
+                return
+            }
+            let surfaceId = values["surface_id"].flatMap(UUID.init(uuidString:))
+            let renderedTitle = Self.render(title, values)
+            let renderedBody = Self.render(body ?? "", values)
+            let renderedActionLabel = actionLabel.map { Self.render($0, values) }
+            let renderedPrompt = prompt.map { RouteAgentText.render($0, event: fire.event) }
+            environment.enqueueAttention(WorkspaceAttentionTriggerPayload(
+                id: UUID(),
+                workspaceID: workspaceId,
+                surfaceID: surfaceId,
+                workspaceTitle: "",
+                surfaceTitle: nil,
+                title: renderedTitle,
+                summary: renderedBody.isEmpty ? renderedTitle : renderedBody,
+                actionLabel: renderedActionLabel,
+                promptText: renderedPrompt,
+                ciFailure: nil,
+                createdAt: environment.now()
+            ))
         case .run(let command, _):
             run(fire, command: command, engine: engine)
         case .send(_, let whenBusy), .prompt(_, let whenBusy):
@@ -572,7 +598,10 @@ extension RouteActionEnvironment {
             onMain: { body in
                 DispatchQueue.main.async { MainActor.assumeIsolated { body() } }
             },
-            loginShell: userLoginShell
+            loginShell: userLoginShell,
+            enqueueAttention: { payload in
+                WorkspaceCIFailureTrigger.shared.enqueueExternalTrigger(payload, postNotification: true)
+            }
         )
     }
 
