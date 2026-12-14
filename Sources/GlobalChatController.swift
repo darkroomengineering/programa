@@ -1563,7 +1563,7 @@ final class GlobalChatController {
     }
 
     /// The prompt goes in a private file the agent's shell reads, so the shell never parses it.
-    private func writeTaskPrompt(_ prompt: String) throws -> URL {
+    func writeTaskPrompt(_ prompt: String) throws -> URL {
         let folder = directory.appendingPathComponent("Tasks", isDirectory: true)
         try Self.prepareStorage(folder)
         let file = folder.appendingPathComponent(UUID().uuidString)
