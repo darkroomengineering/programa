@@ -176,7 +176,8 @@ pub(crate) fn run_scaffold(
             {
                 seed = Some(items(entry, "states").to_vec());
                 seed_process_names = Some(items(entry, "process_names").to_vec());
-                seed_ambiguous_process_names = Some(items(entry, "ambiguous_process_names").to_vec());
+                seed_ambiguous_process_names =
+                    Some(items(entry, "ambiguous_process_names").to_vec());
                 seed_screen_patterns = Some(items(entry, "screen_patterns").to_vec());
             }
         }
@@ -331,7 +332,10 @@ pub(crate) fn scaffold_json_with_recognition(
     };
     let ambiguous = match seed_ambiguous_process_names {
         Some(names) if !names.is_empty() => {
-            format!(",\n    \"ambiguous_process_names\": {}", Value::Array(names.to_vec()).to_string())
+            format!(
+                ",\n    \"ambiguous_process_names\": {}",
+                Value::Array(names.to_vec()).to_string()
+            )
         }
         _ => String::new(),
     };
@@ -475,8 +479,14 @@ mod tests {
         );
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["recognize"]["process_names"], json!([]));
-        assert_eq!(value["recognize"]["ambiguous_process_names"], json!(["copilot"]));
-        assert_eq!(value["recognize"]["screen_patterns"], json!(["GitHub Copilot"]));
+        assert_eq!(
+            value["recognize"]["ambiguous_process_names"],
+            json!(["copilot"])
+        );
+        assert_eq!(
+            value["recognize"]["screen_patterns"],
+            json!(["GitHub Copilot"])
+        );
 
         // empty ambiguous_process_names is omitted
         let empty_ambiguous: Vec<Value> = vec![];
@@ -490,6 +500,9 @@ mod tests {
         );
         let value2: Value = serde_json::from_str(&text2).unwrap();
         assert!(value2["recognize"].get("ambiguous_process_names").is_none());
-        assert_eq!(value2["recognize"]["screen_patterns"], json!(["GitHub Copilot"]));
+        assert_eq!(
+            value2["recognize"]["screen_patterns"],
+            json!(["GitHub Copilot"])
+        );
     }
 }
