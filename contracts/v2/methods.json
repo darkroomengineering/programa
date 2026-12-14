@@ -1931,6 +1931,205 @@
       },
       "threading": "off_main"
     },
+    "gate.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "List structured milestone approval gates with their fail-closed proof verdict, receipts, and resolution state.",
+      "errors": [
+        "invalid_params"
+      ],
+      "focus_intent": false,
+      "handler": "v2GateList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "changes_requested",
+              "held",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "gate.open": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Open a structured milestone approval gate with attached verification proof receipts and fail-closed proof verdict.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2GateOpen",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "diff_summary": {
+            "type": "string"
+          },
+          "pr_label": {
+            "type": "string"
+          },
+          "receipts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "artifact_path": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": "string"
+                },
+                "exit_code": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "build",
+                    "test",
+                    "browsee",
+                    "ax",
+                    "ci",
+                    "command"
+                  ],
+                  "type": "string"
+                },
+                "recorded_at": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "cannot_tell"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "summary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "supersede_pending": {
+            "type": "boolean"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "title",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "gate.resolve": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Resolve a pending milestone approval gate with a branched outcome (approve, changes_requested, hold, or supersede).",
+      "errors": [
+        "conflict",
+        "internal_error",
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2GateResolve",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "deliver": {
+            "type": "boolean"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "gate_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "approve",
+              "changes_requested",
+              "hold",
+              "supersede"
+            ],
+            "type": "string"
+          },
+          "resolved_by": {
+            "enum": [
+              "companion",
+              "terminal",
+              "autopilot",
+              "system"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "gate_id",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "layout.apply": {
       "auth_required": true,
       "debug_only": false,
