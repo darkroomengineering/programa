@@ -49,6 +49,7 @@ permissions and repository paths. A recent change may be missing. Choose **Resum
 to restore those choices for the same phone, or **Clear Permissions and Stay Offline** to leave
 sharing off. Resuming after review does not restart queued phone tasks. If the settings are
 unavailable, close other copies of Programa and choose **Retry**.
+A Windows PC pauses the same way, and the review is in **Settings → Integrations → Mobile Access** on that PC.
 
 | Setting | What the phone can do |
 | --- | --- |

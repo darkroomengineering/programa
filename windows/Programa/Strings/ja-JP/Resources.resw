@@ -503,4 +503,10 @@
   <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
   <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
   <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
+  <data name="CompanionReviewStorage" xml:space="preserve"><value>モバイルアクセスを一時停止しています。設定を確認できません。ほかに起動しているProgramaを閉じて、もう一度お試しください。</value></data>
+  <data name="CompanionRetry" xml:space="preserve"><value>再試行</value></data>
+  <data name="CompanionReviewPaused" xml:space="preserve"><value>モバイルアクセスを一時停止しています。再接続する前に、このPCで最後に保存されたアクセス許可を確認してください。Programaの終了直前の変更は保存されていない場合があります。</value></data>
+  <data name="CompanionReviewNone" xml:space="preserve"><value>復元されるアクセス許可はありません。</value></data>
+  <data name="CompanionReviewResume" xml:space="preserve"><value>モバイルアクセスを再開</value></data>
+  <data name="CompanionReviewClear" xml:space="preserve"><value>アクセス許可を取り消してオフラインを維持</value></data>
 </root>

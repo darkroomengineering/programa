@@ -21712,13 +21712,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ New since %1$@ · %2$llu lines"
+            "value": "New since %1$@ · %2$llu lines"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ %1$@ 以降の新着 · %2$llu行"
+            "value": "%1$@ 以降の新着 · %2$llu行"
           }
         }
       }
@@ -21729,13 +21729,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ New since %@"
+            "value": "New since %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ %@ 以降の新着"
+            "value": "%@ 以降の新着"
           }
         }
       }
@@ -21746,13 +21746,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ New since %1$@ · %2$llu line"
+            "value": "New since %1$@ · %2$llu line"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "↑ %1$@ 以降の新着 · %2$llu行"
+            "value": "%1$@ 以降の新着 · %2$llu行"
           }
         }
       }

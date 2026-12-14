@@ -83,7 +83,9 @@ An agent killed mid-session (its process ended without its SessionEnd hook, so i
 
 **Mobile Access** is under **Settings → Integrations**. It starts an Iroh endpoint (`programa_companion.dll`, built from `core/crates/programa-companion`) with this PC's own key, kept with the paired phone in `%LOCALAPPDATA%\Programa\iPhone Companion\identity.bin`, encrypted for your Windows user (DPAPI). **Pair a Phone…** shows a QR code that enrolls one phone within five minutes (relay address only, no LAN addresses).
 
-Pairing leaves every switch off. Reconnecting or restarting Programa keeps the paired phone’s choices.
+Pairing leaves every switch off. Reconnecting or quitting normally keeps the paired phone’s choices.
+
+If Programa closes unexpectedly or can’t save a Mobile Access change, Mobile Access pauses on the next launch, as on macOS: Settings → Integrations → Mobile Access lists the last saved permissions and, with task sharing, the Task Access paths, since a recent change may be missing. **Resume Mobile Access** restores those choices for the same phone and reconnects; **Clear Permissions and Stay Offline** turns them all off. A clean quit writes a digest of the exact saved settings to `access\session` beside them, held open for as long as Programa runs; a missing, cleared or different digest means the last run did not end cleanly. Settings written before this check restore without review once, so the upgrade itself does not pause access. If another copy of Programa holds that file, or something else rewrote the settings, Mobile Access says it is paused with **Retry**.
 
 - **Share Open Workspaces** shows workspace names and agent status in the Inbox on iPhone.
 - **Share Global Chat** shares the conversation, workspace activity and terminal output. The phone can message agents, approve prompts and revert tracked file changes.
