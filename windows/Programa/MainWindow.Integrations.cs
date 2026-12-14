@@ -12,7 +12,6 @@ public sealed partial class MainWindow
     {
         var title = SubHeading(key);
         title.Margin = new Thickness(0);
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         return title;
     }
 
@@ -39,7 +38,7 @@ public sealed partial class MainWindow
         });
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var rows = new StackPanel { Spacing = 12 };
+        var rows = new StackPanel { Spacing = 20 };
         panel.Children.Add(status);
         panel.Children.Add(rows);
 
@@ -64,9 +63,9 @@ public sealed partial class MainWindow
                 if (!panel.IsLoaded) return;
                 foreach (var peer in report.Apps)
                 {
-                    var name = new TextBlock { Text = peer.Title, TextWrapping = TextWrapping.Wrap };
+                    var name = new TextBlock { Text = peer.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
                     AutomationProperties.SetHeadingLevel(name, AutomationHeadingLevel.Level3);
-                    var row = new StackPanel { Spacing = 2, Children = { name } };
+                    var row = new StackPanel { Spacing = 4, Children = { name } };
                     row.Children.Add(new TextBlock { Text = Localizer.Get(StatusKey(peer)), TextWrapping = TextWrapping.Wrap });
                     if (peer.Present && peer.Verified)
                         row.Children.Add(new TextBlock { Text = Localizer.Get(AccessKey(peer)), TextWrapping = TextWrapping.Wrap });
