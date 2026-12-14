@@ -24,6 +24,7 @@ using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
 using Block = Markdig.Syntax.Block;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using MarkdownInline = Markdig.Syntax.Inlines.Inline;
 using ShapeLine = Microsoft.UI.Xaml.Shapes.Line;
 using ShapePolygon = Microsoft.UI.Xaml.Shapes.Polygon;
@@ -429,7 +430,7 @@ public sealed partial class MarkdownPanel : Grid, IPanel
             }
         };
 
-        _debounce = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _debounce = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
         _debounce.Interval = TimeSpan.FromMilliseconds(150);
         _debounce.IsRepeating = false;
         _debounce.Tick += (_, _) => ReloadAsync();
