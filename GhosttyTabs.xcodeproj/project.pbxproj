@@ -13,7 +13,8 @@
 			AB1C00000000000000000002 /* MobileChatHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000012 /* MobileChatHost.swift */; };
 			AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C000000000000000005A2 /* MobileChatPush.swift */; };
 			AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C0000000000002297000B /* MacAwakeKeeper.swift */; };
-			AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000013 /* MobileChatJobs.swift */; };
+			2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000002 /* CompanionTaskAccess.swift */; };
+			2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000004 /* CompanionWorkspaceService.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		A2961F0000000000000000A1 /* APNsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000A2 /* APNsClient.swift */; };
@@ -103,6 +104,7 @@
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
+		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
 			AGT0000001 /* AntigravityUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGT0000002 /* AntigravityUsageTests.swift */; };
 			PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUC0000002 /* ProviderUsageCreditsTests.swift */; };
@@ -583,6 +585,7 @@
 		RTCL000001 /* UltronReceiptTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = RTCL000002 /* UltronReceiptTools.swift */; };
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
+			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -681,7 +684,8 @@
 			AB1C00000000000000000012 /* MobileChatHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatHost.swift; sourceTree = "<group>"; };
 			AB1C0000000000002297000B /* MacAwakeKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAwakeKeeper.swift; sourceTree = "<group>"; };
 			AB1C000000000000000005A2 /* MobileChatPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPush.swift; sourceTree = "<group>"; };
-			AB1C00000000000000000013 /* MobileChatJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatJobs.swift; sourceTree = "<group>"; };
+			2652CA000000000000000002 /* CompanionTaskAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTaskAccess.swift; sourceTree = "<group>"; };
+			2652CA000000000000000004 /* CompanionWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceService.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000A2 /* APNsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APNsClient.swift; sourceTree = "<group>"; };
@@ -768,6 +772,7 @@
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
+		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
 			AGT0000002 /* AntigravityUsageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageTests.swift; sourceTree = "<group>"; };
 			PUC0000002 /* ProviderUsageCreditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageCreditsTests.swift; sourceTree = "<group>"; };
@@ -1234,6 +1239,7 @@
 		RTCL000002 /* UltronReceiptTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronReceiptTools.swift; sourceTree = "<group>"; };
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
+			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1368,7 +1374,8 @@
 					AB1C000000000000000005A2 /* MobileChatPush.swift */,
 					AB1C0000000000002297000B /* MacAwakeKeeper.swift */,
 					AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */,
-					AB1C00000000000000000013 /* MobileChatJobs.swift */,
+					2652CA000000000000000002 /* CompanionTaskAccess.swift */,
+					2652CA000000000000000004 /* CompanionWorkspaceService.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					A2961F0000000000000000A2 /* APNsClient.swift */,
@@ -1387,6 +1394,7 @@
 					AGU0000002 /* AntigravityUsageFetcher.swift */,
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
+					1C2299000000000000000012 /* WorkspaceWire.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -1934,6 +1942,7 @@
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
+					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					AGT0000002 /* AntigravityUsageTests.swift */,
 					PUC0000002 /* ProviderUsageCreditsTests.swift */,
@@ -2143,7 +2152,8 @@
 					AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */,
 					AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */,
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */,
-					AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */,
+					2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */,
+					2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					A2961F0000000000000000A1 /* APNsClient.swift in Sources */,
@@ -2162,6 +2172,7 @@
 					AGU0000001 /* AntigravityUsageFetcher.swift in Sources */,
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
+					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
@@ -2570,6 +2581,7 @@
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
+					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					AGT0000001 /* AntigravityUsageTests.swift in Sources */,
 					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,

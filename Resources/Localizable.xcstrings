@@ -12885,13 +12885,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share chat, workspace activity and terminal output. Your phone can message agents, approve prompts and revert file changes."
+            "value": "Share Global Chat (Ultron) messages and decisions with your phone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "チャット、ワークスペースのアクティビティ、ターミナル出力を共有します。スマートフォンからエージェントにメッセージを送り、確認を承認し、ファイルの変更を元に戻せます。"
+            "value": "グローバルチャット（Ultron）のメッセージと判断をスマートフォンと共有します。"
           }
         }
       }
@@ -16979,6 +16979,38 @@
         }
       }
     },
+    "mobileChat.controlWorkspaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを操作"
+          }
+        }
+      }
+    },
+    "mobileChat.controlWorkspaces.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve prompts, type in terminals, review or revert diffs, create and close workspaces or panes, clone GitHub repos, and stop ports. Requires View Workspaces."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロンプトの承認、ターミナルへの入力、差分のレビューや復元、ワークスペースやペインの作成・終了、GitHubリポジトリのクローン、ポートの停止を行います。「ワークスペースを表示」が必要です。"
+          }
+        }
+      }
+    },
     "mobileChat.copyCode": {
       "extractionState": "manual",
       "localizations": {
@@ -17493,13 +17525,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This turns off task sharing for your phone. Your files and worktrees stay on this Mac."
+            "value": "This removes all allowed folders from Task Access. Your files and worktrees stay on this Mac."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スマートフォンとのタスク共有がオフになります。ファイルと作業ツリーはこの Mac に残ります。"
+            "value": "許可されたフォルダがタスクアクセスからすべて削除されます。ファイルと作業ツリーはこの Mac に残ります。"
           }
         }
       }
@@ -17726,13 +17758,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Let Global Chat read and control tabs on this Mac. Requires terminal typing, shared task repositories and access in Browsee."
+            "value": "Let Global Chat read and control tabs on this Mac. Requires Share Global Chat, Control Workspaces, and access in Browsee."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "グローバルチャットにこのMacのタブの読み取りと操作を許可します。ターミナルへの入力、タスクリポジトリの共有、Browseeでのアクセス許可が必要です。"
+            "value": "グローバルチャットにこのMacのタブの読み取りと操作を許可します。「グローバルチャットを共有」「ワークスペースを操作」、およびBrowseeでのアクセス許可が必要です。"
           }
         }
       }
@@ -17909,6 +17941,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "スマートフォンからのタスクに、Programa で開いている Git リポジトリの個別の作業コピーを使用することを許可します。"
+          }
+        }
+      }
+    },
+    "mobileChat.viewWorkspaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを表示"
+          }
+        }
+      }
+    },
+    "mobileChat.viewWorkspaces.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View open workspaces, branches, pull requests, ports, live terminal output, diffs, and alerts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開いているワークスペース、ブランチ、プルリクエスト、ポート、ライブターミナル出力、差分、および通知を表示します。"
+          }
+        }
+      }
+    },
+    "mobileChat.workspaceScope": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Creation Scope"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース作成の範囲"
+          }
+        }
+      }
+    },
+    "mobileChat.workspaceScope.allowedFolders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed Folders Only"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可されたフォルダのみ"
+          }
+        }
+      }
+    },
+    "mobileChat.workspaceScope.developerAndOpen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Developer & Open Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Developer と開いているワークスペース"
           }
         }
       }
