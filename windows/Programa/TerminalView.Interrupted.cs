@@ -62,7 +62,7 @@ public sealed partial class TerminalView
         }
         var bar = _interruptedBar;
         bar.Message = agentName is null ? Localizer.Get("AgentInterrupted") : string.Format(Localizer.Get("AgentInterruptedNamed"), agentName);
-        var button = new Button { Content = Localizer.Get("AgentInterruptedResume") };
+        var button = new Button { Content = Localizer.Get("AgentInterruptedResume"), MinHeight = 44 };
         AutomationProperties.SetName(button, agentName is null ? Localizer.Get("AgentInterruptedResumeHelp") : string.Format(Localizer.Get("AgentInterruptedResumeHelpNamed"), agentName));
         button.Click += (_, _) =>
         {

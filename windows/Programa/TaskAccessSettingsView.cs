@@ -19,7 +19,7 @@ internal sealed class TaskAccessSettingsView : StackPanel
         Spacing = 12;
         Children.Add(new TextBlock { Text = Localizer.Get("TaskAccessDetail"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
         Children.Add(_rows);
-        var add = new Button { Content = Localizer.Get("TaskAccessAdd") };
+        var add = new Button { Content = Localizer.Get("TaskAccessAdd"), MinHeight = 44 };
         add.Click += (_, _) => _ = AddAsync(add);
         Children.Add(add);
         Children.Add(_problem);
@@ -31,10 +31,10 @@ internal sealed class TaskAccessSettingsView : StackPanel
     {
         _rows.Children.Clear();
         var repositories = TaskAccess.Shared.Repositories;
-        if (repositories.Count == 0) _rows.Children.Add(new TextBlock { Text = Localizer.Get("TaskAccessEmpty"), Opacity = 0.7 });
+        if (repositories.Count == 0) _rows.Children.Add(new TextBlock { Text = Localizer.Get("TaskAccessEmpty"), TextWrapping = TextWrapping.Wrap });
         foreach (var repository in repositories)
         {
-            var remove = new Button { Content = Localizer.Get("TaskAccessRemove"), VerticalAlignment = VerticalAlignment.Center };
+            var remove = new Button { Content = Localizer.Get("TaskAccessRemove"), MinHeight = 44, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(remove, string.Format(Localizer.Get("TaskAccessRemoveNamed"), repository.Name));
             var id = repository.Id;
             remove.Click += (_, _) => TaskAccess.Shared.Remove(id);
@@ -43,11 +43,11 @@ internal sealed class TaskAccessSettingsView : StackPanel
                 Spacing = 2,
                 Children =
                 {
-                    new TextBlock { Text = repository.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                    new TextBlock { Text = repository.Name, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                     new TextBlock { Text = repository.Checkout, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
                 },
             };
-            if (repository.GrantedByUltra) text.Children.Add(new TextBlock { Text = Localizer.Get("TaskAccessAddedByUltra"), FontSize = 12, Opacity = 0.7 });
+            if (repository.GrantedByUltra) text.Children.Add(new TextBlock { Text = Localizer.Get("TaskAccessAddedByUltra"), TextWrapping = TextWrapping.Wrap, FontSize = 12 });
             var row = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new() { Width = new GridLength(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } } };
             Grid.SetColumn(remove, 1);
             row.Children.Add(text);
