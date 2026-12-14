@@ -87,8 +87,10 @@
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
   <data name="EngineRecommendation" xml:space="preserve"><value>Engine recommendation</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>Review a saved JSON preview for a public audit. Programa won’t start an agent, contact a provider or change permissions.</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>Open saved preview…</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>Automatically loads the newest saved recommendation in ~/.engine, or choose a JSON preview file below. Programa won’t start an agent, contact a provider, or change permissions.</value></data>
+  <data name="EngineOpen" xml:space="preserve"><value>Choose File…</value></data>
+  <data name="EngineRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="EngineNoSaved" xml:space="preserve"><value>No saved recommendation found in ~/.engine. Save an Engine --explain JSON file there to load it automatically, or choose a file above.</value></data>
   <data name="EngineReading" xml:space="preserve"><value>Reading the saved preview…</value></data>
   <data name="EngineUnverified" xml:space="preserve"><value>Unverified preview. This file grants no permissions.</value></data>
   <data name="EngineInvalid" xml:space="preserve"><value>Choose a valid Engine preview saved on this PC as a JSON file up to 64 KB.</value></data>

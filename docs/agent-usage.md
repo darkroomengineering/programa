@@ -1,17 +1,20 @@
 # Agent token usage
 
-## Save provider limits for a local Engine preview on macOS
+## Automatic provider limits and recommendations for Engine on macOS
 
-Open **Provider Usage** in the sidebar and wait for its usual provider refresh.
-Choose **Save usage for Engine**. The save action works locally with the displayed
-readings. It makes no provider request and starts no agent. Opening the popover
-still refreshes usage through the configured providers.
+When `~/.engine` exists as a private owner-only directory (`0700`), Programa automatically
+keeps `~/.engine/programa-capacity.json` (`0600`) up to date whenever provider usage refreshes
+(both when you open **Provider Usage** and during background quota polls). No manual save
+button is required, and no provider request is made specifically for Engine.
 
-Programa replaces `~/.engine/programa-capacity.json` with a private file (0600)
-in an owner-only directory (0700). Its only key is `capacity`, an array of
+`~/.engine/programa-capacity.json` has a single key, `capacity`, containing an array of
 `{account, pool, observedAt, remaining}` readings. `account` is always `current`.
-Programa cannot verify which account is signed in. Save again after switching
-accounts. No project, transcript, credentials, plan, balance or model list is exported.
+Programa cannot verify which account is signed in; Engine verifies account identity before
+running an audit. No project, transcript, credentials, plan, balance or model list is exported.
+
+When `~/.engine` exists, the sidebar footer also shows the **Engine recommendation** viewer,
+which automatically loads the newest valid saved `--explain` JSON report from `~/.engine/`
+(and defaults the file picker to `~/.engine/` if you want to inspect another file).
 
 - `remaining` is the lowest remaining percentage among active windows for each
   pool. Claude Code and Codex have separate pools. Antigravity's Gemini and
