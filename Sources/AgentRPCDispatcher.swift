@@ -39,6 +39,22 @@ enum AgentRPCDispatcher {
             return controller.v2AgentDetectionClassify(params: params)
         case "agent.prompt":
             return controller.v2AgentPrompt(params: params)
+        case "board.status":
+            return controller.v2BoardStatus(params: params)
+        case "board.task.create":
+            return controller.v2BoardTaskCreate(params: params)
+        case "board.task.list":
+            return controller.v2BoardTaskList(params: params)
+        case "board.task.claim":
+            return controller.v2BoardTaskClaim(params: params)
+        case "board.task.renew":
+            return controller.v2BoardTaskRenew(params: params)
+        case "board.task.post":
+            return controller.v2BoardTaskPost(params: params)
+        case "board.task.complete":
+            return controller.v2BoardTaskComplete(params: params)
+        case "board.task.fail":
+            return controller.v2BoardTaskFail(params: params)
         default:
             return nil
         }

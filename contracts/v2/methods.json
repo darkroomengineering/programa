@@ -903,6 +903,524 @@
       },
       "threading": "off_main"
     },
+    "board.status": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Returns Darky shared board connection state, standalone offline availability, active lease count, and optional remote reachability check.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardStatus",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "check_remote": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.claim": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Claims the next available shared task from Darky's board after independent policy validation, returning separate parent_issue, board_task_id, role, attempt, and event_id identifiers.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "conflict",
+        "invalid_params",
+        "policy_denied",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskClaim",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lease_seconds": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "wait": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.complete": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Submits the final result for a Darky board task on the current holder's active lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskComplete",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "receipt": {},
+          "result": {},
+          "role": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.create": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Creates a shared task on Darky's board after independent policy validation, preserving distinct parent_issue, board_task_id, role, attempt, and event_id fields.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "conflict",
+        "invalid_params",
+        "policy_denied",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskCreate",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "delay_seconds": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deps": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "exclude_dep_vendors": {
+            "type": "boolean"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_attempts": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "require_assignment": {
+            "type": "boolean"
+          },
+          "result_schema": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.fail": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Reports failure on a Darky board task lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskFail",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "final": {
+            "type": "boolean"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id",
+          "error"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Lists shared tasks from Darky's board.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.post": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Posts a progress update on an active Darky board lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskPost",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "payload": {},
+          "payload_schema": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id",
+          "body"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.renew": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Renews an active Darky board task lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskRenew",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_seconds": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.app.activate": {
       "auth_required": true,
       "debug_only": true,

@@ -135,7 +135,8 @@ internal static class ProviderUsage
         deadline.CancelAfter(timeout);
         try
         {
-            var output = await process.StandardOutput.ReadToEndAsync(deadline.Token);
+            // WaitAsync: a pipe read does not always stop for its token.
+            var output = await process.StandardOutput.ReadToEndAsync(deadline.Token).WaitAsync(deadline.Token);
             await process.WaitForExitAsync(deadline.Token);
             if (output.Length > 65_536) return (null, null);
             using var document = JsonDocument.Parse(output);
@@ -207,12 +208,13 @@ internal static class ProviderUsage
         try
         {
             var version = BuildIdentity.Version;
-            await Send(process, new { jsonrpc = "2.0", id = 0, method = "initialize", @params = new { clientInfo = new { name = "programa", title = "Programa", version }, capabilities = new { } } });
+            await Send(process, deadline.Token, new { jsonrpc = "2.0", id = 0, method = "initialize", @params = new { clientInfo = new { name = "programa", title = "Programa", version }, capabilities = new { } } });
             var initialized = false;
             var received = 0;
             while (account is null || rateLimits is null)
             {
-                var line = await process.StandardOutput.ReadLineAsync(deadline.Token);
+                // WaitAsync: a pipe read does not always stop for its token.
+                var line = await process.StandardOutput.ReadLineAsync(deadline.Token).AsTask().WaitAsync(deadline.Token);
                 if (line is null) break;
                 received += line.Length + 1;
                 if (received > 1_048_576) return UsageResult.Failed("codex", "codexRead");
@@ -221,9 +223,10 @@ internal static class ProviderUsage
                     case 0 when !initialized:
                         if (isError || !hasResult) return UsageResult.Failed("codex", "codexRead");
                         initialized = true;
-                        await Send(process, new { jsonrpc = "2.0", method = "initialized", @params = new { } });
-                        await Send(process, new { jsonrpc = "2.0", id = 1, method = "account/read", @params = new { refreshToken = false } });
-                        await Send(process, new { jsonrpc = "2.0", id = 2, method = "account/rateLimits/read", @params = new { } });
+                        await Send(process, deadline.Token,
+                            new { jsonrpc = "2.0", method = "initialized", @params = new { } },
+                            new { jsonrpc = "2.0", id = 1, method = "account/read", @params = new { refreshToken = false } },
+                            new { jsonrpc = "2.0", id = 2, method = "account/rateLimits/read", @params = new { } });
                         break;
                     case 1 when initialized: account = AccountMarker(line); break;
                     case 2 when initialized: rateLimits = line; break;
@@ -235,10 +238,12 @@ internal static class ProviderUsage
         return account is null || rateLimits is null ? UsageResult.Failed("codex", "codexRead") : ParseCodex(account, rateLimits);
     }
 
-    private static async Task Send(Process process, object message)
+    private static async Task Send(Process process, CancellationToken token, params object[] messages)
     {
-        await process.StandardInput.WriteAsync(JsonSerializer.Serialize(message) + "\n");
-        await process.StandardInput.FlushAsync();
+        var payload = string.Concat(messages.Select(message => JsonSerializer.Serialize(message) + "\n"));
+        // WaitAsync: a pipe write does not always stop for its token.
+        await process.StandardInput.WriteAsync(payload.AsMemory(), token).WaitAsync(token);
+        await process.StandardInput.FlushAsync(token).WaitAsync(token);
     }
 
     private static int? ResponseId(string line, out bool isError, out bool hasResult)
