@@ -18,13 +18,13 @@ namespace Programa;
 /// controls following the app theme.</summary>
 public sealed partial class ReviewPanel : Grid, IPanel
 {
-    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
-    private static readonly SolidColorBrush WhiteBrush = new(Colors.White);
-    private static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
-    private static readonly SolidColorBrush StatusAddedBrush = new(Color.FromArgb(255, 0x2D, 0xA4, 0x4E));
-    private static readonly SolidColorBrush StatusDeletedBrush = new(Color.FromArgb(255, 0xCF, 0x22, 0x2E));
-    private static readonly SolidColorBrush StatusRenamedBrush = new(Color.FromArgb(255, 0x82, 0x50, 0xDF));
-    private static readonly SolidColorBrush StatusModifiedBrush = new(Color.FromArgb(255, 0x6E, 0x77, 0x81));
+    private readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+    private readonly SolidColorBrush WhiteBrush = new(Colors.White);
+    private readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
+    private readonly SolidColorBrush StatusAddedBrush = new(Color.FromArgb(255, 0x2D, 0xA4, 0x4E));
+    private readonly SolidColorBrush StatusDeletedBrush = new(Color.FromArgb(255, 0xCF, 0x22, 0x2E));
+    private readonly SolidColorBrush StatusRenamedBrush = new(Color.FromArgb(255, 0x82, 0x50, 0xDF));
+    private readonly SolidColorBrush StatusModifiedBrush = new(Color.FromArgb(255, 0x6E, 0x77, 0x81));
 
     private readonly Func<string?> _directory;
     private readonly Func<string?> _workspaceId;

@@ -348,9 +348,9 @@ internal sealed record MermaidSequenceDiagram(
 /// tab, other targets after asking.</summary>
 public sealed partial class MarkdownPanel : Grid, IPanel
 {
-    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
-    private static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
-    private static readonly SolidColorBrush WhiteBrush = new(Colors.White);
+    private readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+    private readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
+    private readonly SolidColorBrush WhiteBrush = new(Colors.White);
 
     /// <summary>Largest prefix of the file that is read and rendered, as on macOS.</summary>
     internal const int MaxDisplayBytes = 2 * 1024 * 1024;
@@ -1145,7 +1145,7 @@ public sealed partial class MarkdownPanel : Grid, IPanel
         return grid;
     }
 
-    private static Border BuildCompareSide(string title, string code, SolidColorBrush headerBackground, Palette palette)
+    private Border BuildCompareSide(string title, string code, SolidColorBrush headerBackground, Palette palette)
     {
         var panel = new StackPanel { Spacing = 0 };
         panel.Children.Add(new Border
