@@ -203,6 +203,18 @@ public sealed class ProviderUsageTests
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
     }
 
+    [TestMethod]
+    public async Task AHungCodexAppServerHoldsItsTimeLimit()
+    {
+        var server = Path.Combine(_root, $"codex-{++_files}.cmd");
+        File.WriteAllText(server, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n");
+        var clock = Stopwatch.StartNew();
+        var hung = await ProviderUsage.FetchCodexAsync(server, ["app-server"], TimeSpan.FromSeconds(1), default);
+        Assert.AreEqual(("failed", "codexRead"), (hung.State, hung.Error));
+        Assert.IsTrue(clock.Elapsed >= TimeSpan.FromMilliseconds(500), "the child held stdout open until the deadline");
+        Assert.IsLessThan(10, clock.Elapsed.TotalSeconds, "a server that keeps stdout open is stopped at the time limit");
+    }
+
     private static string Antigravity(string buckets = """{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-07-27T18:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}""", string status = "SUCCESS") =>
         $$$$"""{"status":"{{{{status}}}}","response":"ignored","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{{{{buckets}}}}]},{"name":"Claude","buckets":[{"id":"claude-flex","name":"Flex","remaining_fraction":0.904}]}]}}}""";
 
