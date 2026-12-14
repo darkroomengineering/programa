@@ -1162,7 +1162,7 @@ struct MobileChatCompanionSettings: View {
         .alert(item: $confirmation, content: alert(for:))
 
         Section {
-            VStack(alignment: .leading, spacing: 8) { serviceControls }
+            VStack(alignment: .leading, spacing: 12) { serviceControls }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(model.isApplyingTaskAccess)
                 .settingsRow(.iphoneConnection)
@@ -1267,7 +1267,11 @@ struct MobileChatCompanionSettings: View {
             if permissions.isEmpty {
                 Text(String(localized: "mobileChat.review.none", defaultValue: "No permissions will be restored."))
             } else {
-                ForEach(permissions, id: \.self) { name in Text(verbatim: name) }
+                ForEach(permissions, id: \.self) { name in
+                    Label { Text(verbatim: name) } icon: {
+                        Image(systemName: "lock.shield").accessibilityHidden(true)
+                    }
+                }
                 ForEach(model.savedTaskPaths, id: \.self) { path in
                     Text(verbatim: path)
                         .font(.callout.monospaced())
@@ -1325,6 +1329,8 @@ struct MobileChatCompanionSettings: View {
         case .paired(let device):
             LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
                 Text(verbatim: device.name)
+                    .fontWeight(.medium)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button(String(localized: "mobileChat.revoke", defaultValue: "Remove Access"), role: .destructive) {
                 confirmation = .revoke
@@ -1332,6 +1338,8 @@ struct MobileChatCompanionSettings: View {
         case .revoking(let device):
             LabeledContent(String(localized: "mobileChat.pairedDevice", defaultValue: "Paired Device")) {
                 Text(verbatim: device.name)
+                    .fontWeight(.medium)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ProgressView(String(localized: "mobileChat.revoking", defaultValue: "Removing access…"))
         }
@@ -1367,8 +1375,9 @@ struct MobileChatCompanionSettings: View {
     private func pathLabel(_ url: URL?) -> some View {
         if let url {
             Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .font(.callout.monospaced())
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
                 .help(url.path)
         } else {
             Text(String(localized: "mobileChat.noRepository", defaultValue: "No repository selected"))

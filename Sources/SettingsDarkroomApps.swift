@@ -172,16 +172,16 @@ struct SettingsDarkroomApps: View {
 
     private func appRow(_ peer: DarkroomPeer, status: DarkroomPeer.Status?) -> some View {
         let actions = peer.settingsActions(for: status)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    Text(verbatim: peer.title)
+                    Text(verbatim: peer.title).fontWeight(.medium)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     buttons(actions, for: peer, displayed: status)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: peer.title)
+                    Text(verbatim: peer.title).fontWeight(.medium)
                     buttons(actions, for: peer, displayed: status)
                 }
             }
@@ -196,7 +196,7 @@ struct SettingsDarkroomApps: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error = openErrors[peer] {
-                Text(error).font(.subheadline).foregroundStyle(.secondary)
+                SettingsStatusLabel(error, severity: .error)
             }
         }
         .accessibilityElement(children: .contain)
