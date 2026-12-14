@@ -169,8 +169,8 @@ private struct SettingsPaneHeader: View {
     }
 }
 
-/// A Settings category's detail pane: a grouped form that shows the category header
-/// at scroll top and cross-fades the title into the native toolbar once the header scrolls past.
+/// Keep the native window title available to accessibility and the Window menu,
+/// even while the category heading is visible in the form.
 struct SettingsForm<Content: View>: View {
     @EnvironmentObject private var navigation: SettingsNavigationModel
     @EnvironmentObject private var fileStatus: SettingsFileStatusModel
@@ -186,18 +186,7 @@ struct SettingsForm<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             settingsForm(proxy: proxy)
-                .navigationTitle("")
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Text(navigation.state.category.title())
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .opacity(showToolbarTitle ? 1 : 0)
-                            .offset(y: showToolbarTitle || reduceMotion ? 0 : 4)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: showToolbarTitle)
-                            .accessibilityHidden(!showToolbarTitle)
-                    }
-                }
+                .navigationTitle(navigation.state.category.title())
         }
     }
 
@@ -217,9 +206,6 @@ struct SettingsForm<Content: View>: View {
         .formStyle(.grouped)
         .environment(\.settingsHighlightedAnchor, highlightedAnchor)
         .onAppear {
-            if #unavailable(macOS 15.0) {
-                showToolbarTitle = true
-            }
             reveal(navigation.state.reveal, with: proxy)
         }
         .onChange(of: navigation.state.reveal) { _, reveal in
@@ -227,12 +213,13 @@ struct SettingsForm<Content: View>: View {
         }
 
         if #available(macOS 15.0, *) {
-            let tracked = baseForm.onScrollGeometryChange(for: Bool.self) { geometry in
-                (geometry.contentOffset.y + geometry.contentInsets.top) > 44
-            } action: { _, scrolledPastHeader in
-                guard showToolbarTitle != scrolledPastHeader else { return }
-                showToolbarTitle = scrolledPastHeader
-            }
+            let tracked = baseForm
+                .toolbar(removing: showToolbarTitle ? nil : .title)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    (geometry.contentOffset.y + geometry.contentInsets.top) > 44
+                } action: { _, scrolledPastHeader in
+                    showToolbarTitle = scrolledPastHeader
+                }
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 tracked.scrollEdgeEffectStyle(.soft, for: .top)
