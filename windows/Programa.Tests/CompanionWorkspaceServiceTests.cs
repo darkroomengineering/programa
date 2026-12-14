@@ -36,7 +36,8 @@ public sealed class CompanionWorkspaceServiceTests
     }
 
     private static WorkspaceRequest? Decode(string inner) =>
-        (CompanionWire.Decode(Encoding.UTF8.GetBytes("{\"workspace\":{\"_0\":" + inner + "}}")) as CompanionWire.Request.Workspace)?.Value;
+        (CompanionWire.Decode(Encoding.UTF8.GetBytes("{\"workspace\":{\"_0\":" +
+            inner.Replace("$R", R).Replace("$W", W).Replace("$S", S) + "}}")) as CompanionWire.Request.Workspace)?.Value;
 
     private static JsonObject Answer(WorkspaceResponse response) =>
         (JsonObject)JsonNode.Parse(CompanionWire.WorkspaceAnswer(response))!["workspace"]!["_0"]!;
@@ -45,48 +46,48 @@ public sealed class CompanionWorkspaceServiceTests
     public void DecodesEveryWorkspaceRequestInSwiftsShape()
     {
         Assert.IsInstanceOfType<WorkspaceRequest.Snapshot>(Decode("""{"snapshot":{}}"""));
-        var create = (Decode($$"""{"create":{"_0":{"id":"{{R}}","mode":"worktreeAgent","target":{"repository":{"id":"{{W}}"}},"branch":"feat/x","provider":"codex","prompt":"fix it"}}}""") as WorkspaceRequest.Create)?.Spec;
+        var create = (Decode("""{"create":{"_0":{"id":"$R","mode":"worktreeAgent","target":{"repository":{"id":"$W"}},"branch":"feat/x","provider":"codex","prompt":"fix it"}}}""") as WorkspaceRequest.Create)?.Spec;
         Assert.AreEqual(Request, create?.Id);
         Assert.AreEqual(WorkspaceCreateMode.WorktreeAgent, create?.Mode);
         Assert.AreEqual(new WorkspaceCreateTarget.Repository(Workspace), create?.Target);
         Assert.AreEqual(GlobalChatProvider.Codex, create?.Provider);
         Assert.AreEqual("fix it", create?.Prompt);
         Assert.IsNull(create?.Title);
-        var atPath = (Decode($$"""{"create":{"_0":{"id":"{{R}}","mode":"terminal","target":{"path":{"_0":"C:\\code\\api"}}}}}""") as WorkspaceRequest.Create)?.Spec;
+        var atPath = (Decode("""{"create":{"_0":{"id":"$R","mode":"terminal","target":{"path":{"_0":"C:\\code\\api"}}}}}""") as WorkspaceRequest.Create)?.Spec;
         Assert.AreEqual(new WorkspaceCreateTarget.AtPath(@"C:\code\api"), atPath?.Target);
-        var inRepo = (Decode($$"""{"create":{"_0":{"id":"{{R}}","mode":"agent","target":{"workspaceRepo":{"workspaceID":"{{W}}"}}}}}""") as WorkspaceRequest.Create)?.Spec;
+        var inRepo = (Decode("""{"create":{"_0":{"id":"$R","mode":"agent","target":{"workspaceRepo":{"workspaceID":"$W"}}}}}""") as WorkspaceRequest.Create)?.Spec;
         Assert.AreEqual(new WorkspaceCreateTarget.WorkspaceRepo(Workspace), inRepo?.Target);
         Assert.AreEqual("darkroom/programa", (Decode("""{"inspectGitHubRepo":{"slug":"darkroom/programa"}}""") as WorkspaceRequest.InspectGitHubRepo)?.Slug);
-        var clone = (Decode($$"""{"cloneAndCreate":{"_0":{"id":"{{R}}","slug":"a/b","destination":"C:\\Users\\me\\Developer\\b","mode":"terminal","title":"B"}}}""") as WorkspaceRequest.CloneAndCreate)?.Spec;
+        var clone = (Decode("""{"cloneAndCreate":{"_0":{"id":"$R","slug":"a/b","destination":"C:\\Users\\me\\Developer\\b","mode":"terminal","title":"B"}}}""") as WorkspaceRequest.CloneAndCreate)?.Spec;
         Assert.AreEqual(@"C:\Users\me\Developer\b", clone?.Destination);
         Assert.AreEqual("B", clone?.Title);
-        Assert.AreEqual(new WorkspaceRequest.Rename(Workspace, "api"), Decode($$"""{"rename":{"workspaceID":"{{W}}","title":"api"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.Close(Workspace), Decode($$"""{"close":{"workspaceID":"{{W}}"}}"""));
-        var pane = (Decode($$"""{"createPane":{"_0":{"id":"{{R}}","workspaceID":"{{W}}","direction":"down","command":"npm test"}}}""") as WorkspaceRequest.CreatePane)?.Spec;
+        Assert.AreEqual(new WorkspaceRequest.Rename(Workspace, "api"), Decode("""{"rename":{"workspaceID":"$W","title":"api"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.Close(Workspace), Decode("""{"close":{"workspaceID":"$W"}}"""));
+        var pane = (Decode("""{"createPane":{"_0":{"id":"$R","workspaceID":"$W","direction":"down","command":"npm test"}}}""") as WorkspaceRequest.CreatePane)?.Spec;
         Assert.AreEqual(PaneSplitDirection.Down, pane?.Direction);
         Assert.AreEqual("npm test", pane?.Command);
-        Assert.AreEqual(new WorkspaceRequest.ClosePane(Workspace, Surface), Decode($$"""{"closePane":{"workspaceID":"{{W}}","surfaceID":"{{S}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.Terminal(Workspace, Surface, null), Decode($$"""{"terminal":{"workspaceID":"{{W}}","surfaceID":"{{S}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.Terminal(Workspace, Surface, Request), Decode($$"""{"terminal":{"workspaceID":"{{W}}","surfaceID":"{{S}}","promptID":"{{R}}"}}"""));
-        var input = Decode($$"""{"input":{"workspaceID":"{{W}}","surfaceID":"{{S}}","input":{"text":{"_0":"ls"}},"id":"{{R}}"}}""") as WorkspaceRequest.Input;
+        Assert.AreEqual(new WorkspaceRequest.ClosePane(Workspace, Surface), Decode("""{"closePane":{"workspaceID":"$W","surfaceID":"$S"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.Terminal(Workspace, Surface, null), Decode("""{"terminal":{"workspaceID":"$W","surfaceID":"$S"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.Terminal(Workspace, Surface, Request), Decode("""{"terminal":{"workspaceID":"$W","surfaceID":"$S","promptID":"$R"}}"""));
+        var input = Decode("""{"input":{"workspaceID":"$W","surfaceID":"$S","input":{"text":{"_0":"ls"}},"id":"$R"}}""") as WorkspaceRequest.Input;
         Assert.AreEqual(new LiveTerminalInput.Text("ls"), input?.Typed);
         Assert.AreEqual(Request, input?.Id);
-        Assert.AreEqual(new WorkspaceRequest.AnswerPrompt(Request, true), Decode($$"""{"answerPrompt":{"promptID":"{{R}}","allow":true}}"""));
-        Assert.AreEqual(new WorkspaceRequest.PickPrompt(Request, 2), Decode($$"""{"pickPrompt":{"promptID":"{{R}}","number":2}}"""));
-        Assert.AreEqual(new WorkspaceRequest.ChooseAsk(Request, 1), Decode($$"""{"chooseAsk":{"cardID":"{{R}}","option":1}}"""));
-        Assert.AreEqual(new WorkspaceRequest.ShipPR(Workspace, "abc"), Decode($$"""{"shipPR":{"workspaceID":"{{W}}","headSHA":"abc"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.ScheduleUsageLimitResume(Request), Decode($$"""{"scheduleUsageLimitResume":{"actionID":"{{R}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.DismissAttention(Request), Decode($$"""{"dismissAttention":{"id":"{{R}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.Diff(Workspace, Surface), Decode($$"""{"diff":{"workspaceID":"{{W}}","surfaceID":"{{S}}"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.AnswerPrompt(Request, true), Decode("""{"answerPrompt":{"promptID":"$R","allow":true}}"""));
+        Assert.AreEqual(new WorkspaceRequest.PickPrompt(Request, 2), Decode("""{"pickPrompt":{"promptID":"$R","number":2}}"""));
+        Assert.AreEqual(new WorkspaceRequest.ChooseAsk(Request, 1), Decode("""{"chooseAsk":{"cardID":"$R","option":1}}"""));
+        Assert.AreEqual(new WorkspaceRequest.ShipPR(Workspace, "abc"), Decode("""{"shipPR":{"workspaceID":"$W","headSHA":"abc"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.ScheduleUsageLimitResume(Request), Decode("""{"scheduleUsageLimitResume":{"actionID":"$R"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.DismissAttention(Request), Decode("""{"dismissAttention":{"id":"$R"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.Diff(Workspace, Surface), Decode("""{"diff":{"workspaceID":"$W","surfaceID":"$S"}}"""));
         Assert.AreEqual(new WorkspaceRequest.ReviewComment(Workspace, Surface, "a.cs", 1, 3, "why?"),
-            Decode($$"""{"reviewComment":{"workspaceID":"{{W}}","surfaceID":"{{S}}","filePath":"a.cs","startLine":1,"endLine":3,"text":"why?"}}"""));
+            Decode("""{"reviewComment":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs","startLine":1,"endLine":3,"text":"why?"}}"""));
         Assert.AreEqual(new WorkspaceRequest.ReviewRemoveComment(Workspace, Surface, Request),
-            Decode($$"""{"reviewRemoveComment":{"workspaceID":"{{W}}","surfaceID":"{{S}}","commentID":"{{R}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.ReviewSend(Workspace, Surface), Decode($$"""{"reviewSend":{"workspaceID":"{{W}}","surfaceID":"{{S}}"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.AskToFix(Workspace, Surface, "a.cs"), Decode($$"""{"askToFix":{"workspaceID":"{{W}}","surfaceID":"{{S}}","filePath":"a.cs"}}"""));
+            Decode("""{"reviewRemoveComment":{"workspaceID":"$W","surfaceID":"$S","commentID":"$R"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.ReviewSend(Workspace, Surface), Decode("""{"reviewSend":{"workspaceID":"$W","surfaceID":"$S"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.AskToFix(Workspace, Surface, "a.cs"), Decode("""{"askToFix":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs"}}"""));
         Assert.AreEqual(new WorkspaceRequest.RevertFile(Workspace, Surface, "a.cs", "r1"),
-            Decode($$"""{"revertFile":{"workspaceID":"{{W}}","surfaceID":"{{S}}","filePath":"a.cs","revision":"r1"}}"""));
-        Assert.AreEqual(new WorkspaceRequest.StopPort(Workspace, 4321), Decode($$"""{"stopPort":{"workspaceID":"{{W}}","pid":4321}}"""));
+            Decode("""{"revertFile":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs","revision":"r1"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.StopPort(Workspace, 4321), Decode("""{"stopPort":{"workspaceID":"$W","pid":4321}}"""));
         Assert.AreEqual(new WorkspaceRequest.SearchRepositories("api"), Decode("""{"searchRepositories":{"query":"api"}}"""));
     }
 
@@ -95,11 +96,11 @@ public sealed class CompanionWorkspaceServiceTests
     {
         Assert.IsNull(Decode("""{"unknown":{}}"""));
         Assert.IsNull(Decode("""{"snapshot":{},"close":{}}"""));
-        Assert.IsNull(Decode($$"""{"create":{"_0":{"id":"{{R}}","mode":"shell","target":{"path":{"_0":"C:\\x"}}}}}"""));
-        Assert.IsNull(Decode($$"""{"create":{"_0":{"id":"{{R}}","mode":"agent","target":{"path":{"_0":"C:\\x"}},"provider":"gemini"}}}"""));
-        Assert.IsNull(Decode($$"""{"createPane":{"_0":{"id":"{{R}}","workspaceID":"{{W}}","direction":"left"}}}"""));
+        Assert.IsNull(Decode("""{"create":{"_0":{"id":"$R","mode":"shell","target":{"path":{"_0":"C:\\x"}}}}}"""));
+        Assert.IsNull(Decode("""{"create":{"_0":{"id":"$R","mode":"agent","target":{"path":{"_0":"C:\\x"}},"provider":"gemini"}}}"""));
+        Assert.IsNull(Decode("""{"createPane":{"_0":{"id":"$R","workspaceID":"$W","direction":"left"}}}"""));
         Assert.IsNull(Decode("""{"close":{"workspaceID":"not-a-uuid"}}"""));
-        Assert.IsNull(Decode($$"""{"pickPrompt":{"promptID":"{{R}}","number":"2"}}"""));
+        Assert.IsNull(Decode("""{"pickPrompt":{"promptID":"$R","number":"2"}}"""));
         // Older companion requests still decode as before.
         Assert.IsInstanceOfType<CompanionWire.Request.List>(CompanionWire.Decode("""{"list":{}}"""u8.ToArray()));
         Assert.IsInstanceOfType<CompanionWire.Request.Global>(CompanionWire.Decode("""{"global":{"_0":{"snapshot":{}}}}"""u8.ToArray()));
