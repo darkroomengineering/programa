@@ -171,16 +171,7 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "workspace_id": {
-            "type": "string",
-            "format": "workspace:N"
-          },
-          "surface_id": {
-            "type": "string",
-            "format": "surface:N"
-          },
           "event_type": {
-            "type": "string",
             "enum": [
               "session.started",
               "session.exited",
@@ -193,21 +184,7 @@
               "user-input.resolved",
               "item.started",
               "item.completed"
-            ]
-          },
-          "provider": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
-          "transcript_path": {
-            "type": "string"
-          },
-          "turn_id": {
+            ],
             "type": "string"
           },
           "item_id": {
@@ -216,14 +193,37 @@
           "label": {
             "type": "string"
           },
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
           "resolution": {
             "type": "string"
           },
+          "session_id": {
+            "type": "string"
+          },
           "stop_reason": {
-            "type": "string",
             "enum": [
               "usage_limit"
-            ]
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "transcript_path": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
           }
         },
         "required": [
@@ -251,43 +251,20 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "workspace_id": {
-            "type": "string",
-            "format": "workspace:N"
-          },
-          "surface_id": {
-            "type": "string",
-            "format": "surface:N"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": "string"
-          },
           "body": {
             "type": "string"
           },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
           "kind": {
-            "type": "string",
             "enum": [
               "permission",
               "question"
-            ]
+            ],
+            "type": "string"
           },
           "option_count": {
-            "type": "integer",
+            "maximum": 9,
             "minimum": 1,
-            "maximum": 9
+            "type": "integer"
           },
           "option_labels": {
             "items": {
@@ -295,10 +272,33 @@
             },
             "type": "array"
           },
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
           "request": {
             "type": "object"
           },
           "request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
             "type": "string"
           }
         },
@@ -1011,6 +1011,524 @@
       },
       "threading": "off_main"
     },
+    "board.status": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Returns Darky shared board connection state, standalone offline availability, active lease count, and optional remote reachability check.",
+      "errors": [
+        "invalid_params",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardStatus",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "check_remote": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.claim": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Claims the next available shared task from Darky's board after independent policy validation, returning separate parent_issue, board_task_id, role, attempt, and event_id identifiers.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "conflict",
+        "invalid_params",
+        "policy_denied",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskClaim",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lease_seconds": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "wait": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.complete": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Submits the final result for a Darky board task on the current holder's active lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskComplete",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "receipt": {},
+          "result": {},
+          "role": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.create": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Creates a shared task on Darky's board after independent policy validation, preserving distinct parent_issue, board_task_id, role, attempt, and event_id fields.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "conflict",
+        "invalid_params",
+        "policy_denied",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskCreate",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "delay_seconds": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deps": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "exclude_dep_vendors": {
+            "type": "boolean"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_attempts": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "require_assignment": {
+            "type": "boolean"
+          },
+          "result_schema": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.fail": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Reports failure on a Darky board task lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskFail",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "final": {
+            "type": "boolean"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id",
+          "error"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Lists shared tasks from Darky's board.",
+      "errors": [
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "rate_limited",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.post": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Posts a progress update on an active Darky board lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskPost",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "payload": {},
+          "payload_schema": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id",
+          "body"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "board.task.renew": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Renews an active Darky board task lease after independent policy validation.",
+      "errors": [
+        "attempt_mismatch",
+        "board_error",
+        "board_misconfigured",
+        "board_unconfigured",
+        "invalid_params",
+        "not_found",
+        "policy_denied",
+        "rate_limited",
+        "stale_lease",
+        "unauthorized",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BoardTaskRenew",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "board_task_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "lease_seconds": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "parent_issue": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_task_id",
+          "lease_token",
+          "attempt",
+          "role",
+          "worker_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.app.activate": {
       "auth_required": true,
       "debug_only": true,
@@ -1662,14 +2180,14 @@
         "additionalProperties": false,
         "properties": {
           "passes": {
-            "type": "integer",
+            "maximum": 20,
             "minimum": 1,
-            "maximum": 20
+            "type": "integer"
           },
           "timeout_ms": {
-            "type": "integer",
+            "maximum": 30000,
             "minimum": 1,
-            "maximum": 30000
+            "type": "integer"
           }
         },
         "required": [],
@@ -1751,9 +2269,8 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "window_id": {
-            "format": "window:N",
-            "type": "string"
+          "animated": {
+            "type": "boolean"
           },
           "visible": {
             "type": "boolean"
@@ -1761,8 +2278,9 @@
           "width": {
             "type": "number"
           },
-          "animated": {
-            "type": "boolean"
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
           }
         },
         "required": [
@@ -2553,10 +3071,10 @@
             "type": "string"
           },
           "type": {
-            "type": "string",
             "enum": [
               "terminal"
-            ]
+            ],
+            "type": "string"
           },
           "window_id": {
             "format": "window:N",
@@ -3347,15 +3865,25 @@
       "auth_required": true,
       "debug_only": false,
       "description": "Remove merged, clean, idle git worktrees and explicitly selected developer cache categories/items. paths restricts worktrees only. dry_run defaults to true; categories defaults to none. (clean).",
-      "errors": ["invalid_params", "snapshot_expired"],
+      "errors": [
+        "invalid_params",
+        "snapshot_expired"
+      ],
       "focus_intent": false,
       "handler": "v2StorageClean",
       "params": {
         "additionalProperties": false,
         "properties": {
           "categories": {
-            "type": "array",
-            "items": { "type": "string", "enum": ["xcode", "android", "packages"] }
+            "items": {
+              "enum": [
+                "xcode",
+                "android",
+                "packages"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           },
           "dry_run": {
             "type": "boolean"
@@ -3367,12 +3895,16 @@
             "type": "boolean"
           },
           "items": {
-            "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "paths": {
-            "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "snapshot_id": {
             "type": "string"
@@ -3728,10 +4260,10 @@
             "type": "string"
           },
           "type": {
-            "type": "string",
             "enum": [
               "terminal"
-            ]
+            ],
+            "type": "string"
           },
           "window_id": {
             "format": "window:N",
@@ -4182,6 +4714,21 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "resumed": {
+            "type": "boolean"
+          },
+          "route_only": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
           "source": {
             "type": "string"
           },
@@ -4195,21 +4742,6 @@
           "workspace_id": {
             "format": "workspace:N",
             "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
-          "route_only": {
-            "type": "boolean"
-          },
-          "resumed": {
-            "type": "boolean"
           }
         },
         "required": [
