@@ -135,6 +135,10 @@ enum EngineRecommendationRunner {
         var output = ""
         var pendingDash = false
         for scalar in raw.unicodeScalars {
+            if scalar == " " || scalar == "\t" || scalar == "\n" || scalar == "\r" {
+                if !output.isEmpty { pendingDash = true }
+                continue
+            }
             if GlobalChatController.hidesText(scalar) { continue }
             if scalar.properties.isWhitespace {
                 if !output.isEmpty { pendingDash = true }
