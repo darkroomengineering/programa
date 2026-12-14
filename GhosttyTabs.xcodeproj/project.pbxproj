@@ -206,6 +206,8 @@
 		ULTR000011 /* UltronStateSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000012 /* UltronStateSnapshot.swift */; };
 		ULTR000023 /* GlobalChatRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000024 /* GlobalChatRouting.swift */; };
 		ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000026 /* GlobalChatDecisionHistory.swift */; };
+		2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */; };
+		2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000004 /* DurableAttentionStoreTests.swift */; };
 		2660AA000000000000000001 /* WorkspaceApprovalGateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */; };
 		2660AA000000000000000003 /* TerminalController+ApprovalGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */; };
 		2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */; };
@@ -842,6 +844,8 @@
 			ULTR000012 /* UltronStateSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronStateSnapshot.swift; sourceTree = "<group>"; };
 			ULTR000024 /* GlobalChatRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatRouting.swift; sourceTree = "<group>"; };
 			ULTR000026 /* GlobalChatDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDecisionHistory.swift; sourceTree = "<group>"; };
+		2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPendingStateStore.swift; sourceTree = "<group>"; };
+		2657DA000000000000000004 /* DurableAttentionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurableAttentionStoreTests.swift; sourceTree = "<group>"; };
 		2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceApprovalGateStore.swift; sourceTree = "<group>"; };
 		2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+ApprovalGate.swift"; sourceTree = "<group>"; };
 		2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceApprovalGateTests.swift; sourceTree = "<group>"; };
@@ -1524,6 +1528,7 @@
 					ULTR000012 /* UltronStateSnapshot.swift */,
 					ULTR000024 /* GlobalChatRouting.swift */,
 					ULTR000026 /* GlobalChatDecisionHistory.swift */,
+				2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */,
 				2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */,
 				2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */,
 					ULTR000014 /* UltronUsageLedger.swift */,
@@ -1972,6 +1977,7 @@
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
+				2657DA000000000000000004 /* DurableAttentionStoreTests.swift */,
 				2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
@@ -2314,6 +2320,7 @@
 					ULTR000011 /* UltronStateSnapshot.swift in Sources */,
 					ULTR000023 /* GlobalChatRouting.swift in Sources */,
 					ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */,
+				2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */,
 				2660AA000000000000000001 /* WorkspaceApprovalGateStore.swift in Sources */,
 				2660AA000000000000000003 /* TerminalController+ApprovalGate.swift in Sources */,
 					ULTR000013 /* UltronUsageLedger.swift in Sources */,
@@ -2622,6 +2629,7 @@
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
+				2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */,
 				2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,

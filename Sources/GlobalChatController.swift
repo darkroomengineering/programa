@@ -180,6 +180,11 @@ final class GlobalChatController {
             if !store(upgraded) { storage = GlobalChatStorageHealth(failedAtLaunch: true) }
         }
         workspaces.onEvent = { [weak self] event in self?.noteEvent(event) }
+        let liveWorkspaces = workspaces.snapshot()
+        if !liveWorkspaces.isEmpty {
+            cards.reconcile(liveWorkspaces)
+            GlobalChatUsageLimits.shared.reconcile(liveWorkspaces)
+        }
     }
 
     /// Prompt files a task's shell never read, such as when the workspace closed before its shell started.
@@ -1883,6 +1888,7 @@ final class GlobalChatController {
         let stateSnapshot = UltronStateSnapshotBuilder.build(from: current, turnTraces: Self.recentTurnTraces())
         UltronStateSnapshotStore.shared.persistIfChanged(stateSnapshot)
         cards.reconcile(current)
+        GlobalChatUsageLimits.shared.reconcile(current)
         let transcript = Self.transcript(Self.mergingReplies(storage.pendingReplies, into: history).messages, after: history.clearedThrough)
         return GlobalChatSnapshot(
             messages: transcript.messages, hasEarlier: transcript.hasEarlier,
