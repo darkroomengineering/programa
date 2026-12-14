@@ -199,6 +199,8 @@
 		ULTR000011 /* UltronStateSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000012 /* UltronStateSnapshot.swift */; };
 		ULTR000023 /* GlobalChatRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000024 /* GlobalChatRouting.swift */; };
 		ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000026 /* GlobalChatDecisionHistory.swift */; };
+		2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */; };
+		2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000004 /* DurableAttentionStoreTests.swift */; };
 		ULTR000013 /* UltronUsageLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000014 /* UltronUsageLedger.swift */; };
 		ULTR000015 /* SnapshotPinStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000016 /* SnapshotPinStore.swift */; };
 		ULTR000005 /* UltronSSEServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000006 /* UltronSSEServer.swift */; };
@@ -821,6 +823,8 @@
 			ULTR000012 /* UltronStateSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronStateSnapshot.swift; sourceTree = "<group>"; };
 			ULTR000024 /* GlobalChatRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatRouting.swift; sourceTree = "<group>"; };
 			ULTR000026 /* GlobalChatDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDecisionHistory.swift; sourceTree = "<group>"; };
+		2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPendingStateStore.swift; sourceTree = "<group>"; };
+		2657DA000000000000000004 /* DurableAttentionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurableAttentionStoreTests.swift; sourceTree = "<group>"; };
 			ULTR000014 /* UltronUsageLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronUsageLedger.swift; sourceTree = "<group>"; };
 			ULTR000016 /* SnapshotPinStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotPinStore.swift; sourceTree = "<group>"; };
 			ULTR000006 /* UltronSSEServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSSEServer.swift; sourceTree = "<group>"; };
@@ -1491,6 +1495,7 @@
 					ULTR000012 /* UltronStateSnapshot.swift */,
 					ULTR000024 /* GlobalChatRouting.swift */,
 					ULTR000026 /* GlobalChatDecisionHistory.swift */,
+				2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */,
 					ULTR000014 /* UltronUsageLedger.swift */,
 					ULTR000016 /* SnapshotPinStore.swift */,
 					ULTR000006 /* UltronSSEServer.swift */,
@@ -1933,6 +1938,7 @@
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
+				2657DA000000000000000004 /* DurableAttentionStoreTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					AGT0000002 /* AntigravityUsageTests.swift */,
@@ -2267,6 +2273,7 @@
 					ULTR000011 /* UltronStateSnapshot.swift in Sources */,
 					ULTR000023 /* GlobalChatRouting.swift in Sources */,
 					ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */,
+				2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */,
 					ULTR000013 /* UltronUsageLedger.swift in Sources */,
 					ULTR000015 /* SnapshotPinStore.swift in Sources */,
 					ULTR000005 /* UltronSSEServer.swift in Sources */,
@@ -2569,6 +2576,7 @@
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
+				2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					AGT0000001 /* AntigravityUsageTests.swift in Sources */,

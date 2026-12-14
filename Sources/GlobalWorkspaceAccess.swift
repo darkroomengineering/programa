@@ -66,6 +66,7 @@ final class GlobalWorkspaceAccess {
         fileprivate let session: AgentSessionKey
         fileprivate let process: ProcessIdentity
 
+        var sessionKey: AgentSessionKey { session }
         var provider: GlobalChatProvider? { session.provider == "codex" ? .codex : session.provider == "claude-code" ? .claude : nil }
     }
 
@@ -100,8 +101,11 @@ final class GlobalWorkspaceAccess {
     func markPrivate(_ workspace: Workspace) {
         let references = UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey) ?? []
         let reference = workspace.referenceID.uuidString
-        guard !references.contains(reference) else { return }
-        UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        if !references.contains(reference) {
+            UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        }
+        GlobalChatCards.shared.purgePrivateWorkspace(workspace.id)
+        GlobalChatUsageLimits.shared.purgePrivateWorkspace(workspace.id)
     }
 
     private func isPrivate(_ workspace: Workspace) -> Bool {
