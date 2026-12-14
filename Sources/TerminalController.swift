@@ -1959,6 +1959,12 @@ class TerminalController {
         case "layout.list":
             return v2Result(id: id, self.v2LayoutList(params: params))
 
+        // Blueprints
+        case "blueprint.list":
+            return v2Result(id: id, self.v2BlueprintList(params: params))
+        case "blueprint.launch":
+            return v2Result(id: id, self.v2BlueprintLaunch(params: params))
+
         // Snapshots
         case "snapshot.list":
             return v2Result(id: id, self.v2SnapshotList(params: params))
