@@ -24,7 +24,7 @@ public sealed class CompanionSessionTests
     private static Companion.Configuration Granted() => new()
     {
         Enabled = true, PairingId = "phone", SessionId = Guid.NewGuid(),
-        ShareOpenWorkspaces = true, ShareGlobalChat = true, ShareTerminalControl = true, ShareTaskRepositories = true,
+        ViewWorkspaces = true, ControlWorkspaces = true, ShareGlobalChat = true,
     };
 
     [TestMethod]
@@ -108,17 +108,29 @@ public sealed class CompanionSessionTests
     {
         var saved = Granted();
         CollectionAssert.AreEqual(
-            new[] { "CompanionShareWorkspaces", "CompanionShareGlobal", "CompanionShareTyping", "CompanionShareTasks" },
-            Companion.SavedPermissions(saved, hasRepositories: true).ToArray());
+            new[] { "CompanionViewWorkspaces", "CompanionControlWorkspaces", "CompanionGlobalChat" },
+            Companion.SavedPermissions(saved).ToArray());
+        saved.WorkspaceScope = WorkspaceScope.DeveloperAndOpenWorkspaces;
         CollectionAssert.AreEqual(
-            new[] { "CompanionShareWorkspaces", "CompanionShareGlobal", "CompanionShareTyping" },
-            Companion.SavedPermissions(saved, hasRepositories: false).ToArray());
-        // Typing in terminals only counts under Global chat.
-        saved.ShareGlobalChat = false;
-        CollectionAssert.AreEqual(new[] { "CompanionShareWorkspaces", "CompanionShareTasks" },
-            Companion.SavedPermissions(saved, hasRepositories: true).ToArray());
+            new[] { "CompanionViewWorkspaces", "CompanionControlWorkspaces", "CompanionScopeDeveloper", "CompanionGlobalChat" },
+            Companion.SavedPermissions(saved).ToArray());
+        // Control only counts under View; the Global chat stands on its own.
+        saved.ViewWorkspaces = false;
+        CollectionAssert.AreEqual(new[] { "CompanionGlobalChat" }, Companion.SavedPermissions(saved).ToArray());
         // Without a paired phone nothing is restored.
         saved.PairingId = null;
-        Assert.AreEqual(0, Companion.SavedPermissions(saved, hasRepositories: true).Count);
+        Assert.AreEqual(0, Companion.SavedPermissions(saved).Count);
+    }
+
+    [TestMethod]
+    public void SettingsFromBeforeTheThreeGrantsStillNeedTheirReview()
+    {
+        // An older file that a crash left unvouched is reviewed with its choices folded into the three grants.
+        var saved = Bytes("""{"Enabled":true,"ShareOpenWorkspaces":true,"ShareGlobalChat":false,"ShareTerminalControl":true,"PairingId":"phone"}""");
+        var record = System.Text.Json.JsonSerializer.Deserialize<Companion.Configuration>(saved)!;
+        using (CompanionSession.Open(_directory)) { }
+        using var interrupted = CompanionSession.Open(_directory);
+        Assert.IsTrue(Companion.NeedsReview(record, saved, interrupted!));
+        CollectionAssert.AreEqual(new[] { "CompanionViewWorkspaces", "CompanionControlWorkspaces" }, Companion.SavedPermissions(record).ToArray());
     }
 }

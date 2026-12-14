@@ -83,6 +83,7 @@ public sealed class LiveTerminalTests
         var inbox = Parse(CompanionWire.Snapshot(null))["snapshot"]!["_0"]!;
         Assert.IsTrue(inbox["supportsPush"]!.GetValue<bool>());
         Assert.IsTrue(inbox["supportsLiveTerminal"]!.GetValue<bool>());
+        Assert.IsTrue(inbox["supportsWorkspaces"]!.GetValue<bool>());
         var empty = new GlobalChatSnapshot([], false, [], [], 0, GlobalChatProvider.Claude, Guid.NewGuid(), GlobalChatPersona.Neutral,
             new GlobalChatIdentity("Ultra", null), false, null, null);
         var chat = Parse(CompanionWire.Global(new GlobalChatResponse.Snapshot(empty)))["global"]!["_0"]!["snapshot"]!["_0"]!;
@@ -105,6 +106,25 @@ public sealed class LiveTerminalTests
         Assert.AreEqual(2L, low["sequence"]!.GetValue<long>());
         Assert.AreNotEqual(high["epoch"]!.GetValue<string>(), low["epoch"]!.GetValue<string>());
         Assert.AreEqual("disabled", low["response"]!["global"]!["_0"]!["failure"]!["_0"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    public void EachTopicFollowsItsOwnGrant()
+    {
+        var viewOnly = new CompanionGrant(true, false, false, WorkspaceScope.AllowedFolders);
+        var chatOnly = new CompanionGrant(false, false, true, WorkspaceScope.AllowedFolders);
+        Assert.IsTrue(Companion.Carries(CompanionWire.Topic.Workspaces, viewOnly));
+        Assert.IsFalse(Companion.Carries(CompanionWire.Topic.Global, viewOnly));
+        Assert.IsTrue(Companion.Carries(CompanionWire.Topic.Global, chatOnly));
+        Assert.IsFalse(Companion.Carries(CompanionWire.Topic.Workspaces, chatOnly));
+        Assert.IsTrue(Companion.Carries(CompanionWire.Topic.List, CompanionGrant.None));
+        // A stream remembers what it sent, so a turned-off topic can send its Disabled answer once.
+        var stream = new PushStream();
+        Assert.IsFalse(stream.HasSent(CompanionWire.Topic.Workspaces));
+        var snapshot = """{"workspace":{"_0":{"snapshot":{}}}}"""u8.ToArray();
+        Assert.AreEqual("workspaces", Parse(stream.Change(CompanionWire.Topic.Workspaces, snapshot)!)["topic"]!.GetValue<string>());
+        stream.Sent(CompanionWire.Topic.Workspaces, snapshot, Start);
+        Assert.IsTrue(stream.HasSent(CompanionWire.Topic.Workspaces));
     }
 
     [TestMethod]
