@@ -206,3 +206,257 @@ final class MarkdownAlertFenceTests: XCTestCase {
         XCTAssertEqual(after, "new\n:::")
     }
 }
+
+final class NativeMarkdownParserAndCacheTests: XCTestCase {
+    private func waitUntil(_ predicate: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !predicate(), Date() < deadline {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertTrue(predicate(), "Timed out waiting for asynchronous Markdown parse")
+    }
+
+    func testParsedDocumentSearchTextMatchesMarkdownDocumentSearch() {
+        let source = """
+        Title Heading
+        =============
+
+        Paragraph with [Visible][ref] and note[^1].
+
+        > [!NOTE]
+        > Alert with [Docs][ref].
+
+        :::compare
+        ```swift before
+        let old = 1
+        ```
+        ```swift after
+        let new = 2
+        ```
+        :::
+
+        [ref]: https://hidden.invalid/private
+        [^1]: Footnote details
+        """
+        let baseURL = URL(fileURLWithPath: "/tmp/docs/README.md").deletingLastPathComponent()
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: baseURL)
+
+        XCTAssertEqual(parsed.searchText, MarkdownDocumentSearch.text(from: source))
+        XCTAssertTrue(parsed.searchText.contains("Title Heading"))
+        XCTAssertTrue(parsed.searchText.contains("Visible"))
+        XCTAssertTrue(parsed.searchText.contains("[1] Footnote details"))
+        XCTAssertFalse(parsed.searchText.contains("hidden.invalid"))
+    }
+
+    @MainActor
+    func testMarkdownPanelPopulatesParsedDocumentAsynchronously() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        let source = """
+        Async Heading
+        =============
+
+        Read [Guide][guide] for details[^n].
+
+        [guide]: ./guide.md
+        [^n]: Extra context
+        """
+        try source.write(to: url, atomically: true, encoding: .utf8)
+        let panel = MarkdownPanel(workspaceId: UUID(), filePath: url.path)
+        defer {
+            panel.close()
+            try? FileManager.default.removeItem(at: url)
+        }
+
+        try await waitUntil { !panel.parsedDocument.segments.isEmpty }
+
+        XCTAssertEqual(panel.parsedDocument.searchText, MarkdownDocumentSearch.text(from: source))
+        XCTAssertEqual(
+            panel.parsedDocument.referenceLinks["guide"],
+            url.deletingLastPathComponent().appendingPathComponent("guide.md").standardizedFileURL
+        )
+        XCTAssertEqual(panel.parsedDocument.footnotes["n"], "Extra context")
+    }
+
+    func testSetextHeadingsAndStandaloneThematicBreak() {
+        let source = """
+        Primary Title
+        =============
+
+        Secondary Title
+        ---------------
+
+        ---
+        """
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: nil)
+        guard case .markdown(let blocks)? = parsed.segments.first else {
+            return XCTFail("Expected single markdown segment")
+        }
+        XCTAssertEqual(blocks, [
+            .heading(level: 1, text: "Primary Title"),
+            .heading(level: 2, text: "Secondary Title"),
+            .thematicBreak
+        ])
+    }
+
+    @MainActor
+    func testReferenceLinksResolveVariantsHideURLInFindAndSkipCodeFences() throws {
+        let source = """
+        Full [Visible][REF], collapsed [Docs][], shortcut [Guide], and literal `[Guide]`.
+
+        ```markdown
+        [ignored]: https://code-fence.invalid/nope
+        ```
+
+        [ref]: https://hidden.invalid/private "Secret"
+        [docs]: <https://example.com/docs/path>
+        [guide]: ./guide.md
+        """
+        let baseURL = URL(fileURLWithPath: "/tmp/project/README.md").deletingLastPathComponent()
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: baseURL)
+
+        XCTAssertNil(parsed.referenceLinks["ignored"], "Definitions inside fenced code blocks must remain literal")
+        XCTAssertEqual(parsed.referenceLinks["ref"], URL(string: "https://hidden.invalid/private"))
+        XCTAssertEqual(parsed.referenceLinks["docs"], URL(string: "https://example.com/docs/path"))
+        XCTAssertEqual(parsed.referenceLinks["guide"], URL(fileURLWithPath: "/tmp/project/guide.md"))
+
+        XCTAssertTrue(parsed.searchText.contains("Visible"))
+        XCTAssertTrue(parsed.searchText.contains("Docs"))
+        XCTAssertTrue(parsed.searchText.contains("Guide"))
+        XCTAssertFalse(parsed.searchText.contains("hidden.invalid"), "Reference link URLs must be hidden in Find")
+
+        guard case .markdown(let blocks)? = parsed.segments.first,
+              case .paragraph(let paragraphText)? = blocks.first else {
+            return XCTFail("Expected leading paragraph")
+        }
+        let rendered = NativeMarkdownParser.inlineAttributedString(paragraphText, baseURL: baseURL)
+        XCTAssertTrue(rendered.runs.contains { $0.link == URL(string: "https://hidden.invalid/private") })
+        XCTAssertTrue(rendered.runs.contains { $0.link == URL(string: "https://example.com/docs/path") })
+        XCTAssertTrue(rendered.runs.contains { $0.link == URL(fileURLWithPath: "/tmp/project/guide.md") })
+    }
+
+    @MainActor
+    func testFootnotesExtractOutsideFencesAndFormatInlineMarkers() {
+        let source = """
+        A claim[^1] and inline code `[^1]` stays literal.
+
+        ```markdown
+        [^fenced]: Must stay inside code block
+        ```
+
+        [^1]: First footnote line
+          continued on second line
+        """
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: nil)
+
+        XCTAssertNil(parsed.footnotes["fenced"])
+        XCTAssertEqual(parsed.footnotes["1"], "First footnote line continued on second line")
+        XCTAssertEqual(parsed.footnoteOrder, ["1"])
+        XCTAssertTrue(parsed.searchText.contains("A claim[1] and inline code [^1] stays literal."))
+        XCTAssertTrue(parsed.searchText.contains("[1] First footnote line continued on second line"))
+
+        let rendered = NativeMarkdownParser.inlineAttributedString(
+            "A claim[^1] and inline code `[^1]` stays literal.",
+            baseURL: nil,
+            footnoteIDs: Set(parsed.footnotes.keys)
+        )
+        XCTAssertEqual(String(rendered.characters), "A claim[1] and inline code [^1] stays literal.")
+    }
+
+    func testNestedBlockquotesParseRecursively() {
+        let source = """
+        > Outer level
+        > > Middle level
+        > > > Inner level
+        """
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: nil)
+        guard case .markdown(let blocks)? = parsed.segments.first else {
+            return XCTFail("Expected markdown segment")
+        }
+        XCTAssertEqual(blocks, [
+            .blockquote([
+                .paragraph("Outer level"),
+                .blockquote([
+                    .paragraph("Middle level"),
+                    .blockquote([
+                        .paragraph("Inner level")
+                    ])
+                ])
+            ])
+        ])
+    }
+
+    func testNestedListsPreserveArbitraryDepthAndContinuations() {
+        let source = """
+        - Level zero
+          continues zero
+          - Level one
+            continues one
+            - Level two
+              continues two
+        - Back to zero
+        """
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: nil)
+        guard case .markdown(let blocks)? = parsed.segments.first,
+              case .list(let items)? = blocks.first else {
+            return XCTFail("Expected list block")
+        }
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 2, 0])
+        XCTAssertEqual(items.map(\.text), [
+            "Level zero continues zero",
+            "Level one continues one",
+            "Level two continues two",
+            "Back to zero"
+        ])
+
+        let tabSource = "- Top\n\t- Child\n\t\t- Grandchild"
+        let tabParsed = ParsedMarkdownDocument.parse(tabSource, baseURL: nil)
+        guard case .markdown(let tabBlocks)? = tabParsed.segments.first,
+              case .list(let tabItems)? = tabBlocks.first else {
+            return XCTFail("Expected tab-indented list block")
+        }
+        XCTAssertEqual(tabItems.map(\.indentLevel), [0, 1, 2])
+    }
+
+    func testStandaloneImageParsingAndTargetResolution() {
+        let source = """
+        ![Diagram](images/arch.png)
+
+        ![Photo](images/photo.jpg "Caption text")
+
+        ![Spaced](<my folder/pic.png> "Spaced title")
+
+        ![Logo][logo-ref]
+
+        [logo-ref]: ./assets/logo.png
+        """
+        let baseURL = URL(fileURLWithPath: "/tmp/docs/README.md").deletingLastPathComponent()
+        let parsed = ParsedMarkdownDocument.parse(source, baseURL: baseURL)
+
+        guard case .markdown(let blocks)? = parsed.segments.first else {
+            return XCTFail("Expected markdown segment")
+        }
+        XCTAssertEqual(blocks, [
+            .image(alt: "Diagram", destination: "images/arch.png", title: nil),
+            .image(alt: "Photo", destination: "images/photo.jpg", title: "Caption text"),
+            .image(alt: "Spaced", destination: "my folder/pic.png", title: "Spaced title"),
+            .image(alt: "Logo", destination: "file:///tmp/docs/assets/logo.png", title: nil)
+        ])
+
+        XCTAssertEqual(
+            MarkdownImageTarget.resolve(destination: "images/arch.png", baseURL: baseURL),
+            .localFile(URL(fileURLWithPath: "/tmp/docs/images/arch.png"))
+        )
+        XCTAssertEqual(
+            MarkdownImageTarget.resolve(destination: "https://example.com/banner.png", baseURL: baseURL),
+            .remote(URL(string: "https://example.com/banner.png")!)
+        )
+        XCTAssertEqual(
+            MarkdownImageTarget.resolve(destination: "javascript:alert(1)", baseURL: baseURL),
+            .invalid
+        )
+        XCTAssertEqual(
+            MarkdownImageTarget.resolve(destination: "images/arch.png", baseURL: nil),
+            .invalid
+        )
+    }
+}
