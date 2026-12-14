@@ -13,8 +13,8 @@ targets:
     sources:
       - Programa
       - ../MobileChat/CompanionWire.swift
+      - ../MobileChat/WorkspaceWire.swift
       - ../MobileChat/GlobalChatScreen.swift
-      - ../MobileChat/GlobalChatNeedsYou.swift
       - ../MobileChat/GlobalChatDiff.swift
       - ../MobileChat/LiveTerminalWire.swift
       - ../MobileChat/LiveTerminalView.swift

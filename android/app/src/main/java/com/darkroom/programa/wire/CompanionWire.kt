@@ -53,6 +53,8 @@ object MobileChatWire {
     @OptIn(ExperimentalSerializationApi::class)
     val json: Json = Json {
         ignoreUnknownKeys = true
+        // An enum value a newer host adds decodes as the field's default (null for optional fields).
+        coerceInputValues = true
         encodeDefaults = false
         explicitNulls = false
     }
@@ -80,15 +82,15 @@ object MobileChatWire {
     fun newUuid(): String = UUID.randomUUID().toString().uppercase()
 }
 
-private fun JsonEncoder.encodeSwiftEnum(caseName: String, body: JsonObject = JsonObject(emptyMap())) {
+internal fun JsonEncoder.encodeSwiftEnum(caseName: String, body: JsonObject = JsonObject(emptyMap())) {
     encodeJsonElement(JsonObject(mapOf(caseName to body)))
 }
 
-private fun JsonEncoder.encodeSwiftUnlabeledEnum(caseName: String, value: JsonElement) {
+internal fun JsonEncoder.encodeSwiftUnlabeledEnum(caseName: String, value: JsonElement) {
     encodeSwiftEnum(caseName, JsonObject(mapOf("_0" to value)))
 }
 
-private fun JsonDecoder.decodeSwiftEnumEntry(): Pair<String, JsonObject> {
+internal fun JsonDecoder.decodeSwiftEnumEntry(): Pair<String, JsonObject> {
     val root = decodeJsonElement().jsonObject
     if (root.size != 1) {
         throw SerializationException("Expected single-key Swift enum object, got keys=${root.keys}")
@@ -97,21 +99,21 @@ private fun JsonDecoder.decodeSwiftEnumEntry(): Pair<String, JsonObject> {
     return entry.key to entry.value.jsonObject
 }
 
-private fun JsonObject.requireUnlabeled(): JsonElement =
+internal fun JsonObject.requireUnlabeled(): JsonElement =
     this["_0"] ?: throw SerializationException("Missing Swift unlabeled payload key '_0'")
 
-private fun JsonObject.requireString(key: String): String =
+internal fun JsonObject.requireString(key: String): String =
     this[key]?.jsonPrimitive?.contentOrNull
         ?: throw SerializationException("Missing required string field '$key'")
 
-private fun JsonObject.optionalString(key: String): String? =
+internal fun JsonObject.optionalString(key: String): String? =
     this[key]?.jsonPrimitive?.contentOrNull
 
-private fun JsonObject.requireBoolean(key: String): Boolean =
+internal fun JsonObject.requireBoolean(key: String): Boolean =
     this[key]?.jsonPrimitive?.boolean
         ?: throw SerializationException("Missing required boolean field '$key'")
 
-private fun JsonObject.requireInt(key: String): Int =
+internal fun JsonObject.requireInt(key: String): Int =
     this[key]?.jsonPrimitive?.int
         ?: throw SerializationException("Missing required int field '$key'")
 
@@ -137,6 +139,7 @@ sealed interface MobileChatRequest {
     data class Subscribe(val epoch: String? = null, val after: Long? = null) : MobileChatRequest
     data class RegisterPush(val token: String, val sandbox: Boolean) : MobileChatRequest
     data class LiveTerminal(val workspaceID: String, val surfaceID: String? = null) : MobileChatRequest
+    data class Workspace(val request: WorkspaceRequest) : MobileChatRequest
 }
 
 object MobileChatRequestSerializer : KSerializer<MobileChatRequest> {
@@ -210,6 +213,10 @@ object MobileChatRequestSerializer : KSerializer<MobileChatRequest> {
                     value.surfaceID?.let { put("surfaceID", it) }
                 }
             )
+            is MobileChatRequest.Workspace -> jsonEncoder.encodeSwiftUnlabeledEnum(
+                "workspace",
+                jsonEncoder.json.encodeToJsonElement(WorkspaceRequest.serializer(), value.request)
+            )
         }
     }
 
@@ -260,6 +267,9 @@ object MobileChatRequestSerializer : KSerializer<MobileChatRequest> {
                 workspaceID = body.requireString("workspaceID"),
                 surfaceID = body.optionalString("surfaceID")
             )
+            "workspace" -> MobileChatRequest.Workspace(
+                jsonDecoder.json.decodeFromJsonElement(WorkspaceRequest.serializer(), body.requireUnlabeled())
+            )
             else -> throw SerializationException("Unknown MobileChatRequest case '$key'")
         }
     }
@@ -275,6 +285,7 @@ sealed interface MobileChatResponse {
     data class Global(val response: GlobalChatResponse) : MobileChatResponse
     data class Failure(val failure: MobileChatFailure) : MobileChatResponse
     data object PushRegistered : MobileChatResponse
+    data class Workspace(val response: WorkspaceResponse) : MobileChatResponse
 }
 
 object MobileChatResponseSerializer : KSerializer<MobileChatResponse> {
@@ -307,6 +318,10 @@ object MobileChatResponseSerializer : KSerializer<MobileChatResponse> {
                 jsonEncoder.json.encodeToJsonElement(MobileChatFailure.serializer(), value.failure)
             )
             MobileChatResponse.PushRegistered -> jsonEncoder.encodeSwiftEnum("pushRegistered")
+            is MobileChatResponse.Workspace -> jsonEncoder.encodeSwiftUnlabeledEnum(
+                "workspace",
+                jsonEncoder.json.encodeToJsonElement(WorkspaceResponse.serializer(), value.response)
+            )
         }
     }
 
@@ -333,6 +348,9 @@ object MobileChatResponseSerializer : KSerializer<MobileChatResponse> {
                 jsonDecoder.json.decodeFromJsonElement(MobileChatFailure.serializer(), body.requireUnlabeled())
             )
             "pushRegistered" -> MobileChatResponse.PushRegistered
+            "workspace" -> MobileChatResponse.Workspace(
+                jsonDecoder.json.decodeFromJsonElement(WorkspaceResponse.serializer(), body.requireUnlabeled())
+            )
             else -> throw SerializationException("Unknown MobileChatResponse case '$key'")
         }
     }
@@ -357,9 +375,11 @@ data class MobileChatSnapshot(
     val supportsClosingWorkspaces: Boolean? = null,
     val supportsGlobalChat: Boolean? = null,
     val supportsPush: Boolean? = null,
-    val supportsLiveTerminal: Boolean? = null
+    val supportsLiveTerminal: Boolean? = null,
+    val supportsWorkspaces: Boolean? = null
 )
 
+/** A topic this build does not know decodes as null, so the frame reads as a heartbeat instead of failing. */
 @Serializable
 data class MobileChatPush(
     val epoch: String,
@@ -370,7 +390,8 @@ data class MobileChatPush(
     @Serializable
     enum class Topic {
         @SerialName("list") LIST,
-        @SerialName("global") GLOBAL
+        @SerialName("global") GLOBAL,
+        @SerialName("workspaces") WORKSPACES
     }
 }
 

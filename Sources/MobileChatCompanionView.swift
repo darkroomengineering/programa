@@ -131,7 +131,6 @@ final class MobileChatCompanionModel {
         case noOpenRepositories
         case tooManyRepositories
         case scopeUpdate
-        case executable
         case start
         case invitation
         case revoke
@@ -143,11 +142,9 @@ final class MobileChatCompanionModel {
             case .noOpenRepositories:
                 String(localized: "mobileChat.error.noOpenRepositories", defaultValue: "Open a Git workspace in Programa first.")
             case .tooManyRepositories:
-                String(localized: "mobileChat.error.tooManyRepositories", defaultValue: "Task access is limited to \(MobileChatJobs.maximumWorkspaceRepositories) repositories. Close some Git workspaces and try again.")
+                String(localized: "mobileChat.error.tooManyRepositories", defaultValue: "Task access is limited to \(CompanionTaskAccess.maximumWorkspaceRepositories) repositories. Close some Git workspaces and try again.")
             case .scopeUpdate:
                 String(localized: "mobileChat.error.scopeUpdate", defaultValue: "Programa couldn’t update task access. Try again.")
-            case .executable:
-                String(localized: "mobileChat.error.executable", defaultValue: "Choose an executable Claude Code binary.")
             case .start:
                 String(localized: "mobileChat.error.start", defaultValue: "Programa couldn’t start the mobile connection. Try again.")
             case .invitation:
@@ -169,40 +166,110 @@ final class MobileChatCompanionModel {
         var repository: Repository?
         var additionalRepositories: [Repository]?
         var repositoryIDs: [String: UUID] = [:]
-        var executable: URL?
         var enabled = false
-        var shareOpenWorkspaces: Bool?
+        var viewWorkspaces: Bool?
+        var controlWorkspaces: Bool?
         var shareGlobalChat: Bool?
-        var shareTerminalControl: Bool?
-        var shareTaskRepositories: Bool?
         var shareBrowserControl: Bool?
-        // Legacy pending jobs have no ID and can resume only under the uninterrupted legacy grant.
-        var taskGrantID: UUID?
+        var workspaceScope: WorkspaceScope?
         var pairingID: String?
         var writeID: UUID?
         var sessionID: UUID?
+        private var migratedFromLegacy = false
 
-        mutating func bind(_ pairing: MobileChatPairing?) {
-            let legacy = enabled && pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && shareTaskRepositories == nil
-            if !enabled || pairing?.id != pairingID || legacy { shareBrowserControl = false }
-            if legacy {
-                // The Mac's task inbox was available independently of terminal control.
-                shareTaskRepositories = repository != nil
-            } else if !enabled || pairing == nil || pairing?.id != pairingID {
-                shareOpenWorkspaces = false
-                shareGlobalChat = false
-                shareTerminalControl = false
-                shareTaskRepositories = false
-            }
-            if repository == nil { shareTaskRepositories = false }
-            if shareTaskRepositories != true { taskGrantID = nil }
-            pairingID = pairing?.id
+        private enum CodingKeys: String, CodingKey {
+            case repository
+            case additionalRepositories
+            case repositoryIDs
+            case enabled
+            case viewWorkspaces
+            case controlWorkspaces
+            case shareGlobalChat
+            case shareBrowserControl
+            case workspaceScope
+            case pairingID
+            case writeID
+            case sessionID
+            // Legacy keys decoded for migration only.
+            case shareOpenWorkspaces
+            case shareTerminalControl
         }
 
-        var limitingBrowserControl: Configuration {
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            repository = try container.decodeIfPresent(Repository.self, forKey: .repository)
+            additionalRepositories = try container.decodeIfPresent([Repository].self, forKey: .additionalRepositories)
+            repositoryIDs = try container.decodeIfPresent([String: UUID].self, forKey: .repositoryIDs) ?? [:]
+            enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+            shareGlobalChat = try container.decodeIfPresent(Bool.self, forKey: .shareGlobalChat)
+            shareBrowserControl = try container.decodeIfPresent(Bool.self, forKey: .shareBrowserControl)
+            workspaceScope = try container.decodeIfPresent(WorkspaceScope.self, forKey: .workspaceScope)
+            pairingID = try container.decodeIfPresent(String.self, forKey: .pairingID)
+            writeID = try container.decodeIfPresent(UUID.self, forKey: .writeID)
+            sessionID = try container.decodeIfPresent(UUID.self, forKey: .sessionID)
+
+            let decodedView = try container.decodeIfPresent(Bool.self, forKey: .viewWorkspaces)
+            let decodedControl = try container.decodeIfPresent(Bool.self, forKey: .controlWorkspaces)
+            let legacyOpen = try container.decodeIfPresent(Bool.self, forKey: .shareOpenWorkspaces)
+            let legacyTerminal = try container.decodeIfPresent(Bool.self, forKey: .shareTerminalControl)
+
+            if decodedView == nil && decodedControl == nil {
+                migratedFromLegacy = true
+                let derivedView = (legacyOpen == true) || (shareGlobalChat == true)
+                viewWorkspaces = derivedView
+                controlWorkspaces = derivedView && (legacyTerminal == true)
+            } else {
+                let resolvedView = decodedView ?? ((legacyOpen == true) || (shareGlobalChat == true))
+                viewWorkspaces = resolvedView
+                controlWorkspaces = resolvedView && (decodedControl ?? (legacyTerminal == true))
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(repository, forKey: .repository)
+            try container.encodeIfPresent(additionalRepositories, forKey: .additionalRepositories)
+            try container.encode(repositoryIDs, forKey: .repositoryIDs)
+            try container.encode(enabled, forKey: .enabled)
+            try container.encode(viewWorkspaces ?? false, forKey: .viewWorkspaces)
+            try container.encode(controlWorkspaces ?? false, forKey: .controlWorkspaces)
+            try container.encodeIfPresent(shareGlobalChat, forKey: .shareGlobalChat)
+            try container.encodeIfPresent(shareBrowserControl, forKey: .shareBrowserControl)
+            try container.encodeIfPresent(workspaceScope, forKey: .workspaceScope)
+            try container.encodeIfPresent(pairingID, forKey: .pairingID)
+            try container.encodeIfPresent(writeID, forKey: .writeID)
+            try container.encodeIfPresent(sessionID, forKey: .sessionID)
+        }
+
+        mutating func bind(_ pairing: MobileChatPairing?) {
+            let legacy = enabled && pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && migratedFromLegacy
+            if !enabled || pairing?.id != pairingID || legacy {
+                shareBrowserControl = false
+            }
+            if !legacy && (!enabled || pairing == nil || pairing?.id != pairingID) {
+                viewWorkspaces = false
+                controlWorkspaces = false
+                shareGlobalChat = false
+                shareBrowserControl = false
+            }
+            if viewWorkspaces != true {
+                controlWorkspaces = false
+            }
+            if shareGlobalChat != true || controlWorkspaces != true {
+                shareBrowserControl = false
+            }
+            pairingID = pairing?.id
+            migratedFromLegacy = false
+        }
+
+        var limitingPermissions: Configuration {
             var value = self
-            if pairingID == nil || shareGlobalChat != true || shareTerminalControl != true ||
-                shareTaskRepositories != true || repository == nil {
+            if value.viewWorkspaces != true {
+                value.controlWorkspaces = false
+            }
+            if value.pairingID == nil || value.shareGlobalChat != true || value.controlWorkspaces != true {
                 value.shareBrowserControl = false
             }
             return value
@@ -254,9 +321,6 @@ final class MobileChatCompanionModel {
         return false
     }
 
-    @ObservationIgnored private var jobsByRepository: [UUID: MobileChatJobs] = [:]
-    private var taskScope: MobileChatTaskScope?
-    var taskAccess: MobileChatTaskAccess? { taskScope?.access }
     @ObservationIgnored private var accessRevision = GlobalProviderAuthorization()
     private var scopeEdit = ScopeEdit.idle
     private(set) var service: Service = .unavailable {
@@ -298,19 +362,16 @@ final class MobileChatCompanionModel {
 
     var savedPermissions: [String] {
         guard case .reviewRequired = service, configuration.pairingID != nil else { return [] }
-        let saved = configuration.limitingBrowserControl
+        let saved = configuration.limitingPermissions
         var names: [String] = []
-        if saved.shareOpenWorkspaces == true {
-            names.append(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
+        if saved.viewWorkspaces == true {
+            names.append(String(localized: "mobileChat.viewWorkspaces", defaultValue: "View Workspaces"))
+        }
+        if saved.controlWorkspaces == true {
+            names.append(String(localized: "mobileChat.controlWorkspaces", defaultValue: "Control Workspaces"))
         }
         if saved.shareGlobalChat == true {
             names.append(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
-            if saved.shareTerminalControl == true {
-                names.append(String(localized: "mobileChat.shareTerminalControl", defaultValue: "Allow Typing in Terminals"))
-            }
-        }
-        if saved.shareTaskRepositories == true && saved.repository != nil {
-            names.append(String(localized: "mobileChat.shareTasks", defaultValue: "Share Task Repositories"))
         }
         if saved.shareBrowserControl == true {
             names.append(String(localized: "mobileChat.shareBrowserControl", defaultValue: "Allow Browsee Control"))
@@ -320,7 +381,7 @@ final class MobileChatCompanionModel {
 
     var savedTaskPaths: [String] {
         guard case .reviewRequired = service, configuration.pairingID != nil,
-              configuration.shareTaskRepositories == true else { return [] }
+              configuration.limitingPermissions.controlWorkspaces == true else { return [] }
         return configuration.repositories.map { $0.checkout.path }
     }
 
@@ -330,9 +391,7 @@ final class MobileChatCompanionModel {
               case .saved(var next, let data?) = storage else { return false }
         if choice == .clear || next.pairingID == nil { next.bind(nil) }
         if choice == .clear { next.enabled = false }
-        // Authorizing this session must not restart a job queued under the old grant.
-        if next.shareTaskRepositories == true { next.taskGrantID = UUID() }
-        guard stillSaved(data), let verified = persist(next.limitingBrowserControl) else {
+        guard stillSaved(data), let verified = persist(next.limitingPermissions) else {
             session = nil
             service = .unavailable
             return false
@@ -361,8 +420,6 @@ final class MobileChatCompanionModel {
     func willTerminate() {
         let previous = service
         service = .terminated
-        taskAccess?.revoke()
-        taskScope = nil
         accessRevision.revoke()
         // Keep the lock for the lifetime of the Mac host, including its final pairing writes.
         guard scopeEdit == .idle, issue != .revoke, case .saved(let record, let data?) = storage else { return }
@@ -406,7 +463,6 @@ final class MobileChatCompanionModel {
         } else {
             save(next)
         }
-        refreshTaskAccess()
     }
 
     var checkout: URL? { configuration.repository?.checkout }
@@ -417,54 +473,53 @@ final class MobileChatCompanionModel {
         return device
     }
     var hasPairedPhone: Bool { pairing != nil }
-    var shareTaskRepositories: Bool {
-        get { taskAccess != nil }
-        set {
-            guard hasPairedPhone, !newValue || checkout != nil, newValue != shareTaskRepositories else { return }
-            var next = configuration
-            next.shareTaskRepositories = newValue
-            next.taskGrantID = newValue ? UUID() : nil
-            save(next, revertingTo: newValue ? configuration : nil)
-            refreshTaskAccess()
-            MobileChatChangeSignal.shared.note(.list, .global)
-        }
-    }
-
     var pairedDeviceID: String? { pairing?.id }
-    var shareOpenWorkspaces: Bool {
-        get { configuration.shareOpenWorkspaces == true && hasPairedPhone }
+
+    /// Tier 1: read-only access to open workspaces, branches, PRs, ports, live terminal output, diffs, and APNs alerts.
+    var viewWorkspaces: Bool {
+        get { configuration.viewWorkspaces == true && hasPairedPhone }
         set {
             guard hasPairedPhone else { return }
             var next = configuration
-            next.shareOpenWorkspaces = newValue
+            next.viewWorkspaces = newValue
+            if !newValue {
+                next.controlWorkspaces = false
+                next.shareBrowserControl = false
+            }
             save(next, revertingTo: newValue ? configuration : nil)
-            MobileChatChangeSignal.shared.note(.list, .global)
+            MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
         }
     }
+
+    /// Tier 2: interactive control over workspaces (approvals, typing, diffs, workspace/pane lifecycle, clone, ports).
+    /// Requires `viewWorkspaces` and clears automatically when `viewWorkspaces` turns off.
+    var controlWorkspaces: Bool {
+        get { configuration.controlWorkspaces == true && viewWorkspaces }
+        set {
+            guard hasPairedPhone, viewWorkspaces else { return }
+            var next = configuration
+            next.controlWorkspaces = newValue
+            if !newValue { next.shareBrowserControl = false }
+            save(next, revertingTo: newValue ? configuration : nil)
+            MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
+        }
+    }
+
+    /// Tier 3 (independent): Global Chat (Ultron).
     var shareGlobalChat: Bool {
         get { configuration.shareGlobalChat == true && hasPairedPhone }
         set {
             guard hasPairedPhone else { return }
             var next = configuration
-            if !newValue || !shareGlobalChat { next.shareTerminalControl = false }
             next.shareGlobalChat = newValue
+            if !newValue { next.shareBrowserControl = false }
             save(next, revertingTo: newValue ? configuration : nil)
-            MobileChatChangeSignal.shared.note(.list, .global)
+            MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
         }
     }
-    /// Whether the paired device may type into terminals, a grant of its own: Global Chat sharing alone lets it
-    /// read terminals and message agents, not run commands in a shell.
-    var shareTerminalControl: Bool {
-        get { configuration.shareTerminalControl == true && shareGlobalChat }
-        set {
-            guard hasPairedPhone, shareGlobalChat else { return }
-            var next = configuration
-            next.shareTerminalControl = newValue
-            save(next, revertingTo: newValue ? configuration : nil)
-            MobileChatChangeSignal.shared.note(.list, .global)
-        }
-    }
-    var canShareBrowserControl: Bool { shareTerminalControl && shareTaskRepositories }
+
+    /// Optional macOS sub-toggle: requires both Global Chat and Control Workspaces.
+    var canShareBrowserControl: Bool { shareGlobalChat && controlWorkspaces }
     var shareBrowserControl: Bool {
         get { canShareBrowserControl && configuration.shareBrowserControl == true }
         set {
@@ -472,22 +527,20 @@ final class MobileChatCompanionModel {
             var next = configuration
             next.shareBrowserControl = newValue
             save(next, revertingTo: newValue ? configuration : nil)
-            MobileChatChangeSignal.shared.note(.global)
+            MobileChatChangeSignal.shared.note(.global, .workspaces)
         }
     }
-    var executable: URL {
-        configuration.executable ?? Self.defaultExecutable
-    }
 
-    private static let defaultExecutable: URL = {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let locations = [
-            home.appendingPathComponent(".local/bin/claude"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/claude"),
-            URL(fileURLWithPath: "/usr/local/bin/claude"),
-        ]
-        return locations.first { FileManager.default.isExecutableFile(atPath: $0.path) } ?? locations[0]
-    }()
+    var workspaceScope: WorkspaceScope {
+        get { configuration.workspaceScope ?? .allowedFolders }
+        set {
+            guard canChangeTaskAccess, newValue != workspaceScope else { return }
+            var next = configuration
+            next.workspaceScope = newValue
+            save(next, revertingTo: configuration)
+            MobileChatChangeSignal.shared.note(.workspaces)
+        }
+    }
 
     var canChooseRepository: Bool { canChangeTaskAccess }
 
@@ -514,15 +567,10 @@ final class MobileChatCompanionModel {
         return nil
     }
 
-    var canChooseExecutable: Bool {
-        if case .stopped = service { return true }
-        return false
-    }
-
     func chooseRepository() async {
         guard canChooseRepository else { return }
         let revision = accessRevision
-        guard let folder = await chooseFile(directory: true) else { return }
+        guard let folder = await chooseDirectory() else { return }
         let root = await Self.resolveRepository(folder)
         guard canChooseRepository, accessRevision === revision else { return }
         guard let root else {
@@ -590,48 +638,24 @@ final class MobileChatCompanionModel {
         defer { scopeEdit = .idle }
         do {
             if next.repository != nil {
-                _ = try MobileChatJobs.validatedRepositories(Self.jobConfigurations(next.repositories))
+                _ = try CompanionTaskAccess.validatedRepositories(Self.repositoryConfigurations(next.repositories))
             }
-            var updated = next
             var restricted = configuration
             let retained = Set(next.repositories.map(\.id))
             if !configuration.repositories.allSatisfy({ retained.contains($0.id) }) {
                 if let primary = restricted.repository, !retained.contains(primary.id) {
                     restricted.repository = nil
                     restricted.additionalRepositories = nil
-                    restricted.shareTaskRepositories = false
                 } else {
                     restricted.additionalRepositories?.removeAll { !retained.contains($0.id) }
                 }
-                if configuration.shareTaskRepositories == true {
-                    updated.taskGrantID = next.repository == nil ? nil : UUID()
-                    restricted.taskGrantID = restricted.repository == nil ? nil : updated.taskGrantID
-                }
             }
-            if next.repository == nil { updated.shareTaskRepositories = false }
-            save(updated, revertingTo: restricted, invalidateRequests: !byUltra)
-            refreshTaskAccess()
-            MobileChatChangeSignal.shared.note(.list, .global)
+            save(next, revertingTo: restricted, invalidateRequests: !byUltra)
+            MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
             issue = nil
         } catch {
             issue = .scopeUpdate
         }
-    }
-
-    func chooseExecutable() async {
-        guard canChooseExecutable,
-              let program = await chooseFile(directory: false), canChooseExecutable else { return }
-        let executable = program.resolvingSymlinksInPath().standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: executable.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue, FileManager.default.isExecutableFile(atPath: executable.path) else {
-            issue = .executable
-            return
-        }
-        var next = configuration
-        next.executable = executable
-        issue = nil
-        save(next, revertingTo: configuration)
     }
 
     func resumeIfEnabled() async {
@@ -648,15 +672,33 @@ final class MobileChatCompanionModel {
             let host = try await MobileChatHost.start(openWorkspaces: { [weak self] owner in
                 guard let self, self.activeConnectionID == id, self.pairing?.id == owner else { return nil }
                 return self.openWorkspaces()
-            }, taskScope: { [weak self] owner in
+            }, workspaceRequest: { [weak self] owner, request, hostAuthorizes in
+                guard let self, self.activeConnectionID == id, self.pairing?.id == owner else {
+                    return .failure(.disabled)
+                }
+                let revision = self.accessRevision
+                let stillBound: @MainActor @Sendable () -> Bool = {
+                    self.accessRevision === revision && self.activeConnectionID == id && self.pairing?.id == owner
+                }
+                return await CompanionWorkspaceService.shared.handle(
+                    request,
+                    isAuthorized: {
+                        guard await hostAuthorizes() else { return false }
+                        return await stillBound()
+                    },
+                    canView: { stillBound() && self.viewWorkspaces },
+                    canControl: { stillBound() && self.controlWorkspaces },
+                    canUseGlobalChat: { stillBound() && self.shareGlobalChat }
+                )
+            }, liveScreen: { [weak self] owner, workspaceID, surfaceID in
                 guard let self, self.activeConnectionID == id, self.pairing?.id == owner,
-                      let scope = self.taskScope, scope.access.permits(owner) else { return nil }
-                return scope
+                      self.viewWorkspaces else { return .end(.unavailable) }
+                return GlobalWorkspaceAccess.shared.liveScreen(workspaceID: workspaceID, surfaceID: surfaceID)
             }, globalRequest: { [weak self] owner, request, hostAuthorizes in
                 guard let self, self.activeConnectionID == id, self.pairing?.id == owner,
                       self.shareGlobalChat else { return .failure(.disabled) }
-                if case .terminalInput = request, !self.shareTerminalControl { return .failure(.unavailable) }
-                if case .launchTask = request, !self.shareTerminalControl { return .failure(.unavailable) }
+                if case .terminalInput = request, !self.controlWorkspaces { return .failure(.unavailable) }
+                if case .launchTask = request, !self.controlWorkspaces { return .failure(.unavailable) }
                 let revision = self.accessRevision
                 let authorized: @MainActor @Sendable () -> Bool = {
                     self.accessRevision === revision && self.activeConnectionID == id &&
@@ -665,12 +707,12 @@ final class MobileChatCompanionModel {
                 let reply = await GlobalChatController.shared.handle(request, isAuthorized: {
                     guard await hostAuthorizes() else { return false }
                     return await authorized()
-                }, allowsTyping: { authorized() && self.shareTerminalControl },
-                   allowsTasks: { authorized() && self.shareTaskRepositories }, globalAccess: revision)
+                }, allowsTyping: { authorized() && self.controlWorkspaces },
+                   allowsTasks: { authorized() && self.controlWorkspaces }, globalAccess: revision)
                 guard authorized() else {
                     return .failure(self.shareGlobalChat ? .unavailable : .disabled)
                 }
-                return reply.forPhone(sharingTasks: self.shareTaskRepositories)
+                return reply.forPhone(sharingTasks: self.controlWorkspaces)
             }) { [weak self] device in
                 self?.deviceChanged(device, serviceID: id)
             }
@@ -679,7 +721,7 @@ final class MobileChatCompanionModel {
                 return
             }
             PhonePushNotifier.shared.sharingPairingID = { [weak self] in
-                guard let self, self.activeConnectionID == id, self.shareGlobalChat else { return nil }
+                guard let self, self.activeConnectionID == id, self.viewWorkspaces else { return nil }
                 return self.pairing?.id
             }
             let device = await host.pairedDevice()
@@ -699,55 +741,22 @@ final class MobileChatCompanionModel {
         }
     }
 
-    private func refreshTaskAccess() {
-        taskAccess?.revoke()
-        taskScope = nil
-        guard configuration.shareTaskRepositories == true, let owner = pairing?.id,
-              owner == configuration.pairingID, let primary = configuration.repository else { return }
-        let access = MobileChatTaskAccess(owner: owner, grantID: configuration.taskGrantID)
-        let configs = taskRepositories
-        let listed = configs.map { MobileChatRepository(id: $0.id, name: $0.name) }
-        taskScope = MobileChatTaskScope(access: access, repositories: listed, jobs: nil)
-        let program = executable
-        guard FileManager.default.isExecutableFile(atPath: program.path) else { return }
-        Task {
-            guard await Self.resolveRepository(primary.checkout) == primary.checkout, access.permits(owner) else { return }
-            do {
-                let jobs: MobileChatJobs
-                if let existing = jobsByRepository[primary.id] {
-                    jobs = existing
-                } else {
-                    jobs = try await Self.openJobs(repositoryID: primary.id, repositories: configs, program: program)
-                    guard access.permits(owner) else { return }
-                    jobsByRepository[primary.id] = jobs
-                }
-                try await jobs.activate(access, repositories: configs, executable: program)
-                guard access.permits(owner) else { return }
-                taskScope = MobileChatTaskScope(access: access, repositories: listed, jobs: jobs)
-                MobileChatChangeSignal.shared.note(.list)
-            } catch {
-                if access.permits(owner) { issue = .scopeUpdate }
-            }
-        }
-    }
-
-    /// The repositories the owner granted task access to. Ultra names these by id; a task elsewhere is granted on Start.
+    /// The configured folders/repositories in Task Access.
     var taskRepositories: [MobileChatRepositoryConfiguration] {
         switch service {
         case .unavailable, .reviewRequired, .terminated: []
-        default: Self.jobConfigurations(configuration.repositories)
+        default: Self.repositoryConfigurations(configuration.repositories)
         }
     }
 
     enum TaskGrantRefusal {
-        /// Task Access is being changed in Settings, or the iPhone connection is starting or stopping.
+        /// Task Access is being changed in Settings, or the mobile connection is starting or stopping.
         case busy
-        /// Task Access already holds `MobileChatJobs.maximumWorkspaceRepositories` repositories.
+        /// Task Access already holds `CompanionTaskAccess.maximumWorkspaceRepositories` repositories.
         case full
-        /// Task Access has no primary repository. Job storage and the iPhone's jobs runner are keyed by the primary,
-        /// and Ultra never sets one.
+        /// Task Access has no primary repository yet.
         case noPrimary
-        /// The jobs runner would reject the checkout, for example a folder name over its length limit.
+        /// The repository configuration is invalid, for example a folder name over its length limit.
         case invalid
     }
 
@@ -763,17 +772,15 @@ final class MobileChatCompanionModel {
         guard canChangeTaskAccess else { return .busy }
         if taskRepositories.contains(where: { $0.checkout.path == checkout.path }) { return nil }
         guard configuration.repository != nil else { return .noPrimary }
-        guard configuration.repositories.count < MobileChatJobs.maximumWorkspaceRepositories else { return .full }
+        guard configuration.repositories.count < CompanionTaskAccess.maximumWorkspaceRepositories else { return .full }
         var next = configuration
         let repository = next.grant(checkout, byUltra: true)
-        let proposed = Self.jobConfigurations(next.repositories + [repository])
-        return (try? MobileChatJobs.validatedRepositories(proposed)) == nil ? .invalid : nil
+        let proposed = Self.repositoryConfigurations(next.repositories + [repository])
+        return (try? CompanionTaskAccess.validatedRepositories(proposed)) == nil ? .invalid : nil
     }
 
     /// Adds a canonical checkout Ultra started a task in to Task Access as an additional repository, so it shows in
-    /// Settings and stays after the task ends. It never becomes the primary repository and is left out of the
-    /// iPhone's workspace-wide tasks. A checkout that is already granted keeps its grant; nothing granted is ever
-    /// removed to make room.
+    /// Settings and stays after the task ends.
     func grantTaskRepository(_ checkout: URL) async -> TaskGrant {
         if let refusal = taskGrantRefusal(checkout) { return .refused(refusal) }
         if let existing = taskRepositories.first(where: { $0.checkout.path == checkout.path }) { return .granted(existing) }
@@ -782,6 +789,22 @@ final class MobileChatCompanionModel {
         next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]
         await applyTaskAccess(next, byUltra: true)
         return taskRepositories.first { $0.id == repository.id }.map(TaskGrant.granted) ?? .failed
+    }
+
+    /// Adds a newly cloned checkout to the configured folders list when `workspaceScope == .allowedFolders`.
+    func addConfiguredRepository(_ checkout: URL) async {
+        guard canChangeTaskAccess else { return }
+        let canonical = checkout.standardizedFileURL.resolvingSymlinksInPath()
+        if taskRepositories.contains(where: { $0.checkout.path == canonical.path }) { return }
+        guard configuration.repositories.count < CompanionTaskAccess.maximumWorkspaceRepositories else { return }
+        var next = configuration
+        let repository = next.grant(canonical)
+        if next.repository == nil {
+            next.repository = repository
+        } else {
+            next.additionalRepositories = (next.additionalRepositories ?? []) + [repository]
+        }
+        await applyTaskAccess(next, byUltra: true)
     }
 
     func disable() async {
@@ -905,7 +928,7 @@ final class MobileChatCompanionModel {
     }
 
     private func openWorkspaces() -> MobileChatOpenWorkspaces? {
-        guard hasPairedPhone, shareOpenWorkspaces else { return nil }
+        guard hasPairedPhone, viewWorkspaces else { return nil }
         let limit = 64
         let workspaces = currentWorkspaces()
             .lazy.filter { !$0.isWorktreeFolder }
@@ -932,7 +955,7 @@ final class MobileChatCompanionModel {
         NSPasteboard.general.setString(invitation.url.absoluteString, forType: .string)
     }
 
-    private enum IssueError: Error { case invalidCode, missingSupportDirectory }
+    private enum IssueError: Error { case invalidCode }
 
     nonisolated private static func canonicalRepository(_ directory: String) -> URL? {
         GitWorktreeManager.resolveRepoRoot(from: directory)
@@ -961,13 +984,13 @@ final class MobileChatCompanionModel {
                       entry.branch?.hasPrefix("programa-mobile/") != true else { continue }
                 hasOpenRepository = true
                 checkouts.append(checkout)
-                if checkouts.count > MobileChatJobs.maximumWorkspaceRepositories { return .limitExceeded }
+                if checkouts.count > CompanionTaskAccess.maximumWorkspaceRepositories { return .limitExceeded }
             }
             return hasOpenRepository ? .available(checkouts) : .none
         }.value
     }
 
-    private static func jobConfigurations(_ repositories: [Repository]) -> [MobileChatRepositoryConfiguration] {
+    private static func repositoryConfigurations(_ repositories: [Repository]) -> [MobileChatRepositoryConfiguration] {
         repositories.map {
             MobileChatRepositoryConfiguration(
                 id: $0.id, name: $0.checkout.lastPathComponent, checkout: $0.checkout, grantedByUltra: $0.grantedByUltra == true
@@ -975,29 +998,13 @@ final class MobileChatCompanionModel {
         }
     }
 
-    private static func openJobs(
-        repositoryID: UUID, repositories: [MobileChatRepositoryConfiguration], program: URL
-    ) async throws -> MobileChatJobs {
-        try await Task.detached(priority: .userInitiated) {
-            guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
-                  let bundleID = Bundle.main.bundleIdentifier else {
-                throw IssueError.missingSupportDirectory
-            }
-            let directory = support.appendingPathComponent("programa/companion", isDirectory: true)
-                .appendingPathComponent(bundleID, isDirectory: true)
-                .appendingPathComponent("jobs", isDirectory: true)
-                .appendingPathComponent(repositoryID.uuidString, isDirectory: true)
-            return try MobileChatJobs(directory: directory, repositories: repositories, claudeExecutable: program)
-        }.value
-    }
-
-    private func chooseFile(directory: Bool) async -> URL? {
+    private func chooseDirectory() async -> URL? {
         let panel = NSOpenPanel()
-        panel.canChooseFiles = !directory
-        panel.canChooseDirectories = directory
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = directory ? checkout : executable.deletingLastPathComponent()
+        panel.directoryURL = checkout
         panel.prompt = String(localized: "mobileChat.choose", defaultValue: "Choose")
         if let window = NSApp.keyWindow {
             let response = await panel.beginSheetModal(for: window)
@@ -1040,13 +1047,12 @@ final class MobileChatCompanionModel {
         var next = configuration
         next.bind(nil)
         save(next)
-        refreshTaskAccess()
     }
 
     private func save(_ proposed: Configuration, revertingTo fallback: Configuration? = nil, invalidateRequests: Bool = true) {
         if case .stopped = service, !verifyBeforeEditing() { return }
-        let next = proposed.limitingBrowserControl
-        let restricted = fallback?.limitingBrowserControl
+        let next = proposed.limitingPermissions
+        let restricted = fallback?.limitingPermissions
         if invalidateRequests { accessRevision.revoke() }
         defer {
             if invalidateRequests {
@@ -1137,16 +1143,19 @@ struct MobileChatCompanionSettings: View {
                 }
                 .disabled(!model.canChangeTaskAccess)
             }
-            LabeledContent(String(localized: "mobileChat.executable", defaultValue: "Claude Code")) {
-                HStack {
-                    pathLabel(model.executable)
-                    Button(String(localized: "mobileChat.choose", defaultValue: "Choose")) {
-                        Task { await model.chooseExecutable() }
-                    }
-                    .accessibilityLabel(String(localized: "mobileChat.chooseExecutable", defaultValue: "Choose Claude Code"))
-                    .disabled(!model.canChooseExecutable)
-                }
+            Picker(
+                String(localized: "mobileChat.workspaceScope", defaultValue: "Workspace Creation Scope"),
+                selection: Binding(
+                    get: { model.workspaceScope },
+                    set: { model.workspaceScope = $0 }
+                )
+            ) {
+                Text(String(localized: "mobileChat.workspaceScope.allowedFolders", defaultValue: "Allowed Folders Only"))
+                    .tag(WorkspaceScope.allowedFolders)
+                Text(String(localized: "mobileChat.workspaceScope.developerAndOpen", defaultValue: "~/Developer & Open Workspaces"))
+                    .tag(WorkspaceScope.developerAndOpenWorkspaces)
             }
+            .disabled(!model.canChangeTaskAccess)
         } header: {
             Text(SettingsItem.taskAccess.title())
         }
@@ -1159,29 +1168,22 @@ struct MobileChatCompanionSettings: View {
                 .settingsRow(.iphoneConnection)
             mobileAppDownloadLinks
             if let device = model.pairedDeviceID {
-                Toggle(isOn: permission(\.shareOpenWorkspaces, for: device)) {
-                    Text(String(localized: "mobileChat.shareWorkspaces", defaultValue: "Share Open Workspaces"))
-                    Text(String(localized: "mobileChat.shareWorkspaces.detail", defaultValue: "Show workspace names and agent status in the Inbox on iPhone."))
+                Toggle(isOn: permission(\.viewWorkspaces, for: device)) {
+                    Text(String(localized: "mobileChat.viewWorkspaces", defaultValue: "View Workspaces"))
+                    Text(String(localized: "mobileChat.viewWorkspaces.detail", defaultValue: "View open workspaces, branches, pull requests, ports, live terminal output, diffs, and alerts."))
                 }
+                Toggle(isOn: permission(\.controlWorkspaces, for: device)) {
+                    Text(String(localized: "mobileChat.controlWorkspaces", defaultValue: "Control Workspaces"))
+                    Text(String(localized: "mobileChat.controlWorkspaces.detail", defaultValue: "Approve prompts, type in terminals, review or revert diffs, create and close workspaces or panes, clone GitHub repos, and stop ports. Requires View Workspaces."))
+                }
+                .disabled(!model.viewWorkspaces)
                 Toggle(isOn: permission(\.shareGlobalChat, for: device)) {
                     Text(String(localized: "global.remote.enable", defaultValue: "Share Global Chat"))
-                    Text(String(localized: "global.remote.detail", defaultValue: "Share chat, workspace activity and terminal output. Your phone can message agents, approve prompts and revert file changes."))
+                    Text(String(localized: "global.remote.detail", defaultValue: "Share Global Chat (Ultron) messages and decisions with your phone."))
                 }
-                Toggle(isOn: permission(\.shareTerminalControl, for: device)) {
-                    Text(String(localized: "mobileChat.shareTerminalControl", defaultValue: "Allow Typing in Terminals"))
-                    Text(String(localized: "mobileChat.shareTerminalControl.detail", defaultValue: "Type commands and send keys to live terminals, including shells. Requires Share Global Chat."))
-                }
-                .disabled(!model.shareGlobalChat)
-                Toggle(isOn: permission(\.shareTaskRepositories, for: device)) {
-                    Text(String(localized: "mobileChat.shareTasks", defaultValue: "Share Task Repositories"))
-                    Text(model.checkout == nil
-                         ? String(localized: "mobileChat.shareTasks.empty", defaultValue: "Choose a repository under Task Access first.")
-                         : String(localized: "mobileChat.shareTasks.detail", defaultValue: "Let this phone see and run tasks in all Task Access repositories. Starting a task in a new repository adds it to Task Access."))
-                }
-                .disabled(model.checkout == nil)
                 Toggle(isOn: permission(\.shareBrowserControl, for: device)) {
                     Text(String(localized: "mobileChat.shareBrowserControl", defaultValue: "Allow Browsee Control"))
-                    Text(String(localized: "mobileChat.shareBrowserControl.detail", defaultValue: "Let Global Chat read and control tabs on this Mac. Requires terminal typing, shared task repositories and access in Browsee."))
+                    Text(String(localized: "mobileChat.shareBrowserControl.detail", defaultValue: "Let Global Chat read and control tabs on this Mac. Requires Share Global Chat, Control Workspaces, and access in Browsee."))
                 }
                 .disabled(!model.canShareBrowserControl)
             }
@@ -1227,7 +1229,7 @@ struct MobileChatCompanionSettings: View {
         case .removeRepositories:
             Alert(
                 title: Text(String(localized: "mobileChat.removeAll.confirm", defaultValue: "Remove all repositories from Task Access?")),
-                message: Text(String(localized: "mobileChat.removeAll.message", defaultValue: "This turns off task sharing for your phone. Your files and worktrees stay on this Mac.")),
+                message: Text(String(localized: "mobileChat.removeAll.message", defaultValue: "This removes all allowed folders from Task Access. Your files and worktrees stay on this Mac.")),
                 primaryButton: .destructive(Text(String(localized: "mobileChat.removeAll.action", defaultValue: "Remove All"))) {
                     Task { await model.removeAllRepositories() }
                 },

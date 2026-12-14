@@ -185,6 +185,9 @@ internal static class PullRequests
         }
     }
 
+    /// <summary>gh.exe on PATH, or null when GitHub CLI is not installed.</summary>
+    internal static string? GhExecutable => Gh;
+
     private static string? FindGh() =>
         (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)

@@ -8,7 +8,7 @@ extension MobileChatHost {
     /// Streams `LiveTerminalFrame`s for one terminal until the phone disconnects, is revoked, or the terminal ends.
     /// The screen is read off the main thread's typing path: one viewport read per tick, only while a phone watches,
     /// and a frame goes out only when the screen differs from the last one sent. Typing arrives separately, as
-    /// `.global(.terminalInput)` requests.
+    /// `.workspace(.input)` or `.global(.terminalInput)` requests.
     func serveLiveTerminal(
         stream: BiStream, connection: Connection, id: UUID, peerID: String, workspaceID: UUID, surfaceID requested: UUID?
     ) async {
@@ -35,13 +35,8 @@ extension MobileChatHost {
         do {
             while !Task.isCancelled, !gone.withLock({ $0 }) {
                 guard isAuthorized(peerID), admissions.contains(id) else { return }
-                let answer = await response(for: .global(.liveScreen(workspaceID: workspaceID, surfaceID: surfaceID)), peerID: peerID)
+                var frame = await liveTerminalFrame(workspaceID: workspaceID, surfaceID: surfaceID, peerID: peerID)
                 guard isAuthorized(peerID), admissions.contains(id) else { return }
-                var frame: LiveTerminalFrame
-                switch answer {
-                case let .global(.liveTerminal(next)): frame = next
-                default: frame = .end(.unavailable)
-                }
                 if case let .screen(screen) = frame {
                     surfaceID = screen.surfaceID
                     if screen == last {

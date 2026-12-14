@@ -12,35 +12,6 @@ nonisolated struct MobileChatPairing: Sendable, Equatable {
     var id: String { enrollmentID?.uuidString ?? peerID }
 }
 
-nonisolated struct MobileChatTaskScope: Sendable {
-    let access: MobileChatTaskAccess
-    let repositories: [MobileChatRepository]
-    let jobs: MobileChatJobs?
-}
-
-extension MobileChatResponse {
-    nonisolated func forPairedPhone(_ request: MobileChatRequest, sharingTasks: Bool,
-                                   workspaces: MobileChatOpenWorkspaces?) -> MobileChatResponse {
-        // A task grant can expire while the phone and its other permissions remain valid.
-        let snapshot: MobileChatSnapshot
-        switch self {
-        case .snapshot(let value) where sharingTasks:
-            snapshot = value
-        case .snapshot, .failure(.unauthorized):
-            guard case .list = request else { return .failure(.unavailable) }
-            snapshot = MobileChatSnapshot(repositories: [], jobs: [])
-        default:
-            return sharingTasks ? self : .failure(.unavailable)
-        }
-        return .snapshot(MobileChatSnapshot(
-            repositories: snapshot.repositories, jobs: snapshot.jobs, openWorkspaces: workspaces,
-            supportsWorkspaceTasks: snapshot.supportsWorkspaceTasks,
-            supportsClosingWorkspaces: workspaces == nil ? nil : snapshot.supportsClosingWorkspaces,
-            supportsGlobalChat: true, supportsPush: true, supportsLiveTerminal: true
-        ))
-    }
-}
-
 extension GlobalChatResponse {
     nonisolated func forPhone(sharingTasks: Bool) -> GlobalChatResponse {
         guard !sharingTasks, case .snapshot(var value) = self else { return self }
@@ -73,7 +44,8 @@ actor MobileChatHost: MobileChatHosting {
     private let storage: MobileChatIdentityStore
     private let onDeviceChange: @MainActor @Sendable (MobileChatPairing) -> Void
     private let openWorkspaces: @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?
-    private let taskScope: @MainActor @Sendable (String) -> MobileChatTaskScope?
+    private let workspaceRequest: @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse
+    private let liveScreen: @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame
     private let globalRequest: @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
@@ -87,7 +59,8 @@ actor MobileChatHost: MobileChatHosting {
 
     static func start(
         openWorkspaces: @escaping @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?,
-        taskScope: @escaping @MainActor @Sendable (String) -> MobileChatTaskScope?,
+        workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
+        liveScreen: @escaping @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame,
         globalRequest: @escaping @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @MainActor @Sendable (MobileChatPairing) -> Void
     ) async throws -> MobileChatHost {
@@ -106,8 +79,8 @@ actor MobileChatHost: MobileChatHosting {
         ))
         let host = MobileChatHost(
             endpoint: endpoint, storage: storage,
-            identity: identity, openWorkspaces: openWorkspaces, taskScope: taskScope,
-            globalRequest: globalRequest, onDeviceChange: onDeviceChange
+            identity: identity, openWorkspaces: openWorkspaces, workspaceRequest: workspaceRequest,
+            liveScreen: liveScreen, globalRequest: globalRequest, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
         await PhonePushNotifier.shared.attach(host)
@@ -119,7 +92,8 @@ actor MobileChatHost: MobileChatHosting {
         storage: MobileChatIdentityStore,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?,
-        taskScope: @escaping @MainActor @Sendable (String) -> MobileChatTaskScope?,
+        workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
+        liveScreen: @escaping @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame,
         globalRequest: @escaping @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
         onDeviceChange: @escaping @MainActor @Sendable (MobileChatPairing) -> Void
     ) {
@@ -127,7 +101,8 @@ actor MobileChatHost: MobileChatHosting {
         self.storage = storage
         self.identity = identity
         self.openWorkspaces = openWorkspaces
-        self.taskScope = taskScope
+        self.workspaceRequest = workspaceRequest
+        self.liveScreen = liveScreen
         self.globalRequest = globalRequest
         self.onDeviceChange = onDeviceChange
     }
@@ -353,6 +328,13 @@ actor MobileChatHost: MobileChatHosting {
         }
         guard let pairing = pairedDevice(), pairing.peerID == peerID else { return .failure(.unauthorized) }
         if case let .registerPush(token, sandbox) = request { return registerPush(token: token, sandbox: sandbox) }
+        if case let .workspace(req) = request {
+            let result = await workspaceRequest(pairing.id, req) { [weak self] in
+                await self?.isCurrent(pairing) ?? false
+            }
+            guard isCurrent(pairing) else { return .failure(.unauthorized) }
+            return .workspace(result)
+        }
         if case let .global(request) = request {
             let result = await globalRequest(pairing.id, request) { [weak self] in
                 await self?.isCurrent(pairing) ?? false
@@ -360,26 +342,27 @@ actor MobileChatHost: MobileChatHosting {
             guard isCurrent(pairing) else { return .failure(.unauthorized) }
             return .global(result)
         }
-        let scope = await taskScope(pairing.id)
-        guard isCurrent(pairing) else { return .failure(.unauthorized) }
-        let response: MobileChatResponse
-        if let scope, let jobs = scope.jobs {
-            response = await jobs.handle(request, access: scope.access)
-        } else if case .list = request {
-            response = .snapshot(MobileChatSnapshot(repositories: scope?.repositories ?? [], jobs: []))
-        } else {
-            return .failure(.unavailable)
-        }
-        let workspaces: MobileChatOpenWorkspaces?
         if case .list = request {
-            workspaces = await openWorkspaces(pairing.id)
-        } else {
-            workspaces = nil
+            let workspaces = await openWorkspaces(pairing.id)
+            guard isCurrent(pairing) else { return .failure(.unauthorized) }
+            return .snapshot(MobileChatSnapshot(
+                repositories: [],
+                jobs: [],
+                openWorkspaces: workspaces,
+                supportsGlobalChat: true,
+                supportsPush: true,
+                supportsLiveTerminal: true,
+                supportsWorkspaces: true
+            ))
         }
-        guard isCurrent(pairing) else { return .failure(.unauthorized) }
-        return response.forPairedPhone(
-            request, sharingTasks: scope?.access.permits(pairing.id) == true, workspaces: workspaces
-        )
+        return .failure(.unavailable)
+    }
+
+    func liveTerminalFrame(workspaceID: UUID, surfaceID: UUID?, peerID: String) async -> LiveTerminalFrame {
+        guard accepting, let pairing = pairedDevice(), pairing.peerID == peerID else { return .end(.unavailable) }
+        let frame = await liveScreen(pairing.id, workspaceID, surfaceID)
+        guard isCurrent(pairing) else { return .end(.unavailable) }
+        return frame
     }
 
     private func validName(_ value: String) -> String? {

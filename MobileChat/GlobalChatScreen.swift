@@ -30,6 +30,8 @@ struct GlobalChatScreen: View {
     let signIn: ((GlobalChatProvider) -> Void)?
     /// Opens a live, typeable view of a terminal; nil on the Mac and for a Mac that predates it.
     let liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)?
+    let waitingCount: Int
+    let onOpenWorkspaces: (() -> Void)?
 
     init(
         isVisible: Bool = true,
@@ -41,7 +43,9 @@ struct GlobalChatScreen: View {
         openWorkspace: ((UUID) -> Void)? = nil,
         importHistory: (() -> Void)? = nil,
         signIn: ((GlobalChatProvider) -> Void)? = nil,
-        liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)? = nil
+        liveTerminal: ((UUID, UUID?) -> LiveTerminalSession?)? = nil,
+        waitingCount: Int = 0,
+        onOpenWorkspaces: (() -> Void)? = nil
     ) {
         self.isVisible = isVisible
         self.isFocused = isFocused
@@ -53,6 +57,8 @@ struct GlobalChatScreen: View {
         self.importHistory = importHistory
         self.signIn = signIn
         self.liveTerminal = liveTerminal
+        self.waitingCount = waitingCount
+        self.onOpenWorkspaces = onOpenWorkspaces
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -84,8 +90,6 @@ struct GlobalChatScreen: View {
     /// Whether the transcript's end is in view. A new message pushes the transcript up from the
     /// bottom on its own then, so an extra scroll would fight that animation.
     @State private var atBottom = true
-    /// A prompt card the bar above the transcript asked to bring into view.
-    @State private var jumpTarget: TimelineKey?
 
     private enum LoadState {
         case loading, ready(GlobalChatSnapshot), failed(GlobalChatIssue)
@@ -226,21 +230,11 @@ struct GlobalChatScreen: View {
                     }
                 }
             case let .ready(snapshot):
-                #if os(macOS)
-                header(snapshot)
-                Divider()
-                #endif
-                #if os(iOS)
                 // Bars registered with the scroll view, so messages pass under them behind the
                 // system's edge blur instead of being cut off or read through the glass.
                 transcript(snapshot)
-                    .safeAreaBar(edge: .top, spacing: 0) { needsYou(snapshot) }
+                    .safeAreaBar(edge: .top, spacing: 0) { workspacesJumpPill }
                     .safeAreaBar(edge: .bottom, spacing: 0) { composer(snapshot) }
-                #else
-                needsYou(snapshot)
-                transcript(snapshot)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { composer(snapshot) }
-                #endif
             }
         }
         #if os(iOS)
@@ -704,11 +698,6 @@ struct GlobalChatScreen: View {
             }
             .onChange(of: catchUpEvents(snapshot).map(\.id).max()) { _, through in
                 if through != nil { withAnimation(bubbleSpring) { scrollToLatest(anchor, scroll) } }
-            }
-            .onChange(of: jumpTarget) { _, target in
-                guard let target else { return }
-                withAnimation(bubbleSpring) { scroll.scrollTo(target, anchor: .center) }
-                jumpTarget = nil
             }
             .onChange(of: history.messages.first?.id) { _, _ in
                 if let newBoundary = history.messages.last?.id { scroll.scrollTo(TimelineKey.message(newBoundary), anchor: .top) }
@@ -1592,50 +1581,39 @@ struct GlobalChatScreen: View {
         }
     }
 
-    private func needsYou(_ snapshot: GlobalChatSnapshot) -> some View {
-        GlobalChatNeedsYou(
-            workspaces: snapshot.workspaces,
-            digest: snapshot.digest,
-            cards: Self.cards(snapshot),
-            usageLimits: snapshot.usageLimits ?? [],
-            resolvedDecisions: snapshot.resolvedDecisions ?? [],
-            onAnswerPrompt: { promptID, allow in
-                Task { await mutate(.answer(promptID: promptID, allow: allow)) }
-            },
-            onPickPrompt: supportsPick ? { promptID, number in
-                Task { await mutate(.pick(promptID: promptID, number: number)) }
-            } : nil,
-            onDeliverCard: { actionID in
-                Task { await mutate(.deliver(actionID: actionID)) }
-            },
-            onDismissCard: { actionID in
-                Task { await mutate(.dismiss(actionID: actionID)) }
-            },
-            onChooseAsk: { cardID, option in
-                Task { await mutate(.choose(cardID: cardID, option: option)) }
-            },
-            onStartTask: { actionID, source in
-                let command: GlobalChatRequest = if case .granted = source {
-                    .deliver(actionID: actionID)
-                } else {
-                    .startTask(actionID: actionID, source: source)
+    @ViewBuilder
+    private var workspacesJumpPill: some View {
+        if waitingCount > 0, let onOpenWorkspaces {
+            Button(action: onOpenWorkspaces) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text(
+                        waitingCount == 1
+                            ? String(localized: "global.waitingInWorkspaces.one", defaultValue: "1 waiting in Workspaces")
+                            : String(localized: "global.waitingInWorkspaces.many", defaultValue: "\(waitingCount) waiting in Workspaces")
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrow.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
-                Task { await mutate(command) }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        ) { item in
-            // A pending card or waiting prompt jumps to its card in the transcript; a blocked
-            // terminal with no prompt to show opens its preview, where the screen says what it wants.
-            if let cardID = item.cardID {
-                jumpTarget = .card(cardID)
-            } else if item.kind == .waiting, let promptID = item.promptID {
-                jumpTarget = .prompt(promptID)
-            } else if item.kind == .waiting, let surfaceID = item.surfaceID {
-                sheet = .terminal(.init(workspaceID: item.workspaceID, id: surfaceID))
-            } else if let openWorkspace {
-                openWorkspace(item.workspaceID)
-            } else if let surfaceID = item.surfaceID {
-                sheet = .terminal(.init(workspaceID: item.workspaceID, id: surfaceID))
-            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .frame(maxWidth: 720)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .transition(.opacity)
         }
     }
 
@@ -2474,7 +2452,7 @@ extension GlobalChatIssue {
 }
 
 #if os(iOS)
-private struct ArtifactReaderSheet: View {
+struct ArtifactReaderSheet: View {
     private enum Mode: String, CaseIterable, Hashable {
         case document
         case diff

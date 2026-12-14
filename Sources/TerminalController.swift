@@ -2145,6 +2145,14 @@ class TerminalController {
         case "ultron.receipt.list":
             return v2Result(id: id, self.v2UltronReceiptList(params: params))
 
+        // Structured milestone approval gates
+        case "gate.open":
+            return v2Result(id: id, self.v2GateOpen(params: params))
+        case "gate.list":
+            return v2Result(id: id, self.v2GateList(params: params))
+        case "gate.resolve":
+            return v2Result(id: id, self.v2GateResolve(params: params))
+
 #if DEBUG
         // Debug / test-only (Release answers method_not_found)
         case "debug.terminals":

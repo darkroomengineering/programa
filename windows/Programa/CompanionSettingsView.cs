@@ -67,15 +67,13 @@ internal sealed class CompanionSettingsView : StackPanel
                         Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()),
                     },
                 });
-                _body.Children.Add(Toggle("CompanionShareWorkspaces", "CompanionShareWorkspacesDetail",
-                    Companion.ShareOpenWorkspaces, on => Companion.ShareOpenWorkspaces = on));
-                _body.Children.Add(Toggle("CompanionShareGlobal", "CompanionShareGlobalDetail",
+                _body.Children.Add(Toggle("CompanionViewWorkspaces", "CompanionViewWorkspacesDetail",
+                    Companion.ViewWorkspaces, on => Companion.ViewWorkspaces = on));
+                _body.Children.Add(Toggle("CompanionControlWorkspaces", "CompanionControlWorkspacesDetail",
+                    Companion.ControlWorkspaces, on => Companion.ControlWorkspaces = on, Companion.ViewWorkspaces));
+                _body.Children.Add(Toggle("CompanionGlobalChat", "CompanionGlobalChatDetail",
                     Companion.ShareGlobalChat, on => Companion.ShareGlobalChat = on));
-                _body.Children.Add(Toggle("CompanionShareTyping", "CompanionShareTypingDetail",
-                    Companion.ShareTerminalControl, on => Companion.ShareTerminalControl = on, Companion.ShareGlobalChat));
-                var hasRepositories = TaskAccess.Shared.Repositories.Count > 0;
-                _body.Children.Add(Toggle("CompanionShareTasks", hasRepositories ? "CompanionShareTasksDetail" : "CompanionShareTasksEmpty",
-                    Companion.ShareTaskRepositories, on => Companion.ShareTaskRepositories = on, hasRepositories));
+                _body.Children.Add(ScopePicker());
                 break;
         }
         _body.Children.Add(AppLinks());
@@ -230,6 +228,29 @@ internal sealed class CompanionSettingsView : StackPanel
         })
             links.Children.Add(new HyperlinkButton { Content = Localizer.Get(key), NavigateUri = new Uri(url), Padding = new Thickness(0) });
         return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = Localizer.Get("CompanionGetApp") }, links } };
+    }
+
+    /// <summary>Workspace Scope: where the phone may open new workspaces. Only matters with Control Workspaces.</summary>
+    private static StackPanel ScopePicker()
+    {
+        var device = Companion.PairedId;
+        var picker = new ComboBox
+        {
+            Header = Localizer.Get("CompanionScope"), IsEnabled = Companion.ControlWorkspaces, MinWidth = 280,
+            Items = { Localizer.Get("CompanionScopeAllowed"), Localizer.Get("CompanionScopeDeveloper") },
+            SelectedIndex = Companion.Scope == WorkspaceScope.DeveloperAndOpenWorkspaces ? 1 : 0,
+        };
+        AutomationProperties.SetHelpText(picker, Localizer.Get("CompanionScopeDetail"));
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (device is null || device != Companion.PairedId || picker.SelectedIndex < 0) return;
+            Companion.Scope = picker.SelectedIndex == 1 ? WorkspaceScope.DeveloperAndOpenWorkspaces : WorkspaceScope.AllowedFolders;
+        };
+        return new StackPanel
+        {
+            Spacing = 2,
+            Children = { picker, new TextBlock { Text = Localizer.Get("CompanionScopeDetail"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 } },
+        };
     }
 
     private static StackPanel Toggle(string key, string detailKey, bool on, Action<bool> changed, bool enabled = true)

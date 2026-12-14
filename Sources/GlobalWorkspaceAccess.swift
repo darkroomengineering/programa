@@ -161,6 +161,12 @@ final class GlobalWorkspaceAccess {
         return workspaces
     }
 
+    /// Whether the terminal is reachable and currently showing an authentication/sign-in prompt.
+    func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
+    }
+
     /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
     func terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> GlobalChatTerminal? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
@@ -264,6 +270,12 @@ final class GlobalWorkspaceAccess {
 
     /// The id the next event will be above.
     var lastEventID: Int64 { sequence }
+
+    /// Whether the terminal is currently showing an authentication/sign-in prompt.
+    func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
+    }
 
     /// Whether the terminal shows a question, approval or sign-in, whose screen text Ultra never relays.
     func hasPromptUp(workspaceID: UUID, surfaceID: UUID) -> Bool {
@@ -619,7 +631,7 @@ final class GlobalWorkspaceAccess {
             ),
             session: currentSession, shownSince: since, requestID: requestID
         )
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
         // A second permission report while the first menu is still up would leave the judged text
@@ -654,7 +666,7 @@ final class GlobalWorkspaceAccess {
             GlobalChatOutbox.shared.promptClosed(promptID: prompt.value.id)
         }
         AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
     }
 
     func noteHookChange(
@@ -662,7 +674,7 @@ final class GlobalWorkspaceAccess {
         stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
-        defer { MobileChatChangeSignal.shared.note(.list, .global) }
+        defer { MobileChatChangeSignal.shared.note(.list, .workspaces, .global) }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
         if eventType == "session.exited" {

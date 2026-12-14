@@ -1466,7 +1466,7 @@ final class GlobalChatController {
         let provider = providerOverride ?? history.provider
         postTaskMessage(String(localized: "global.task.starting", defaultValue: "Starting “\(title)”…"), reference: nil)
         var repository: MobileChatRepositoryConfiguration?
-        var tree: MobileChatJobs.Worktree?
+        var tree: CompanionWorktree?
         do {
             let granted = try await grantedRepository(for: task, github: github, allowsTasks: allowsTasks)
             guard allowsTasks() else { return }
@@ -1475,7 +1475,7 @@ final class GlobalChatController {
             let branch = "programa-mobile/\(task.id.uuidString.lowercased())"
             let worktrees = StorageSettings.read().directory
             let prepared = try await Task.detached(priority: .userInitiated) {
-                try MobileChatJobs.prepareWorktree(checkout: checkout, branch: branch, baseDirectory: worktrees, expected: nil)
+                try CompanionTaskAccess.prepareWorktree(checkout: checkout, branch: branch, baseDirectory: worktrees, expected: nil)
             }.value
             tree = prepared
             // Task Access can change while git runs.
@@ -1534,7 +1534,7 @@ final class GlobalChatController {
 
     /// Closes the task's workspace when nothing runs in it, then removes its worktree. False, leaving both, when the
     /// workspace can't close quietly or git keeps the worktree (for example, it holds changes).
-    private func discardTaskWorkspace(_ reference: UUID?, tree: MobileChatJobs.Worktree) async -> Bool {
+    private func discardTaskWorkspace(_ reference: UUID?, tree: CompanionWorktree) async -> Bool {
         if let reference, let delegate = AppDelegate.shared {
             for summary in delegate.listMainWindowSummaries() {
                 guard let manager = delegate.tabManagerFor(windowId: summary.windowId),
@@ -1568,7 +1568,7 @@ final class GlobalChatController {
     }
 
     /// The prompt goes in a private file the agent's shell reads, so the shell never parses it.
-    private func writeTaskPrompt(_ prompt: String) throws -> URL {
+    func writeTaskPrompt(_ prompt: String) throws -> URL {
         let folder = directory.appendingPathComponent("Tasks", isDirectory: true)
         try Self.prepareStorage(folder)
         let file = folder.appendingPathComponent(UUID().uuidString)
@@ -1581,7 +1581,7 @@ final class GlobalChatController {
     /// Opened in the background like a socket-created workspace: not selected, so it takes no focus, with its terminal
     /// started at once so the agent launches.
     private func openTaskWorkspace(
-        _ tree: MobileChatJobs.Worktree, title: String, input: String
+        _ tree: CompanionWorktree, title: String, input: String
     ) -> (workspaceID: UUID, surfaceID: UUID?, reference: UUID)? {
         guard let delegate = AppDelegate.shared else { return nil }
         let manager = delegate.listMainWindowSummaries().sorted { first, second in
@@ -1681,7 +1681,7 @@ final class GlobalChatController {
         case .busy:
             postTaskMessage(String(localized: "global.task.grantBusy", defaultValue: "I couldn’t add \(name) to Task Access while it’s being changed, so “\(title)” didn’t start. Ask me again in a moment."), reference: nil)
         case .full:
-            let limit = MobileChatJobs.maximumWorkspaceRepositories
+            let limit = CompanionTaskAccess.maximumWorkspaceRepositories
             postTaskMessage(String(localized: "global.task.grantFull", defaultValue: "Task Access already has \(limit) repositories, so I couldn’t add \(name) and “\(title)” didn’t start. Remove repositories under Settings > Integrations > Task Access, then ask me again."), reference: nil)
         case .noPrimary:
             postTaskMessage(String(localized: "global.task.grantNoPrimary", defaultValue: "I couldn’t add \(name) to Task Access because it has no primary repository yet, so “\(title)” didn’t start. Choose one under Settings > Integrations > Task Access, then ask me again."), reference: nil)
@@ -1810,7 +1810,7 @@ final class GlobalChatController {
     /// offers a checkout that Task Access would then refuse.
     private nonisolated static func runnerAccepts(_ checkout: URL) -> Bool {
         let repository = MobileChatRepositoryConfiguration(id: UUID(), name: checkout.lastPathComponent, checkout: checkout)
-        return (try? MobileChatJobs.validatedRepositories([repository])) != nil
+        return (try? CompanionTaskAccess.validatedRepositories([repository])) != nil
     }
 
     /// The card shows a granted repository's path when its name alone could mislead: Ultra granted it rather than
@@ -1900,7 +1900,7 @@ final class GlobalChatController {
             pendingTask: cards.pendingTask, runningTurn: runningTurn, cards: Self.cards(cards.all, clearedAt: history.clearedAt),
             supportsPick: true, supportsClear: true, supportsDiff: true, supportsDiffActions: true, supportsInput: true,
             supportsPush: true, supportsLiveTerminal: true, supportsDirectTaskLaunch: true,
-            allowsTerminalControl: MobileChatCompanionModel.shared.shareTerminalControl,
+            allowsTerminalControl: MobileChatCompanionModel.shared.controlWorkspaces,
             clearedThrough: history.clearedThrough,
             digest: stateSnapshot.digest,
             resolvedDecisions: GlobalChatDecisionHistoryStore.shared.recent(limit: 30),
@@ -1916,7 +1916,7 @@ final class GlobalChatController {
 
     /// Scans `.programa/recaps/` across open workspace directories for versioned published artifacts.
     /// Skips directories without `.programa/recaps/` to keep snapshot generation lightweight.
-    private func publishedArtifacts(for current: [GlobalChatWorkspace]) -> [GlobalChatArtifactSummary] {
+    func publishedArtifacts(for current: [GlobalChatWorkspace]) -> [GlobalChatArtifactSummary] {
         var seenRoots = Set<String>()
         var results: [GlobalChatArtifactSummary] = []
         let fm = FileManager.default
@@ -2412,7 +2412,7 @@ nonisolated enum GlobalChatTaskRepositories {
 
     /// `owner/name` with GitHub's characters. A leading `-` would read as a gh flag, and a name starting with `.`
     /// would escape the clone folder (`..`) or hide in it.
-    private static func isSlug(_ slug: String) -> Bool {
+    static func isSlug(_ slug: String) -> Bool {
         let parts = slug.split(separator: "/", omittingEmptySubsequences: false)
         let owner = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")
         let name = owner.union(CharacterSet(charactersIn: "._"))

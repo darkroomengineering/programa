@@ -50,7 +50,7 @@ public sealed partial class MainWindow
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
                 new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits)
             {
-                AllowsTyping = () => Companion.ShareTerminalControl,
+                AllowsTyping = () => Companion.ControlWorkspaces,
             };
             return _globalChat;
         }
@@ -481,6 +481,17 @@ public sealed partial class MainWindow
         internal (MainWindow Window, TerminalView Terminal)? DiffTarget(Guid workspaceId, Guid surfaceId) =>
             Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) && terminal.EffectiveStatus?.Kind != "auth"
                 ? (window, terminal) : null;
+
+        /// <summary>A shared terminal by its Global chat ids: not private, not a worktree folder row, still open.</summary>
+        internal (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Find(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId));
+
+        /// <summary>Whether the phone may see <paramref name="workspace"/> at all.</summary>
+        internal bool Shows(MainWindow window, WorkspaceSnapshot workspace) => Visible(window, workspace);
+
+        /// <summary>The prompt showing in a terminal right now, as the hook reported it; null when none is.</summary>
+        internal GlobalChatPrompt? PromptFor(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (_, _, var terminal) ? ActivePrompt(new Target(workspaceId, surfaceId), terminal) : null;
 
         private (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Resolve(Target target)
         {
