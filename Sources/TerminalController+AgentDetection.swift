@@ -41,6 +41,7 @@ extension TerminalController {
                 "source": entry.source.rawValue,
                 "process_names": entry.manifest.recognize.processNames,
                 "ambiguous_process_names": entry.manifest.recognize.ambiguousProcessNames,
+                "screen_patterns": entry.manifest.recognize.screenPatterns,
                 "shadows_bundled": shadowsBundled,
                 // Full state rules (including patterns), so `agent-detection scaffold --force`
                 // on a bundled agent id can seed the new file from what's currently loaded

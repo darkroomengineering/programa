@@ -1232,13 +1232,15 @@ below), to seed the new file from the bundled manifest's own patterns.
 
 ### `agent.detection.list`
 
-`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "shadows_bundled", "states"}]}`.
+`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "screen_patterns", "shadows_bundled", "states"}]}`.
 `source` is `"bundled"` or `"override"`. `shadows_bundled` is `true` when an override exists for
 one of the eight ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
-replaced a working bundled manifest. `states` is the full state-rule list (`bucket`, `priority`,
-`anchor_last_n_lines`, `patterns`, `confidence`, `source_notes`), included so `agent-detection
-scaffold --force` can seed a forced override from what's currently loaded instead of writing a
-blank manifest over a working one.
+replaced a working bundled manifest. `screen_patterns` is the list of regex strings from
+`recognize.screen_patterns` in the manifest, included so `agent-detection scaffold --force`
+can preserve seeded screen patterns from the bundled manifest. `states` is the full state-rule
+list (`bucket`, `priority`, `anchor_last_n_lines`, `patterns`, `confidence`, `source_notes`),
+included so `agent-detection scaffold --force` can seed a forced override from what's currently
+loaded instead of writing a blank manifest over a working one.
 
 The result also carries `rejected`: manifest files that were not loaded because a pattern does
 not compile, as `[{"agent", "path", "reason"}]`. It is empty when every manifest loaded, and
