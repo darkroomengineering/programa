@@ -75,11 +75,27 @@ public sealed partial class MainWindow
             if (_usagePanel != panel) return;
             // A sign-out must also clear a panel that finished reading in another window.
             var accepted = Usage.Merge(panel.Refresh, result);
+            if (accepted) _ = SyncEngineCapacityAsync();
             foreach (var window in WindowRegistry.Windows)
             {
                 if (window._usagePanel is { } open && (accepted || open == panel))
                     RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
             }
+        }
+    }
+
+    private static async Task SyncEngineCapacityAsync()
+    {
+        var snapshot = Usage.Results?.Where(result => result.State == "available").ToList();
+        if (snapshot is not { Count: > 0 }) return;
+        var order = Usage.BeginEngineSync();
+        var now = DateTimeOffset.UtcNow;
+        var outcome = await Task.Run(() => new EngineCapacityExport(snapshot, now).SaveIfConfigured());
+        if (!Usage.RecordEngineSync(order, outcome, now)) return;
+        foreach (var window in WindowRegistry.Windows)
+        {
+            if (window._usagePanel is { } open)
+                RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
         }
     }
 
@@ -142,6 +158,30 @@ public sealed partial class MainWindow
             section.Children.Add(line);
             body.Children.Add(section);
         }
+        if (available.Count > 0 && Usage.EngineSyncState != EngineSyncStatus.Idle)
+        {
+            body.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            body.Children.Add(EngineSyncFooter(refreshing));
+        }
+    }
+
+    private static FrameworkElement EngineSyncFooter(bool refreshing)
+    {
+        if (Usage.EngineSyncState == EngineSyncStatus.Synced && Usage.EngineLastSyncedAt is { } syncedAt)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            row.Children.Add(new FontIcon { Glyph = ((char)0xE73E).ToString(), FontSize = 10, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            var label = Secondary(string.Format(Localizer.Get("UsageEngineAutoSynced"), syncedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)), 10, VerticalAlignment.Center);
+            row.Children.Add(label);
+            ToolTipService.SetToolTip(row, Localizer.Get("UsageEngineAutoSyncHelp"));
+            return row;
+        }
+        var failed = new StackPanel { Spacing = 6 };
+        failed.Children.Add(Secondary(Localizer.Get("UsageEngineSyncFailed"), 11));
+        var retry = new Button { Content = Localizer.Get("UsageEngineSyncRetry"), MinHeight = 44, IsEnabled = !refreshing };
+        retry.Click += (_, _) => _ = SyncEngineCapacityAsync();
+        failed.Children.Add(retry);
+        return failed;
     }
 
     /// <summary>The window's name and what is left, a bar of the rest (orange from 60% used, red from 85%), and the reset.</summary>

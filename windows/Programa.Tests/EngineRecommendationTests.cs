@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -36,7 +37,8 @@ public sealed class EngineRecommendationTests
         Assert.IsNotNull(report);
         Assert.AreEqual("review", report.Outcome);
         Assert.AreEqual("EngineReview", report.SummaryKey);
-        Assert.IsNull(report.WarningKey(Now + 600_000));
+        Assert.IsNull(report.WarningKey(Now));
+        Assert.AreEqual("EngineStaleReading", report.WarningKey(Now + 600_000));
         Assert.AreEqual("EngineOld", report.WarningKey(Now + 600_001));
         Assert.AreEqual("EngineExpired", report.WarningKey(Now + 3_600_000));
         Assert.AreEqual(45.5, report.Options.Single().Remaining);
@@ -121,7 +123,7 @@ public sealed class EngineRecommendationTests
         Assert.IsFalse(choice.IsStale(Now));
         Assert.IsTrue(choice.IsStale(Now + 1));
         Assert.IsFalse(report.ShowsChoice(Now + 1));
-        Assert.IsNull(report.WarningKey(Now + 1), "Only the reading is old.");
+        Assert.AreEqual("EngineStaleReading", report.WarningKey(Now + 1), "Stale selected seat surfaces top-level Old reading warning.");
         Assert.AreEqual("EngineExpired", report.WarningKey(Now + 3_600_000));
         Assert.IsFalse(report.ShowsChoice(Now + 3_600_000));
         Assert.AreEqual("EngineInvalid", report.WarningKey(Now - 1));
@@ -452,5 +454,205 @@ public sealed class EngineRecommendationTests
             Assert.AreEqual("newer-demo", discovered.Report.Project);
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private static string SharedFixturesDirectory()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "tests", "fixtures", "engine-recommendations");
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        throw new DirectoryNotFoundException("Could not locate tests/fixtures/engine-recommendations from " + AppContext.BaseDirectory);
+    }
+
+    [TestMethod]
+    public void SharedFixturesParseAndEvaluateIdentically()
+    {
+        var fixturesDir = SharedFixturesDirectory();
+        EngineRecommendation LoadFixture(string name)
+        {
+            var path = Path.Combine(fixturesDir, name);
+            using var stream = File.OpenRead(path);
+            var report = EngineRecommendation.Read(stream, Now);
+            Assert.IsNotNull(report, $"Failed to parse fixture {name}");
+            return report;
+        }
+
+        // 1. Fresh review (director + performance)
+        var fresh = LoadFixture("fresh-review.json");
+        Assert.IsNull(fresh.WarningKey(Now));
+        Assert.IsTrue(fresh.IsCurrent(Now));
+        Assert.IsTrue(fresh.ShowsChoice(Now));
+        Assert.AreEqual("review", fresh.Outcome);
+        Assert.IsTrue(fresh.CanConfirm(Now));
+        var freshHandoff = fresh.ConfirmSelection(Now);
+        Assert.IsNotNull(freshHandoff);
+        Assert.AreEqual("public-demo", freshHandoff.Project);
+        Assert.AreEqual("approved-cloud", freshHandoff.PolicyProfile);
+        Assert.AreEqual("rev-2026-01", freshHandoff.RecommendationRevision);
+        Assert.AreEqual("review", freshHandoff.Outcome);
+        Assert.IsFalse(freshHandoff.AllowSilentFallback);
+        Assert.AreEqual(2, freshHandoff.Seats.Length);
+        Assert.AreEqual(("director", "gpt-6.3-astra", "codex", "current", "fresh", "rev-2026-01"),
+            (freshHandoff.Seats[0].Stage, freshHandoff.Seats[0].Model, freshHandoff.Seats[0].Harness,
+                freshHandoff.Seats[0].ExpectedAccount, freshHandoff.Seats[0].Freshness, freshHandoff.Seats[0].RecommendationRevision));
+        Assert.AreEqual(("performance", "gemini-4-neon-high", "agy", "current", "fresh"),
+            (freshHandoff.Seats[1].Stage, freshHandoff.Seats[1].Model, freshHandoff.Seats[1].Harness,
+                freshHandoff.Seats[1].ExpectedAccount, freshHandoff.Seats[1].Freshness));
+        Assert.IsTrue(fresh.IsHandoffValid(freshHandoff, Now));
+        Assert.IsFalse(fresh.IsHandoffValid(freshHandoff, Now + 600_001));
+
+        using (var handoffDoc = JsonDocument.Parse(freshHandoff.ToJson()))
+        {
+            var root = handoffDoc.RootElement;
+            Assert.AreEqual("rev-2026-01", root.GetProperty("recommendationRevision").GetString());
+            Assert.IsFalse(root.GetProperty("allowSilentFallback").GetBoolean());
+            Assert.AreEqual("current", root.GetProperty("seats")[0].GetProperty("expectedAccount").GetString());
+        }
+
+        // 2. Stale reading
+        var stale = LoadFixture("stale-reading.json");
+        Assert.AreEqual("EngineStaleReading", stale.WarningKey(Now));
+        Assert.IsFalse(stale.IsCurrent(Now));
+        Assert.IsFalse(stale.ShowsChoice(Now));
+        Assert.IsFalse(stale.CanConfirm(Now));
+        Assert.IsNull(stale.ConfirmSelection(Now));
+
+        // 3. Exhausted pool fallback
+        var fallback = LoadFixture("exhausted-pool-fallback.json");
+        Assert.IsNull(fallback.WarningKey(Now));
+        Assert.IsTrue(fallback.IsCurrent(Now));
+        Assert.IsTrue(fallback.ShowsChoice(Now));
+        var visibleFallbackBlocks = fallback.Blocked.Where(block => fallback.ShowsBlock(block, Now)).ToArray();
+        Assert.AreEqual(1, visibleFallbackBlocks.Length);
+        Assert.AreEqual(("claude-opus-5-5", "exhausted"), (visibleFallbackBlocks[0].Model, visibleFallbackBlocks[0].Reason));
+        Assert.IsTrue(fallback.CanConfirm(Now));
+        var fallbackHandoff = fallback.ConfirmSelection(Now);
+        Assert.IsNotNull(fallbackHandoff);
+        Assert.AreEqual(1, fallbackHandoff.Seats.Length);
+        Assert.AreEqual(("gpt-6.3-astra", "codex", "current", "rev-2026-03"),
+            (fallbackHandoff.Seats[0].Model, fallbackHandoff.Seats[0].Harness,
+                fallbackHandoff.Seats[0].ExpectedAccount, fallbackHandoff.RecommendationRevision));
+
+        // 4. Manual-only / no subscriptions
+        var manualOnly = LoadFixture("manual-only-no-subscriptions.json");
+        Assert.IsNull(manualOnly.WarningKey(Now));
+        Assert.IsTrue(manualOnly.IsCurrent(Now));
+        Assert.AreEqual("manual", manualOnly.Outcome);
+        Assert.IsFalse(manualOnly.ShowsChoice(Now));
+        Assert.AreEqual(2, manualOnly.Blocked.Count(block => manualOnly.ShowsBlock(block, Now)));
+        Assert.IsFalse(manualOnly.CanConfirm(Now));
+        Assert.IsNull(manualOnly.ConfirmSelection(Now));
+
+        // 5. Expired policy
+        var expired = LoadFixture("expired-policy.json");
+        Assert.AreEqual("EngineExpired", expired.WarningKey(Now));
+        Assert.IsFalse(expired.IsCurrent(Now));
+        Assert.IsFalse(expired.ShowsChoice(Now));
+        Assert.IsFalse(expired.CanConfirm(Now));
+        Assert.IsNull(expired.ConfirmSelection(Now));
+    }
+
+    [TestMethod]
+    public void PersistsLastPickedPathAndResolvesLatestMatchingMacOSPrecedence()
+    {
+        var root = Directory.CreateTempSubdirectory("programa-engine-persist-");
+        try
+        {
+            var engineDir = Directory.CreateDirectory(Path.Combine(root.FullName, ".engine")).FullName;
+            var pickedDir = Directory.CreateDirectory(Path.Combine(root.FullName, "picked")).FullName;
+            var stateFile = Path.Combine(root.FullName, "state", "engine-recommendation.json");
+
+            var pickedPath = Path.Combine(pickedDir, "manual.json");
+            var pickedJson = Example.Replace("1797053050000", "2000000").Replace("1797052450000", "1900000")
+                .Replace("\"public-demo\"", "\"picked-demo\"");
+            File.WriteAllText(pickedPath, pickedJson);
+
+            EngineRecommendation.SaveLastPath(pickedPath, stateFile);
+            Assert.AreEqual(pickedPath, EngineRecommendation.LoadLastPath(stateFile));
+
+            // With no file in .engine, falls back to persisted last picked path.
+            var fromSaved = EngineRecommendation.ResolveLatest(null, EngineRecommendation.LoadLastPath(stateFile), engineDir);
+            Assert.IsNotNull(fromSaved);
+            Assert.AreEqual("picked-demo", fromSaved.Report.Project);
+
+            // An explicit pick this session wins over an older .engine file, but yields to a newer .engine file.
+            var olderAuto = Path.Combine(engineDir, "older.json");
+            File.WriteAllText(olderAuto, Example.Replace("1797053050000", "1000000").Replace("1797052450000", "900000")
+                .Replace("\"public-demo\"", "\"older-auto\""));
+            var explicitWins = EngineRecommendation.ResolveLatest(pickedPath, pickedPath, engineDir);
+            Assert.AreEqual("picked-demo", explicitWins?.Report.Project);
+
+            var newerAuto = Path.Combine(engineDir, "newer.json");
+            File.WriteAllText(newerAuto, Example.Replace("1797053050000", "3000000").Replace("1797052450000", "2900000")
+                .Replace("\"public-demo\"", "\"newer-auto\""));
+            var newerAutoWins = EngineRecommendation.ResolveLatest(pickedPath, pickedPath, engineDir);
+            Assert.AreEqual("newer-auto", newerAutoWins?.Report.Project);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public void EngineCapacityExportSkipsUnconfiguredPublishesAtomicallyAndOmitsInvalidReadings()
+    {
+        var home = Directory.CreateTempSubdirectory("programa-capacity-export-");
+        try
+        {
+            var now = DateTimeOffset.FromUnixTimeSeconds(1_785_170_000);
+            var claudeParsed = ProviderUsage.ParseClaude(
+                """{"five_hour":{"used_percentage":17,"resets_at":"1785171600"},"seven_day":{"used_percentage":3,"resets_at":"1785664800"},"updated_at":1785168986314}""");
+            Assert.IsNotNull(claudeParsed);
+
+            var clampedParsed = ProviderUsage.ParseClaude(
+                """{"five_hour":{"used_percentage":145,"resets_at":"1785171600"},"updated_at":1785168986314}""");
+            Assert.IsNotNull(clampedParsed);
+            Assert.IsFalse(clampedParsed.Value.Result.PercentagesInRange);
+
+            var export = new EngineCapacityExport([claudeParsed.Value.Result, clampedParsed.Value.Result], now);
+            Assert.AreEqual(1, export.Capacity.Count);
+            Assert.AreEqual(("current", "claude", 1_785_168_986_314L, 83),
+                (export.Capacity[0].Account, export.Capacity[0].Pool, export.Capacity[0].ObservedAt, export.Capacity[0].Remaining));
+
+            // Skips cleanly when .engine does not exist and never creates it.
+            Assert.IsFalse(EngineCapacityExport.IsConfigured(home.FullName));
+            Assert.AreEqual(EngineCapacityExport.SyncOutcome.Skipped, export.SaveIfConfigured(home.FullName));
+            Assert.IsFalse(Directory.Exists(EngineCapacityExport.DirectoryPath(home.FullName)));
+
+            // Syncs cleanly once .engine exists.
+            Directory.CreateDirectory(EngineCapacityExport.DirectoryPath(home.FullName));
+            Assert.IsTrue(EngineCapacityExport.IsConfigured(home.FullName));
+            Assert.AreEqual(EngineCapacityExport.SyncOutcome.Synced, export.SaveIfConfigured(home.FullName));
+            var outputPath = Path.Combine(EngineCapacityExport.DirectoryPath(home.FullName), "programa-capacity.json");
+            Assert.IsTrue(File.Exists(outputPath));
+            var jsonText = File.ReadAllText(outputPath);
+            Assert.IsFalse(jsonText.Contains('@'), "Capacity export must never include emails or PII.");
+            using (var doc = JsonDocument.Parse(jsonText))
+            {
+                var entry = doc.RootElement.GetProperty("capacity")[0];
+                Assert.AreEqual("current", entry.GetProperty("account").GetString());
+                Assert.AreEqual("claude", entry.GetProperty("pool").GetString());
+                Assert.AreEqual(1_785_168_986_314L, entry.GetProperty("observedAt").GetInt64());
+                Assert.AreEqual(83, entry.GetProperty("remaining").GetInt32());
+            }
+
+            // After 5h window resets, weekly window remaining (97) replaces atomically.
+            var afterReset = new EngineCapacityExport([claudeParsed.Value.Result], now.AddSeconds(2_000));
+            Assert.AreEqual(97, afterReset.Capacity.Single().Remaining);
+            Assert.AreEqual(EngineCapacityExport.SyncOutcome.Synced, afterReset.SaveIfConfigured(home.FullName));
+            using (var doc = JsonDocument.Parse(File.ReadAllText(outputPath)))
+                Assert.AreEqual(97, doc.RootElement.GetProperty("capacity")[0].GetProperty("remaining").GetInt32());
+
+            // Non-directory .engine fails safely.
+            var badHome = Directory.CreateTempSubdirectory("programa-capacity-bad-");
+            try
+            {
+                File.WriteAllText(EngineCapacityExport.DirectoryPath(badHome.FullName), "not a dir");
+                Assert.IsFalse(EngineCapacityExport.IsConfigured(badHome.FullName));
+                Assert.AreEqual(EngineCapacityExport.SyncOutcome.Failed, export.SaveIfConfigured(badHome.FullName));
+            }
+            finally { badHome.Delete(recursive: true); }
+        }
+        finally { home.Delete(recursive: true); }
     }
 }

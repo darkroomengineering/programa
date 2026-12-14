@@ -85,6 +85,8 @@ internal static class UsageWarnings
         try
         {
             var results = await ProviderUsage.FetchAllAsync(CancellationToken.None);
+            if (results.Any(result => result.State == "available"))
+                await Task.Run(() => new EngineCapacityExport(results, DateTimeOffset.UtcNow).SaveIfConfigured());
             if (!AppSettings.Load().UsageWarning || !canDeliver()) return;
             foreach (var (title, body) in Evaluate(results, DateTimeOffset.Now)) post(title, body);
         }

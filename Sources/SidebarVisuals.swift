@@ -67,6 +67,7 @@ private struct SidebarFooterButtons: View {
 }
 
 private struct SidebarEngineRecommendationButton: View {
+    @EnvironmentObject private var tabManager: TabManager
     @State private var isEngineConfigured = EngineCapacityExport.isConfigured()
     @State private var showEngineRecommendation = false
 
@@ -86,11 +87,90 @@ private struct SidebarEngineRecommendationButton: View {
                 .safeHelp(EngineRecommendationSheet.title)
                 .accessibilityLabel(EngineRecommendationSheet.title)
                 .accessibilityIdentifier("SidebarEngineRecommendationButton")
-                .sheet(isPresented: $showEngineRecommendation) { EngineRecommendationSheet() }
+                .sheet(isPresented: $showEngineRecommendation) {
+                    let workspace = tabManager.selectedWorkspace
+                    EngineRecommendationSheet(
+                        workspaceTitle: workspace?.title,
+                        workspaceDirectory: workspace?.currentDirectory,
+                        onLaunchSeat: { seat in
+                            launchConfirmedSeat(seat)
+                        }
+                    )
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             isEngineConfigured = EngineCapacityExport.isConfigured()
+        }
+    }
+
+    @MainActor
+    private func launchConfirmedSeat(_ seat: EngineRecommendation.SeatHandoff) -> Bool {
+        guard let command = EngineRecommendationRunner.launchCommand(for: seat.harness),
+              let workspace = tabManager.selectedWorkspace else {
+            return false
+        }
+        let trimmedDirectory = workspace.currentDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        let workingDirectory = trimmedDirectory.hasPrefix("/") ? trimmedDirectory : nil
+        let inputLine = "\(command)\n"
+
+        if workspace.canAddSplitPane,
+           let anchorPanelId = workspace.focusedPanelId ?? workspace.panels.keys.first,
+           let newPanel = workspace.newTerminalSplit(
+               from: anchorPanelId,
+               orientation: .horizontal,
+               insertFirst: false,
+               focus: true
+           ) {
+            deliverCommandWhenReady(inputLine, to: newPanel)
+            return true
+        }
+
+        if let paneId = workspace.bonsplitController.focusedPaneId ?? workspace.bonsplitController.allPaneIds.first,
+           workspace.newTerminalSurface(
+               inPane: paneId,
+               focus: true,
+               workingDirectory: workingDirectory,
+               initialInput: inputLine
+           ) != nil {
+            return true
+        }
+        return false
+    }
+
+    @MainActor
+    private func deliverCommandWhenReady(_ text: String, to panel: TerminalPanel) {
+        if panel.surface.surface != nil {
+            panel.sendInput(text)
+            return
+        }
+        final class ObserverBox: @unchecked Sendable {
+            var resolved = false
+            var observer: NSObjectProtocol?
+        }
+        let box = ObserverBox()
+        box.observer = NotificationCenter.default.addObserver(
+            forName: .terminalSurfaceDidBecomeReady,
+            object: panel.surface,
+            queue: .main
+        ) { [weak panel] _ in
+            guard !box.resolved else { return }
+            box.resolved = true
+            if let observer = box.observer {
+                NotificationCenter.default.removeObserver(observer)
+                box.observer = nil
+            }
+            MainActor.assumeIsolated {
+                panel?.sendInput(text)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            guard !box.resolved else { return }
+            box.resolved = true
+            if let observer = box.observer {
+                NotificationCenter.default.removeObserver(observer)
+                box.observer = nil
+            }
         }
     }
 }

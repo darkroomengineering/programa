@@ -92,6 +92,7 @@
 			CQTA000003 /* SidebarQuotaFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTA000004 /* SidebarQuotaFooter.swift */; };
 			EC17000003 /* EngineRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000004 /* EngineRecommendation.swift */; };
 			EC17000013 /* EngineRecommendationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000014 /* EngineRecommendationSheet.swift */; };
+			EC17000015 /* EngineRecommendationRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000016 /* EngineRecommendationRunner.swift */; };
 			AGIS000001 /* AgentIntegrationStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGIS000002 /* AgentIntegrationStatus.swift */; };
 			SETA000001 /* SetupAssistantController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETA000002 /* SetupAssistantController.swift */; };
 			SETV000001 /* SetupAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETV000002 /* SetupAssistantView.swift */; };
@@ -770,6 +771,7 @@
 			CQTA000004 /* SidebarQuotaFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarQuotaFooter.swift; sourceTree = "<group>"; };
 			EC17000004 /* EngineRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendation.swift; sourceTree = "<group>"; };
 			EC17000014 /* EngineRecommendationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationSheet.swift; sourceTree = "<group>"; };
+			EC17000016 /* EngineRecommendationRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationRunner.swift; sourceTree = "<group>"; };
 			AGIS000002 /* AgentIntegrationStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentIntegrationStatus.swift; sourceTree = "<group>"; };
 			SETA000002 /* SetupAssistantController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantController.swift; sourceTree = "<group>"; };
 			SETV000002 /* SetupAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantView.swift; sourceTree = "<group>"; };
@@ -1468,6 +1470,7 @@
 					CQTA000004 /* SidebarQuotaFooter.swift */,
 					EC17000004 /* EngineRecommendation.swift */,
 					EC17000014 /* EngineRecommendationSheet.swift */,
+					EC17000016 /* EngineRecommendationRunner.swift */,
 					AGIS000002 /* AgentIntegrationStatus.swift */,
 					SETA000002 /* SetupAssistantController.swift */,
 					SETV000002 /* SetupAssistantView.swift */,
@@ -2256,6 +2259,7 @@
 					CQTA000003 /* SidebarQuotaFooter.swift in Sources */,
 					EC17000003 /* EngineRecommendation.swift in Sources */,
 					EC17000013 /* EngineRecommendationSheet.swift in Sources */,
+					EC17000015 /* EngineRecommendationRunner.swift in Sources */,
 					AGIS000001 /* AgentIntegrationStatus.swift in Sources */,
 					SETA000001 /* SetupAssistantController.swift in Sources */,
 					SETV000001 /* SetupAssistantView.swift in Sources */,

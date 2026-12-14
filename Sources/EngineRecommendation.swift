@@ -7,10 +7,10 @@ struct EngineRecommendation: Decodable, Sendable, Equatable {
     static let noExpiry: Int64 = 9_007_199_254_740_991
     static let freshness: Int64 = 600_000
 
-    enum Outcome: String, Decodable { case review, previewOnly = "preview-only", manual }
-    enum Stage: String, Decodable { case director, performance }
-    enum Status: String, Decodable { case selected, eligible, exhausted, unavailable }
-    enum Capacity: String, Decodable { case unknown, fresh, stale, exhausted }
+    enum Outcome: String, Codable, Sendable { case review, previewOnly = "preview-only", manual }
+    enum Stage: String, Codable, Sendable { case director, performance }
+    enum Status: String, Decodable, Sendable { case selected, eligible, exhausted, unavailable }
+    enum Capacity: String, Decodable, Sendable { case unknown, fresh, stale, exhausted }
 
     // The v1 wire format fixes the stage and quota pool for each model.
     private static func destination(_ stage: Stage, _ model: String) -> (String, String)? {
@@ -111,6 +111,105 @@ struct EngineRecommendation: Decodable, Sendable, Equatable {
             if !overflow, boundary > now, boundary < (next ?? .max) { next = boundary }
         }
         return next
+    }
+
+    struct SeatHandoff: Codable, Sendable, Equatable {
+        let stage: Stage
+        let model: String
+        let harness: String
+        let expectedAccount: String
+        let pool: String
+        let freshness: String
+        let observedAt: Int64?
+        let remaining: Double?
+        let recommendationRevision: String
+        let policyProfile: String
+    }
+
+    /// A verified, non-executing workspace launch handoff payload produced only after explicit user confirmation.
+    /// Carries exact model, harness, expected account, and revision so no unconfirmed fallback can silently run.
+    struct LaunchHandoff: Codable, Sendable, Equatable {
+        let version: Int
+        let project: String
+        let policyProfile: String
+        let recommendationRevision: String
+        let outcome: Outcome
+        let asOf: Int64
+        let expiresAt: Int64?
+        let confirmedAt: Int64
+        let allowSilentFallback: Bool
+        let seats: [SeatHandoff]
+
+        func formattedJSON() -> String? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            guard let data = try? encoder.encode(self) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+    }
+
+    func canConfirm(at now: Int64) -> Bool {
+        confirmSelection(at: now) != nil
+    }
+
+    /// Builds a verified, non-executing handoff payload when the report is fresh, non-expired,
+    /// non-manual, and has an eligible selected seat for every required stage.
+    func confirmSelection(at now: Int64) -> LaunchHandoff? {
+        guard case .current(let activeOutcome) = display(at: now),
+              activeOutcome != .manual,
+              let profile, let revision
+        else { return nil }
+        let requiredStages: [Stage] = performance ? [.director, .performance] : [.director]
+        var handoffs: [SeatHandoff] = []
+        handoffs.reserveCapacity(requiredStages.count)
+        for stage in requiredStages {
+            guard let seat = options.first(where: { $0.stage == stage && $0.status == .selected }),
+                  !seat.stale(at: now)
+            else { return nil }
+            let freshness: String
+            if let observedAt = seat.observedAt, observedAt <= now {
+                freshness = "fresh"
+            } else {
+                freshness = "unknown"
+            }
+            handoffs.append(SeatHandoff(
+                stage: seat.stage,
+                model: seat.model,
+                harness: seat.harness,
+                expectedAccount: seat.account,
+                pool: seat.pool,
+                freshness: freshness,
+                observedAt: seat.observedAt,
+                remaining: seat.remaining,
+                recommendationRevision: revision,
+                policyProfile: profile
+            ))
+        }
+        return LaunchHandoff(
+            version: version,
+            project: project,
+            policyProfile: profile,
+            recommendationRevision: revision,
+            outcome: activeOutcome,
+            asOf: asOf,
+            expiresAt: expiresAt,
+            confirmedAt: now,
+            allowSilentFallback: false,
+            seats: handoffs
+        )
+    }
+
+    func isHandoffValid(_ handoff: LaunchHandoff, at now: Int64) -> Bool {
+        guard let current = confirmSelection(at: now) else { return false }
+        return handoff.version == current.version
+            && handoff.project == current.project
+            && handoff.policyProfile == current.policyProfile
+            && handoff.recommendationRevision == current.recommendationRevision
+            && handoff.outcome == current.outcome
+            && handoff.asOf == current.asOf
+            && handoff.expiresAt == current.expiresAt
+            && handoff.allowSilentFallback == false
+            && handoff.seats == current.seats
     }
 
     struct Discovered: Sendable, Equatable {
