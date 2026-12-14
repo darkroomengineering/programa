@@ -6,6 +6,17 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
+### Added
+- **Native Review, Markdown, and Mermaid panels on macOS and Windows:** Code reviews, Markdown documents, and Mermaid diagrams now render natively instead of inside embedded browser views, cutting memory usage and helper processes while keeping the workspace responsive.
+- **Richer native code review and document reading:** Switch between Unified and side-by-side Split diffs with syntax highlighting, word-level change highlights, and inline file editing in Review. Markdown documents now load local images, render full GitHub-flavored Markdown (tables, footnotes, callouts, task lists, and syntax-highlighted code blocks with quick copy), and draw flowcharts with subgraphs, sequence diagrams with notes and frames, and state, class, and entity-relationship diagrams natively with zoom and copy controls.
+- **Shortcuts, Spotlight, and Windows command-line discovery:** Search and open workspaces or trigger common actions from macOS Shortcuts and Spotlight (as well as iOS Shortcuts), and launch Programa directly from any Windows terminal with `programa`.
+
+### Fixed
+- **Cleaner "New since" scrollback marker:** Refined the "New since" divider and floating catch-up pill visuals so returning to unread terminal output feels lighter and easier to scan.
+- **Phone access paused after a crash on Windows:** If Programa exits unexpectedly on Windows while a phone is paired, remote phone access now pauses automatically until you review and re-enable it, matching macOS.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
