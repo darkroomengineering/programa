@@ -83,6 +83,10 @@
   <data name="UsageErrorClaudeNoActiveWindow" xml:space="preserve"><value>Signed in to Claude Code. Start a Claude turn to refresh usage.</value></data>
   <data name="UsageErrorCodexInvalid" xml:space="preserve"><value>OpenAI returned invalid usage data.</value></data>
   <data name="UsageErrorCodexRead" xml:space="preserve"><value>OpenAI usage could not be read.</value></data>
+  <data name="UsageEngineAutoSynced" xml:space="preserve"><value>Synced for Engine · {0}</value></data>
+  <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits.</value></data>
+  <data name="UsageEngineSyncFailed" xml:space="preserve"><value>Could not save. Check that ~/.engine is a private directory.</value></data>
+  <data name="UsageEngineSyncRetry" xml:space="preserve"><value>Retry</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
@@ -116,6 +120,7 @@
   <data name="EngineUnknown" xml:space="preserve"><value>Usage unknown</value></data>
   <data name="EngineFresh" xml:space="preserve"><value>{0}% left · Checked {1}</value></data>
   <data name="EngineStale" xml:space="preserve"><value>Old reading · {0}% left at {1}</value></data>
+  <data name="EngineStaleReading" xml:space="preserve"><value>Old reading</value></data>
   <data name="EngineSeat_eligible" xml:space="preserve"><value>Available</value></data>
   <data name="EngineSeat_unavailable" xml:space="preserve"><value>Unavailable</value></data>
   <data name="EngineSeat_exhausted" xml:space="preserve"><value>Limit reached</value></data>
@@ -130,6 +135,17 @@
   <data name="EngineBlock_denied" xml:space="preserve"><value>Not allowed by project policy</value></data>
   <data name="EngineBlock_unavailable" xml:space="preserve"><value>Unavailable on this account or device</value></data>
   <data name="EngineBlock_exhausted" xml:space="preserve"><value>Usage limit reached</value></data>
+  <data name="EngineConfirmStart" xml:space="preserve"><value>Confirm Seat Selection…</value></data>
+  <data name="EngineConfirmUnavailable" xml:space="preserve"><value>Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead.</value></data>
+  <data name="EngineConfirmReviewTitle" xml:space="preserve"><value>Review exact seat selection before confirming</value></data>
+  <data name="EngineConfirmReviewNote" xml:space="preserve"><value>Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run.</value></data>
+  <data name="EngineConfirmAction" xml:space="preserve"><value>Confirm Seat Selection</value></data>
+  <data name="EngineConfirmCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="EngineConfirmConfirmedTitle" xml:space="preserve"><value>Seat selection confirmed (not started)</value></data>
+  <data name="EngineConfirmNoFallback" xml:space="preserve"><value>No silent fallback</value></data>
+  <data name="EngineConfirmCopy" xml:space="preserve"><value>Copy Handoff JSON</value></data>
+  <data name="EngineConfirmCopied" xml:space="preserve"><value>Copied Handoff JSON</value></data>
+  <data name="EngineConfirmClear" xml:space="preserve"><value>Clear</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>1 helper running</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>{0} helpers running</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>1 helper finished</value></data>

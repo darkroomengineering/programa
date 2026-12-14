@@ -299,4 +299,202 @@ final class EngineRecommendationTests: XCTestCase {
         XCTAssertEqual(host.view.fittingSize.width, 470, accuracy: 1)
         XCTAssertGreaterThan(host.view.fittingSize.height, 0)
     }
+
+    func testSharedFixturesParseAndEvaluateIdentically() throws {
+        let now: Int64 = 1_797_053_050_000
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("tests/fixtures/engine-recommendations", isDirectory: true)
+
+        func loadFixture(_ name: String) throws -> EngineRecommendation {
+            let url = fixturesDir.appendingPathComponent(name)
+            let data = try Data(contentsOf: url)
+            return try XCTUnwrap(EngineRecommendation.parse(data, now: now), "Failed to parse fixture \(name)")
+        }
+
+        // 1. Fresh review (director + performance)
+        let fresh = try loadFixture("fresh-review.json")
+        XCTAssertEqual(fresh.display(at: now), .current(.review))
+        XCTAssertTrue(fresh.canConfirm(at: now))
+        let freshHandoff = try XCTUnwrap(fresh.confirmSelection(at: now))
+        XCTAssertEqual(freshHandoff.project, "public-demo")
+        XCTAssertEqual(freshHandoff.policyProfile, "approved-cloud")
+        XCTAssertEqual(freshHandoff.recommendationRevision, "rev-2026-01")
+        XCTAssertEqual(freshHandoff.outcome, .review)
+        XCTAssertFalse(freshHandoff.allowSilentFallback)
+        XCTAssertEqual(freshHandoff.seats.count, 2)
+        XCTAssertEqual(freshHandoff.seats[0].stage, .director)
+        XCTAssertEqual(freshHandoff.seats[0].model, "gpt-6.3-astra")
+        XCTAssertEqual(freshHandoff.seats[0].harness, "codex")
+        XCTAssertEqual(freshHandoff.seats[0].expectedAccount, "current")
+        XCTAssertEqual(freshHandoff.seats[0].freshness, "fresh")
+        XCTAssertEqual(freshHandoff.seats[0].recommendationRevision, "rev-2026-01")
+        XCTAssertEqual(freshHandoff.seats[1].stage, .performance)
+        XCTAssertEqual(freshHandoff.seats[1].model, "gemini-4-neon-high")
+        XCTAssertEqual(freshHandoff.seats[1].harness, "agy")
+        XCTAssertEqual(freshHandoff.seats[1].expectedAccount, "current")
+        XCTAssertEqual(freshHandoff.seats[1].freshness, "fresh")
+        XCTAssertTrue(fresh.isHandoffValid(freshHandoff, at: now))
+        XCTAssertFalse(fresh.isHandoffValid(freshHandoff, at: now + 600_001))
+
+        let encodedJSON = try XCTUnwrap(freshHandoff.formattedJSON())
+        let decodedHandoff = try JSONDecoder().decode(EngineRecommendation.LaunchHandoff.self, from: Data(encodedJSON.utf8))
+        XCTAssertEqual(decodedHandoff, freshHandoff)
+
+        // 2. Stale reading
+        let stale = try loadFixture("stale-reading.json")
+        XCTAssertEqual(stale.display(at: now), .staleCapacity)
+        XCTAssertEqual(stale.display(at: now).outcome, .manual)
+        XCTAssertFalse(stale.display(at: now).showsChoices)
+        XCTAssertFalse(stale.canConfirm(at: now))
+        XCTAssertNil(stale.confirmSelection(at: now))
+
+        // 3. Exhausted pool fallback
+        let fallback = try loadFixture("exhausted-pool-fallback.json")
+        XCTAssertEqual(fallback.display(at: now), .current(.review))
+        XCTAssertEqual(fallback.visibleBlocks(for: .director, at: now).map(\.model), ["claude-opus-5-5"])
+        XCTAssertEqual(fallback.visibleBlocks(for: .director, at: now).map(\.reason), ["exhausted"])
+        XCTAssertTrue(fallback.canConfirm(at: now))
+        let fallbackHandoff = try XCTUnwrap(fallback.confirmSelection(at: now))
+        XCTAssertEqual(fallbackHandoff.seats.count, 1)
+        XCTAssertEqual(fallbackHandoff.seats[0].model, "gpt-6.3-astra")
+        XCTAssertEqual(fallbackHandoff.seats[0].harness, "codex")
+        XCTAssertEqual(fallbackHandoff.seats[0].expectedAccount, "current")
+        XCTAssertEqual(fallbackHandoff.recommendationRevision, "rev-2026-03")
+
+        // 4. Manual-only / no subscriptions
+        let manualOnly = try loadFixture("manual-only-no-subscriptions.json")
+        XCTAssertEqual(manualOnly.display(at: now), .current(.manual))
+        XCTAssertEqual(manualOnly.visibleBlocks(for: .director, at: now).count, 2)
+        XCTAssertFalse(manualOnly.canConfirm(at: now))
+        XCTAssertNil(manualOnly.confirmSelection(at: now))
+
+        // 5. Expired policy
+        let expired = try loadFixture("expired-policy.json")
+        XCTAssertEqual(expired.display(at: now), .expired)
+        XCTAssertEqual(expired.display(at: now).outcome, .manual)
+        XCTAssertFalse(expired.display(at: now).showsChoices)
+        XCTAssertFalse(expired.canConfirm(at: now))
+        XCTAssertNil(expired.confirmSelection(at: now))
+    }
+
+    func testRunnerSanitizesWorkspaceNamesForEngineIds() {
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName("Programa App"), "Programa-App")
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName("  my   repo\tname  "), "my-repo-name")
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName("de\u{202E}mo\u{2800}app"), "demoapp")
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName("   "), "workspace")
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName(nil), "workspace")
+        let long = String(repeating: "a", count: 300)
+        XCTAssertEqual(EngineRecommendationRunner.sanitizeProjectName(long).utf16.count, 128)
+    }
+
+    func testRunnerHarnessCatalogAndLaunchCommandAllowlist() {
+        XCTAssertEqual(EngineRecommendationRunner.standardModels(for: "codex"), ["gpt-6.3-astra", "gpt-6.2-sol"])
+        XCTAssertEqual(EngineRecommendationRunner.standardModels(for: "claude"), ["claude-opus-5-5", "claude-sonnet-5-5"])
+        XCTAssertEqual(
+            EngineRecommendationRunner.standardModels(for: "agy"),
+            ["gemini-4-hydrogen-medium", "gemini-4-neon-high", "claude-opus-5-5-medium", "claude-sonnet-5-5-medium"]
+        )
+        XCTAssertEqual(EngineRecommendationRunner.standardModels(for: "unknown"), [])
+        XCTAssertEqual(
+            EngineRecommendationRunner.standardDestinations(for: ["claude", "claude", "unknown"]).map(\.harness),
+            ["claude"]
+        )
+        XCTAssertEqual(EngineRecommendationRunner.launchCommand(for: "claude"), "claude")
+        XCTAssertEqual(EngineRecommendationRunner.launchCommand(for: "codex"), "codex")
+        XCTAssertEqual(EngineRecommendationRunner.launchCommand(for: "agy"), "agy")
+        XCTAssertNil(EngineRecommendationRunner.launchCommand(for: "claude; rm -rf /"))
+        XCTAssertNil(EngineRecommendationRunner.launchCommand(for: "bash"))
+        XCTAssertNil(EngineRecommendationRunner.launchCommand(for: ""))
+    }
+
+    func testRunnerBuildsLocalPreviewInputAndFiltersInvalidCapacity() throws {
+        let now: Int64 = 1_797_053_050_000
+        let readings: [EngineRecommendationRunner.CapacityReading] = [
+            .init(pool: "claude", account: "current", observedAt: now - 5_000, remaining: 97),
+            .init(pool: "codex", account: "current", observedAt: now - 4_000, remaining: 0),
+            .init(pool: "unknown-pool", account: "current", observedAt: now - 1_000, remaining: 50),
+            .init(pool: "claude", account: "other", observedAt: now - 1_000, remaining: 50),
+            .init(pool: "claude", account: "current", observedAt: now + 1_000, remaining: 50),
+            .init(pool: "claude", account: "current", observedAt: now - 1_000, remaining: 105),
+        ]
+
+        let input = EngineRecommendationRunner.buildLocalPreviewInput(
+            workspaceName: "Programa Workspace",
+            now: now,
+            installedHarnesses: ["claude", "codex"],
+            capacityReadings: readings
+        )
+        XCTAssertEqual(input.project, "Programa-Workspace")
+        XCTAssertEqual(input.now, now)
+        XCTAssertFalse(input.performance)
+        XCTAssertEqual(input.expectedRevision, "local-preview")
+        XCTAssertEqual(input.available.map(\.harness), ["claude", "codex"])
+        XCTAssertEqual(input.policy.profile, "approved-cloud")
+        XCTAssertEqual(input.policy.revision, "local-preview")
+        XCTAssertEqual(input.policy.expiresAt, now + 3_600_000)
+        XCTAssertTrue(input.policy.fallback)
+        XCTAssertEqual(input.policy.allowed.map(\.harness), ["codex", "claude", "agy"])
+        XCTAssertEqual(input.capacity?.count, 2)
+
+        let data = try XCTUnwrap(EngineRecommendationRunner.encodeLocalPreviewInput(input))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["project"] as? String, "Programa-Workspace")
+        XCTAssertEqual(json["expectedRevision"] as? String, "local-preview")
+        XCTAssertEqual((json["capacity"] as? [[String: Any]])?.count, 2)
+    }
+
+    func testRunnerParsesCLIOutputIncludingExitCodeTwoManualOutcome() throws {
+        let now: Int64 = 1_000_000
+        let reviewStdout = Data((example + "\n").utf8)
+        let parsedReview = try XCTUnwrap(EngineRecommendationRunner.parseCLIOutput(stdout: reviewStdout, exitCode: 0, now: now))
+        XCTAssertEqual(parsedReview.outcome, .review)
+
+        let manualJSON = """
+        {"version":1,"project":"demo","revision":"local-preview","profile":"approved-cloud",
+         "asOf":1000000,"expiresAt":4600000,"performance":false,"outcome":"manual",
+         "options":[{"stage":"director","harness":"codex","model":"gpt-6.3-astra","account":"current",
+           "pool":"codex","status":"exhausted","capacity":"exhausted","observedAt":999999,"remaining":0}],
+         "blocked":[{"stage":"director","model":"gpt-6.3-astra","reason":"exhausted"}]}
+        """
+        let parsedManual = try XCTUnwrap(
+            EngineRecommendationRunner.parseCLIOutput(stdout: Data((manualJSON + "\n").utf8), exitCode: 2, now: now)
+        )
+        XCTAssertEqual(parsedManual.outcome, .manual)
+        XCTAssertFalse(parsedManual.canConfirm(at: now))
+
+        XCTAssertNil(EngineRecommendationRunner.parseCLIOutput(stdout: reviewStdout, exitCode: 1, now: now))
+        XCTAssertNil(EngineRecommendationRunner.parseCLIOutput(stdout: Data("   \n".utf8), exitCode: 0, now: now))
+    }
+
+    func testRunnerDiscoversRuntimeAndValidatesPublicAuditHeader() throws {
+        let physicalRoot = try XCTUnwrap(realpath(FileManager.default.temporaryDirectory.path, nil))
+        defer { free(physicalRoot) }
+        let tempHome = URL(fileURLWithPath: String(cString: physicalRoot)).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempHome, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempHome) }
+
+        XCTAssertNil(EngineRecommendationRunner.discoverRuntime(home: tempHome, environment: [:]))
+
+        let scriptDir = tempHome.appendingPathComponent(".claude/src/scripts", isDirectory: true)
+        try FileManager.default.createDirectory(at: scriptDir, withIntermediateDirectories: true)
+        try Data("// stub".utf8).write(to: scriptDir.appendingPathComponent("audit-route.ts"))
+        try Data("telemetry = false\n".utf8).write(to: tempHome.appendingPathComponent(".claude/src/bunfig.toml"))
+
+        let runtime = try XCTUnwrap(EngineRecommendationRunner.discoverRuntime(home: tempHome, environment: [:]))
+        XCTAssertEqual(runtime.scriptURL.lastPathComponent, "audit-route.ts")
+        XCTAssertEqual(runtime.bunfigURL?.lastPathComponent, "bunfig.toml")
+
+        let engineDir = tempHome.appendingPathComponent(".engine", isDirectory: true)
+        try FileManager.default.createDirectory(at: engineDir, withIntermediateDirectories: true)
+        let publicAudit = engineDir.appendingPathComponent("public-audit.json")
+        try Data(#"{"project":"demo","policy":{"revision":"rev-1"}}"#.utf8).write(to: publicAudit)
+        let header = try XCTUnwrap(EngineRecommendationRunner.readPublicAuditHeader(in: engineDir))
+        XCTAssertEqual(header, .init(project: "demo", revision: "rev-1"))
+
+        // Rejects dash-prefixed CLI argument injection
+        try Data(#"{"project":"--run-public","policy":{"revision":"rev-1"}}"#.utf8).write(to: publicAudit)
+        XCTAssertNil(EngineRecommendationRunner.readPublicAuditHeader(in: engineDir))
+    }
 }

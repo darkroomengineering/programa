@@ -29,13 +29,117 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
     };
 
     internal string? WarningKey(long now) => now < AsOf ? "EngineInvalid"
-        : ExpiresAt <= now ? "EngineExpired"
-        : now - AsOf > FreshForMilliseconds ? "EngineOld" : null;
+        : ExpiresAt is { } expires && expires != NoExpiry && expires <= now ? "EngineExpired"
+        : now - AsOf > FreshForMilliseconds ? "EngineOld"
+        : Options.Any(seat => seat.Status == "selected" && seat.IsStale(now)) ? "EngineStaleReading"
+        : null;
 
-    internal bool IsCurrent(long now) => WarningKey(now) is null
-        && !Options.Any(seat => seat.Status == "selected" && seat.IsStale(now));
+    internal bool IsCurrent(long now) => WarningKey(now) is null;
 
     internal bool ShowsChoice(long now) => IsCurrent(now) && Options.Any(seat => seat.Status == "selected");
+
+    internal sealed record SeatHandoff(
+        string Stage,
+        string Model,
+        string Harness,
+        string ExpectedAccount,
+        string Pool,
+        string Freshness,
+        long? ObservedAt,
+        double? Remaining,
+        string RecommendationRevision,
+        string PolicyProfile);
+
+    /// <summary>A verified, non-executing workspace launch handoff payload produced only after explicit user
+    /// confirmation. Carries exact model, harness, expected account, and revision so no unconfirmed fallback
+    /// can silently run.</summary>
+    internal sealed record LaunchHandoff(
+        int Version,
+        string Project,
+        string PolicyProfile,
+        string RecommendationRevision,
+        string Outcome,
+        long AsOf,
+        long? ExpiresAt,
+        long ConfirmedAt,
+        bool AllowSilentFallback,
+        SeatHandoff[] Seats)
+    {
+        private static readonly JsonSerializerOptions HandoffJson = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = true,
+        };
+
+        internal string ToJson() => JsonSerializer.Serialize(this, HandoffJson);
+    }
+
+    internal bool CanConfirm(long now) => ConfirmSelection(now) is not null;
+
+    /// <summary>Builds a verified, non-executing handoff payload when the report is fresh, non-expired,
+    /// non-manual, and has an eligible selected seat for every required stage.</summary>
+    internal LaunchHandoff? ConfirmSelection(long now)
+    {
+        if (!IsCurrent(now) || Outcome == "manual" || Profile is null || Revision is null)
+            return null;
+        string[] requiredStages = Performance ? ["director", "performance"] : ["director"];
+        var seats = new List<SeatHandoff>(requiredStages.Length);
+        foreach (var stage in requiredStages)
+        {
+            var seat = Options.FirstOrDefault(option => option.Stage == stage && option.Status == "selected");
+            if (seat is null || seat.IsStale(now)) return null;
+            var freshness = seat.ObservedAt is { } observed && observed <= now ? "fresh" : "unknown";
+            seats.Add(new SeatHandoff(
+                seat.Stage,
+                seat.Model,
+                seat.Harness,
+                seat.Account,
+                seat.Pool,
+                freshness,
+                seat.ObservedAt,
+                seat.Remaining,
+                Revision,
+                Profile));
+        }
+        return new LaunchHandoff(
+            Version,
+            Project,
+            Profile,
+            Revision,
+            Outcome,
+            AsOf,
+            ExpiresAt,
+            now,
+            AllowSilentFallback: false,
+            [.. seats]);
+    }
+
+    internal bool IsHandoffValid(LaunchHandoff handoff, long now)
+    {
+        var current = ConfirmSelection(now);
+        return current is not null
+            && handoff.Version == current.Version
+            && handoff.Project == current.Project
+            && handoff.PolicyProfile == current.PolicyProfile
+            && handoff.RecommendationRevision == current.RecommendationRevision
+            && handoff.Outcome == current.Outcome
+            && handoff.AsOf == current.AsOf
+            && handoff.ExpiresAt == current.ExpiresAt
+            && !handoff.AllowSilentFallback
+            && handoff.Seats.SequenceEqual(current.Seats);
+    }
+
+    internal bool MatchesContent(EngineRecommendation other) =>
+        Version == other.Version
+        && Project == other.Project
+        && Revision == other.Revision
+        && Profile == other.Profile
+        && AsOf == other.AsOf
+        && ExpiresAt == other.ExpiresAt
+        && Performance == other.Performance
+        && Outcome == other.Outcome
+        && Options.SequenceEqual(other.Options)
+        && Blocked.SequenceEqual(other.Blocked);
 
     // A model-wide limit needs a current reading for every account that contributed to it.
     internal bool ShowsBlock(Block block, long now) => IsCurrent(now) && (block.Reason != "exhausted"
@@ -84,6 +188,59 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
     };
 
     internal sealed record Discovered(string Path, EngineRecommendation Report);
+
+    private sealed record PersistedState(string? LastPath);
+
+    internal static string StatePath { get; set; } = Path.Combine(
+        BuildIdentity.DataDirectory, $"engine-recommendation{BuildIdentity.DevSuffix}.json");
+
+    internal static string? LoadLastPath(string? statePath = null)
+    {
+        var path = statePath ?? StatePath;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var state = JsonSerializer.Deserialize<PersistedState>(File.ReadAllText(path));
+            return string.IsNullOrWhiteSpace(state?.LastPath) ? null : state.LastPath;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+            or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    internal static void SaveLastPath(string pickedPath, string? statePath = null)
+    {
+        var path = statePath ?? StatePath;
+        try
+        {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            File.WriteAllText(path, JsonSerializer.Serialize(new PersistedState(pickedPath)));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
+        {
+            LaunchLog.Write($"engine recommendation: last path not saved: {error.Message}");
+        }
+    }
+
+    internal static Discovered? ResolveLatest(string? explicitPath, string? savedPath, string? directory = null)
+    {
+        var auto = DiscoverLatest(directory);
+        if (!string.IsNullOrEmpty(explicitPath) && Open(explicitPath) is { } explicitReport)
+        {
+            if (auto is not null && auto.Report.AsOf > explicitReport.AsOf)
+                return auto;
+            return new Discovered(explicitPath, explicitReport);
+        }
+        if (auto is not null)
+            return auto;
+        if (!string.IsNullOrEmpty(savedPath) && Open(savedPath) is { } savedReport)
+            return new Discovered(savedPath, savedReport);
+        return null;
+    }
 
     private static readonly HashSet<string> IgnoredDiscoveryNames = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -29689,6 +29689,23 @@
         }
       }
     },
+    "sidebar.usage.recommendation.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Engine routing…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine のルーティングを確認中…"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.chooseFile": {
       "localizations": {
         "en": {
@@ -29718,6 +29735,193 @@
           "stringUnit": {
             "state": "translated",
             "value": "クラウドプロファイル"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm Seat Selection"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シート選択を確定"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリア"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.confirmedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seat selection confirmed (not started)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シート選択を確定しました（未起動）"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied Handoff JSON"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引き継ぎ JSON をコピーしました"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Handoff JSON"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引き継ぎ JSON をコピー"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.launchSplit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@ Split"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ スプリットを開く"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.noFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No silent fallback"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動フォールバックなし"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.reviewNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定すると、このモデル・ハーネス・アカウント・ポリシーリビジョンを固定した非実行の引き継ぎサマリーを作成します。プロバイダーは自動起動せず、未確認のフォールバックも実行されません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.reviewTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review exact seat selection before confirming"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定前にシート選択の詳細を確認"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm Seat Selection…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シート選択を確定…"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推奨案が最新かつ有効期限内で、選択可能なシートが揃うまで確定できません。代わりにプロバイダーを手動で選択してください。"
           }
         }
       }
@@ -29823,6 +30027,74 @@
         }
       }
     },
+    "sidebar.usage.recommendation.emptyEngineMissingBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install the Engine runtime with Bun to compute live workspace routing automatically, or open a saved Engine --explain JSON report below."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bun と Engine ランタイムをインストールするとワークスペースの推奨ルーティングを自動で計算します。または下のボタンから保存済みの Engine --explain JSON を開けます。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.emptyEngineMissingTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine CLI is not installed locally"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine CLI がローカルに見つかりません"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.emptyExecutionFailedBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not compute live Engine routing and no saved recommendation was found in ~/.engine. Refresh to retry, or open a saved report below."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine のライブ計算を実行できず、~/.engine にも保存済みの推奨案が見つかりませんでした。更新して再試行するか、保存済みレポートを開いてください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.emptyExecutionFailedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recommendation available"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推奨案を取得できませんでした"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.emptyTitle": {
       "localizations": {
         "en": {
@@ -29908,17 +30180,18 @@
       }
     },
     "sidebar.usage.recommendation.footnote": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read-only local preview. Cannot confirm accounts, grant permission, or start agents."
+            "value": "Read-only preview until you explicitly confirm and launch. Never changes default providers or grants Engine permissions."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "読み取り専用のローカルプレビューです。アカウントの確認、権限の付与、エージェントの起動はできません。"
+            "value": "明示的に確定して起動するまで読み取り専用のプレビューです。デフォルトプロバイダーの変更や Engine 権限の付与は行いません。"
           }
         }
       }
@@ -30058,6 +30331,23 @@
         }
       }
     },
+    "sidebar.usage.recommendation.moreActions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More options"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その他のオプション"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.no-local-planner": {
       "extractionState": "manual",
       "localizations": {
@@ -30139,6 +30429,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存したプレビューを開く…"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.openSavedReport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Saved Report…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みレポートを開く…"
           }
         }
       }
@@ -30245,6 +30552,23 @@
         }
       }
     },
+    "sidebar.usage.recommendation.returnLive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to Live Routing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブルーティングに戻る"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.review": {
       "extractionState": "manual",
       "localizations": {
@@ -30309,6 +30633,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "選択済み"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.source.liveLocalPreview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live (Local Preview)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブ（ローカルプレビュー）"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.source.liveLocalPreviewNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computed live from local provider quotas and installed harnesses — not a server-approved Engine policy."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのプロバイダー残量とインストール済みハーネスからライブ計算したプレビューです。サーバー承認済みの Engine ポリシーではありません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.source.savedPolicyReport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved Policy Report"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みポリシーレポート"
           }
         }
       }
