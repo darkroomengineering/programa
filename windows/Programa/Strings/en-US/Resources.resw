@@ -503,4 +503,10 @@
   <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
   <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
   <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
+  <data name="CompanionReviewStorage" xml:space="preserve"><value>Mobile Access is paused. Programa can’t verify its settings. Close any other copy of Programa and retry.</value></data>
+  <data name="CompanionRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="CompanionReviewPaused" xml:space="preserve"><value>Mobile Access is paused. Review the last saved permissions on this PC before reconnecting. Changes made before Programa closed may be missing.</value></data>
+  <data name="CompanionReviewNone" xml:space="preserve"><value>No permissions will be restored.</value></data>
+  <data name="CompanionReviewResume" xml:space="preserve"><value>Resume Mobile Access</value></data>
+  <data name="CompanionReviewClear" xml:space="preserve"><value>Clear Permissions and Stay Offline</value></data>
 </root>

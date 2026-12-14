@@ -336,6 +336,7 @@ internal static class WindowRegistry
         }
         // The last window: keep the windows that closed with it (a shutdown), then stop.
         SaveAll(includeRecentlyClosed: true, clean: true);
+        Companion.WillTerminate();
         _autosave?.Stop();
         _control?.Dispose();
         _settingsWatcher?.Dispose();
@@ -368,6 +369,7 @@ internal static class WindowRegistry
     internal static void Quit()
     {
         SaveAll(clean: true);
+        Companion.WillTerminate();
         _quitting = true;
         _autosave?.Stop();
         foreach (var window in Open.ToList()) window.CloseWithoutAsking();

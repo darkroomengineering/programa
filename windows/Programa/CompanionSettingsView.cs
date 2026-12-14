@@ -29,6 +29,13 @@ internal sealed class CompanionSettingsView : StackPanel
         StopCountdown();
         switch (Companion.Current)
         {
+            case Companion.State.Unavailable:
+                _body.Children.Add(Warning("CompanionReviewStorage"));
+                _body.Children.Add(Act("CompanionRetry", Companion.LoadSession));
+                break;
+            case Companion.State.ReviewRequired:
+                RenderReview();
+                break;
             case Companion.State.Stopped:
                 _body.Children.Add(Act("CompanionEnable", () => _ = Companion.EnableAsync()));
                 if (Companion.IsOptedIn) _body.Children.Add(Confirmed("CompanionDisable", "CompanionDisableConfirm", () => _ = Companion.DisableAsync()));
@@ -85,6 +92,37 @@ internal sealed class CompanionSettingsView : StackPanel
                 }),
             });
     }
+
+    /// <summary>After a crash or a failed save: the last saved permissions and task repositories, then
+    /// Resume or Clear, as macOS's review (INC-2598).</summary>
+    private void RenderReview()
+    {
+        var review = Companion.Review;
+        _body.Children.Add(Warning("CompanionReviewPaused"));
+        var permissions = Companion.SavedPermissionKeys;
+        if (permissions.Count == 0) _body.Children.Add(new TextBlock { Text = Localizer.Get("CompanionReviewNone") });
+        foreach (var key in permissions) _body.Children.Add(new TextBlock { Text = Localizer.Get(key) });
+        foreach (var path in Companion.SavedTaskPaths)
+            _body.Children.Add(new TextBlock
+            {
+                Text = path, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            });
+        _body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                Act("CompanionReviewResume", () => Companion.ReviewAccess(review, resume: true)),
+                Act("CompanionReviewClear", () => Companion.ReviewAccess(review, resume: false)),
+            },
+        });
+    }
+
+    private static InfoBar Warning(string key) => new()
+    {
+        Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Message = Localizer.Get(key),
+    };
 
     private void RenderInvitation(Companion.Invitation code)
     {
