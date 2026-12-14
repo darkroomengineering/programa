@@ -37,7 +37,8 @@ public sealed class EngineRecommendationTests
         Assert.IsNotNull(report);
         Assert.AreEqual("review", report.Outcome);
         Assert.AreEqual("EngineReview", report.SummaryKey);
-        Assert.IsNull(report.WarningKey(Now + 600_000));
+        Assert.IsNull(report.WarningKey(Now));
+        Assert.AreEqual("EngineStaleReading", report.WarningKey(Now + 600_000));
         Assert.AreEqual("EngineOld", report.WarningKey(Now + 600_001));
         Assert.AreEqual("EngineExpired", report.WarningKey(Now + 3_600_000));
         Assert.AreEqual(45.5, report.Options.Single().Remaining);
