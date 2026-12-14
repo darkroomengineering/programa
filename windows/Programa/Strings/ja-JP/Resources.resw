@@ -87,8 +87,10 @@
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
   <data name="EngineRecommendation" xml:space="preserve"><value>Engine の推奨案</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>公開情報の監査用に保存した JSON を確認できます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>保存したプレビューを開く…</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>~/.engine に保存された最新の推奨案を自動で読み込みます。下のボタンから JSON プレビューを選択することもできます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
+  <data name="EngineOpen" xml:space="preserve"><value>ファイルを選択…</value></data>
+  <data name="EngineRefresh" xml:space="preserve"><value>更新</value></data>
+  <data name="EngineNoSaved" xml:space="preserve"><value>~/.engine に保存された推奨案がありません。Engine の --explain JSON をそこに保存すると自動で読み込まれます。上のボタンからファイルを選択することもできます。</value></data>
   <data name="EngineReading" xml:space="preserve"><value>保存したプレビューを読み込んでいます…</value></data>
   <data name="EngineUnverified" xml:space="preserve"><value>未検証のプレビューです。このファイルで権限は付与されません。</value></data>
   <data name="EngineInvalid" xml:space="preserve"><value>この PC に保存した 64 KB 以下の有効な Engine プレビュー（JSON）を選択してください。</value></data>

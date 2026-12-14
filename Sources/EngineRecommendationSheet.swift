@@ -3,30 +3,75 @@ import UniformTypeIdentifiers
 
 struct EngineRecommendationSheet: View {
     private enum LoadState {
-        case empty, reading, invalid, loaded(EngineRecommendation)
+        case loading
+        case empty
+        case invalid
+        case loaded(EngineRecommendation.Discovered)
     }
 
+    private static let lastOpenedPathKey = "engineRecommendationLastPath"
     static let title = String(localized: "sidebar.usage.recommendation.title", defaultValue: "Engine recommendation")
     @Environment(\.dismiss) private var dismiss
-    @State private var state = LoadState.empty
+    @State private var state = LoadState.loading
+    @State private var manualURL: URL?
+    @State private var loadGeneration = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(Self.title).font(.title2.bold())
-            Text(String(localized: "sidebar.usage.recommendation.intro", defaultValue: "Unverified saved preview. This file cannot confirm your account, grant permission or start an agent."))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Self.title).font(.title2.bold())
+                if case .loaded(let discovered) = state {
+                    Text(verbatim: discovered.url.lastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    reload()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .disabled(isLoading)
+                .safeHelp(String(localized: "common.refresh", defaultValue: "Refresh"))
+                .accessibilityLabel(String(localized: "common.refresh", defaultValue: "Refresh"))
+            }
+
+            switch state {
+            case .loading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(String(localized: "sidebar.usage.recommendation.loading", defaultValue: "Checking ~/.engine for saved recommendations…"))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8)
+            case .empty:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(String(localized: "sidebar.usage.recommendation.emptyTitle", defaultValue: "No saved recommendation in ~/.engine"))
+                        .font(.headline)
+                    Text(String(localized: "sidebar.usage.recommendation.emptyBody", defaultValue: "Engine recommendations show which model and account Engine selects for an audit based on your project policy and synced provider quotas. Save an Engine --explain JSON file to ~/.engine/ to load it automatically, or open a saved file below."))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 4)
+            case .invalid:
+                Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB."))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .loaded(let discovered):
+                EngineRecommendationDetails(report: discovered.report)
+            }
+
+            Text(String(localized: "sidebar.usage.recommendation.footnote", defaultValue: "Read-only local preview. Cannot confirm accounts, grant permission, or start agents."))
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            switch state {
-            case .empty: EmptyView()
-            case .reading: ProgressView().controlSize(.small)
-            case .invalid:
-                Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB.")).foregroundStyle(.red)
-            case .loaded(let report):
-                EngineRecommendationDetails(report: report)
-            }
+
             HStack {
-                Button(String(localized: "sidebar.usage.recommendation.open", defaultValue: "Open saved preview…"), action: choose)
-                    .disabled(isReading)
+                Button(String(localized: "sidebar.usage.recommendation.chooseFile", defaultValue: "Choose File…"), action: choose)
+                    .disabled(isLoading)
                 Spacer()
                 Button(String(localized: "common.close", defaultValue: "Close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -34,11 +79,54 @@ struct EngineRecommendationSheet: View {
         }
         .padding(20)
         .frame(width: 510)
+        .task {
+            reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            reload(quiet: true)
+        }
     }
 
-    private var isReading: Bool {
-        if case .reading = state { return true }
+    private var isLoading: Bool {
+        if case .loading = state { return true }
         return false
+    }
+
+    private func reload(quiet: Bool = false) {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        if !quiet {
+            state = .loading
+        }
+        let explicitURL = manualURL
+        let savedPath = UserDefaults.standard.string(forKey: Self.lastOpenedPathKey)
+        Task {
+            let discovered = await Task.detached(priority: .userInitiated) { () -> EngineRecommendation.Discovered? in
+                let auto = EngineRecommendation.discoverLatest()
+                if let explicitURL, let report = EngineRecommendation.read(explicitURL) {
+                    if let auto, auto.report.asOf > report.asOf {
+                        return auto
+                    }
+                    return EngineRecommendation.Discovered(url: explicitURL, report: report)
+                }
+                if let auto {
+                    return auto
+                }
+                if let savedPath {
+                    let savedURL = URL(fileURLWithPath: savedPath)
+                    if let report = EngineRecommendation.read(savedURL) {
+                        return EngineRecommendation.Discovered(url: savedURL, report: report)
+                    }
+                }
+                return nil
+            }.value
+            guard generation == loadGeneration else { return }
+            if let discovered {
+                state = .loaded(discovered)
+            } else if !quiet || isLoading {
+                state = .empty
+            }
+        }
     }
 
     private func choose() {
@@ -46,13 +134,26 @@ struct EngineRecommendationSheet: View {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
+        let engineDir = EngineRecommendation.defaultDirectory
+        if EngineCapacityExport.isConfigured() {
+            panel.directoryURL = engineDir
+        }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        state = .reading
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        state = .loading
         Task {
             let report = await Task.detached(priority: .userInitiated) {
                 EngineRecommendation.read(url)
             }.value
-            state = report.map(LoadState.loaded) ?? .invalid
+            guard generation == loadGeneration else { return }
+            if let report {
+                manualURL = url
+                UserDefaults.standard.set(url.path, forKey: Self.lastOpenedPathKey)
+                state = .loaded(EngineRecommendation.Discovered(url: url, report: report))
+            } else {
+                state = .invalid
+            }
         }
     }
 }

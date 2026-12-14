@@ -46,7 +46,6 @@ enum SidebarFooterControlLayout {
 private struct SidebarFooterButtons: View {
     @ObservedObject var updateViewModel: UpdateViewModel
     @AppStorage("sidebarShowClaudeQuota") private var showProviderUsage = true
-    @State private var showEngineRecommendation = false
     let onSendFeedback: () -> Void
 
     var body: some View {
@@ -57,26 +56,42 @@ private struct SidebarFooterButtons: View {
             if showProviderUsage {
                 SidebarUsageButton()
             }
-            Button {
-                showEngineRecommendation = true
-            } label: {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .symbolRasterSize(ChromeScale.toolbarIconSize, weight: .regular)
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .frame(width: SidebarFooterControlLayout.buttonSize, height: SidebarFooterControlLayout.buttonSize)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SidebarFooterIconButtonStyle())
-            .safeHelp(EngineRecommendationSheet.title)
-            .accessibilityLabel(EngineRecommendationSheet.title)
-            .accessibilityIdentifier("SidebarEngineRecommendationButton")
-            .sheet(isPresented: $showEngineRecommendation) { EngineRecommendationSheet() }
+            SidebarEngineRecommendationButton()
             Spacer(minLength: 0)
             UpdatePill(model: updateViewModel)
         }
         .padding(.leading, SidebarFooterControlLayout.leadingInset)
         .padding(.trailing, SidebarFooterControlLayout.leadingInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SidebarEngineRecommendationButton: View {
+    @State private var isEngineConfigured = EngineCapacityExport.isConfigured()
+    @State private var showEngineRecommendation = false
+
+    var body: some View {
+        Group {
+            if isEngineConfigured {
+                Button {
+                    showEngineRecommendation = true
+                } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .symbolRasterSize(ChromeScale.toolbarIconSize, weight: .regular)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .frame(width: SidebarFooterControlLayout.buttonSize, height: SidebarFooterControlLayout.buttonSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SidebarFooterIconButtonStyle())
+                .safeHelp(EngineRecommendationSheet.title)
+                .accessibilityLabel(EngineRecommendationSheet.title)
+                .accessibilityIdentifier("SidebarEngineRecommendationButton")
+                .sheet(isPresented: $showEngineRecommendation) { EngineRecommendationSheet() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isEngineConfigured = EngineCapacityExport.isConfigured()
+        }
     }
 }
 

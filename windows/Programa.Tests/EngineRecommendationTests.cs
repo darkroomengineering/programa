@@ -431,4 +431,26 @@ public sealed class EngineRecommendationTests
         foreach (var path in new[] { "relative.json", @"\\host\share\test.json", @"\\.\pipe\test.json", @"C:\file:report.json", @"C:\report.cmd" })
             Assert.IsNull(EngineRecommendation.Open(path));
     }
+
+    [TestMethod]
+    public void DiscoverLatestPicksNewestValidReportAndIgnoresReservedFiles()
+    {
+        var directory = Directory.CreateTempSubdirectory("programa-engine-discover-");
+        try
+        {
+            var olderJson = Example.Replace("1797053050000", "1000000").Replace("1797052450000", "400000");
+            var newerJson = Example.Replace("1797053050000", "2000000").Replace("1797052450000", "1400000")
+                .Replace("\"public-demo\"", "\"newer-demo\"");
+            File.WriteAllText(Path.Combine(directory.FullName, "older.json"), olderJson);
+            File.WriteAllText(Path.Combine(directory.FullName, "newer.json"), newerJson);
+            File.WriteAllText(Path.Combine(directory.FullName, "broken.json"), "{invalid");
+            File.WriteAllText(Path.Combine(directory.FullName, "programa-capacity.json"), "{\"capacity\":[]}");
+
+            var discovered = EngineRecommendation.DiscoverLatest(directory.FullName);
+            Assert.IsNotNull(discovered);
+            Assert.AreEqual("newer.json", Path.GetFileName(discovered.Path));
+            Assert.AreEqual("newer-demo", discovered.Report.Project);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 }

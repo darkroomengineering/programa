@@ -19,11 +19,16 @@ internal sealed class EngineRecommendationView : StackPanel
     {
         Spacing = 8;
         var open = new Button { Content = Localizer.Get("EngineOpen"), MinHeight = 44 };
-        open.Click += async (_, _) => await PickAsync(open, window);
+        var refresh = new Button { Content = Localizer.Get("EngineRefresh"), MinHeight = 44 };
+        open.Click += async (_, _) => await PickAsync(open, refresh, window);
+        refresh.Click += async (_, _) => await DiscoverAsync(open, refresh);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        actions.Children.Add(open);
+        actions.Children.Add(refresh);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _status.Visibility = Visibility.Collapsed;
         Children.Add(Line(Localizer.Get("EngineIntro")));
-        Children.Add(open);
+        Children.Add(actions);
         Children.Add(_status);
         Children.Add(_result);
         Loaded += (_, _) =>
@@ -31,7 +36,8 @@ internal sealed class EngineRecommendationView : StackPanel
             window.Activated += Activated;
             window.Closed += Closed;
             _clock.Tick += Tick;
-            _refresh?.Invoke();
+            if (_refresh is not null) _refresh();
+            else _ = DiscoverAsync(open, refresh);
         };
         Unloaded += (_, _) => Stop();
 
@@ -54,14 +60,40 @@ internal sealed class EngineRecommendationView : StackPanel
             window.Closed -= Closed;
             if (!open.IsEnabled && _refresh is null) _status.Visibility = Visibility.Collapsed;
             open.IsEnabled = true;
+            refresh.IsEnabled = true;
         }
     }
 
-    private async Task PickAsync(Button open, Window window)
+    private async Task DiscoverAsync(Button open, Button refresh)
     {
         var visit = _visit;
         bool Current() => IsLoaded && _visit == visit;
         open.IsEnabled = false;
+        refresh.IsEnabled = false;
+        try
+        {
+            var discovered = await Task.Run(() => EngineRecommendation.DiscoverLatest());
+            if (!Current()) return;
+            if (discovered is null) { Clear("EngineNoSaved"); return; }
+            _result.Children.Clear();
+            Render(discovered.Report);
+        }
+        finally
+        {
+            if (Current())
+            {
+                open.IsEnabled = true;
+                refresh.IsEnabled = true;
+            }
+        }
+    }
+
+    private async Task PickAsync(Button open, Button refresh, Window window)
+    {
+        var visit = _visit;
+        bool Current() => IsLoaded && _visit == visit;
+        open.IsEnabled = false;
+        refresh.IsEnabled = false;
         try
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
@@ -81,7 +113,14 @@ internal sealed class EngineRecommendationView : StackPanel
         {
             if (Current()) Clear("EngineInvalid");
         }
-        finally { if (Current()) open.IsEnabled = true; }
+        finally
+        {
+            if (Current())
+            {
+                open.IsEnabled = true;
+                refresh.IsEnabled = true;
+            }
+        }
     }
 
     private void Clear(string message)
@@ -95,6 +134,9 @@ internal sealed class EngineRecommendationView : StackPanel
 
     private void Render(EngineRecommendation report)
     {
+        _clock.Stop();
+        _result.Children.Clear();
+        _status.Visibility = Visibility.Visible;
         _status.Text = Localizer.Get("EngineUnverified");
         var warning = Line("");
         var summary = Line("");

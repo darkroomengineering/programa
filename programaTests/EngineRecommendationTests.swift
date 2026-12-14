@@ -249,6 +249,42 @@ final class EngineRecommendationTests: XCTestCase {
         XCTAssertNil(EngineRecommendation.read(file))
     }
 
+    func testDiscoverLatestPicksNewestValidReportAndRejectsUnsafeDirectories() throws {
+        let physicalRoot = try XCTUnwrap(realpath(FileManager.default.temporaryDirectory.path, nil))
+        defer { free(physicalRoot) }
+        let folder = URL(fileURLWithPath: String(cString: physicalRoot)).appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let older = folder.appending(path: "older.json")
+        let newer = folder.appending(path: "newer.json")
+        let invalid = folder.appending(path: "broken.json")
+        let reserved = folder.appending(path: "programa-capacity.json")
+        let linked = folder.appending(path: "link.json")
+
+        let newerJSON = example
+            .replacingOccurrences(of: "1000000", with: "2000000")
+            .replacingOccurrences(of: "999999", with: "1999999")
+            .replacingOccurrences(of: #""project":"demo""#, with: #""project":"newer-demo""#)
+
+        try Data(example.utf8).write(to: older)
+        try Data(newerJSON.utf8).write(to: newer)
+        try Data("{not valid json".utf8).write(to: invalid)
+        try Data(#"{"capacity":[]}"#.utf8).write(to: reserved)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: newer)
+
+        let discovered = try XCTUnwrap(EngineRecommendation.discoverLatest(in: folder))
+        XCTAssertEqual(discovered.url.lastPathComponent, "newer.json")
+        XCTAssertEqual(discovered.report.project, "newer-demo")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        XCTAssertNil(EngineRecommendation.discoverLatest(in: folder))
+    }
+
     @MainActor
     func testExpiredManualReportRendersWithoutAnyAccounts() throws {
         let expired = """

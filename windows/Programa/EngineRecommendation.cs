@@ -83,6 +83,56 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
         MaxDepth = 4,
     };
 
+    internal sealed record Discovered(string Path, EngineRecommendation Report);
+
+    private static readonly HashSet<string> IgnoredDiscoveryNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "programa-capacity.json",
+        "public-audit.json",
+    };
+
+    private const int MaxDiscoveryCandidates = 64;
+
+    internal static string DefaultDirectory() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".engine");
+
+    internal static Discovered? DiscoverLatest(string? directory = null)
+    {
+        var dir = directory ?? DefaultDirectory();
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+        try
+        {
+            if (!Resident(File.GetAttributes(dir))) return null;
+            var candidates = Directory.EnumerateFiles(dir, "*.json", SearchOption.TopDirectoryOnly)
+                .Where(path => !IgnoredDiscoveryNames.Contains(Path.GetFileName(path)))
+                .Select(path => (Path: path, Modified: File.GetLastWriteTimeUtc(path)))
+                .OrderByDescending(item => item.Modified)
+                .ThenBy(item => Path.GetFileName(item.Path), StringComparer.OrdinalIgnoreCase)
+                .Take(MaxDiscoveryCandidates);
+
+            Discovered? best = null;
+            var bestModified = DateTime.MinValue;
+            foreach (var candidate in candidates)
+            {
+                var report = Open(candidate.Path);
+                if (report is null) continue;
+                if (best is null
+                    || report.AsOf > best.Report.AsOf
+                    || (report.AsOf == best.Report.AsOf && candidate.Modified > bestModified))
+                {
+                    best = new Discovered(candidate.Path, report);
+                    bestModified = candidate.Modified;
+                }
+            }
+            return best;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
     internal static EngineRecommendation? Open(string path)
     {
         // The picker can return remote files, cloud placeholders and links. Stay on a local drive.

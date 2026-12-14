@@ -6287,6 +6287,22 @@
         }
       }
     },
+    "common.refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        }
+      }
+    },
     "common.restartLater": {
       "extractionState": "manual",
       "localizations": {
@@ -29371,6 +29387,38 @@
         }
       }
     },
+    "sidebar.usage.engine.autoSyncHelp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのクォータ計測値は自動的に ~/.engine/programa-capacity.json に同期されます。監査を実行する前に Engine がアカウントを確認します。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.engine.autoSynced": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced for Engine · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine と同期済み · %@"
+          }
+        }
+      }
+    },
     "sidebar.usage.engine.detail": {
       "extractionState": "manual",
       "localizations": {
@@ -29641,6 +29689,22 @@
         }
       }
     },
+    "sidebar.usage.recommendation.chooseFile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose File…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを選択…"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.cloud": {
       "extractionState": "manual",
       "localizations": {
@@ -29743,6 +29807,38 @@
         }
       }
     },
+    "sidebar.usage.recommendation.emptyBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine recommendations show which model and account Engine selects for an audit based on your project policy and synced provider quotas. Save an Engine --explain JSON file to ~/.engine/ to load it automatically, or open a saved file below."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine の推奨案では、プロジェクトポリシーと同期されたプロバイダークォータに基づいて監査に選ばれるモデルとアカウントを確認できます。Engine の --explain JSON を ~/.engine/ に保存すると自動で読み込まれます。下からファイルを選択することもできます。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.emptyTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No saved recommendation in ~/.engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.engine に保存された推奨案がありません"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.exhausted": {
       "extractionState": "manual",
       "localizations": {
@@ -29811,6 +29907,22 @@
         }
       }
     },
+    "sidebar.usage.recommendation.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only local preview. Cannot confirm accounts, grant permission, or start agents."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み取り専用のローカルプレビューです。アカウントの確認、権限の付与、エージェントの起動はできません。"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.fresh": {
       "extractionState": "manual",
       "localizations": {
@@ -29875,6 +29987,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "残り"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.loading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking ~/.engine for saved recommendations…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.engine 内の保存済み推奨案を確認しています…"
           }
         }
       }

@@ -113,6 +113,71 @@ struct EngineRecommendation: Decodable, Sendable, Equatable {
         return next
     }
 
+    struct Discovered: Sendable, Equatable {
+        let url: URL
+        let report: EngineRecommendation
+    }
+
+    static var defaultDirectory: URL {
+        EngineCapacityExport.directoryURL()
+    }
+
+    private static let ignoredAutoDiscoveryFilenames: Set<String> = [
+        "programa-capacity.json",
+        "public-audit.json",
+    ]
+    private static let maxAutoDiscoveryCandidates = 64
+
+    /// Finds the newest valid saved Engine recommendation inside a private local directory
+    /// (default `~/.engine`), without following symlinks.
+    static func discoverLatest(in directory: URL = defaultDirectory) -> Discovered? {
+        guard directory.isFileURL, (directory.host ?? "").isEmpty else { return nil }
+        let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { return nil }
+        defer { close(dir) }
+        var info = stat()
+        guard fstat(dir, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else {
+            return nil
+        }
+
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+        ) else {
+            return nil
+        }
+
+        let candidates = entries
+            .filter { url in
+                url.pathExtension.lowercased() == "json"
+                    && !ignoredAutoDiscoveryFilenames.contains(url.lastPathComponent.lowercased())
+            }
+            .sorted { lhs, rhs in
+                let lhsDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let rhsDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if lhsDate != rhsDate { return lhsDate > rhsDate }
+                return lhs.lastPathComponent < rhs.lastPathComponent
+            }
+            .prefix(maxAutoDiscoveryCandidates)
+
+        var best: (discovered: Discovered, modifiedAt: Date)?
+        for url in candidates {
+            guard let report = read(url) else { continue }
+            let modifiedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let current = (Discovered(url: url, report: report), modifiedAt)
+            guard let existing = best else {
+                best = current
+                continue
+            }
+            if report.asOf > existing.discovered.report.asOf
+                || (report.asOf == existing.discovered.report.asOf && modifiedAt > existing.modifiedAt) {
+                best = current
+            }
+        }
+        return best?.discovered
+    }
+
     static func read(_ url: URL) -> Self? {
         var original = stat()
         guard url.isFileURL, (url.host ?? "").isEmpty, url.pathExtension.lowercased() == "json",
