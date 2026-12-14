@@ -13,7 +13,10 @@ namespace Programa;
 /// get "unavailable", as on a Mac without a repository. Everything here runs on the UI thread.</summary>
 internal static partial class Companion
 {
-    internal enum State { Stopped, Starting, Unpaired, Preparing, Inviting, Paired, Stopping }
+    /// <summary>Unavailable: the session receipt could not be taken (another copy of Programa runs) or the
+    /// settings changed under this session. ReviewRequired: the last run did not end cleanly, so the saved
+    /// permissions wait for the owner. Terminated: Programa is quitting.</summary>
+    internal enum State { Unavailable, ReviewRequired, Terminated, Stopped, Starting, Unpaired, Preparing, Inviting, Paired, Stopping }
 
     internal enum Problem { Start, Invitation, Revoke, Save }
 
@@ -27,6 +30,8 @@ internal static partial class Companion
         public bool? ShareTerminalControl { get; set; }
         public bool? ShareTaskRepositories { get; set; }
         public string? PairingId { get; set; }
+        /// <summary>The session that wrote this file; settings without one predate the crash review.</summary>
+        public Guid? SessionId { get; set; }
 
         internal void Bind(Peer? peer, bool hasRepositories)
         {
@@ -69,7 +74,12 @@ internal static partial class Companion
     private static DispatcherQueueTimer? _expiry;
     private static volatile CancellationTokenSource _accessRevision = new();
 
-    internal static State Current { get; private set; } = State.Stopped;
+    private static CompanionSession? _session;
+    /// <summary>The settings file's bytes as this session last read or wrote them; null when there is none.</summary>
+    private static byte[]? _saved;
+    private static Guid _review;
+
+    internal static State Current { get; private set; } = State.Unavailable;
     internal static Problem? Issue { get; private set; }
     internal static Invitation? Code => Current == State.Inviting ? _invitation : null;
     internal static string? PairedName => _identity?.Peer?.Name;
@@ -144,22 +154,133 @@ internal static partial class Companion
         Changed?.Invoke();
     }
 
-    /// <summary>At launch: reads the settings and starts the connection when it was on.</summary>
+    /// <summary>At launch: reads the settings and starts the connection when it was on, unless the last
+    /// run did not end cleanly (macOS INC-2598).</summary>
     internal static void ResumeIfEnabled(DispatcherQueue dispatcher)
     {
         _dispatcher = dispatcher;
-        _configuration = Load() ?? new Configuration();
         TaskAccess.Shared.Changed += RepositoriesChanged;
         TaskAccess.Shared.Removed += () =>
         {
             if (ShareTaskRepositories) InvalidateAccess();
         };
-        if (_configuration.Enabled) _ = EnableAsync();
+        LoadSession();
+    }
+
+    /// <summary>Takes the session receipt and reads the settings: Stopped (then started when it was on),
+    /// ReviewRequired, or Unavailable when another copy of Programa holds the receipt. Retry calls it again.</summary>
+    internal static void LoadSession()
+    {
+        if (Current != State.Unavailable) return;
+        if (CompanionSession.Open(SessionDirectory) is { } session)
+        {
+            var saved = ReadSaved(out var readable);
+            Configuration? record = null;
+            try { record = saved is null ? null : JsonSerializer.Deserialize<Configuration>(saved); }
+            catch (JsonException) { }
+            if (!readable || (saved is not null && record is null))
+            {
+                // Unreadable settings can't be vouched for: review them as an empty record, granting nothing.
+                _configuration = new Configuration { PairingId = "" };
+                Current = State.ReviewRequired;
+            }
+            else
+            {
+                _configuration = record ?? new Configuration();
+                Current = NeedsReview(_configuration, saved, session) ? State.ReviewRequired : State.Stopped;
+            }
+            _session = session;
+            _saved = saved;
+            _review = Guid.NewGuid();
+        }
+        Changed?.Invoke();
+        if (Current == State.Stopped && _configuration.Enabled) _ = EnableAsync();
+    }
+
+    /// <summary>Saved access that the last run did not vouch for at a clean quit waits for review.</summary>
+    internal static bool NeedsReview(Configuration record, byte[]? saved, CompanionSession session) =>
+        (record.Enabled || record.PairingId is not null) && (saved is null || !session.CanRestore(saved, record.SessionId is not null));
+
+    /// <summary>The review card's id, so a stale button can't answer a newer review.</summary>
+    internal static Guid Review => _review;
+
+    /// <summary>The permissions Resume would restore, as resource keys, in the order Settings shows them.</summary>
+    internal static IReadOnlyList<string> SavedPermissions(Configuration saved, bool hasRepositories)
+    {
+        if (string.IsNullOrEmpty(saved.PairingId)) return [];
+        var keys = new List<string>();
+        if (saved.ShareOpenWorkspaces == true) keys.Add("CompanionShareWorkspaces");
+        if (saved.ShareGlobalChat == true)
+        {
+            keys.Add("CompanionShareGlobal");
+            if (saved.ShareTerminalControl == true) keys.Add("CompanionShareTyping");
+        }
+        if (saved.ShareTaskRepositories == true && hasRepositories) keys.Add("CompanionShareTasks");
+        return keys;
+    }
+
+    internal static IReadOnlyList<string> SavedPermissionKeys => Current == State.ReviewRequired
+        ? SavedPermissions(_configuration, TaskAccess.Shared.Repositories.Count > 0) : [];
+
+    internal static IReadOnlyList<string> SavedTaskPaths =>
+        SavedPermissionKeys.Contains("CompanionShareTasks") ? TaskAccess.Shared.Repositories.Select(item => item.Checkout).ToList() : [];
+
+    /// <summary>The owner's answer to the review: Resume keeps the saved choices for the same phone and
+    /// reconnects; Clear turns every permission and the connection off. Either is written as this session's.</summary>
+    internal static bool ReviewAccess(Guid review, bool resume)
+    {
+        if (Current != State.ReviewRequired || review != _review || _session is null) return false;
+        var next = _configuration;
+        if (!resume || string.IsNullOrEmpty(next.PairingId)) next.Bind(null, hasRepositories: false);
+        if (!resume) next.Enabled = false;
+        if (!StillSaved() || !Persist(next))
+        {
+            Release();
+            Changed?.Invoke();
+            return false;
+        }
+        Current = State.Stopped;
+        Changed?.Invoke();
+        if (next.Enabled) _ = EnableAsync();
+        return true;
+    }
+
+    /// <summary>A clean quit (the last window closed, or Quit): vouches for the settings on disk, unless a
+    /// save failed, the connection was mid-change, or something else rewrote them.</summary>
+    internal static void WillTerminate()
+    {
+        var previous = Current;
+        Current = State.Terminated;
+        InvalidateAccess();
+        if (_session is not { } session || _saved is not { } saved || Issue is Problem.Save or Problem.Revoke) return;
+        var clean = previous switch
+        {
+            State.Paired => _configuration.PairingId == PairedId,
+            State.Unpaired or State.Preparing or State.Inviting => true,
+            State.Stopped => Issue != Problem.Start,
+            _ => false,
+        };
+        // Keep the receipt locked until the process ends.
+        if (clean && StillSaved()) session.Finish(saved);
+    }
+
+    private static void Release()
+    {
+        _session?.Dispose();
+        _session = null;
+        Current = State.Unavailable;
     }
 
     internal static async Task EnableAsync()
     {
-        if (Current != State.Stopped) return;
+        if (Current != State.Stopped || _session is null) return;
+        if (!StillSaved())
+        {
+            // Something else rewrote the settings: stop rather than start with permissions nobody reviewed.
+            Release();
+            Changed?.Invoke();
+            return;
+        }
         _dispatcher ??= DispatcherQueue.GetForCurrentThread();
         Current = State.Starting;
         Issue = null;
@@ -171,6 +292,11 @@ internal static partial class Companion
                 var loaded = IdentityStore.LoadOrCreate(IdentityPath);
                 return (loaded, CompanionTransport.Start(loaded.Secret, Received));
             });
+            if (Current != State.Starting)
+            {
+                transport.Dispose();
+                return;
+            }
             _identity = identity;
             _transport = transport;
             transport.SetPolicy(identity.Peer?.Id, false);
@@ -182,6 +308,7 @@ internal static partial class Companion
         catch (Exception error)
         {
             LaunchLog.Write($"iPhone companion did not start: {error.GetType().Name}");
+            if (Current != State.Starting) return;
             Current = State.Stopped;
             Issue = Problem.Start;
         }
@@ -191,7 +318,8 @@ internal static partial class Companion
     /// <summary>Turn Off: forgets the paired phone and closes the connection.</summary>
     internal static async Task DisableAsync()
     {
-        if (Current is State.Starting or State.Stopping || (Current == State.Stopped && !_configuration.Enabled)) return;
+        if (Current is not (State.Stopped or State.Unpaired or State.Preparing or State.Inviting or State.Paired)
+            || (Current == State.Stopped && !_configuration.Enabled)) return;
         Current = State.Stopping;
         _configuration.Bind(null, hasRepositories: false);
         Save();
@@ -216,6 +344,7 @@ internal static partial class Companion
         {
             Issue = Problem.Revoke;
         }
+        if (Current != State.Stopping) return;
         Current = State.Stopped;
         Changed?.Invoke();
     }
@@ -289,11 +418,13 @@ internal static partial class Companion
             var replacement = new Identity { Secret = identity.Secret };
             await Task.Run(() => IdentityStore.Save(IdentityPath, replacement));
             _identity = replacement;
+            if (Current != State.Stopping) return;
             Current = State.Unpaired;
             Issue = null;
         }
         catch (Exception)
         {
+            if (Current != State.Stopping) return;
             _transport?.SetPolicy(previous?.Id, false);
             _configuration.Bind(previous, TaskAccess.Shared.Repositories.Count > 0);
             Current = State.Paired;
@@ -356,7 +487,8 @@ internal static partial class Companion
 
     private static byte[] Answer(string peer, byte[] bytes)
     {
-        if (Current is State.Stopped or State.Stopping or State.Starting || _identity is not { } identity) return CompanionWire.Failed(CompanionWire.Failure.Unavailable);
+        if (Current is not (State.Unpaired or State.Preparing or State.Inviting or State.Paired) || _identity is not { } identity)
+            return CompanionWire.Failed(CompanionWire.Failure.Unavailable);
         var request = CompanionWire.Decode(bytes);
         if (request is CompanionWire.Request.Pair pair)
         {
@@ -410,10 +542,51 @@ internal static partial class Companion
         return all.Count > 0 ? GlobalChatActivity.Idle : null;
     }
 
-    private static Configuration? Load()
+    private static string SessionDirectory => Path.Combine(Directory, "access");
+
+    /// <summary>The settings file's bytes, or null when there is none; <paramref name="readable"/> is false
+    /// when it exists but can't be read.</summary>
+    private static byte[]? ReadSaved(out bool readable)
     {
-        try { return File.Exists(ConfigurationPath) ? JsonSerializer.Deserialize<Configuration>(File.ReadAllBytes(ConfigurationPath)) : null; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
+        readable = true;
+        try { return File.Exists(ConfigurationPath) ? File.ReadAllBytes(ConfigurationPath) : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            readable = false;
+            return null;
+        }
+    }
+
+    /// <summary>Whether the settings on disk are still the ones this session last read or wrote.</summary>
+    private static bool StillSaved()
+    {
+        var current = ReadSaved(out var readable);
+        return readable && (current is null ? _saved is null : _saved is not null && current.AsSpan().SequenceEqual(_saved));
+    }
+
+    /// <summary>Writes <paramref name="value"/> stamped with this session, flushed to disk before it replaces the old file.</summary>
+    private static bool Persist(Configuration value)
+    {
+        if (_session is not { } session) return false;
+        value.SessionId = session.Id;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        try
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            var staged = ConfigurationPath + ".new";
+            using (var file = new FileStream(staged, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                file.Write(bytes);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(staged, ConfigurationPath, overwrite: true);
+            _saved = bytes;
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void InvalidateAccess()
@@ -427,20 +600,16 @@ internal static partial class Companion
     private static void Save()
     {
         InvalidateAccess();
-        try
+        if (_session is null) return;
+        if (Persist(_configuration))
         {
-            System.IO.Directory.CreateDirectory(Directory);
-            var staged = ConfigurationPath + ".new";
-            File.WriteAllBytes(staged, JsonSerializer.SerializeToUtf8Bytes(_configuration));
-            File.Move(staged, ConfigurationPath, overwrite: true);
             if (Issue == Problem.Save) Issue = null;
+            return;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            _configuration.Bind(null, hasRepositories: false);
-            _configuration.PairingId = PairedId;
-            Issue = Problem.Save;
-        }
+        // The file may still hold the earlier grants: a quit now leaves no receipt, so the next launch reviews.
+        _configuration.Bind(null, hasRepositories: false);
+        _configuration.PairingId = PairedId;
+        Issue = Problem.Save;
     }
 
     /// <summary>The endpoint's secret key and the paired phone, encrypted for this Windows user
