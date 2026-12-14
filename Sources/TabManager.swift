@@ -38,6 +38,7 @@ class TabManager: ObservableObject {
         didSet {
             canonicalizeHierarchyOrderIfNeeded()
             MobileChatChangeSignal.shared.note(.list, .global)
+            WorkspaceSpotlightIndexer.shared.scheduleSync()
 #if DEBUG
             // UI-test seam: lets XCUITests read the workspace count without the control socket.
             // No-op unless PROGRAMA_UI_TEST_KEYEQUIV_PATH is set.

@@ -320,6 +320,18 @@ private struct ProgramaHome: View {
         .onChange(of: notifications.route, initial: true) { _, route in
             handleNotificationRoute(route)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .programaOpenDestination)) { notification in
+            guard let raw = notification.object as? String,
+                  let destination = ProgramaIOSDestination(rawValue: raw) else { return }
+            switch destination {
+            case .missionControl:
+                selectedTab = .missionControl
+                path.removeAll()
+            case .ultron:
+                selectedTab = .ultron
+                path.removeAll()
+            }
+        }
         .onChange(of: store.supportsGlobalChat) { _, _ in
             handleNotificationRoute(notifications.route)
         }

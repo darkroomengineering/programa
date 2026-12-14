@@ -38,6 +38,9 @@ final class MarkdownPanel: Panel, ObservableObject {
     /// Current markdown content read from the file.
     @Published private(set) var content: String = ""
 
+    /// Pre-parsed markdown segments, reference links, footnotes, and Find text computed off-main.
+    @Published private(set) var parsedDocument: ParsedMarkdownDocument = .empty
+
     /// Title shown in the tab bar (filename).
     @Published private(set) var displayTitle: String = ""
 
@@ -171,7 +174,7 @@ final class MarkdownPanel: Panel, ObservableObject {
         guard !isClosed else { return }
         if searchState == nil {
             let state = MarkdownSearchState()
-            state.searchText = isFileUnavailable ? "" : MarkdownDocumentSearch.text(from: content)
+            state.searchText = isFileUnavailable ? "" : parsedDocument.searchText
             searchState = state
             // Re-run match computation whenever the needle changes.
             searchSubscription = state.$needle
@@ -247,36 +250,44 @@ final class MarkdownPanel: Panel, ObservableObject {
 
     // MARK: - File I/O
 
-    /// Reads the file off the main thread and publishes the result when it lands. Only the
-    /// newest request applies, so an older slow read never overwrites newer content.
+    /// Reads and parses the file off the main thread and publishes the result when it lands.
+    /// Only the newest request applies, so an older slow read never overwrites newer content.
     private func loadFileContent() {
         guard !isClosed else { return }
         loadGeneration &+= 1
         let generation = loadGeneration
         let path = filePath
+        let baseURL = URL(fileURLWithPath: path).deletingLastPathComponent()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Self.readDisplayableContent(atPath: path, maxBytes: Self.maxDisplayBytes)
+            let parsed = result.map { ParsedMarkdownDocument.parse($0.text, baseURL: baseURL) } ?? .empty
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.applyLoadedContent(result, generation: generation)
+                    self?.applyLoadedContent(result, parsedDocument: parsed, generation: generation)
                 }
             }
         }
     }
 
-    private func applyLoadedContent(_ result: LoadedContent?, generation: Int) {
+    private func applyLoadedContent(
+        _ result: LoadedContent?,
+        parsedDocument parsed: ParsedMarkdownDocument,
+        generation: Int
+    ) {
         guard !isClosed, generation == loadGeneration else { return }
         if let result {
             content = result.text
+            parsedDocument = parsed
             isTruncated = result.isTruncated
             isFileUnavailable = false
         } else {
             content = ""
+            parsedDocument = .empty
             isTruncated = false
             isFileUnavailable = true
         }
         if let state = searchState {
-            state.searchText = isFileUnavailable ? "" : MarkdownDocumentSearch.text(from: content)
+            state.searchText = isFileUnavailable ? "" : parsedDocument.searchText
             recomputeMatches()
         }
     }

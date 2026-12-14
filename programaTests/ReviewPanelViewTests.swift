@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 #if canImport(Programa_DEV)
@@ -606,5 +607,241 @@ final class ReviewPanelRowPlannerTests: XCTestCase {
             case .fileSpacing: return "spacing"
             }
         }
+    }
+
+    // MARK: - NativeCodeLanguage / NativeCodeHighlighter / NativeWordDiff / Split planner
+
+    func testNativeCodeLanguageDetectsFilePathsAndFenceTags() {
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "Sources/Panels/ReviewPanelView.swift"), .swift)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "web/components/App.tsx"), .typescript)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "scripts/check.mjs"), .javascript)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "core/src/lib.rs"), .rust)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "cmd/server/main.go"), .go)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "scripts/check-structural-budgets.py"), .python)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "include/ghostty.h"), .c)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "src/renderer.cpp"), .cpp)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "contracts/v2/methods.json"), .json)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: ".github/workflows/ci.yml"), .yaml)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "core/Cargo.toml"), .toml)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "docs/nulla.md"), .markdown)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "scripts/reload.sh"), .shell)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: ".zshrc"), .shell)
+        XCTAssertEqual(NativeCodeLanguage.detect(filePath: "NOTES.txt"), .plain)
+
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "swift"), .swift)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "  swift title=demo  "), .swift)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "TypeScript"), .typescript)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "jsx"), .javascript)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "rs"), .rust)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "golang"), .go)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "python3"), .python)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "c"), .c)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "c++"), .cpp)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "jsonc"), .json)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "yml"), .yaml)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "toml"), .toml)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "markdown"), .markdown)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "bash"), .shell)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: nil), .plain)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: ""), .plain)
+        XCTAssertEqual(NativeCodeLanguage.detect(fenceTag: "unknown-lang"), .plain)
+    }
+
+    func testNativeCodeHighlighterProducesDistinctTokenColorsAndPreservesText() throws {
+        let line = #"@MainActor func count(panel: ReviewPanel) -> Int { let label = "items"; return 42 } // done"#
+        let highlighted = NativeCodeHighlighter.highlight(line, language: .swift)
+
+        XCTAssertEqual(String(highlighted.characters), line)
+
+        let annotationColor = try XCTUnwrap(foregroundColor(of: "@MainActor", in: highlighted))
+        let keywordColor = try XCTUnwrap(foregroundColor(of: "func", in: highlighted))
+        let typeColor = try XCTUnwrap(foregroundColor(of: "ReviewPanel", in: highlighted))
+        let stringColor = try XCTUnwrap(foregroundColor(of: "\"items\"", in: highlighted))
+        let numberColor = try XCTUnwrap(foregroundColor(of: "42", in: highlighted))
+        let commentColor = try XCTUnwrap(foregroundColor(of: "// done", in: highlighted))
+        let defaultColor = try XCTUnwrap(foregroundColor(of: "label", in: highlighted))
+
+        let distinctColors: [Color] = [
+            annotationColor,
+            keywordColor,
+            typeColor,
+            stringColor,
+            numberColor,
+            commentColor,
+            defaultColor,
+        ]
+        XCTAssertEqual(Set(distinctColors).count, distinctColors.count)
+    }
+
+    func testNativeCodeHighlighterAppliesWordDiffBackgroundTintsWithoutAlteringText() throws {
+        let oldLine = "let count = 1"
+        let newLine = "let total = 2"
+        let diff = NativeWordDiff.changedRanges(old: oldLine, new: newLine)
+
+        let oldHighlighted = NativeCodeHighlighter.highlight(
+            oldLine,
+            language: .swift,
+            wordDiffRanges: diff.oldRanges,
+            diffKind: .deletion
+        )
+        let newHighlighted = NativeCodeHighlighter.highlight(
+            newLine,
+            language: .swift,
+            wordDiffRanges: diff.newRanges,
+            diffKind: .addition
+        )
+
+        XCTAssertEqual(String(oldHighlighted.characters), oldLine)
+        XCTAssertEqual(String(newHighlighted.characters), newLine)
+
+        let deletionTint = try XCTUnwrap(backgroundColor(of: "count", in: oldHighlighted))
+        let additionTint = try XCTUnwrap(backgroundColor(of: "total", in: newHighlighted))
+        XCTAssertNotEqual(deletionTint, additionTint)
+        XCTAssertNil(backgroundColor(of: "let", in: oldHighlighted))
+        XCTAssertNil(backgroundColor(of: "let", in: newHighlighted))
+    }
+
+    func testNativeWordDiffIdentifiesChangedWordsIdenticalLinesAndLongLines() {
+        let identical = NativeWordDiff.changedRanges(old: "let value = 42", new: "let value = 42")
+        XCTAssertTrue(identical.oldRanges.isEmpty)
+        XCTAssertTrue(identical.newRanges.isEmpty)
+
+        let oldLine = "let count = compute(alpha, beta)"
+        let newLine = "let total = compute(alpha, gamma)"
+        let diff = NativeWordDiff.changedRanges(old: oldLine, new: newLine)
+        XCTAssertEqual(diff.oldRanges.map { String(oldLine[$0]) }, ["count", "beta"])
+        XCTAssertEqual(diff.newRanges.map { String(newLine[$0]) }, ["total", "gamma"])
+
+        let addedOnly = NativeWordDiff.changedRanges(old: "", new: "inserted")
+        XCTAssertTrue(addedOnly.oldRanges.isEmpty)
+        XCTAssertEqual(addedOnly.newRanges.map { String("inserted"[$0]) }, ["inserted"])
+
+        // Long minified lines (> 512 tokens) must complete rapidly via bounded fallback.
+        let prefix = Array(repeating: "a", count: 400).joined(separator: ",")
+        let oldBody = Array(repeating: "oldTok", count: 600).joined(separator: "+")
+        let newBody = Array(repeating: "newTok", count: 600).joined(separator: "-")
+        let suffix = Array(repeating: "z", count: 400).joined(separator: ",")
+        let longOld = "\(prefix),\(oldBody),\(suffix)"
+        let longNew = "\(prefix),\(newBody),\(suffix)"
+
+        let start = CFAbsoluteTimeGetCurrent()
+        let longDiff = NativeWordDiff.changedRanges(old: longOld, new: longNew)
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+
+        XCTAssertLessThan(elapsed, 0.5, "Long minified lines must stay fast via bounded fallback")
+        XCTAssertEqual(longDiff.oldRanges.map { String(longOld[$0]) }, [oldBody])
+        XCTAssertEqual(longDiff.newRanges.map { String(longNew[$0]) }, [newBody])
+    }
+
+    func testSplitRowPlannerPairsContiguousDeletionsAndAdditionsAndPreservesContext() throws {
+        let planner = ReviewPanelRowPlanner()
+        let panelID = UUID()
+        let path = "Sources/Sample.swift"
+        let file = ReviewFileDiff(
+            oldPath: path,
+            newPath: path,
+            status: .modified,
+            hunks: [
+                ReviewHunk(
+                    header: "@@ -1,5 +1,4 @@",
+                    lines: [
+                        ReviewDiffLine(kind: .context, oldLineNumber: 1, newLineNumber: 1, text: "func run() {"),
+                        ReviewDiffLine(kind: .deletion, oldLineNumber: 2, newLineNumber: nil, text: "    let count = 1"),
+                        ReviewDiffLine(kind: .deletion, oldLineNumber: 3, newLineNumber: nil, text: "    print(count)"),
+                        ReviewDiffLine(kind: .addition, oldLineNumber: nil, newLineNumber: 2, text: "    let total = 2"),
+                        ReviewDiffLine(kind: .context, oldLineNumber: 4, newLineNumber: 3, text: "}"),
+                        ReviewDiffLine(kind: .addition, oldLineNumber: nil, newLineNumber: 4, text: "// trailing"),
+                    ]
+                )
+            ],
+            notDiffableReason: nil
+        )
+
+        let splitRows = planner.splitRows(
+            panelID: panelID,
+            filesRevision: 1,
+            collapsedFilePaths: [],
+            composer: nil,
+            files: [file]
+        )
+
+        let pairs: [ReviewPanelSplitPair] = splitRows.compactMap { row in
+            guard case .pair(_, _, _, let pair, _) = row else { return nil }
+            return pair
+        }
+
+        XCTAssertEqual(pairs.count, 5)
+
+        // Pair 0: context line appears on both left and right.
+        XCTAssertEqual(pairs[0].left?.line.text, "func run() {")
+        XCTAssertEqual(pairs[0].right?.line.text, "func run() {")
+        XCTAssertEqual(pairs[0].left, pairs[0].right)
+
+        // Pair 1: first deletion paired with first addition, with word-level diff tinting.
+        XCTAssertEqual(pairs[1].left?.line.text, "    let count = 1")
+        XCTAssertEqual(pairs[1].right?.line.text, "    let total = 2")
+        XCTAssertNotNil(backgroundColor(of: "count", in: try XCTUnwrap(pairs[1].leftAttributed)))
+        XCTAssertNotNil(backgroundColor(of: "total", in: try XCTUnwrap(pairs[1].rightAttributed)))
+
+        // Pair 2: extra deletion has nil right side.
+        XCTAssertEqual(pairs[2].left?.line.text, "    print(count)")
+        XCTAssertNil(pairs[2].right)
+        XCTAssertNil(pairs[2].rightAttributed)
+
+        // Pair 3: context line on both sides.
+        XCTAssertEqual(pairs[3].left?.line.text, "}")
+        XCTAssertEqual(pairs[3].right?.line.text, "}")
+
+        // Pair 4: standalone addition has nil left side.
+        XCTAssertNil(pairs[4].left)
+        XCTAssertEqual(pairs[4].right?.line.text, "// trailing")
+
+        // Repeated identical call reuses cached split rows and highlight cache.
+        let cachedRows = planner.splitRows(
+            panelID: panelID,
+            filesRevision: 1,
+            collapsedFilePaths: [],
+            composer: nil,
+            files: [file]
+        )
+        XCTAssertEqual(cachedRows, splitRows)
+        XCTAssertEqual(planner.splitRebuildCount, 1)
+        XCTAssertEqual(planner.highlightBuildCount, 1)
+
+        // Composer placement in split mode places one composer after line 2 and reuses cache on text edit.
+        let composer = makeComposer(path: path, anchorLine: 2, startLine: 2, endLine: 2, text: "draft")
+        let withComposer = planner.splitRows(
+            panelID: panelID,
+            filesRevision: 1,
+            collapsedFilePaths: [],
+            composer: composer,
+            files: [file]
+        )
+        let composerRows = withComposer.filter {
+            if case .composer = $0 { return true }
+            return false
+        }
+        XCTAssertEqual(composerRows.count, 1)
+        XCTAssertEqual(planner.highlightBuildCount, 1, "Opening composer must not re-tokenize highlights")
+
+        let editedComposer = makeComposer(path: path, anchorLine: 2, startLine: 1, endLine: 2, text: "longer draft")
+        _ = planner.splitRows(
+            panelID: panelID,
+            filesRevision: 1,
+            collapsedFilePaths: [],
+            composer: editedComposer,
+            files: [file]
+        )
+        XCTAssertEqual(planner.splitRebuildCount, 2, "Editing composer text or startLine must reuse split topology")
+    }
+
+    private func foregroundColor(of needle: String, in attributed: AttributedString) -> Color? {
+        guard let range = attributed.range(of: needle) else { return nil }
+        return attributed[range].swiftUI.foregroundColor
+    }
+
+    private func backgroundColor(of needle: String, in attributed: AttributedString) -> Color? {
+        guard let range = attributed.range(of: needle) else { return nil }
+        return attributed[range].swiftUI.backgroundColor
     }
 }

@@ -66,11 +66,6 @@ public static class Program
             return;
         }
 
-        // Markdown panels' WebView2 data lives with the app's other data, not beside the executable,
-        // whose folder an update replaces.
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER")))
-            Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(BuildIdentity.DataDirectory, $"WebView2{BuildIdentity.DevSuffix}"));
-
         var smoke = BuildIdentity.IsSmoke;
 
         AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>

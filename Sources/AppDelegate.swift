@@ -113,30 +113,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     var core: ProgramaCoreProviding = InProcessCore.shared
 
     static func detectRunningUnderXCTest(_ env: [String: String]) -> Bool {
-        if SessionMachineryGate.isUnitTesting { return true }
 #if DEBUG
+        if SessionMachineryGate.isUnitTesting { return true }
         if env.keys.contains(where: { $0.hasPrefix("PROGRAMA_UI_TEST_") }) { return true }
-#endif
         return false
+#else
+        return false
+#endif
     }
 
     /// True only when the XCTest bundle is injected directly into *this* process
-    /// (unit tests hosted inside the app, e.g. the `programa-unit` scheme). This is
-    /// distinct from a genuine XCUITest run: there the `.xctest` bundle loads into a
-    /// separate XCTRunner process, and this app-under-test process is launched fresh
-    /// with none of `XCTestBundlePath`/`XCInjectBundle`/`XCInjectBundleInto` set.
-    /// `PROGRAMA_UI_TEST_*` keys (set explicitly by UI tests via `launchEnvironment`)
-    /// are excluded from this check on purpose so it can't misclassify a real UI test
-    /// run as an embedded unit-test host.
+    /// (unit tests hosted inside the app, e.g. the `programa-unit` scheme).
+    /// Always `false` in Release builds.
     private func isEmbeddedUnitTestHost(_ env: [String: String]) -> Bool {
+#if DEBUG
         env["XCTestBundlePath"] != nil || env["XCInjectBundle"] != nil || env["XCInjectBundleInto"] != nil
+#else
+        false
+#endif
     }
 
     func isRunningUnderXCTest(_ env: [String: String]) -> Bool {
-        // On some macOS/Xcode setups, the app-under-test process doesn't get
-        // `XCTestConfigurationFilePath`. Use a broader set of signals so UI tests
-        // can reliably skip heavyweight startup work and bring up a window.
+#if DEBUG
         Self.detectRunningUnderXCTest(env)
+#else
+        false
+#endif
     }
 
     struct ScriptableMainWindowState {

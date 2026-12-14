@@ -92,7 +92,7 @@ struct MarkdownPanelView: View {
                 }
 
                 MarkdownDocumentView(
-                    content: panel.content,
+                    document: panel.parsedDocument,
                     baseURL: URL(fileURLWithPath: panel.filePath).deletingLastPathComponent(),
                     presentation: markdownPresentation
                 )
