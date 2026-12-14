@@ -640,7 +640,7 @@ extension ProgramaRouteAction {
     var deliversText: Bool {
         switch self {
         case .send, .prompt: return true
-        case .notify, .run, .review: return false
+        case .notify, .run, .review, .attention: return false
         }
     }
 
@@ -648,7 +648,7 @@ extension ProgramaRouteAction {
     var needsTrustedReporter: Bool {
         switch self {
         case .run, .review: return true
-        case .notify, .send, .prompt: return false
+        case .notify, .send, .prompt, .attention: return false
         }
     }
 
@@ -659,6 +659,7 @@ extension ProgramaRouteAction {
         case .prompt: return "prompt"
         case .run: return "run"
         case .review: return "review"
+        case .attention: return "attention"
         }
     }
 }

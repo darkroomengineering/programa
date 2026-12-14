@@ -18,7 +18,7 @@ struct CompiledRoute: Sendable, Equatable {
         debounce = Self.seconds(definition.debounceMs)
         throttle = Self.seconds(definition.throttleMs)
         switch definition.action {
-        case .notify, .review:
+        case .notify, .review, .attention:
             deliveryTimeout = nil
         case .run(_, let timeoutMs):
             deliveryTimeout = Self.seconds(timeoutMs) ?? Self.defaultDeliveryTimeout

@@ -185,6 +185,21 @@ final class CompanionWorkspaceService {
 
         case let .chooseAsk(cardID, option):
             guard canControl() else { return .failure(.readOnly) }
+            if WorkspaceCIFailureTrigger.shared.hasPendingItem(cardID) {
+                switch WorkspaceCIFailureTrigger.shared.handleAskOption(itemID: cardID, option: option) {
+                case .delivered:
+                    MobileChatChangeSignal.shared.note(.workspaces, .global)
+                    return .snapshot(snapshot(canControl: canControl(), canUseGlobalChat: canUseGlobalChat()))
+                case .refused(.authPromptShowing):
+                    return .failure(.authPrompt)
+                case .refused(.agentBusy), .refused(.draftInProgress), .refused(.promptHoldShowing):
+                    return .failure(.busy)
+                case .refused(.privateWorkspace), .refused(.surfaceUnavailable), .refused(.agentNotReady):
+                    return .failure(.stale)
+                case .refused(.invalidPrompt):
+                    return .failure(.invalid)
+                }
+            }
             let choice = GlobalChatCards.shared.choose(cardID, option: option, record: { _ in true }, unrecord: { _ in })
             switch choice {
             case .stale: return .failure(.stale)
@@ -231,6 +246,7 @@ final class CompanionWorkspaceService {
             guard canControl() else { return .failure(.readOnly) }
             _ = GlobalChatCards.shared.settle(id, as: .dismissed)
             GlobalChatUsageLimits.shared.dismiss(id)
+            WorkspaceCIFailureTrigger.shared.dismiss(id)
             MobileChatChangeSignal.shared.note(.workspaces, .global)
             return .snapshot(snapshot(canControl: canControl(), canUseGlobalChat: canUseGlobalChat()))
 
@@ -495,6 +511,21 @@ final class CompanionWorkspaceService {
                 usageLimit: limit
             ))
         }
+
+        let visibleWorkspaceIDs = Set(remoteWorkspaces.map(\.id))
+        let fallbackSurfaceIDs = Dictionary(
+            remoteWorkspaces.compactMap { workspace -> (UUID, UUID)? in
+                guard let surfaceID = workspace.surfaces.first(where: \.isFocused)?.id ?? workspace.surfaces.first?.id else {
+                    return nil
+                }
+                return (workspace.id, surfaceID)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        items.append(contentsOf: WorkspaceCIFailureTrigger.shared.attentionItems(
+            visibleWorkspaceIDs: visibleWorkspaceIDs,
+            fallbackSurfaceIDs: fallbackSurfaceIDs
+        ))
 
         return items.sorted {
             if $0.date != $1.date { return $0.date > $1.date }

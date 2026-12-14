@@ -34260,6 +34260,74 @@
         }
       }
     },
+    "ciTrigger.action.feedToAgent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed CI failure to agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI失敗をエージェントに送る"
+          }
+        }
+      }
+    },
+    "ciTrigger.checks.fallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI checks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CIチェック"
+          }
+        }
+      }
+    },
+    "ciTrigger.external.titleFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace trigger"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペーストリガー"
+          }
+        }
+      }
+    },
+    "ciTrigger.notification.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld CI failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld のCIが失敗しました"
+          }
+        }
+      }
+    },
     "worktree.provision.status.settingUp": {
       "extractionState": "manual",
       "localizations": {
