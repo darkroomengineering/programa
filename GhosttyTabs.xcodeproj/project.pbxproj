@@ -255,6 +255,8 @@
 		WTMG000003 /* TerminalController+Worktree.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTMG000004 /* TerminalController+Worktree.swift */; };
 		WTST000003 /* TerminalController+Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTST000004 /* TerminalController+Storage.swift */; };
 		WTMG000007 /* TerminalController+Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTMG000008 /* TerminalController+Layout.swift */; };
+		2658B1000000000000000001 /* WorkspaceBlueprintStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */; };
+		2658B1000000000000000003 /* TerminalController+Blueprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000004 /* TerminalController+Blueprint.swift */; };
 		ACED00000000000000000003 /* TerminalController+SocketContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACED00000000000000000004 /* TerminalController+SocketContext.swift */; };
 			SNAP000001 /* TerminalController+Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = SNAP000002 /* TerminalController+Snapshot.swift */; };
 		NRTC0015 /* TerminalController+Surface.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTC0005 /* TerminalController+Surface.swift */; };
@@ -560,6 +562,7 @@
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */; };
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */; };
 					C1A2B3C4D5E6F70800000001 /* ProgramaConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */; };
+					2658B1000000000000000005 /* WorkspaceBlueprintStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */; };
 					EVRT0000000000000000000E /* ProgramaRouteDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */; };
 					EVRT00000000000000000010 /* RouteGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT0000000000000000000F /* RouteGateTests.swift */; };
 					EVRT00000000000000000012 /* RouteEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT00000000000000000011 /* RouteEngineTests.swift */; };
@@ -930,6 +933,8 @@
 		WTMG000004 /* TerminalController+Worktree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Worktree.swift"; sourceTree = "<group>"; };
 		WTST000004 /* TerminalController+Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Storage.swift"; sourceTree = "<group>"; };
 		WTMG000008 /* TerminalController+Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Layout.swift"; sourceTree = "<group>"; };
+		2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBlueprintStore.swift; sourceTree = "<group>"; };
+		2658B1000000000000000004 /* TerminalController+Blueprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Blueprint.swift"; sourceTree = "<group>"; };
 		ACED00000000000000000004 /* TerminalController+SocketContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+SocketContext.swift"; sourceTree = "<group>"; };
 			SNAP000002 /* TerminalController+Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Snapshot.swift"; sourceTree = "<group>"; };
 		NRTC0005 /* TerminalController+Surface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Surface.swift"; sourceTree = "<group>"; };
@@ -1223,6 +1228,7 @@
 				7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClosedTerminalUndoStoreTests.swift; sourceTree = "<group>"; };
 				7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCloseConfirmationTests.swift; sourceTree = "<group>"; };
 				C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaConfigTests.swift; sourceTree = "<group>"; };
+				2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBlueprintStoreTests.swift; sourceTree = "<group>"; };
 				EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRouteDecodingTests.swift; sourceTree = "<group>"; };
 				EVRT0000000000000000000F /* RouteGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteGateTests.swift; sourceTree = "<group>"; };
 				EVRT00000000000000000011 /* RouteEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteEngineTests.swift; sourceTree = "<group>"; };
@@ -1600,6 +1606,8 @@
 				WTMG000004 /* TerminalController+Worktree.swift */,
 				WTST000004 /* TerminalController+Storage.swift */,
 				WTMG000008 /* TerminalController+Layout.swift */,
+				2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */,
+				2658B1000000000000000004 /* TerminalController+Blueprint.swift */,
 				ACED00000000000000000004 /* TerminalController+SocketContext.swift */,
 					SNAP000002 /* TerminalController+Snapshot.swift */,
 				NRTC0005 /* TerminalController+Surface.swift */,
@@ -1983,6 +1991,7 @@
 					7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */,
 					7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */,
 					C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */,
+					2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */,
 					EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */,
 					EVRT0000000000000000000F /* RouteGateTests.swift */,
 					EVRT00000000000000000011 /* RouteEngineTests.swift */,
@@ -2390,6 +2399,8 @@
 				WTMG000003 /* TerminalController+Worktree.swift in Sources */,
 				WTST000003 /* TerminalController+Storage.swift in Sources */,
 				WTMG000007 /* TerminalController+Layout.swift in Sources */,
+				2658B1000000000000000001 /* WorkspaceBlueprintStore.swift in Sources */,
+				2658B1000000000000000003 /* TerminalController+Blueprint.swift in Sources */,
 				ACED00000000000000000003 /* TerminalController+SocketContext.swift in Sources */,
 					SNAP000001 /* TerminalController+Snapshot.swift in Sources */,
 				NRTC0015 /* TerminalController+Surface.swift in Sources */,
@@ -2629,6 +2640,7 @@
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */,
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */,
 					C1A2B3C4D5E6F70800000001 /* ProgramaConfigTests.swift in Sources */,
+					2658B1000000000000000005 /* WorkspaceBlueprintStoreTests.swift in Sources */,
 					EVRT0000000000000000000E /* ProgramaRouteDecodingTests.swift in Sources */,
 					EVRT00000000000000000010 /* RouteGateTests.swift in Sources */,
 					EVRT00000000000000000012 /* RouteEngineTests.swift in Sources */,

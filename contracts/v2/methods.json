@@ -171,16 +171,7 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "workspace_id": {
-            "type": "string",
-            "format": "workspace:N"
-          },
-          "surface_id": {
-            "type": "string",
-            "format": "surface:N"
-          },
           "event_type": {
-            "type": "string",
             "enum": [
               "session.started",
               "session.exited",
@@ -193,21 +184,7 @@
               "user-input.resolved",
               "item.started",
               "item.completed"
-            ]
-          },
-          "provider": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
-          "transcript_path": {
-            "type": "string"
-          },
-          "turn_id": {
+            ],
             "type": "string"
           },
           "item_id": {
@@ -216,14 +193,37 @@
           "label": {
             "type": "string"
           },
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
           "resolution": {
             "type": "string"
           },
+          "session_id": {
+            "type": "string"
+          },
           "stop_reason": {
-            "type": "string",
             "enum": [
               "usage_limit"
-            ]
+            ],
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "transcript_path": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
           }
         },
         "required": [
@@ -251,43 +251,20 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "workspace_id": {
-            "type": "string",
-            "format": "workspace:N"
-          },
-          "surface_id": {
-            "type": "string",
-            "format": "surface:N"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": "string"
-          },
           "body": {
             "type": "string"
           },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
           "kind": {
-            "type": "string",
             "enum": [
               "permission",
               "question"
-            ]
+            ],
+            "type": "string"
           },
           "option_count": {
-            "type": "integer",
+            "maximum": 9,
             "minimum": 1,
-            "maximum": 9
+            "type": "integer"
           },
           "option_labels": {
             "items": {
@@ -295,10 +272,33 @@
             },
             "type": "array"
           },
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
           "request": {
             "type": "object"
           },
           "request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
             "type": "string"
           }
         },
@@ -895,6 +895,114 @@
       "params": {
         "additionalProperties": false,
         "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "blueprint.launch": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Git-backed workspace blueprints. (launch).",
+      "errors": [
+        "blueprint_not_found",
+        "branch_checked_out",
+        "cleanup_failed",
+        "git_command_failed",
+        "internal_error",
+        "invalid_params",
+        "layout_not_found",
+        "not_a_git_repo",
+        "not_found",
+        "storage_failed",
+        "unavailable",
+        "worktree_path_exists"
+      ],
+      "focus_intent": false,
+      "handler": "v2BlueprintLaunch",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "base_branch": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "layout": {
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "tab:N",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wait_for_setup": {
+            "type": "boolean"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "blueprint.list": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Git-backed workspace blueprints. (list).",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "internal_error"
+      ],
+      "focus_intent": false,
+      "handler": "v2BlueprintList",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
@@ -2072,14 +2180,14 @@
         "additionalProperties": false,
         "properties": {
           "passes": {
-            "type": "integer",
+            "maximum": 20,
             "minimum": 1,
-            "maximum": 20
+            "type": "integer"
           },
           "timeout_ms": {
-            "type": "integer",
+            "maximum": 30000,
             "minimum": 1,
-            "maximum": 30000
+            "type": "integer"
           }
         },
         "required": [],
@@ -2161,9 +2269,8 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "window_id": {
-            "format": "window:N",
-            "type": "string"
+          "animated": {
+            "type": "boolean"
           },
           "visible": {
             "type": "boolean"
@@ -2171,8 +2278,9 @@
           "width": {
             "type": "number"
           },
-          "animated": {
-            "type": "boolean"
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
           }
         },
         "required": [
@@ -3162,10 +3270,10 @@
             "type": "string"
           },
           "type": {
-            "type": "string",
             "enum": [
               "terminal"
-            ]
+            ],
+            "type": "string"
           },
           "window_id": {
             "format": "window:N",
@@ -3956,15 +4064,25 @@
       "auth_required": true,
       "debug_only": false,
       "description": "Remove merged, clean, idle git worktrees and explicitly selected developer cache categories/items. paths restricts worktrees only. dry_run defaults to true; categories defaults to none. (clean).",
-      "errors": ["invalid_params", "snapshot_expired"],
+      "errors": [
+        "invalid_params",
+        "snapshot_expired"
+      ],
       "focus_intent": false,
       "handler": "v2StorageClean",
       "params": {
         "additionalProperties": false,
         "properties": {
           "categories": {
-            "type": "array",
-            "items": { "type": "string", "enum": ["xcode", "android", "packages"] }
+            "items": {
+              "enum": [
+                "xcode",
+                "android",
+                "packages"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           },
           "dry_run": {
             "type": "boolean"
@@ -3976,12 +4094,16 @@
             "type": "boolean"
           },
           "items": {
-            "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "paths": {
-            "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "snapshot_id": {
             "type": "string"
@@ -4337,10 +4459,10 @@
             "type": "string"
           },
           "type": {
-            "type": "string",
             "enum": [
               "terminal"
-            ]
+            ],
+            "type": "string"
           },
           "window_id": {
             "format": "window:N",
@@ -4791,6 +4913,21 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "pid": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "resumed": {
+            "type": "boolean"
+          },
+          "route_only": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
           "source": {
             "type": "string"
           },
@@ -4804,21 +4941,6 @@
           "workspace_id": {
             "format": "workspace:N",
             "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "integer"
-          },
-          "route_only": {
-            "type": "boolean"
-          },
-          "resumed": {
-            "type": "boolean"
           }
         },
         "required": [

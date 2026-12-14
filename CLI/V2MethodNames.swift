@@ -30,6 +30,8 @@ enum V2MethodNames {
     static let appReloadConfig = "app.reload_config"
     static let appSimulateActive = "app.simulate_active"
     static let authLogin = "auth.login"
+    static let blueprintLaunch = "blueprint.launch"
+    static let blueprintList = "blueprint.list"
     static let boardStatus = "board.status"
     static let boardTaskClaim = "board.task.claim"
     static let boardTaskComplete = "board.task.complete"
@@ -210,6 +212,7 @@ enum V2MethodNames {
     static let windowScoped: Set<String> = [
         "agent.detection.classify",
         "agent.prompt",
+        "blueprint.launch",
         "debug.command_palette.rename_input.delete_backward",
         "debug.command_palette.rename_input.interact",
         "debug.command_palette.rename_input.selection",
