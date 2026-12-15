@@ -62,6 +62,20 @@ extension ProgramaCLI {
                 execute: nil
             ),
             CommandDescriptor(names: ["themes"], helpLines: ["themes [list|set|clear]"], connectionPolicy: .local, argumentContract: .handlerParsed, execute: nil),
+            CommandDescriptor(
+                names: ["mission"],
+                helpLines: ["mission  (summarize an Engine mission from standard input)"],
+                connectionPolicy: .local,
+                detailedUsage: """
+                Usage: programa [--json] mission < mission.json
+
+                Read one Engine mission snapshot from standard input. Show progress,
+                available worker slots and the next step without launching any agents.
+                Use --json to emit the validated counts and phase.
+                """,
+                grammar: CLIArgumentGrammar(),
+                execute: nil
+            ),
             CommandDescriptor(names: ["claude-teams"], helpLines: ["claude-teams [claude-args...]"], connectionPolicy: .local, helpPolicy: .passthrough, argumentContract: .handlerParsed, execute: nil),
             CommandDescriptor(
                 names: ["codex"],

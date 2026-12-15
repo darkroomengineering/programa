@@ -420,6 +420,7 @@
 		6C9DA4528D8FCFF501A5FA8C /* programa-mcp in Copy CLI */ = {isa = PBXBuildFile; fileRef = 0AC9A9E0A68EF163F87A0C83 /* programa-mcp */; };
 		B9000031A1B2C3D4E5F60719 /* CLI+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */; };
 		MODL000005 /* CLI+Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000006 /* CLI+Model.swift */; };
+		04B603BB56522401EC5A24B2 /* CLI+Mission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B603BB56522401EC5A24B3 /* CLI+Mission.swift */; };
 		B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE07000000000000000002 /* CLI+Browsee.swift */; };
 		DA2185000000000000000001 /* CLI+Apps.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2185000000000000000002 /* CLI+Apps.swift */; };
 		DB2185000000000000000001 /* CLI+AppLinkAgents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2185000000000000000002 /* CLI+AppLinkAgents.swift */; };
@@ -1104,6 +1105,7 @@
 		30DC1E7B0A701824297403A5 /* FocusTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusTools.swift"; sourceTree = "<group>"; };
 		B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Markdown.swift"; sourceTree = "<group>"; };
 		MODL000006 /* CLI+Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Model.swift"; sourceTree = "<group>"; };
+		04B603BB56522401EC5A24B3 /* CLI+Mission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Mission.swift"; sourceTree = "<group>"; };
 		B5EE07000000000000000002 /* CLI+Browsee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Browsee.swift"; sourceTree = "<group>"; };
 		DA2185000000000000000002 /* CLI+Apps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Apps.swift"; sourceTree = "<group>"; };
 		DB2185000000000000000002 /* CLI+AppLinkAgents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AppLinkAgents.swift"; sourceTree = "<group>"; };
@@ -1749,6 +1751,7 @@
 				B9000001A1B2C3D4E5F60719 /* programa.swift */,
 				B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */,
 				MODL000006 /* CLI+Model.swift */,
+				04B603BB56522401EC5A24B3 /* CLI+Mission.swift */,
 				B5EE07000000000000000002 /* CLI+Browsee.swift */,
 				DA2185000000000000000002 /* CLI+Apps.swift */,
 				DB2185000000000000000002 /* CLI+AppLinkAgents.swift */,
@@ -2692,6 +2695,7 @@
 				B9000002A1B2C3D4E5F60719 /* programa.swift in Sources */,
 				B9000031A1B2C3D4E5F60719 /* CLI+Markdown.swift in Sources */,
 				MODL000005 /* CLI+Model.swift in Sources */,
+				04B603BB56522401EC5A24B2 /* CLI+Mission.swift in Sources */,
 				RVPN00000000000000000010 /* CLI+Review.swift in Sources */,
 				RCAP000001 /* CLI+Recap.swift in Sources */,
 				ULTR000045 /* CLI+Race.swift in Sources */,
