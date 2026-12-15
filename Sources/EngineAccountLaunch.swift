@@ -1061,6 +1061,7 @@ enum EngineConfirmedLauncher {
         guard report.isHandoffValid(handoff, at: now) else {
             return .invalidHandoff
         }
+        guard handoff.outcome == .review else { return .previewOnlySeatBlocked }
         guard now - command.binding.observedAt <= EngineAccountProbe.evidenceFreshnessMs,
               command.binding.observedAt <= now + EngineAccountProbe.evidenceMaxFutureSkewMs else {
             return .staleAccountEvidence(harness: command.harness)

@@ -369,7 +369,8 @@ enum EngineRecommendationRunner {
             return .unavailable(.executionFailed)
         }
         let decodeNow = max(now, Int64(Date.now.timeIntervalSince1970 * 1000))
-        guard let report = parseCLIOutput(stdout: output.stdout, exitCode: output.exitCode, now: decodeNow) else {
+        guard let report = parseCLIOutput(stdout: output.stdout, exitCode: output.exitCode, now: decodeNow),
+              report.project == input.project, report.revision == input.expectedRevision else {
             return .unavailable(.executionFailed)
         }
         return .loaded(Resolved(report: report, source: .liveLocalPreview, fileURL: nil))
