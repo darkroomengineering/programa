@@ -94,6 +94,47 @@ public sealed partial class MainWindow
         /// <summary>Whether the workspace with this Global chat id was marked private.</summary>
         internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
 
+        /// <summary>Whether the chat leaves this workspace alone (a Sign In workspace), by its Global chat id.</summary>
+        internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
+
+        /// <summary>The display titles of a workspace and, when named, one of its terminals, for the decision history.
+        /// Private workspaces answer too: the caller keeps what it reads out of any persistent record.</summary>
+        internal (string? Workspace, string? Surface) Titles(Guid workspaceId, Guid? surfaceId)
+        {
+            foreach (var window in WindowRegistry.Windows)
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (GlobalIds.For(workspace.Id) != workspaceId) continue;
+                    var terminal = surfaceId is { } id ? Terminals(window, workspace).FirstOrDefault(item => GlobalIds.For(item.SurfaceId) == id) : null;
+                    return (Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), terminal is null ? null : Utf8Text.Bounded(window.TabTitle(terminal), 256));
+                }
+            return (null, null);
+        }
+
+        /// <summary>Types an approval gate's message into the terminal as the agent's next message, only if the terminal is
+        /// shared, not at a sign-in, not stopped at a question or approval, its agent not working, the text acceptable and the
+        /// agent one a follow-up can go to (idle, nothing typed there). Says why when it does not.</summary>
+        internal ApprovalGateDelivery DeliverToWaitingSurface(Guid workspaceId, Guid surfaceId, string message)
+        {
+            if (IsPrivate(workspaceId)) return ApprovalGateDelivery.SkippedPrivateWorkspace;
+            var target = new Target(workspaceId, surfaceId);
+            if (Resolve(target) is not (_, _, var terminal)) return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            if (terminal.EffectiveStatus?.Kind == "auth") return ApprovalGateDelivery.SkippedAuthPrompt;
+            if (ActivePrompt(target, terminal) is not null || terminal.StoppedForInput || terminal.RouteState == "working" || terminal.AgentState.State == "working")
+                return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            if (!AcceptsFollowUp(message)) return ApprovalGateDelivery.SkippedInvalidInput;
+            if (Prepare(workspaceId, surfaceId, message) is not { } action) return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            return Deliver(action) ? ApprovalGateDelivery.Delivered : ApprovalGateDelivery.SkippedDeliveryFailed;
+        }
+
+        /// <summary>Text a follow-up may type: up to 4 KiB, no slash command or shell escape, no control character but a line break.</summary>
+        internal static bool AcceptsFollowUp(string text)
+        {
+            var input = text.Trim();
+            return input.Length > 0 && Utf8Text.Bytes(input) <= 4 * 1024 && !input.StartsWith('/') && !input.StartsWith('!')
+                && !input.Any(c => char.IsControl(c) && c != '\n');
+        }
+
         public IReadOnlyList<GlobalChatWorkspace> Snapshot()
         {
             var live = new HashSet<Target>();
@@ -135,8 +176,7 @@ public sealed partial class MainWindow
         public GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text)
         {
             var input = text.Trim();
-            if (input.Length == 0 || Utf8Text.Bytes(input) > 4 * 1024 || input.StartsWith('/') || input.StartsWith('!')
-                || input.Any(c => char.IsControl(c) && c != '\n')) return null;
+            if (!AcceptsFollowUp(input)) return null;
             if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal) || Runnable(terminal) is not { } agent) return null;
             var action = new GlobalChatAction(Guid.NewGuid(), workspaceId, surfaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256),
                 Utf8Text.Bounded(window.TabTitle(terminal), 256), input);
