@@ -558,6 +558,9 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         view.layer?.cornerRadius = 1
+        view.setAccessibilityRole(.image)
+        view.setAccessibilityIdentifier("paneTabBar.dropIndicator")
+        view.setAccessibilityLabel(String(localized: "tabBar.dropIndicator", defaultValue: "Tab insertion point"))
         view.isHidden = true
         return view
     }()
@@ -912,11 +915,16 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         }
         dropIndicator.frame = frame
         documentView.addSubview(dropIndicator, positioned: .above, relativeTo: nil)
-        dropIndicator.isHidden = false
+        if dropIndicator.isHidden {
+            dropIndicator.isHidden = false
+            dropIndicator.setAccessibilityElement(true)
+        }
     }
 
     private func clearDropIndicator() {
         dropIndicatorIndex = nil
+        guard !dropIndicator.isHidden else { return }
+        dropIndicator.setAccessibilityElement(false)
         dropIndicator.isHidden = true
     }
 
