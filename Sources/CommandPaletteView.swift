@@ -179,7 +179,7 @@ extension CommandPaletteView {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("CommandPaletteResultRow.\(index)")
                             .accessibilityValue(result.id)
-                            .id(index)
+                            .id(result.id)
                             .onHover { hovering in
                                 if hovering {
                                     commandPaletteController.commandPaletteHoveredResultIndex = index
@@ -195,8 +195,12 @@ extension CommandPaletteView {
             .id(commandPaletteListIdentity)
             .frame(height: commandPaletteListHeight)
             .scrollPosition(
-                id: Binding(
-                    get: { commandPaletteController.commandPaletteScrollTargetIndex },
+                id: Binding<String?>(
+                    get: {
+                        guard let index = commandPaletteController.commandPaletteScrollTargetIndex,
+                              visibleResults.indices.contains(index) else { return nil }
+                        return visibleResults[index].id
+                    },
                     // Ignore passive readback so manual scrolling doesn't mutate selection-follow state.
                     set: { _ in }
                 ),
