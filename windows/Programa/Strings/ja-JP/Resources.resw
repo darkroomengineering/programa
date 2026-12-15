@@ -91,11 +91,15 @@
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
   <data name="EngineRecommendation" xml:space="preserve"><value>Engine の推奨案</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>~/.engine に保存された最新の推奨案を自動で読み込みます。下のボタンから JSON プレビューを選択することもできます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>保存された推奨案を優先し、必要に応じてこの PC の Engine に問い合わせます。プレビュー時にプロバイダーへの接続や権限の変更は行いません。</value></data>
   <data name="EngineOpen" xml:space="preserve"><value>ファイルを選択…</value></data>
   <data name="EngineRefresh" xml:space="preserve"><value>更新</value></data>
-  <data name="EngineNoSaved" xml:space="preserve"><value>~/.engine に保存された推奨案がありません。Engine の --explain JSON をそこに保存すると自動で読み込まれます。上のボタンからファイルを選択することもできます。</value></data>
-  <data name="EngineReading" xml:space="preserve"><value>保存したプレビューを読み込んでいます…</value></data>
+  <data name="EngineNoSaved" xml:space="preserve"><value>推奨案がありません。Engine のインストールとポリシーを確認するか、保存した JSON ファイルを選択してください。</value></data>
+  <data name="EngineReading" xml:space="preserve"><value>推奨案を読み込んでいます…</value></data>
+  <data name="EngineAutomatic" xml:space="preserve"><value>自動ルーティングに戻る</value></data>
+  <data name="EngineLiveNotice" xml:space="preserve"><value>この PC で生成したライブプレビューです。この推奨案で権限は付与されません。</value></data>
+  <data name="EngineLocalPreviewNotice" xml:space="preserve"><value>インストール済みのツールと利用状況から推定した結果です。推奨案を確定するには、プロジェクトのポリシーレポートを選択してください。</value></data>
+  <data name="EngineGenerated" xml:space="preserve"><value>{0} · 生成日時 {1}</value></data>
   <data name="EngineUnverified" xml:space="preserve"><value>未検証のプレビューです。このファイルで権限は付与されません。</value></data>
   <data name="EngineInvalid" xml:space="preserve"><value>この PC に保存した 64 KB 以下の有効な Engine プレビュー（JSON）を選択してください。</value></data>
   <data name="EngineReview" xml:space="preserve"><value>要確認。公開情報の監査を行うには、Engine で別途確認が必要です。</value></data>

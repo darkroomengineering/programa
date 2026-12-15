@@ -91,11 +91,15 @@
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
   <data name="EngineRecommendation" xml:space="preserve"><value>Engine recommendation</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>Automatically loads the newest saved recommendation in ~/.engine, or choose a JSON preview file below. Programa won’t start an agent, contact a provider, or change permissions.</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>Programa checks saved recommendations first, then asks Engine on this PC. Previewing won’t contact a provider or change permissions.</value></data>
   <data name="EngineOpen" xml:space="preserve"><value>Choose File…</value></data>
   <data name="EngineRefresh" xml:space="preserve"><value>Refresh</value></data>
-  <data name="EngineNoSaved" xml:space="preserve"><value>No saved recommendation found in ~/.engine. Save an Engine --explain JSON file there to load it automatically, or choose a file above.</value></data>
-  <data name="EngineReading" xml:space="preserve"><value>Reading the saved preview…</value></data>
+  <data name="EngineNoSaved" xml:space="preserve"><value>No recommendation available. Check your local Engine installation and policy, or choose a saved JSON file.</value></data>
+  <data name="EngineReading" xml:space="preserve"><value>Reading recommendation…</value></data>
+  <data name="EngineAutomatic" xml:space="preserve"><value>Return to automatic routing</value></data>
+  <data name="EngineLiveNotice" xml:space="preserve"><value>Live preview from this PC. This recommendation grants no permissions.</value></data>
+  <data name="EngineLocalPreviewNotice" xml:space="preserve"><value>Local estimate from installed tools and available usage data. Choose a project policy report to confirm a recommendation.</value></data>
+  <data name="EngineGenerated" xml:space="preserve"><value>{0} · Generated {1}</value></data>
   <data name="EngineUnverified" xml:space="preserve"><value>Unverified preview. This file grants no permissions.</value></data>
   <data name="EngineInvalid" xml:space="preserve"><value>Choose a valid Engine preview saved on this PC as a JSON file up to 64 KB.</value></data>
   <data name="EngineReview" xml:space="preserve"><value>Review required. A public audit needs separate confirmation in Engine.</value></data>
