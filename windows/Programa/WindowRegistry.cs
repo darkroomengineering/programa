@@ -525,6 +525,8 @@ internal static class WindowRegistry
                 return Task.FromResult<object?>(menuWindow.PaletteDebug(method, p));
             case "agent.ask" or "agent.ask.close":
                 return Task.FromResult<object?>(MainWindow.AskFromControl(method, p));
+            case "gate.open" or "gate.list" or "gate.resolve":
+                return Task.FromResult<object?>(MainWindow.GateFromControl(method, p));
             case "agent.task.start" or "agent.task.update" or "agent.task.finish" or "agent.task.finish_session" or "agent.task.list":
                 return Task.FromResult<object?>(Helpers.FromControl(method, p, id => OwnerOfWorkspace(id) is not null,
                     (workspace, surface) => OwnerOfWorkspace(workspace)?.WorkspaceHasSurface(workspace, surface) == true, DateTimeOffset.UtcNow));
