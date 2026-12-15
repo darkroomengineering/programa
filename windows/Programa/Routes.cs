@@ -18,6 +18,8 @@ internal sealed record NotifyAction(string Title, string? Subtitle, string? Body
 internal sealed record TextAction(string Kind, string Text, bool Steer) : RouteAction(Kind);
 internal sealed record RunAction(string Command, long TimeoutMs) : RouteAction("run");
 internal sealed record ReviewAction(string Mode, string? BaseBranch) : RouteAction("review");
+/// <summary>A workspace attention item that moves no focus; <see cref="Prompt"/> is what its one-tap action types into the agent.</summary>
+internal sealed record AttentionAction(string Title, string? Body, string? ActionLabel, string? Prompt) : RouteAction("attention");
 
 /// <summary>One `when` condition on a field; every set part must hold.</summary>
 internal sealed record RouteCondition(string Field, string? EqualsValue, string? NotEqual, IReadOnlyList<string>? In, bool? Exists, string? Pattern, RegexOptions Options);
@@ -30,9 +32,9 @@ internal sealed record RouteDefinition(string Name, string On, string[] Levels, 
 internal static partial class Routes
 {
     /// <summary>Fields that only Programa writes; they may go into text sent to an agent.</summary>
-    internal static readonly HashSet<string> IdentifierFields = ["topic", "workspace_id", "surface_id", "state", "previous_state", "source", "kind", "ts", "worktree"];
+    internal static readonly HashSet<string> IdentifierFields = ["topic", "workspace_id", "surface_id", "state", "previous_state", "source", "kind", "ts", "worktree", "pr_number", "head_sha"];
     /// <summary>Fields an agent (or what it read) can write.</summary>
-    internal static readonly HashSet<string> FreeTextFields = ["provider", "title", "subtitle", "body", "cwd", "git_branch",
+    internal static readonly HashSet<string> FreeTextFields = ["provider", "title", "subtitle", "body", "cwd", "git_branch", "failing_checks",
         "program_status.state", "program_status.kind", "program_status.progress", "program_status.app", "program_status.has_message", "program_status.updated_at"];
 
     private static bool IsField(string name) => IdentifierFields.Contains(name) || FreeTextFields.Contains(name);
@@ -83,8 +85,8 @@ internal static partial class Routes
         var throttle = Duration(entry["throttleMs"], "throttleMs");
         var key = String(entry, "key") ?? "{{topic}}";
         CheckPlaceholders(key, "key", identifiersOnly: false);
-        var actions = new[] { "notify", "send", "prompt", "run", "review" }.Where(kind => entry.ContainsKey(kind)).ToList();
-        if (actions.Count != 1) throw new FormatException("A route has exactly one action: notify, send, prompt, run or review.");
+        var actions = new[] { "notify", "send", "prompt", "run", "review", "attention" }.Where(kind => entry.ContainsKey(kind)).ToList();
+        if (actions.Count != 1) throw new FormatException("A route has exactly one action: notify, send, prompt, run, review or attention.");
         var kind = actions[0];
         if (entry[kind] is not JsonObject action) throw new FormatException($"'{kind}' must be an object.");
         RouteAction parsed = kind switch
@@ -93,6 +95,7 @@ internal static partial class Routes
                 Template(action, "subtitle", required: false, "notify", identifiersOnly: false), Template(action, "body", required: false, "notify", identifiersOnly: false)),
             "send" or "prompt" => ParseText(kind, action, levels, throttle),
             "run" => ParseRun(action),
+            "attention" => ParseAttention(action),
             _ => ParseReview(action),
         };
         return new RouteDefinition(name, on, levels, when, debounce, throttle, key, parsed);
@@ -151,6 +154,27 @@ internal static partial class Routes
             throw new FormatException($"run.command is never templated; {field.Value} arrives as the environment variable {EnvironmentName(field.Groups[1].Value)}.");
         var timeout = Duration(action["timeoutMs"], "run.timeoutMs");
         return new RunAction(command, timeout > 0 ? timeout : 600_000);
+    }
+
+    private static AttentionAction ParseAttention(JsonObject action) => new(
+        Template(action, "title", required: true, "attention", identifiersOnly: false)!,
+        Template(action, "body", required: false, "attention", identifiersOnly: false),
+        Template(action, "actionLabel", required: false, "attention", identifiersOnly: false),
+        // The prompt is typed into an agent, so it takes identifier fields only.
+        Template(action, "prompt", required: false, "attention", identifiersOnly: true));
+
+    /// <summary>The attention item an `attention` route makes of <paramref name="routeEvent"/>, or null when the event names no
+    /// workspace. Title, body and label may carry any field; the prompt only identifier ones (the parser checked), and a prompt that
+    /// renders empty offers no one-tap action.</summary>
+    internal static WorkspaceAttentionTriggerPayload? AttentionPayload(AttentionAction attention, RouteEvent routeEvent, DateTimeOffset now)
+    {
+        if (routeEvent.WorkspaceId is not { } workspaceId) return null;
+        var fields = routeEvent.Fields;
+        var title = Render(attention.Title, fields);
+        var body = attention.Body is { } text ? Render(text, fields) : "";
+        var prompt = attention.Prompt is { } template && Render(template, fields) is { Length: > 0 } rendered ? rendered : null;
+        return new WorkspaceAttentionTriggerPayload(Guid.NewGuid(), workspaceId, routeEvent.SurfaceId, "", null, title, body.Length == 0 ? title : body,
+            attention.ActionLabel is { } label ? Render(label, fields) : null, prompt, null, now);
     }
 
     private static ReviewAction ParseReview(JsonObject action)

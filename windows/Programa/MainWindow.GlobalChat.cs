@@ -75,6 +75,8 @@ public sealed partial class MainWindow
 
         internal void MarkPrivate(string workspaceId) => _private.Add(workspaceId);
 
+        internal bool IsPrivate(string workspaceId) => _private.Contains(workspaceId);
+
         public IReadOnlyList<GlobalChatWorkspace> Snapshot()
         {
             var live = new HashSet<Target>();
@@ -116,8 +118,7 @@ public sealed partial class MainWindow
         public GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text)
         {
             var input = text.Trim();
-            if (input.Length == 0 || Utf8Text.Bytes(input) > 4 * 1024 || input.StartsWith('/') || input.StartsWith('!')
-                || input.Any(c => char.IsControl(c) && c != '\n')) return null;
+            if (!GlobalChatFollowUp.Accepts(input)) return null;
             if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal) || Runnable(terminal) is not { } agent) return null;
             var action = new GlobalChatAction(Guid.NewGuid(), workspaceId, surfaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256),
                 Utf8Text.Bounded(window.TabTitle(terminal), 256), input);

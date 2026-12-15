@@ -532,4 +532,8 @@
   <data name="CompanionReviewNone" xml:space="preserve"><value>復元されるアクセス許可はありません。</value></data>
   <data name="CompanionReviewResume" xml:space="preserve"><value>モバイルアクセスを再開</value></data>
   <data name="CompanionReviewClear" xml:space="preserve"><value>アクセス許可を取り消してオフラインを維持</value></data>
+  <data name="CITriggerFeedToAgent" xml:space="preserve"><value>CI失敗をエージェントに送る</value></data>
+  <data name="CITriggerChecksFallback" xml:space="preserve"><value>CIチェック</value></data>
+  <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>ワークスペーストリガー</value></data>
+  <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} のCIが失敗しました</value></data>
 </root>

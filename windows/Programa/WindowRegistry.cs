@@ -62,6 +62,7 @@ internal static class WindowRegistry
         _autosave.Start();
         WatchSettings();
         StartEvents();
+        CIFailureTrigger.Shared = new CIFailureTrigger(MainWindow.LiveCIFailureEnvironment(_dispatcher));
         RouteEngine.Start(_dispatcher);
         Helpers.Changed += workspaceId => OwnerOfWorkspace(workspaceId)?.OnHelpersChanged(workspaceId);
         SidebarMetadata.Changed += workspaceId => OwnerOfWorkspace(workspaceId)?.OnSidebarMetadataChanged(workspaceId);
@@ -172,6 +173,8 @@ internal static class WindowRegistry
             _knownWorkspaces = now;
             Helpers.Retain(now.Keys);
             SidebarMetadata.Retain(now.Keys);
+            if (before is not null)
+                foreach (var gone in before.Keys.Where(id => !now.ContainsKey(id))) CIFailureTrigger.Shared.WorkspaceClosed(gone);
             if (before is null || (!EventHub.Wants("workspace_lifecycle") && !RouteEngine.HasRoutes)) return;
             // Only an explicit rename changes the given name; a shell's title (every cd) does not.
             foreach (var (id, names) in now)
