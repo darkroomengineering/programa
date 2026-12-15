@@ -81,6 +81,14 @@ internal static class Worktrees
         return List(repoRoot).FirstOrDefault(entry => SamePath(entry.Path, target)) ?? new WorktreeEntry(target, branch, string.Empty);
     }
 
+    /// <summary>Deletes <paramref name="branch"/> when no worktree has it checked out, to undo a branch this process
+    /// just created with <see cref="Create(string, string, string?, string?, out bool)"/>. Never for one that held work.</summary>
+    internal static void DeleteBranchIfUnused(string repoRoot, string branch)
+    {
+        if (List(repoRoot).Any(entry => entry.Branch == branch)) return;
+        Git(repoRoot, "update-ref", "-d", $"refs/heads/{branch}");
+    }
+
     internal static bool IsDirty(string path) =>
         Directory.Exists(path) && Git(path, "status", "--porcelain").Output.Trim().Length > 0;
 

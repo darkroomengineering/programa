@@ -201,6 +201,8 @@
   <data name="InvalidColorMessage" xml:space="preserve"><value>「{0}」は有効な16進数カラーではありません。#RRGGBB の形式で入力してください。</value></data>
   <data name="TerminalReset" xml:space="preserve"><value>ターミナルをリセット</value></data>
   <data name="HelperNumbered" xml:space="preserve"><value>ヘルパー {0}</value></data>
+  <data name="BlueprintPromptNotSentTitle" xml:space="preserve"><value>ブループリントのプロンプトを送信できませんでした</value></data>
+  <data name="BlueprintPromptNotSentBody" xml:space="preserve"><value>{0} が1分以内に準備完了にならなかったため、「{1}」のプロンプトは送信されませんでした。</value></data>
   <data name="NotificationDefaultTitle" xml:space="preserve"><value>通知</value></data>
   <data name="Shortcut_rename_tab" xml:space="preserve"><value>タブ名を変更</value></data>
   <data name="Shortcut_edit_workspace_description" xml:space="preserve"><value>ワークスペースの説明を編集</value></data>
