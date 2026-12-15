@@ -16,7 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -25,9 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -120,6 +120,38 @@ fun WorkspaceDetailScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    if (workspace != null) {
+                        if (uiState.canDiff) {
+                            IconButton(
+                                onClick = {
+                                    tab = if (shownTab == WorkspaceDetailTab.CHANGES) {
+                                        WorkspaceDetailTab.TERMINAL
+                                    } else {
+                                        WorkspaceDetailTab.CHANGES
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    if (shownTab == WorkspaceDetailTab.CHANGES) Icons.Default.Terminal else Icons.Default.Code,
+                                    contentDescription = if (shownTab == WorkspaceDetailTab.CHANGES) "Show Terminal" else "Changes"
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                tab = if (shownTab == WorkspaceDetailTab.INFO) {
+                                    WorkspaceDetailTab.TERMINAL
+                                } else {
+                                    WorkspaceDetailTab.INFO
+                                }
+                            }
+                        ) {
+                            Icon(
+                                if (shownTab == WorkspaceDetailTab.INFO) Icons.Default.Terminal else Icons.Default.Info,
+                                contentDescription = if (shownTab == WorkspaceDetailTab.INFO) "Show Terminal" else "Info"
+                            )
+                        }
+                    }
                     if (workspace != null && canControl) {
                         Box {
                             IconButton(onClick = { menuOpen = true }) {
@@ -175,27 +207,16 @@ fun WorkspaceDetailScreen(
                     modifier = Modifier.padding(16.dp)
                 )
                 else -> {
-                    SurfaceStrip(
-                        workspace = workspace,
-                        selectedID = surface?.id,
-                        canManagePanes = uiState.canManagePanes,
-                        addBusy = runner.isBusy("pane-${workspace.id}"),
-                        onSelect = { selectedSurfaceID = it.id },
-                        onClose = { closingPane = it },
-                        onAdd = { newPane(PaneSplitDirection.RIGHT) }
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        tabs.forEachIndexed { index, option ->
-                            SegmentedButton(
-                                selected = shownTab == option,
-                                onClick = { tab = option },
-                                shape = SegmentedButtonDefaults.itemShape(index, tabs.size)
-                            ) { Text(option.label) }
-                        }
+                    if (workspace.surfaces.size > 1) {
+                        SurfaceStrip(
+                            workspace = workspace,
+                            selectedID = surface?.id,
+                            canManagePanes = uiState.canManagePanes,
+                            addBusy = runner.isBusy("pane-${workspace.id}"),
+                            onSelect = { selectedSurfaceID = it.id },
+                            onClose = { closingPane = it },
+                            onAdd = { newPane(PaneSplitDirection.RIGHT) }
+                        )
                     }
                     val content = Modifier.weight(1f)
                     when {

@@ -18,6 +18,7 @@ targets:
       - ../MobileChat/GlobalChatDiff.swift
       - ../MobileChat/LiveTerminalWire.swift
       - ../MobileChat/LiveTerminalView.swift
+      - ../MobileChat/TerminalPromptParser.swift
     dependencies:
       - package: Iroh
         product: IrohLib
