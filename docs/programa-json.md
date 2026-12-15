@@ -312,7 +312,7 @@ change, and also when the app starts with a file that still has issues.
 | `debounceMs` | number or duration? | Handle only the last matching event of a burst, after this long without another match. |
 | `throttleMs` | number or duration? | Fire at most once per window, on the first match. Required for `prompt`, at least 60000 (one minute). |
 | `key` | string? | Template for what shares a debounce and throttle window. Default `{{topic}}`. |
-| `notify`, `send`, `prompt`, `run`, `review` | object | The action. A route has exactly one. |
+| `notify`, `send`, `prompt`, `run`, `review`, `attention` | object | The action. A route has exactly one. |
 
 A duration is a whole number of milliseconds or a string with a unit: `"250ms"`, `"4s"`,
 `"1.5m"`, `"5m"`, `"1h"`. It must not be negative; `0` means the same as leaving it out.
@@ -327,6 +327,7 @@ with `+`.
 | `agent/<surface_id>/state/<value>` | the agent's state changes | `working`, `blocked`, `idle`, or `none` when the state is cleared |
 | `agent/<surface_id>/needs_input/<value>` | an `agent.needs_input` call | `permission`, `question`, or `unknown` when the call gave no kind |
 | `workspace/<workspace_id>/<value>` | a workspace changes | `created`, `closed`, `renamed` |
+| `ci/<workspace_id>/failed` | a pull request's checks fail at its head commit, once per workspace and commit | `failed` |
 
 Patterns follow MQTT: `+` matches exactly one level, and `#`, allowed only as the last level,
 matches the rest, including nothing (`agent/#` also matches `agent`). A level cannot mix a
@@ -356,6 +357,8 @@ or null is absent. Numbers are their decimal text.
 | `ts` | all | identifier | Seconds since 1970, with a fraction. |
 | `cwd` | `agent/…` | free text | The directory the surface's shell last reported (OSC 7 or `surface.report_pwd`), with symlinks and `..` resolved when it was reported. Absent when the surface has not reported one, or the report is not an existing absolute directory. |
 | `git_branch` | `agent/…` | free text | The surface's branch. |
+| `pr_number`, `head_sha` | `ci/…` | identifier | The pull request's number and its head commit. |
+| `failing_checks` | `ci/…` | free text | The failing check names, comma separated. `title` and `body` are free text too: the notification's title and a one-line summary of the failing log. |
 | `worktree` | `agent/…` | identifier | `"true"` when the surface's workspace was opened by `worktree.create` or `worktree.open`, else `"false"`. |
 
 `cwd`, `git_branch` and `worktree` are absent once the surface's workspace is closed.
@@ -450,6 +453,15 @@ moving focus or bringing the app forward. `mode` is `uncommitted` (the default) 
 `baseBranch` defaults to `origin/main`. Nothing happens when the workspace already shows a review
 panel, or a route is opening one there. Outside a git repository the panel does not open and the
 route's last error says why. The panel opens only when the `app.reviewPanel` setting is `agentsToo`; with the default `onDemand` (or `never`) the route fires, opens nothing and records a `disabled` error in its last error. With `agentsToo` an empty diff opens nothing.
+
+**`attention: { title, body?, actionLabel?, prompt? }`** adds an item to the event's workspace in the attention list the
+phone shows, and posts a notification, without moving focus or bringing the app forward. `title`, `body` and `actionLabel`
+may use any field. With a `prompt` (identifier fields only, like `send` and `prompt` text), the item has one action, labeled
+`actionLabel`, that types the prompt into the event's surface and presses Return. It does so only for a workspace that is not
+private, whose agent is idle at its prompt with a session its reports name, with no sign-in or approval showing and nothing
+typed there; otherwise the item stays and says why. The item's text is scrubbed of paths, URLs and tokens, and at most 32
+items wait at once. Programa also adds an item of its own, with the failing checks and a log excerpt as its prompt, for each
+`ci/…/failed` event, whether or not a route matches it.
 
 **`run: { command, timeoutMs? }`** runs `command` in the background as `<shell> -lc '<command>'`,
 where `<shell>` is your account's login shell (`$SHELL` when the account names none), in the

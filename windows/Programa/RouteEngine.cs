@@ -187,6 +187,7 @@ internal static class RouteEngine
             case NotifyAction notify: Notify(routeEvent, notify); break;
             case ReviewAction review: Review(route, routeEvent, review); break;
             case RunAction run: Run(route, routeEvent, run); break;
+            case AttentionAction attention: Attention(route, routeEvent, attention); break;
             case TextAction text: _ = DeliverAsync(route, routeEvent, text); break;
         }
         return true;
@@ -206,6 +207,16 @@ internal static class RouteEngine
         {
             if (banner) WindowRegistry.Notifications.ShowAppToast(title, body);
         }
+    }
+
+    // ---- attention
+
+    /// <summary>A workspace attention item with no focus change and no window raised; its prompt, when it has one, is typed into the
+    /// agent only when the owner taps the item's action (CIFailureTrigger).</summary>
+    private static void Attention(Installed route, RouteEvent routeEvent, AttentionAction attention)
+    {
+        if (Routes.AttentionPayload(attention, routeEvent, DateTimeOffset.UtcNow) is not { } payload) route.LastError = "attention: the event names no workspace";
+        else CIFailureTrigger.Shared.EnqueueExternalTrigger(payload);
     }
 
     // ---- review

@@ -1567,7 +1567,7 @@ CLI: `programa routes` (a table) and `programa --json routes` (this result).
 | Field | Notes |
 |---|---|
 | `source` | `"file"` for the global `programa.json`, `"debug_override"` while `debug.routes.load` holds. |
-| `routes[].action` | `notify`, `send`, `prompt`, `run` or `review`. |
+| `routes[].action` | `notify`, `send`, `prompt`, `run`, `review` or `attention`. |
 | `routes[].matched` | Events that passed the topic and `when`. |
 | `routes[].fired` | Actions run. |
 | `routes[].throttled` | Matches the throttle dropped. |

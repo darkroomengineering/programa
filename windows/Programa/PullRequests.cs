@@ -122,6 +122,49 @@ internal static class PullRequests
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
     }
 
+    /// <summary>A command's stdout, exit status and how it ended, for output that must be capped: past
+    /// <paramref name="stdoutLimit"/> bytes or <paramref name="timeout"/> the process tree is killed and nothing is returned.
+    /// A non-zero exit still returns its output (`gh pr checks` exits 8 while checks fail or wait). Blocks.</summary>
+    internal static CIProcessResult Capture(string executable, string directory, string[] arguments, TimeSpan timeout, int stdoutLimit)
+    {
+        if (!Directory.Exists(directory)) return new CIProcessResult(null, null, CIProcessOutcome.LaunchFailed);
+        var start = new ProcessStartInfo(executable) { WorkingDirectory = directory, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        start.Environment["GH_PROMPT_DISABLED"] = "1";
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is null) return new CIProcessResult(null, null, CIProcessOutcome.LaunchFailed);
+            var exceeded = false;
+            var output = new MemoryStream();
+            var reading = Task.Run(() =>
+            {
+                var buffer = new byte[8192];
+                int read;
+                while ((read = process.StandardOutput.BaseStream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    if (output.Length + read > stdoutLimit)
+                    {
+                        exceeded = true;
+                        try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                        return;
+                    }
+                    output.Write(buffer, 0, read);
+                }
+            });
+            _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+            if (!process.WaitForExit(timeout) || !reading.Wait(TimeSpan.FromSeconds(5)))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                return new CIProcessResult(null, null, CIProcessOutcome.TimedOut);
+            }
+            return exceeded ? new CIProcessResult(null, null, CIProcessOutcome.StdoutLimitExceeded)
+                : new CIProcessResult(System.Text.Encoding.UTF8.GetString(output.ToArray()), process.ExitCode, CIProcessOutcome.Exited);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return new CIProcessResult(null, null, CIProcessOutcome.LaunchFailed); }
+    }
+
     /// <summary>The checks verdict, as macOS's GitMetadataProber: any failing check fails, else any pending one is
     /// pending, else any passing one passes. A check run reads its conclusion once completed, else its status;
     /// a commit status reads its state.</summary>

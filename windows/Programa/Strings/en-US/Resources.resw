@@ -534,4 +534,8 @@
   <data name="CompanionReviewNone" xml:space="preserve"><value>No permissions will be restored.</value></data>
   <data name="CompanionReviewResume" xml:space="preserve"><value>Resume Mobile Access</value></data>
   <data name="CompanionReviewClear" xml:space="preserve"><value>Clear Permissions and Stay Offline</value></data>
+  <data name="CITriggerFeedToAgent" xml:space="preserve"><value>Feed CI failure to agent</value></data>
+  <data name="CITriggerChecksFallback" xml:space="preserve"><value>CI checks</value></data>
+  <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>Workspace trigger</value></data>
+  <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} CI failed</value></data>
 </root>
