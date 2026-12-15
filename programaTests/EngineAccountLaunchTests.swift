@@ -76,14 +76,16 @@ final class EngineAccountLaunchTests: XCTestCase {
     private func syntheticEvidence(
         harness: String,
         syntheticUser: String,
-        observedAt: Int64
+        observedAt: Int64,
+        executablePath: String? = nil
     ) -> EngineAccountEvidence {
         let fp = EngineAccountProbe.fingerprint(
             harness: harness,
             fields: ["accountId": syntheticUser],
             key: syntheticKey
         )!
-        return .verified(harness: harness, fingerprint: fp, observedAt: observedAt)
+        let resolvedPath = executablePath ?? "/usr/local/bin/\(harness)"
+        return .verified(harness: harness, fingerprint: fp, observedAt: observedAt, executablePath: resolvedPath)
     }
 
     // MARK: - 1. Account Identity Mismatch Refusal Without Dispatch
@@ -130,7 +132,8 @@ final class EngineAccountLaunchTests: XCTestCase {
         let wrongHarnessBinding = EngineAccountBinding(
             harness: "claude",
             fingerprint: EngineAccountProbe.fingerprint(harness: "claude", fields: ["accountId": "synth-a"], key: syntheticKey)!,
-            observedAt: baseNow
+            observedAt: baseNow,
+            executablePath: "/usr/local/bin/claude"
         )
 
         var dispatchCount = 0
@@ -412,7 +415,12 @@ final class EngineAccountLaunchTests: XCTestCase {
                 report: report,
                 handoff: outcome.handoff,
                 seat: outcome.handoff.seats[0],
-                confirmedBinding: EngineAccountBinding(harness: "codex", fingerprint: "abc", observedAt: baseNow),
+                confirmedBinding: EngineAccountBinding(
+                    harness: "codex",
+                    fingerprint: "abc",
+                    observedAt: baseNow,
+                    executablePath: "/usr/local/bin/codex"
+                ),
                 now: baseNow,
                 probe: { self.syntheticEvidence(harness: $0, syntheticUser: "synth-a", observedAt: self.baseNow) },
                 dispatch: { _ in
@@ -490,9 +498,83 @@ final class EngineAccountLaunchTests: XCTestCase {
         XCTAssertEqual(command.harness, "codex")
         XCTAssertEqual(command.model, "gpt-6.3-astra")
         XCTAssertEqual(command.command, "codex")
+        XCTAssertEqual(command.executablePath, "/usr/local/bin/codex")
+        XCTAssertTrue(command.shellInvocation.hasPrefix("env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY "))
+        XCTAssertTrue(command.shellInvocation.hasSuffix("'/usr/local/bin/codex'"))
         XCTAssertEqual(command.expectedAccount, "current")
         XCTAssertEqual(command.recommendationRevision, "rev-synth-1")
         XCTAssertEqual(command.policyProfile, "approved-cloud")
+    }
+
+    func testExecutablePathSwapAndUnsafePathRefuseWithoutDispatch() throws {
+        let report = try makeReport()
+        let confirmed = try EngineConfirmedLauncher.confirmAndBind(
+            report: report,
+            at: baseNow,
+            probe: { self.syntheticEvidence(harness: $0, syntheticUser: "synth-user-ok", observedAt: self.baseNow, executablePath: "/opt/homebrew/bin/codex") }
+        ).get()
+
+        var dispatchCount = 0
+        let swapped = EngineConfirmedLauncher.launch(
+            report: report,
+            handoff: confirmed.handoff,
+            seat: confirmed.handoff.seats[0],
+            confirmedBinding: confirmed.primaryBinding,
+            now: baseNow + 1_000,
+            probe: { self.syntheticEvidence(harness: $0, syntheticUser: "synth-user-ok", observedAt: self.baseNow + 1_000, executablePath: "/tmp/other/codex") },
+            dispatch: { _ in
+                dispatchCount += 1
+                return true
+            }
+        )
+        XCTAssertEqual(swapped, .failure(.accountIdentityMismatch(harness: "codex")))
+        XCTAssertEqual(dispatchCount, 0)
+
+        XCTAssertNil(EngineAccountProbe.shellInvocation(executablePath: "/usr/local/bin/bash", expectedCommand: "codex"))
+        XCTAssertNil(EngineAccountProbe.shellInvocation(executablePath: "relative/codex", expectedCommand: "codex"))
+        XCTAssertNil(EngineAccountProbe.shellInvocation(executablePath: "/tmp/a\n/codex", expectedCommand: "codex"))
+    }
+
+    func testSequentialSlowProbesAndDelayedMainActorDispatchClockChecks() throws {
+        let report = try makeReport(performance: true)
+        var currentTime = baseNow
+        let confirmed = try EngineConfirmedLauncher.confirmAndBind(
+            report: report,
+            clock: { currentTime },
+            probe: { harness in
+                // Each sequential probe takes 4 seconds (8 seconds total > 5s skew if sampled up front).
+                currentTime += 4_000
+                return self.syntheticEvidence(harness: harness, syntheticUser: "synth-\(harness)", observedAt: currentTime)
+            }
+        ).get()
+        XCTAssertEqual(confirmed.bindings.count, 2)
+        XCTAssertNil(confirmed.launchBlockedReason)
+
+        let seat = confirmed.handoff.seats[0]
+        let verified = try EngineConfirmedLauncher.launch(
+            report: report,
+            handoff: confirmed.handoff,
+            seat: seat,
+            confirmedBinding: confirmed.bindings[seat.stage],
+            clock: { currentTime },
+            probe: { harness in
+                currentTime += 1_000
+                return self.syntheticEvidence(harness: harness, syntheticUser: "synth-\(harness)", observedAt: currentTime)
+            },
+            dispatch: { _ in true }
+        ).get()
+
+        XCTAssertNil(EngineConfirmedLauncher.validateAtDispatch(verified, report: report, handoff: confirmed.handoff, now: currentTime))
+        // If hopping to main actor delays dispatch past the 10s evidence freshness window, fail closed.
+        XCTAssertEqual(
+            EngineConfirmedLauncher.validateAtDispatch(
+                verified,
+                report: report,
+                handoff: confirmed.handoff,
+                now: currentTime + EngineAccountProbe.evidenceFreshnessMs + 1
+            ),
+            .staleAccountEvidence(harness: "codex")
+        )
     }
 
     // MARK: - 6. Provider Probe Parser Parity & Zero Identifier Leakage
@@ -510,8 +592,8 @@ final class EngineAccountLaunchTests: XCTestCase {
             key: syntheticKey,
             now: baseNow
         )
-        guard case .verified("claude", let fpA, _) = verifiedA,
-              case .verified("claude", let fpB, _) = verifiedB else {
+        guard case .verified("claude", let fpA, _, _) = verifiedA,
+              case .verified("claude", let fpB, _, _) = verifiedB else {
             return XCTFail("Expected verified Claude evidence")
         }
         XCTAssertNotEqual(fpA, fpB)
@@ -569,7 +651,7 @@ final class EngineAccountLaunchTests: XCTestCase {
             key: syntheticKey,
             now: baseNow
         )
-        if case .verified("codex", let fp, _) = codexVerified {
+        if case .verified("codex", let fp, _, _) = codexVerified {
             XCTAssertFalse(fp.contains("codex-a@example.invalid"))
         } else {
             XCTFail("Expected verified Codex evidence")
@@ -579,6 +661,17 @@ final class EngineAccountLaunchTests: XCTestCase {
         XCTAssertEqual(
             EngineAccountProbe.parseAgyStatus(stdout: "Logged in\n", stderr: "", exitCode: 0, key: syntheticKey, now: baseNow),
             .unverifiable(harness: "agy")
+        )
+        // Negated status phrasing with an email line must NEVER verify.
+        XCTAssertEqual(
+            EngineAccountProbe.parseAgyStatus(
+                stdout: "Status: not yet authenticated\nEmail: agy-user@example.invalid\n",
+                stderr: "",
+                exitCode: 0,
+                key: syntheticKey,
+                now: baseNow
+            ),
+            .unauthenticated(harness: "agy")
         )
         XCTAssertEqual(
             EngineAccountProbe.parseAgyStatus(stdout: "Not logged in\n", stderr: "", exitCode: 1, key: syntheticKey, now: baseNow),
@@ -591,7 +684,7 @@ final class EngineAccountLaunchTests: XCTestCase {
             key: syntheticKey,
             now: baseNow
         )
-        if case .verified("agy", let fp, _) = agyVerified {
+        if case .verified("agy", let fp, _, _) = agyVerified {
             XCTAssertFalse(fp.contains("agy-user@example.invalid"))
         } else {
             XCTFail("Expected verified AGY evidence")

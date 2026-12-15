@@ -4,16 +4,16 @@ import Foundation
 import Security
 
 /// Result of probing a local provider CLI for active signed-in account identity.
-/// Stores only an ephemeral per-session HMAC-SHA256 fingerprint — never raw account identifiers.
+/// Stores only an ephemeral per-session HMAC-SHA256 fingerprint and verified executable path — never raw account identifiers.
 enum EngineAccountEvidence: Equatable, Sendable {
-    case verified(harness: String, fingerprint: String, observedAt: Int64)
+    case verified(harness: String, fingerprint: String, observedAt: Int64, executablePath: String? = nil)
     case unauthenticated(harness: String)
     case notInstalled(harness: String)
     case unverifiable(harness: String)
 
     var harness: String {
         switch self {
-        case .verified(let harness, _, _),
+        case .verified(let harness, _, _, _),
              .unauthenticated(let harness),
              .notInstalled(let harness),
              .unverifiable(let harness):
@@ -28,6 +28,7 @@ struct EngineAccountBinding: Equatable, Sendable {
     let harness: String
     let fingerprint: String
     let observedAt: Int64
+    let executablePath: String?
 }
 
 /// Verified launch command produced only after policy re-validation and pre-dispatch account re-check.
@@ -35,6 +36,8 @@ struct EngineVerifiedLaunchCommand: Equatable, Sendable {
     let harness: String
     let model: String
     let command: String
+    let executablePath: String
+    let shellInvocation: String
     let expectedAccount: String
     let policyProfile: String
     let recommendationRevision: String
@@ -181,20 +184,22 @@ final class EngineAccountProbe: Sendable {
         "organizationid": "organizationId",
         "projectid": "projectId",
     ]
-    private static let sensitiveEnvKeys: Set<String> = [
+    private static let providerCredentialEnvKeys: [String] = [
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "CLAUDE_API_KEY",
         "CODEX_API_KEY",
+    ]
+    private static let sensitiveEnvKeys: Set<String> = Set(providerCredentialEnvKeys).union([
         "AWS_SECRET_ACCESS_KEY",
         "AWS_SESSION_TOKEN",
         "GH_TOKEN",
         "GITHUB_TOKEN",
         "LINEAR_API_KEY",
         "DARKY_TOKEN",
-    ]
+    ])
 
     let sessionKey: Data
 
@@ -255,11 +260,31 @@ final class EngineAccountProbe: Sendable {
         return diff == 0
     }
 
+    static func isSafeExecutablePath(_ path: String, expectedCommand: String) -> Bool {
+        guard path.hasPrefix("/"),
+              path.utf8.count <= 1024,
+              !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0 == "\0" }) else {
+            return false
+        }
+        let baseName = URL(fileURLWithPath: path).lastPathComponent
+        return baseName == expectedCommand
+    }
+
+    /// Builds a shell-safe launch line that strips provider API-key overrides from the shell environment
+    /// and invokes the exact verified CLI executable path rather than letting PATH re-resolve another binary.
+    static func shellInvocation(executablePath: String, expectedCommand: String) -> String? {
+        guard isSafeExecutablePath(executablePath, expectedCommand: expectedCommand) else { return nil }
+        let quotedPath = "'" + executablePath.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
+        let unsets = providerCredentialEnvKeys.map { "-u \($0)" }.joined(separator: " ")
+        return "env \(unsets) \(quotedPath)"
+    }
+
     static func verifyEvidence(
         harness: String,
         evidence: EngineAccountEvidence,
         now: Int64,
-        expectedFingerprint: String? = nil
+        expectedFingerprint: String? = nil,
+        expectedExecutablePath: String? = nil
     ) -> Result<EngineAccountBinding, EngineLaunchRefusal> {
         guard evidence.harness == harness else {
             return .failure(.unverifiableAccount(harness: harness))
@@ -271,7 +296,7 @@ final class EngineAccountProbe: Sendable {
             return .failure(.unauthenticated(harness: harness))
         case .unverifiable:
             return .failure(.unverifiableAccount(harness: harness))
-        case .verified(_, let fingerprint, let observedAt):
+        case .verified(_, let fingerprint, let observedAt, let executablePath):
             let trimmed = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
                 return .failure(.unverifiableAccount(harness: harness))
@@ -284,7 +309,17 @@ final class EngineAccountProbe: Sendable {
             if let expectedFingerprint, !fingerprintsEqual(trimmed, expectedFingerprint) {
                 return .failure(.accountIdentityMismatch(harness: harness))
             }
-            return .success(EngineAccountBinding(harness: harness, fingerprint: trimmed, observedAt: observedAt))
+            if let expectedExecutablePath,
+               let executablePath,
+               expectedExecutablePath != executablePath {
+                return .failure(.accountIdentityMismatch(harness: harness))
+            }
+            return .success(EngineAccountBinding(
+                harness: harness,
+                fingerprint: trimmed,
+                observedAt: observedAt,
+                executablePath: executablePath
+            ))
         }
     }
 
@@ -293,7 +328,8 @@ final class EngineAccountProbe: Sendable {
         stdout: String,
         exitCode: Int32?,
         key: Data,
-        now: Int64
+        now: Int64,
+        executablePath: String? = nil
     ) -> EngineAccountEvidence {
         guard let data = stdout.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -317,14 +353,15 @@ final class EngineAccountProbe: Sendable {
         guard let digest = fingerprint(harness: "claude", fields: fields, key: key) else {
             return .unverifiable(harness: "claude")
         }
-        return .verified(harness: "claude", fingerprint: digest, observedAt: now)
+        return .verified(harness: "claude", fingerprint: digest, observedAt: now, executablePath: executablePath)
     }
 
     /// Parses a Codex `app-server` JSON-RPC `account/read` response object.
     static func parseCodexAccountResponse(
         message: [String: Any],
         key: Data,
-        now: Int64
+        now: Int64,
+        executablePath: String? = nil
     ) -> EngineAccountEvidence {
         guard message["error"] == nil,
               let result = message["result"] as? [String: Any] else {
@@ -346,7 +383,7 @@ final class EngineAccountProbe: Sendable {
         guard let digest = fingerprint(harness: "codex", fields: fields, key: key) else {
             return .unverifiable(harness: "codex")
         }
-        return .verified(harness: "codex", fingerprint: digest, observedAt: now)
+        return .verified(harness: "codex", fingerprint: digest, observedAt: now, executablePath: executablePath)
     }
 
     /// Parses `agy login --status` output (JSON or key-value text) using Engine's OSS-393 rules.
@@ -355,7 +392,8 @@ final class EngineAccountProbe: Sendable {
         stderr: String,
         exitCode: Int32?,
         key: Data,
-        now: Int64
+        now: Int64,
+        executablePath: String? = nil
     ) -> EngineAccountEvidence {
         let trimmed = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("{") {
@@ -363,16 +401,17 @@ final class EngineAccountProbe: Sendable {
                   let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return .unverifiable(harness: "agy")
             }
-            return parseAgyJSON(parsed, exitCode: exitCode, key: key, now: now)
+            return parseAgyJSON(parsed, exitCode: exitCode, key: key, now: now, executablePath: executablePath)
         }
-        return parseAgyKeyValue(stdout: stdout, stderr: stderr, exitCode: exitCode, key: key, now: now)
+        return parseAgyKeyValue(stdout: stdout, stderr: stderr, exitCode: exitCode, key: key, now: now, executablePath: executablePath)
     }
 
     private static func parseAgyJSON(
         _ parsed: [String: Any],
         exitCode: Int32?,
         key: Data,
-        now: Int64
+        now: Int64,
+        executablePath: String?
     ) -> EngineAccountEvidence {
         let normalizedStatus = (parsed["status"] as? String).map(normalizeStatus)
         if boolValue(parsed["loggedIn"]) == false
@@ -394,7 +433,7 @@ final class EngineAccountProbe: Sendable {
         guard let digest = fingerprint(harness: "agy", fields: fields, key: key) else {
             return .unverifiable(harness: "agy")
         }
-        return .verified(harness: "agy", fingerprint: digest, observedAt: now)
+        return .verified(harness: "agy", fingerprint: digest, observedAt: now, executablePath: executablePath)
     }
 
     private static func parseAgyKeyValue(
@@ -402,7 +441,8 @@ final class EngineAccountProbe: Sendable {
         stderr: String,
         exitCode: Int32?,
         key: Data,
-        now: Int64
+        now: Int64,
+        executablePath: String?
     ) -> EngineAccountEvidence {
         let combined = "\(stdout)\n\(stderr)"
         var sawSignedOut = matchesSignedOutPhrase(combined)
@@ -415,35 +455,41 @@ final class EngineAccountProbe: Sendable {
             guard !line.isEmpty else { continue }
             if matchesSignedOutPhrase(line) {
                 sawSignedOut = true
-            } else if matchesSignedInPhrase(line) {
-                sawSignedIn = true
-            }
-            guard let (rawKey, rawValue) = splitKeyValue(line) else { continue }
-            let compactKey = rawKey.lowercased().filter { $0.isLetter || $0.isNumber }
-            let lowerValue = rawValue.lowercased()
-            if compactKey == "loggedin" || compactKey == "authenticated" {
-                if lowerValue == "false" { sawSignedOut = true }
-                else if lowerValue == "true" { sawSignedIn = true }
                 continue
             }
-            if compactKey == "status" {
-                let normalized = normalizeStatus(rawValue)
-                if agySignedOutStatuses.contains(normalized) { sawSignedOut = true }
-                else if agySignedInStatuses.contains(normalized) { sawSignedIn = true }
-                continue
-            }
-            if compactKey == "loggedinas" || compactKey == "signedinas" {
-                if isSimpleEmail(rawValue), userFields["email"] == nil {
-                    userFields["email"] = rawValue
+            if let (rawKey, rawValue) = splitKeyValue(line) {
+                let compactKey = rawKey.lowercased().filter { $0.isLetter || $0.isNumber }
+                let lowerValue = rawValue.lowercased()
+                if compactKey == "loggedin" || compactKey == "authenticated" {
+                    if lowerValue == "false" { sawSignedOut = true }
+                    else if lowerValue == "true" { sawSignedIn = true }
+                    continue
                 }
-                continue
-            }
-            if let userKey = agyKVUserKeyMap[compactKey], !rawValue.isEmpty, userFields[userKey] == nil {
-                userFields[userKey] = rawValue
-                continue
-            }
-            if let contextKey = agyKVContextKeyMap[compactKey], !rawValue.isEmpty, contextFields[contextKey] == nil {
-                contextFields[contextKey] = rawValue
+                if compactKey == "status" {
+                    let normalized = normalizeStatus(rawValue)
+                    if agySignedOutStatuses.contains(normalized) || matchesSignedOutPhrase(rawValue) {
+                        sawSignedOut = true
+                    } else if agySignedInStatuses.contains(normalized) {
+                        sawSignedIn = true
+                    }
+                    continue
+                }
+                if compactKey == "loggedinas" || compactKey == "signedinas" {
+                    if isSimpleEmail(rawValue), userFields["email"] == nil {
+                        userFields["email"] = rawValue
+                        sawSignedIn = true
+                    }
+                    continue
+                }
+                if let userKey = agyKVUserKeyMap[compactKey], !rawValue.isEmpty, userFields[userKey] == nil {
+                    userFields[userKey] = rawValue
+                    continue
+                }
+                if let contextKey = agyKVContextKeyMap[compactKey], !rawValue.isEmpty, contextFields[contextKey] == nil {
+                    contextFields[contextKey] = rawValue
+                }
+            } else if matchesAnchoredSignedInLine(line) {
+                sawSignedIn = true
             }
         }
 
@@ -457,7 +503,7 @@ final class EngineAccountProbe: Sendable {
         guard let digest = fingerprint(harness: "agy", fields: userFields, key: key) else {
             return .unverifiable(harness: "agy")
         }
-        return .verified(harness: "agy", fingerprint: digest, observedAt: now)
+        return .verified(harness: "agy", fingerprint: digest, observedAt: now, executablePath: executablePath)
     }
 
     /// Probes the local provider CLI synchronously (call from a background queue/task, never main thread).
@@ -523,7 +569,13 @@ final class EngineAccountProbe: Sendable {
         if result.timedOut || result.exceededCap {
             return .unverifiable(harness: "claude")
         }
-        return Self.parseClaudeStatus(stdout: result.stdout, exitCode: result.exitCode, key: sessionKey, now: now())
+        return Self.parseClaudeStatus(
+            stdout: result.stdout,
+            exitCode: result.exitCode,
+            key: sessionKey,
+            now: now(),
+            executablePath: executable.path
+        )
     }
 
     private func probeAgy(executable: URL, timeout: TimeInterval, now: () -> Int64) -> EngineAccountEvidence {
@@ -546,7 +598,8 @@ final class EngineAccountProbe: Sendable {
             stderr: result.stderr,
             exitCode: result.exitCode,
             key: sessionKey,
-            now: now()
+            now: now(),
+            executablePath: executable.path
         )
     }
 
@@ -664,7 +717,12 @@ final class EngineAccountProbe: Sendable {
         guard waitResult != .timedOut, let responseMessage = box.responseMessage else {
             return .unverifiable(harness: "codex")
         }
-        return Self.parseCodexAccountResponse(message: responseMessage, key: sessionKey, now: now())
+        return Self.parseCodexAccountResponse(
+            message: responseMessage,
+            key: sessionKey,
+            now: now(),
+            executablePath: executable.path
+        )
     }
 
     private struct BoundedProcessResult {
@@ -744,9 +802,13 @@ final class EngineAccountProbe: Sendable {
             return BoundedProcessResult(stdout: "", stderr: "", exitCode: -1, timedOut: true, exceededCap: false)
         }
 
-        _ = group.wait(timeout: .now() + 1.0)
+        let drainResult = group.wait(timeout: .now() + 1.0)
         try? stdoutPipe.fileHandleForReading.close()
         try? stderrPipe.fileHandleForReading.close()
+        guard drainResult == .success else {
+            // Fail closed without reading capture buffers if a descendant kept a pipe open.
+            return BoundedProcessResult(stdout: "", stderr: "", exitCode: -1, timedOut: true, exceededCap: false)
+        }
 
         return BoundedProcessResult(
             stdout: String(data: stdoutBox.data, encoding: .utf8) ?? "",
@@ -794,14 +856,14 @@ final class EngineAccountProbe: Sendable {
 
     private static func matchesSignedOutPhrase(_ text: String) -> Bool {
         text.range(
-            of: #"\b(?:not logged in|logged out|not signed in|signed out|not authenticated|unauthenticated)\b"#,
+            of: #"\b(?:not(?:\s+yet)?\s+(?:logged[ -]?in|signed[ -]?in|authenticated)|logged[ -]?out|signed[ -]?out|unauthenticated)\b"#,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
 
-    private static func matchesSignedInPhrase(_ text: String) -> Bool {
-        text.range(
-            of: #"\b(?:logged[ -]?in|signed[ -]?in|authenticated)\b"#,
+    private static func matchesAnchoredSignedInLine(_ line: String) -> Bool {
+        line.range(
+            of: #"^(?:logged[ -]?in|signed[ -]?in|authenticated)(?:\s+as\s+\S+)?$"#,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
@@ -849,10 +911,19 @@ enum EngineConfirmedLauncher {
         at now: Int64,
         probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) }
     ) -> Result<ConfirmationOutcome, EngineLaunchRefusal> {
-        if let policyRefusal = policyRefusal(for: report, at: now) {
+        confirmAndBind(report: report, clock: { now }, probe: probe)
+    }
+
+    static func confirmAndBind(
+        report: EngineRecommendation,
+        clock: () -> Int64,
+        probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) }
+    ) -> Result<ConfirmationOutcome, EngineLaunchRefusal> {
+        let startNow = clock()
+        if let policyRefusal = policyRefusal(for: report, at: startNow) {
             return .failure(policyRefusal)
         }
-        guard let handoff = report.confirmSelection(at: now),
+        guard let handoff = report.confirmSelection(at: startNow),
               !handoff.seats.isEmpty else {
             return .failure(.invalidHandoff)
         }
@@ -868,7 +939,7 @@ enum EngineConfirmedLauncher {
         var bindings: [EngineRecommendation.Stage: EngineAccountBinding] = [:]
         var cachedByHarness: [String: EngineAccountBinding] = [:]
         for seat in handoff.seats {
-            guard EngineRecommendationRunner.launchCommand(for: seat.harness) != nil,
+            guard let expectedCommand = EngineRecommendationRunner.launchCommand(for: seat.harness),
                   EngineRecommendationRunner.standardModels(for: seat.harness).contains(seat.model) else {
                 return .success(ConfirmationOutcome(
                     handoff: handoff,
@@ -881,8 +952,20 @@ enum EngineConfirmedLauncher {
                 continue
             }
             let evidence = probe(seat.harness)
-            switch EngineAccountProbe.verifyEvidence(harness: seat.harness, evidence: evidence, now: now) {
+            let postProbeNow = clock()
+            if let policyRefusal = policyRefusal(for: report, at: postProbeNow) {
+                return .failure(policyRefusal)
+            }
+            switch EngineAccountProbe.verifyEvidence(harness: seat.harness, evidence: evidence, now: postProbeNow) {
             case .success(let binding):
+                guard let executablePath = binding.executablePath,
+                      EngineAccountProbe.shellInvocation(executablePath: executablePath, expectedCommand: expectedCommand) != nil else {
+                    return .success(ConfirmationOutcome(
+                        handoff: handoff,
+                        bindings: [:],
+                        launchBlockedReason: .unverifiableAccount(harness: seat.harness)
+                    ))
+                }
                 cachedByHarness[seat.harness] = binding
                 bindings[seat.stage] = binding
             case .failure(let refusal):
@@ -912,12 +995,32 @@ enum EngineConfirmedLauncher {
         probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) },
         dispatch: (EngineVerifiedLaunchCommand) -> Bool
     ) -> Result<EngineVerifiedLaunchCommand, EngineLaunchRefusal> {
+        launch(
+            report: report,
+            handoff: handoff,
+            seat: seat,
+            confirmedBinding: confirmedBinding,
+            clock: { now },
+            probe: probe,
+            dispatch: dispatch
+        )
+    }
+
+    static func launch(
+        report: EngineRecommendation,
+        handoff: EngineRecommendation.LaunchHandoff,
+        seat: EngineRecommendation.SeatHandoff,
+        confirmedBinding: EngineAccountBinding?,
+        clock: () -> Int64,
+        probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) },
+        dispatch: (EngineVerifiedLaunchCommand) -> Bool
+    ) -> Result<EngineVerifiedLaunchCommand, EngineLaunchRefusal> {
         guard let verified = verifyPreDispatch(
             report: report,
             handoff: handoff,
             seat: seat,
             confirmedBinding: confirmedBinding,
-            now: now,
+            clock: clock,
             probe: probe
         ) else {
             return .failure(.invalidHandoff)
@@ -926,11 +1029,45 @@ enum EngineConfirmedLauncher {
         case .failure(let refusal):
             return .failure(refusal)
         case .success(let command):
+            if let refusal = validateAtDispatch(command, report: report, handoff: handoff, now: clock()) {
+                return .failure(refusal)
+            }
             guard dispatch(command) else {
                 return .failure(.dispatchFailed)
             }
             return .success(command)
         }
+    }
+
+    /// Final synchronous guard called on the dispatch thread immediately before writing to the terminal,
+    /// catching any policy expiry, reading staleness, or account-evidence expiration incurred while
+    /// hopping back to the main actor.
+    static func validateAtDispatch(
+        _ command: EngineVerifiedLaunchCommand,
+        report: EngineRecommendation,
+        handoff: EngineRecommendation.LaunchHandoff,
+        now: Int64
+    ) -> EngineLaunchRefusal? {
+        guard handoff.allowSilentFallback == false else {
+            return .silentFallbackForbidden
+        }
+        if let policyRefusal = policyRefusal(for: report, at: now) {
+            return policyRefusal
+        }
+        guard report.isHandoffValid(handoff, at: now) else {
+            return .invalidHandoff
+        }
+        guard now - command.binding.observedAt <= EngineAccountProbe.evidenceFreshnessMs,
+              command.binding.observedAt <= now + EngineAccountProbe.evidenceMaxFutureSkewMs else {
+            return .staleAccountEvidence(harness: command.harness)
+        }
+        guard EngineAccountProbe.shellInvocation(
+            executablePath: command.executablePath,
+            expectedCommand: command.command
+        ) == command.shellInvocation else {
+            return .unsupportedSeat(harness: command.harness, model: command.model)
+        }
+        return nil
     }
 
     /// All-or-nothing multi-stage verification: verifies every required seat (e.g., director + performance)
@@ -944,13 +1081,32 @@ enum EngineConfirmedLauncher {
         probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) },
         dispatch: ([EngineVerifiedLaunchCommand]) -> Bool
     ) -> Result<[EngineVerifiedLaunchCommand], EngineLaunchRefusal> {
+        launchAllSeats(
+            report: report,
+            handoff: handoff,
+            confirmedBindings: confirmedBindings,
+            clock: { now },
+            probe: probe,
+            dispatch: dispatch
+        )
+    }
+
+    static func launchAllSeats(
+        report: EngineRecommendation,
+        handoff: EngineRecommendation.LaunchHandoff,
+        confirmedBindings: [EngineRecommendation.Stage: EngineAccountBinding],
+        clock: () -> Int64,
+        probe: ProbeClosure = { EngineAccountProbe.shared.probe(harness: $0) },
+        dispatch: ([EngineVerifiedLaunchCommand]) -> Bool
+    ) -> Result<[EngineVerifiedLaunchCommand], EngineLaunchRefusal> {
+        let startNow = clock()
         guard handoff.allowSilentFallback == false else {
             return .failure(.silentFallbackForbidden)
         }
-        if let policyRefusal = policyRefusal(for: report, at: now) {
+        if let policyRefusal = policyRefusal(for: report, at: startNow) {
             return .failure(policyRefusal)
         }
-        guard report.isHandoffValid(handoff, at: now), !handoff.seats.isEmpty else {
+        guard report.isHandoffValid(handoff, at: startNow), !handoff.seats.isEmpty else {
             return .failure(.invalidHandoff)
         }
 
@@ -963,7 +1119,7 @@ enum EngineConfirmedLauncher {
                 handoff: handoff,
                 seat: seat,
                 confirmedBinding: binding,
-                now: now,
+                clock: clock,
                 probe: probe
             ) {
             case .success(let command):
@@ -972,6 +1128,13 @@ enum EngineConfirmedLauncher {
                 return .failure(refusal)
             case .none:
                 return .failure(.invalidHandoff)
+            }
+        }
+
+        let dispatchNow = clock()
+        for command in verifiedCommands {
+            if let refusal = validateAtDispatch(command, report: report, handoff: handoff, now: dispatchNow) {
+                return .failure(refusal)
             }
         }
 
@@ -999,16 +1162,17 @@ enum EngineConfirmedLauncher {
         handoff: EngineRecommendation.LaunchHandoff,
         seat: EngineRecommendation.SeatHandoff,
         confirmedBinding: EngineAccountBinding?,
-        now: Int64,
+        clock: () -> Int64,
         probe: ProbeClosure
     ) -> Result<EngineVerifiedLaunchCommand, EngineLaunchRefusal>? {
+        let preProbeNow = clock()
         guard handoff.allowSilentFallback == false else {
             return .failure(.silentFallbackForbidden)
         }
-        if let policyRefusal = policyRefusal(for: report, at: now) {
+        if let policyRefusal = policyRefusal(for: report, at: preProbeNow) {
             return .failure(policyRefusal)
         }
-        guard report.isHandoffValid(handoff, at: now),
+        guard report.isHandoffValid(handoff, at: preProbeNow),
               handoff.seats.contains(seat) else {
             return .failure(.invalidHandoff)
         }
@@ -1025,24 +1189,40 @@ enum EngineConfirmedLauncher {
         guard confirmedBinding.harness == seat.harness else {
             return .failure(.accountIdentityMismatch(harness: seat.harness))
         }
-        guard !confirmedBinding.fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !confirmedBinding.fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let confirmedExecutablePath = confirmedBinding.executablePath,
+              EngineAccountProbe.isSafeExecutablePath(confirmedExecutablePath, expectedCommand: command) else {
             return .failure(.unverifiableAccount(harness: seat.harness))
         }
 
         let liveEvidence = probe(seat.harness)
+        let postProbeNow = clock()
+        if let policyRefusal = policyRefusal(for: report, at: postProbeNow) {
+            return .failure(policyRefusal)
+        }
         switch EngineAccountProbe.verifyEvidence(
             harness: seat.harness,
             evidence: liveEvidence,
-            now: now,
-            expectedFingerprint: confirmedBinding.fingerprint
+            now: postProbeNow,
+            expectedFingerprint: confirmedBinding.fingerprint,
+            expectedExecutablePath: confirmedExecutablePath
         ) {
         case .failure(let refusal):
             return .failure(refusal)
         case .success(let liveBinding):
+            guard let liveExecutablePath = liveBinding.executablePath,
+                  let invocation = EngineAccountProbe.shellInvocation(
+                      executablePath: liveExecutablePath,
+                      expectedCommand: command
+                  ) else {
+                return .failure(.unverifiableAccount(harness: seat.harness))
+            }
             return .success(EngineVerifiedLaunchCommand(
                 harness: seat.harness,
                 model: seat.model,
                 command: command,
+                executablePath: liveExecutablePath,
+                shellInvocation: invocation,
                 expectedAccount: seat.expectedAccount,
                 policyProfile: handoff.policyProfile,
                 recommendationRevision: handoff.recommendationRevision,

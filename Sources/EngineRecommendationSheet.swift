@@ -653,8 +653,10 @@ struct EngineRecommendationDetails: View {
         confirmationState = .verifying
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                let now = Int64(Date.now.timeIntervalSince1970 * 1000)
-                return EngineConfirmedLauncher.confirmAndBind(report: activeReport, at: now)
+                EngineConfirmedLauncher.confirmAndBind(
+                    report: activeReport,
+                    clock: { Int64(Date.now.timeIntervalSince1970 * 1000) }
+                )
             }.value
             guard generation == confirmationGeneration else { return }
             clock.refresh()
@@ -690,13 +692,12 @@ struct EngineRecommendationDetails: View {
         confirmationState = .launching(handoff: handoff, bindings: bindings, copied: copied)
         Task {
             let verification = await Task.detached(priority: .userInitiated) { () -> Result<EngineVerifiedLaunchCommand, EngineLaunchRefusal> in
-                let now = Int64(Date.now.timeIntervalSince1970 * 1000)
-                return EngineConfirmedLauncher.launch(
+                EngineConfirmedLauncher.launch(
                     report: activeReport,
                     handoff: handoff,
                     seat: seat,
                     confirmedBinding: binding,
-                    now: now,
+                    clock: { Int64(Date.now.timeIntervalSince1970 * 1000) },
                     dispatch: { _ in true }
                 )
             }.value
@@ -704,8 +705,23 @@ struct EngineRecommendationDetails: View {
             clock.refresh()
             switch verification {
             case .success(let verifiedCommand):
-                guard report.isHandoffValid(handoff, at: clock.now) else {
-                    confirmationState = .refused(.stalePolicyOrReading)
+                let dispatchNow = Int64(Date.now.timeIntervalSince1970 * 1000)
+                if let refusal = EngineConfirmedLauncher.validateAtDispatch(
+                    verifiedCommand,
+                    report: report,
+                    handoff: handoff,
+                    now: dispatchNow
+                ) {
+                    if report.isHandoffValid(handoff, at: dispatchNow) {
+                        confirmationState = .confirmed(
+                            handoff: handoff,
+                            bindings: bindings,
+                            refusal: refusal,
+                            copied: copied
+                        )
+                    } else {
+                        confirmationState = .refused(refusal)
+                    }
                     return
                 }
                 if onLaunchSeat(verifiedCommand) {
