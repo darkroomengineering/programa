@@ -461,7 +461,7 @@ public sealed partial class MainWindow : Window
         _pendingTerminals.Remove(surfaceId, out var spec);
         var settings = saved is null ? null : AppSettings.Load();
         var terminal = spec is not null
-            ? new TerminalView(surfaceId, workspaceId, spec.Cwd, null, spec.Command, spec.Env)
+            ? new TerminalView(surfaceId, workspaceId, spec.Cwd, null, spec.Command, spec.Env) { EngineProgram = spec.EngineProgram }
             // app.autoResumeAgents: the agent it ran at quit starts again, unless its shell reattaches (TerminalView drops the command then).
             // app.saveScrollbackOnQuit off: no saved output is shown, even from a session saved while it was on.
             : new TerminalView(surfaceId, workspaceId, saved?.Cwd ?? _nextTerminalDirectory, settings?.SaveScrollbackOnQuit == true ? saved?.Text : null,
