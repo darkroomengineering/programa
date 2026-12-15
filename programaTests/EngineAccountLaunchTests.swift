@@ -392,11 +392,12 @@ final class EngineAccountLaunchTests: XCTestCase {
         XCTAssertEqual(dispatchCount, 0)
     }
 
-    func testNamedAccountAndRestrictedPreviewOnlySeatsRefuseLaunchWithoutDispatch() throws {
+    func testPreviewOnlySeatsRefuseLaunchWithoutProbingOrDispatch() throws {
         let namedReport = try makeReport(outcome: "preview-only", account: "synthetic-named-acct")
         let restrictedReport = try makeReport(profile: "restricted", outcome: "preview-only", account: "current")
+        let localReport = try makeReport(revision: "local-preview")
 
-        for report in [namedReport, restrictedReport] {
+        for report in [namedReport, restrictedReport, localReport] {
             var probeCount = 0
             let outcome = try EngineConfirmedLauncher.confirmAndBind(
                 report: report,
@@ -409,6 +410,8 @@ final class EngineAccountLaunchTests: XCTestCase {
             XCTAssertEqual(probeCount, 0)
             XCTAssertNil(outcome.primaryBinding)
             XCTAssertEqual(outcome.launchBlockedReason, .previewOnlySeatBlocked)
+            XCTAssertEqual(outcome.handoff.outcome, .previewOnly)
+            XCTAssertNotNil(outcome.handoff.formattedJSON())
 
             var dispatchCount = 0
             let launchResult = EngineConfirmedLauncher.launch(
