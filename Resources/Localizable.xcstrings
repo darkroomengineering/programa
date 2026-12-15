@@ -32670,6 +32670,23 @@
         }
       }
     },
+    "tabBar.dropIndicator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab insertion point"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブの挿入位置"
+          }
+        }
+      }
+    },
     "tabBar.exitZoom": {
       "extractionState": "manual",
       "localizations": {
