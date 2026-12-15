@@ -30,11 +30,13 @@ internal sealed class EngineRecommendationView : StackPanel
     internal EngineRecommendationView(Window window)
     {
         Spacing = 8;
-        var open = new Button { Content = Localizer.Get("EngineOpen"), MinHeight = 44 };
-        var refresh = new Button { Content = Localizer.Get("EngineRefresh"), MinHeight = 44 };
+        var open = MainWindow.SettingsAction("EngineOpen");
+        var refresh = MainWindow.SettingsAction("EngineRefresh");
         open.Click += async (_, _) => await PickAsync(open, refresh, window);
         refresh.Click += async (_, _) => await DiscoverAsync(open, refresh, quiet: false);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var actions = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new(), new() } };
+        Grid.SetColumn(refresh, 1);
+        open.HorizontalAlignment = refresh.HorizontalAlignment = HorizontalAlignment.Stretch;
         actions.Children.Add(open);
         actions.Children.Add(refresh);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
@@ -176,6 +178,7 @@ internal sealed class EngineRecommendationView : StackPanel
         _status.Visibility = Visibility.Visible;
         _status.Text = Localizer.Get("EngineUnverified");
         var warning = Line("");
+        warning.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var summary = Line("");
         var saved = EngineRecommendation.FormatTime(report.AsOf);
         var stages = new List<Action<long, bool>>();
@@ -223,12 +226,8 @@ internal sealed class EngineRecommendationView : StackPanel
             {
                 case ConfirmationState.Idle:
                 {
-                    var start = new Button
-                    {
-                        Content = Localizer.Get("EngineConfirmStart"),
-                        MinHeight = 44,
-                        IsEnabled = candidate is not null,
-                    };
+                    var start = MainWindow.SettingsAction("EngineConfirmStart");
+                    start.IsEnabled = candidate is not null;
                     start.Click += (_, _) =>
                     {
                         var clickNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -252,6 +251,7 @@ internal sealed class EngineRecommendationView : StackPanel
                     var body = new StackPanel { Spacing = 6 };
                     var title = Line(Localizer.Get("EngineConfirmReviewTitle"));
                     title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level3);
                     body.Children.Add(title);
                     var policyLine = Line(string.Format(Localizer.Get("EnginePolicy"), profile, candidate.RecommendationRevision));
                     policyLine.Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -261,13 +261,9 @@ internal sealed class EngineRecommendationView : StackPanel
                     var reviewNote = Line(Localizer.Get("EngineConfirmReviewNote"));
                     reviewNote.Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
                     body.Children.Add(reviewNote);
-                    var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    var confirm = new Button
-                    {
-                        Content = Localizer.Get("EngineConfirmAction"),
-                        MinHeight = 44,
-                        Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-                    };
+                    var buttons = new StackPanel { Spacing = 8 };
+                    var confirm = MainWindow.SettingsAction("EngineConfirmAction");
+                    confirm.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
                     confirm.Click += (_, _) =>
                     {
                         var clickNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -276,7 +272,7 @@ internal sealed class EngineRecommendationView : StackPanel
                             : new ConfirmationState.Idle();
                         RenderConfirmation(clickNow);
                     };
-                    var cancel = new Button { Content = Localizer.Get("EngineConfirmCancel"), MinHeight = 44 };
+                    var cancel = MainWindow.SettingsAction("EngineConfirmCancel");
                     cancel.Click += (_, _) =>
                     {
                         confirmationState = new ConfirmationState.Idle();
@@ -293,6 +289,7 @@ internal sealed class EngineRecommendationView : StackPanel
                     var body = new StackPanel { Spacing = 6 };
                     var title = Line(Localizer.Get("EngineConfirmConfirmedTitle"));
                     title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level3);
                     body.Children.Add(title);
                     var meta = Line(string.Join(" · ",
                         confirmed.Handoff.Project,
@@ -302,12 +299,8 @@ internal sealed class EngineRecommendationView : StackPanel
                     body.Children.Add(meta);
                     foreach (var seat in confirmed.Handoff.Seats)
                         body.Children.Add(ConfirmationSeatBlock(seat, now));
-                    var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    var copy = new Button
-                    {
-                        Content = Localizer.Get(confirmed.Copied ? "EngineConfirmCopied" : "EngineConfirmCopy"),
-                        MinHeight = 44,
-                    };
+                    var buttons = new StackPanel { Spacing = 8 };
+                    var copy = MainWindow.SettingsAction(confirmed.Copied ? "EngineConfirmCopied" : "EngineConfirmCopy");
                     copy.Click += (_, _) =>
                     {
                         try
@@ -320,7 +313,7 @@ internal sealed class EngineRecommendationView : StackPanel
                         }
                         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
                     };
-                    var clear = new Button { Content = Localizer.Get("EngineConfirmClear"), MinHeight = 44 };
+                    var clear = MainWindow.SettingsAction("EngineConfirmClear");
                     clear.Click += (_, _) =>
                     {
                         confirmationState = new ConfirmationState.Idle();

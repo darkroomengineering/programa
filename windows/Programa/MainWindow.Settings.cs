@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Programa;
@@ -41,7 +42,7 @@ public sealed partial class MainWindow
                 Children = { new TextBlock { Text = Localizer.Get("ResetAllSettingsMessage"), TextWrapping = TextWrapping.Wrap }, resetConfirm },
             },
         };
-        var resetError = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var resetError = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, Title = Localizer.Get("SettingsError") };
         var resetAll = new StackPanel { Spacing = 4, Children = { new Button { Content = Localizer.Get("ResetAllSettings"), Flyout = resetFlyout }, resetError } };
         resetConfirm.Click += (_, _) =>
         {
@@ -55,8 +56,8 @@ public sealed partial class MainWindow
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                resetError.Text = $"{Localizer.Get("SettingsError")}: {error.Message}";
-                resetError.Visibility = Visibility.Visible;
+                resetError.Message = error.Message;
+                resetError.IsOpen = true;
             }
         };
         var openFile = new Button { Content = Localizer.Get("SettingsFileOpen") };
@@ -79,7 +80,8 @@ public sealed partial class MainWindow
             SelectedIndex = Array.IndexOf(personas, app.GlobalChatPersona),
         };
         var globalEmoji = new TextBox { Header = Localizer.Get("SettingsGlobalChatEmoji"), Text = app.GlobalChatIdentity.Emoji, Width = 80 };
-        var globalName = new TextBox { Header = Localizer.Get("SettingsGlobalChatName"), Text = app.GlobalChatIdentity.Name, MaxLength = GlobalChatIdentity.MaximumNameLength, MinWidth = 200 };
+        var globalName = new TextBox { Header = Localizer.Get("SettingsGlobalChatName"), Text = app.GlobalChatIdentity.Name, MaxLength = GlobalChatIdentity.MaximumNameLength };
+        Grid.SetColumn(globalName, 1);
         var globalIdentity = new StackPanel
         {
             Spacing = 4,
@@ -87,7 +89,7 @@ public sealed partial class MainWindow
             {
                 new TextBlock { Text = Localizer.Get("SettingsGlobalChatIdentity") },
                 new TextBlock { Text = Localizer.Get("SettingsGlobalChatIdentitySubtitle"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { globalEmoji, globalName } },
+                new Grid { ColumnSpacing = 8, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() }, Children = { globalEmoji, globalName } },
             },
         };
         var newTerminalsNote = new TextBlock { Text = Localizer.Get("AppliesToNewTerminals"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
@@ -125,10 +127,9 @@ public sealed partial class MainWindow
             Header = Localizer.Get("NotificationSoundTitle"), Description = Localizer.Get("NotificationSoundSubtitle"), MinWidth = 240,
             ItemsSource = soundEvents.Select(item => Localizer.Get("Sound" + (item ?? "None"))).ToList(), SelectedIndex = initialSound,
         };
-        // Beside the box, level with it: the box's description sits below.
-        var playSound = new Button { Content = Localizer.Get("NotificationSoundPreview"), Margin = new Thickness(0, 28, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+        var playSound = new Button { Content = Localizer.Get("NotificationSoundPreview"), MinHeight = 44 };
         playSound.Click += (_, _) => NotificationCenter.PlaySound(soundEvents[Math.Max(0, sound.SelectedIndex)]);
-        var soundRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { sound, playSound } };
+        var soundRow = new StackPanel { Spacing = 8, Children = { sound, playSound } };
         // Desktop notifications, as the macOS row: whether Windows shows them, and where to change it.
         var notificationState = new TextBlock { Text = Localizer.Get(NotificationCenter.DesktopNotificationsEnabled ? "DesktopNotificationsOn" : "DesktopNotificationsOff"), TextWrapping = TextWrapping.Wrap };
         var notificationSettings = new HyperlinkButton { Content = Localizer.Get("OpenWindowsNotificationSettings"), Padding = new Thickness(0) };
@@ -217,19 +218,27 @@ public sealed partial class MainWindow
         rowIds["globalChat.emoji"] = globalIdentity;
         var opening = SettingsCatalog.Resolve(target) ?? (SettingsCategory.General, (string?)null);
         var (sections, reveal) = SettingsLayout(pages, shortcutRows, shortcutFilter, opening.Category);
-        var content = new StackPanel { Spacing = 8, MinWidth = 680, Children = { sections } };
+        var content = new StackPanel { Spacing = 12, Children = { sections } };
         // As the macOS banner: what in settings.json is not applied.
         if (SettingsFileProblems() is { Length: > 0 } problems)
             content.Children.Insert(0, new InfoBar { Severity = InfoBarSeverity.Warning, Title = Localizer.Get("SettingsFileProblems"), Message = problems, IsOpen = true, IsClosable = false });
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = Localizer.Get("Settings"), Content = content, PrimaryButtonText = Localizer.Get("Save"), CloseButtonText = Localizer.Get("Cancel"), DefaultButton = ContentDialogButton.Primary };
-        dialog.Resources["ContentDialogMaxWidth"] = 720.0;
+        dialog.Resources["ContentDialogMaxWidth"] = 736.0;
         settingsDialog = dialog;
         if (opening.Row is { } openRow && rowIds.GetValueOrDefault(openRow) is { } shownRow)
             dialog.Opened += (_, _) => reveal(opening.Category, shownRow);
         ContentDialogResult result;
+        void FitSettings(object sender, SizeChangedEventArgs args) => FitDialog();
+        void FitDialog()
+        {
+            content.Width = Math.Clamp(Root.ActualWidth - 112, 240, 680);
+            sections.Height = Math.Clamp(Root.ActualHeight - 220, 320, 480);
+        }
+        FitDialog();
+        Root.SizeChanged += FitSettings;
         _dialogOpen = true;
         try { result = await dialog.ShowAsync(); }
-        finally { _dialogOpen = false; }
+        finally { Root.SizeChanged -= FitSettings; _dialogOpen = false; }
         if (result != ContentDialogResult.Primary) return;
 
         try
@@ -355,8 +364,9 @@ public sealed partial class MainWindow
     private static Grid ShortcutRecorder(string action, string binding, Dictionary<string, Button> editors)
     {
         var label = Localizer.Get($"Shortcut_{action}");
-        var button = new Button { Tag = binding, MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Right };
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
+        var button = new Button { Tag = binding, MinWidth = 144, MinHeight = 44, HorizontalAlignment = HorizontalAlignment.Right };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 4), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         var recording = false;
         void Show(string? text = null)
         {
@@ -393,6 +403,7 @@ public sealed partial class MainWindow
                 // Validate's own messages are not localized; anything but a duplicate is a binding the terminal keeps.
                 error.Text = taken is not null ? refused.Message : string.Format(Localizer.Get("ShortcutReserved"), ShortcutSettings.Display(pressed));
                 error.Visibility = Visibility.Visible;
+                FrameworkElementAutomationPeer.CreatePeerForElement(error)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             }
             Stop();
         };
@@ -458,7 +469,7 @@ public sealed partial class MainWindow
     /// must save what it was given.</summary>
     private static ComboBox EditableBox(string header, List<string> items, string? value)
     {
-        var box = new ComboBox { Header = header, IsEditable = true, ItemsSource = items, PlaceholderText = Localizer.Get("FromGhosttyConfig"), MinWidth = 320, Tag = value };
+        var box = new ComboBox { Header = header, IsEditable = true, ItemsSource = items, PlaceholderText = Localizer.Get("FromGhosttyConfig"), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = value };
         box.SelectedItem = items.FirstOrDefault(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase));
         box.Loaded += (_, _) => box.Text = box.Tag as string ?? string.Empty;
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is string chosen) box.Tag = chosen; };

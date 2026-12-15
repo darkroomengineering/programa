@@ -78,11 +78,12 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section(String(localized: "settings.computerConnection", defaultValue: "Connected Computer")) {
-                    LabeledContent {
-                        badge(connectionStatus.label, color: connectionStatus.color)
-                    } label: {
-                        Label(computerName, systemImage: platformInfo.symbol)
-                    }
+                    statusRow(
+                        title: computerName,
+                        symbol: platformInfo.symbol,
+                        value: connectionStatus.label,
+                        color: connectionStatus.color
+                    )
 
                     LabeledContent(
                         String(localized: "settings.platform", defaultValue: "Platform"),
@@ -90,9 +91,9 @@ struct SettingsView: View {
                     )
 
                     if let issue = offlineIssue {
-                        Text(issue.label)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Label(issue.label, systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Button {
@@ -130,8 +131,7 @@ struct SettingsView: View {
                         title: String(localized: "settings.capability.viewWorkspaces", defaultValue: "View Workspaces"),
                         symbol: "eye",
                         enabled: store.canViewWorkspaces,
-                        offLabel: String(localized: "settings.capability.off", defaultValue: "Off"),
-                        offColor: .red
+                        offLabel: String(localized: "settings.capability.off", defaultValue: "Off")
                     )
                     capabilityRow(
                         title: String(localized: "settings.capability.controlWorkspaces", defaultValue: "Control Workspaces"),
@@ -139,15 +139,13 @@ struct SettingsView: View {
                         enabled: store.canControlWorkspaces,
                         offLabel: store.canViewWorkspaces
                             ? String(localized: "settings.capability.readOnly", defaultValue: "Read-Only")
-                            : String(localized: "settings.capability.off", defaultValue: "Off"),
-                        offColor: store.canViewWorkspaces ? .orange : .secondary
+                            : String(localized: "settings.capability.off", defaultValue: "Off")
                     )
                     capabilityRow(
                         title: String(localized: "settings.capability.globalChat", defaultValue: "Global Chat (Ultron)"),
                         symbol: "sparkles",
                         enabled: store.canUseGlobalChat,
-                        offLabel: String(localized: "settings.capability.off", defaultValue: "Off"),
-                        offColor: .secondary
+                        offLabel: String(localized: "settings.capability.off", defaultValue: "Off")
                     )
                 } header: {
                     Text(String(localized: "settings.mobileAccess", defaultValue: "Mobile Access"))
@@ -230,26 +228,40 @@ struct SettingsView: View {
         title: String,
         symbol: String,
         enabled: Bool,
-        offLabel: String,
-        offColor: Color
+        offLabel: String
     ) -> some View {
-        LabeledContent {
-            badge(
-                enabled ? String(localized: "settings.capability.on", defaultValue: "On") : offLabel,
-                color: enabled ? .green : offColor
-            )
-        } label: {
-            Label(title, systemImage: symbol)
-        }
+        statusRow(
+            title: title,
+            symbol: symbol,
+            value: enabled ? String(localized: "settings.capability.on", defaultValue: "On") : offLabel,
+            color: enabled ? .green : .secondary
+        )
     }
 
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: Capsule())
-            .foregroundStyle(color)
+    private func statusRow(title: String, symbol: String, value: String, color: Color) -> some View {
+        let status = HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(value).font(.subheadline.weight(.medium))
+        }
+        return Label {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(title)
+                    Spacer(minLength: 12)
+                    status
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                    status
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(value))
     }
 
     private func retryConnection() {

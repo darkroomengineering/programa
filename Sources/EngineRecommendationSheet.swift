@@ -35,7 +35,7 @@ struct EngineRecommendationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
-                Text(Self.title).font(.title2.bold())
+                Text(Self.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button {
                     reload()
@@ -115,7 +115,7 @@ struct EngineRecommendationSheet: View {
                 if let workspaceDirectory, !workspaceDirectory.isEmpty {
                     Text(verbatim: URL(fileURLWithPath: workspaceDirectory).lastPathComponent)
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -433,13 +433,13 @@ struct EngineRecommendationDetails: View {
                 switch display {
                 case .current: EmptyView()
                 case .future:
-                    Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB.")).foregroundStyle(.red)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB."), severity: .error)
                 case .expired:
-                    Text(String(localized: "sidebar.usage.recommendation.expired", defaultValue: "Project policy expired. Get a new preview before deciding.")).foregroundStyle(.red)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.expired", defaultValue: "Project policy expired. Get a new preview before deciding."), severity: .error)
                 case .old:
-                    Text(String(localized: "sidebar.usage.recommendation.old", defaultValue: "This preview is over 10 minutes old. Check the latest usage before deciding.")).foregroundStyle(.secondary)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.old", defaultValue: "This preview is over 10 minutes old. Check the latest usage before deciding."), severity: .warning)
                 case .staleCapacity:
-                    Text(String(localized: "sidebar.usage.recommendation.stale", defaultValue: "Old reading")).foregroundStyle(.secondary)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.stale", defaultValue: "Old reading"), severity: .warning)
                 }
                 stage(.director, now: now, display: display, title: String(localized: "sidebar.usage.recommendation.director", defaultValue: "Audit direction and final report"))
                 if report.performance {
@@ -609,7 +609,7 @@ struct EngineRecommendationDetails: View {
     private func stage(_ stage: EngineRecommendation.Stage, now: Int64, display: EngineRecommendation.Display, title: String) -> some View {
         let seats = report.options.filter { $0.stage == stage }
         Divider()
-        Text(title).font(.headline)
+        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
         if display.showsChoices, let selected = seats.first(where: { $0.status == .selected }) {
             row(selected, now: now, display: display)
         } else {
@@ -638,6 +638,8 @@ struct EngineRecommendationDetails: View {
                 .compactMap { $0 }.joined(separator: " · "))
                 .font(.callout).foregroundStyle(.secondary)
         }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 
     private func usage(_ seat: EngineRecommendation.Seat, now: Int64) -> String {

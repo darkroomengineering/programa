@@ -137,8 +137,9 @@ private struct SettingsSidebar: View {
             in: SettingsSearchIndex.entries(shortcutRevision: KeyboardShortcutSettingsObserver.shared.revision)
         )
         if results.isEmpty {
-            Text(String(localized: "settings.search.noResults", defaultValue: "No Results"))
+            Label(String(localized: "settings.search.noResults", defaultValue: "No Results"), systemImage: "magnifyingglass")
                 .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
                 .accessibilityIdentifier("SettingsSearchNoResults")
         }
         ForEach(SettingsCategory.allCases) { category in
@@ -148,14 +149,18 @@ private struct SettingsSidebar: View {
                     ForEach(matches) { entry in
                         HStack(spacing: 8) {
                             SettingsIconTile(category, size: 18)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(entry.title)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(entry.title).fontWeight(.medium)
                                 Text(entry.detail)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.vertical, 3)
+                        .accessibilityElement(children: .combine)
+                        .help(entry.detail)
                         .tag(Item.result(entry.id))
                         .accessibilityIdentifier("SettingsSearchResult.\(entry.id)")
                     }

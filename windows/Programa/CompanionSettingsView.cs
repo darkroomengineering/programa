@@ -57,10 +57,14 @@ internal sealed class CompanionSettingsView : StackPanel
                 RenderInvitation(code);
                 break;
             case Companion.State.Paired:
-                _body.Children.Add(new TextBlock { Text = string.Format(Localizer.Get("CompanionPairedDevice"), Companion.PairedName) });
+                _body.Children.Add(new TextBlock
+                {
+                    Text = string.Format(Localizer.Get("CompanionPairedDevice"), Companion.PairedName),
+                    TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                });
                 _body.Children.Add(new StackPanel
                 {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
+                    Spacing = 8,
                     Children =
                     {
                         Confirmed("CompanionRevoke", "CompanionRevokeConfirm", () => _ = Companion.RevokeAsync()),
@@ -98,8 +102,8 @@ internal sealed class CompanionSettingsView : StackPanel
         var review = Companion.Review;
         _body.Children.Add(Warning("CompanionReviewPaused"));
         var permissions = Companion.SavedPermissionKeys;
-        if (permissions.Count == 0) _body.Children.Add(new TextBlock { Text = Localizer.Get("CompanionReviewNone") });
-        foreach (var key in permissions) _body.Children.Add(new TextBlock { Text = Localizer.Get(key) });
+        if (permissions.Count == 0) _body.Children.Add(new TextBlock { Text = Localizer.Get("CompanionReviewNone"), TextWrapping = TextWrapping.Wrap });
+        foreach (var key in permissions) _body.Children.Add(new TextBlock { Text = Localizer.Get(key), TextWrapping = TextWrapping.Wrap });
         foreach (var path in Companion.SavedTaskPaths)
             _body.Children.Add(new TextBlock
             {
@@ -108,7 +112,7 @@ internal sealed class CompanionSettingsView : StackPanel
             });
         _body.Children.Add(new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8,
+            Spacing = 8,
             Children =
             {
                 Act("CompanionReviewResume", () => Companion.ReviewAccess(review, resume: true)),
@@ -134,7 +138,7 @@ internal sealed class CompanionSettingsView : StackPanel
         };
         AutomationProperties.SetAccessibilityView(qr, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         _body.Children.Add(qr);
-        var remaining = new TextBlock();
+        var remaining = new TextBlock { TextWrapping = TextWrapping.Wrap };
         void Tick()
         {
             var left = code.Expires - DateTimeOffset.Now;
@@ -148,7 +152,7 @@ internal sealed class CompanionSettingsView : StackPanel
         _body.Children.Add(remaining);
         _body.Children.Add(new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8,
+            Spacing = 8,
             Children =
             {
                 Act("CompanionCopyCode", () =>
@@ -189,7 +193,7 @@ internal sealed class CompanionSettingsView : StackPanel
 
     private static Button Act(string key, Action action)
     {
-        var button = new Button { Content = Localizer.Get(key) };
+        var button = MainWindow.SettingsAction(key);
         button.Click += (_, _) => action();
         return button;
     }
@@ -197,7 +201,7 @@ internal sealed class CompanionSettingsView : StackPanel
     /// <summary>A destructive button that asks first, in a flyout (Settings is already the one dialog).</summary>
     private static Button Confirmed(string key, string questionKey, Action action)
     {
-        var confirm = new Button { Content = Localizer.Get(key) };
+        var confirm = MainWindow.SettingsAction(key);
         var flyout = new Flyout
         {
             Content = new StackPanel
@@ -207,27 +211,36 @@ internal sealed class CompanionSettingsView : StackPanel
             },
         };
         confirm.Click += (_, _) => { flyout.Hide(); action(); };
-        return new Button { Content = Localizer.Get(key), Flyout = flyout };
+        var button = MainWindow.SettingsAction(key);
+        button.Flyout = flyout;
+        return button;
     }
 
-    private static StackPanel Busy(string key) => new()
+    private static Grid Busy(string key)
     {
-        Orientation = Orientation.Horizontal, Spacing = 8,
-        Children = { new ProgressRing { IsActive = true, Width = 16, Height = 16 }, new TextBlock { Text = Localizer.Get(key) } },
-    };
+        var label = new TextBlock { Text = Localizer.Get(key), TextWrapping = TextWrapping.Wrap };
+        Grid.SetColumn(label, 1);
+        var progress = new ProgressRing { IsActive = true, Width = 20, Height = 20 };
+        AutomationProperties.SetName(progress, label.Text);
+        return new Grid
+        {
+            ColumnSpacing = 8, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() },
+            Children = { progress, label },
+        };
+    }
 
     /// <summary>Get the Mobile App: where the iPhone and Android companions come from, as on macOS.</summary>
     private static StackPanel AppLinks()
     {
-        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var links = new StackPanel();
         foreach (var (key, url) in new[]
         {
             ("CompanionGetAppIos", "https://github.com/darkroomengineering/programa/releases/latest"),
             ("CompanionGetAppAndroidPlay", "https://play.google.com/store/apps/details?id=com.darkroom.programa.android"),
             ("CompanionGetAppAndroidApk", "https://github.com/darkroomengineering/programa/releases/latest/download/programa-android.apk"),
         })
-            links.Children.Add(new HyperlinkButton { Content = Localizer.Get(key), NavigateUri = new Uri(url), Padding = new Thickness(0) });
-        return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = Localizer.Get("CompanionGetApp") }, links } };
+            links.Children.Add(new HyperlinkButton { Content = Localizer.Get(key), NavigateUri = new Uri(url), MinHeight = 44, Padding = new Thickness(0) });
+        return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = Localizer.Get("CompanionGetApp"), TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, links } };
     }
 
     /// <summary>Workspace Scope: where the phone may open new workspaces. Only matters with Control Workspaces.</summary>
@@ -236,7 +249,7 @@ internal sealed class CompanionSettingsView : StackPanel
         var device = Companion.PairedId;
         var picker = new ComboBox
         {
-            Header = Localizer.Get("CompanionScope"), IsEnabled = Companion.ControlWorkspaces, MinWidth = 280,
+            Header = Localizer.Get("CompanionScope"), IsEnabled = Companion.ControlWorkspaces, HorizontalAlignment = HorizontalAlignment.Stretch,
             Items = { Localizer.Get("CompanionScopeAllowed"), Localizer.Get("CompanionScopeDeveloper") },
             SelectedIndex = Companion.Scope == WorkspaceScope.DeveloperAndOpenWorkspaces ? 1 : 0,
         };
