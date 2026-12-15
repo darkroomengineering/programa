@@ -91,9 +91,6 @@ public sealed partial class MainWindow
             GlobalChatPendingStateStore.Shared.PurgeWorkspace(id);
         }
 
-        /// <summary>Whether the workspace with this Global chat id was marked private.</summary>
-        internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
-
         /// <summary>Whether the chat leaves this workspace alone (a Sign In workspace), by its Global chat id.</summary>
         internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
 
