@@ -11,6 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 CLI_PATH = os.environ.get("PROGRAMA_CLI_BIN", "")
@@ -869,17 +870,21 @@ def main() -> int:
                 password_path.symlink_to(target)
             else:
                 password_path.write_text("file-secret\n", encoding="utf-8")
-                password_path.chmod(0o600 if kind == "secure" else 0o644)
+                password_path.chmod(0o600 if kind in {"secure", "ambient"} else 0o644)
 
+            fixture_home = {"HOME": home, "CFFIXED_USER_HOME": home}
             with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as socket_directory:
                 with SocketRecorder(socket_directory) as recorder:
-                    process = run_cli(
-                        recorder.path,
-                        ["ping"],
-                        env_overrides={"HOME": home, "CFFIXED_USER_HOME": home},
-                    )
+                    if kind == "ambient":
+                        with patch.dict(os.environ, fixture_home):
+                            process = run_cli(recorder.path, ["ping"])
+                    else:
+                        process = run_cli(recorder.path, ["ping"], env_overrides=fixture_home)
             return process, recorder.frames
 
+    ambient_process, ambient_frames = password_file_frames("ambient")
+    check(ambient_process.returncode == 0 and [f.get("method") for f in ambient_frames] == ["system.ping"],
+          "registry inherited a socket login from the parent home")
     secure_process, secure_frames = password_file_frames("secure")
     check(secure_process.returncode == 0, f"secure password file ping failed: {merged_output(secure_process)!r}")
     secure_auth = [frame for frame in secure_frames if frame.get("method") == "auth.login"]
@@ -887,6 +892,8 @@ def main() -> int:
         len(secure_auth) == 1 and secure_auth[0].get("params", {}).get("password") == "file-secret",
         f"secure password file was not used exactly once: {secure_frames!r}",
     )
+
+    check("file-secret" not in repr(secure_frames), "registry diagnostics exposed a synthetic login")
 
     for kind in ["permissive", "symlink"]:
         process, frames = password_file_frames(kind)
