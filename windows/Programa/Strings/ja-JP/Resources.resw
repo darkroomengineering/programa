@@ -150,6 +150,17 @@
   <data name="EngineConfirmCopy" xml:space="preserve"><value>引き継ぎ JSON をコピー</value></data>
   <data name="EngineConfirmCopied" xml:space="preserve"><value>引き継ぎ JSON をコピーしました</value></data>
   <data name="EngineConfirmClear" xml:space="preserve"><value>クリア</value></data>
+  <data name="EngineLaunchConsent" xml:space="preserve"><value>「確定して確認」で選択したプロバイダーのアカウント状態を確認します。サービスに接続する場合があります。分割ペインでの起動には別の操作が必要です。</value></data>
+  <data name="EngineLaunchCheck" xml:space="preserve"><value>確定してアカウントを確認</value></data>
+  <data name="EngineLaunchDirector" xml:space="preserve"><value>分割ペインでディレクターを開く</value></data>
+  <data name="EngineLaunchChecking" xml:space="preserve"><value>アカウントを確認中…</value></data>
+  <data name="EngineLaunchTargetChanged" xml:space="preserve"><value>分割ペインを開けません。選択中のターミナルとフォルダを確認し、選択をクリアしてやり直してください。</value></data>
+  <data name="EngineLaunchMissing" xml:space="preserve"><value>選択したツールをインストールし、選択をクリアしてやり直してください。</value></data>
+  <data name="EngineLaunchSignedOut" xml:space="preserve"><value>選択したツールにサインインし、選択をクリアしてやり直してください。</value></data>
+  <data name="EngineLaunchChanged" xml:space="preserve"><value>アカウントまたは実行ファイルが変更されました。選択をクリアして再度確定してください。</value></data>
+  <data name="EngineLaunchUnverified" xml:space="preserve"><value>一部のアカウントを確認できません。サインイン状態を確認し、推奨案を更新してください。</value></data>
+  <data name="EngineLaunchStarted" xml:space="preserve"><value>分割ペインでディレクターを開きました。他のシートは起動していません。</value></data>
+  <data name="EngineLaunchDirectorTitle" xml:space="preserve"><value>ディレクターの分割ペインを開きました</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>ヘルパー 1 件が実行中</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>ヘルパー {0} 件が実行中</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>ヘルパー 1 件が完了</value></data>

@@ -15,25 +15,34 @@ internal sealed class EngineRecommendationView : StackPanel
     {
         internal sealed record Idle : ConfirmationState;
         internal sealed record Reviewing : ConfirmationState;
-        internal sealed record Confirmed(EngineRecommendation.LaunchHandoff Handoff, bool Copied) : ConfirmationState;
+        internal sealed record Confirmed(EngineRecommendation.LaunchHandoff Handoff, bool Copied, LaunchState Launch) : ConfirmationState;
     }
 
+    private abstract record LaunchState
+    {
+        internal sealed record CopyOnly : LaunchState;
+        internal sealed record Checking : LaunchState;
+        internal sealed record Bound(MainWindow.EngineTarget Target, EngineAccountProbe Probe,
+            Dictionary<string, EngineAccountBinding> Bindings) : LaunchState;
+        internal sealed record Result(string MessageKey) : LaunchState;
+    }
+
+    private readonly MainWindow _window;
     private readonly TextBlock _status = Line("");
     private readonly StackPanel _result = new() { Spacing = 8 };
     private readonly DispatcherTimer _clock = new();
     private Action? _refresh;
     private EngineRecommendation.Discovered? _current;
     private string? _manualPath;
-    private readonly Func<string?> _workspaceTitle;
     private readonly Button _automatic = MainWindow.SettingsAction("EngineAutomatic");
     private CancellationTokenSource? _preview;
     private int _visit;
     private int _loadGeneration;
 
-    internal EngineRecommendationView(Window window)
+    internal EngineRecommendationView(MainWindow window)
     {
+        _window = window;
         Spacing = 8;
-        _workspaceTitle = () => (window as MainWindow)?.SelectedWorkspaceTitle;
         _automatic.Visibility = Visibility.Collapsed;
         var open = MainWindow.SettingsAction("EngineOpen");
         var refresh = MainWindow.SettingsAction("EngineRefresh");
@@ -84,6 +93,9 @@ internal sealed class EngineRecommendationView : StackPanel
         {
             _visit++;
             _loadGeneration++;
+            _refresh = null;
+            _current = null;
+            _result.Children.Clear();
             _clock.Stop();
             _clock.Tick -= Tick;
             _preview?.Cancel();
@@ -106,7 +118,7 @@ internal sealed class EngineRecommendationView : StackPanel
             refresh.IsEnabled = false;
         }
         var explicitPath = _manualPath;
-        var workspace = _workspaceTitle();
+        var workspace = _window.SelectedWorkspaceTitle;
         _preview?.Cancel();
         using var preview = new CancellationTokenSource();
         _preview = preview;
@@ -115,7 +127,7 @@ internal sealed class EngineRecommendationView : StackPanel
             var discovered = await Task.Run(() =>
                 EngineRecommendationRunner.ResolveAsync(explicitPath, workspace, preview.Token));
             if (!Current()) return;
-            if (discovered is null || (discovered.Path is null && workspace != _workspaceTitle()))
+            if (discovered is null || (discovered.Path is null && workspace != _window.SelectedWorkspaceTitle))
             {
                 Clear(explicitPath is null ? "EngineNoSaved" : "EngineInvalid");
                 return;
@@ -237,6 +249,59 @@ internal sealed class EngineRecommendationView : StackPanel
         });
         _result.Children.Add(confirmationContainer);
 
+        static LaunchState.Result Refused(EngineLaunchRefusal refusal) => new(refusal.Kind switch
+        {
+            EngineLaunchRefusalKind.NotInstalled => "EngineLaunchMissing",
+            EngineLaunchRefusalKind.Unauthenticated => "EngineLaunchSignedOut",
+            EngineLaunchRefusalKind.AccountIdentityMismatch => "EngineLaunchChanged",
+            _ => "EngineLaunchUnverified",
+        });
+
+        async Task CheckOrLaunchAsync(EngineRecommendation.LaunchHandoff handoff, LaunchState.Bound? bound = null)
+        {
+            var visit = _visit;
+            var pending = new ConfirmationState.Confirmed(handoff, false, new LaunchState.Checking());
+            confirmationState = pending;
+            RenderConfirmation(EngineAccountProbe.Now());
+            bool Current() => IsLoaded && visit == _visit && ReferenceEquals(_current?.Report, report)
+                && ReferenceEquals(confirmationState, pending);
+            void Finish(LaunchState result)
+            {
+                if (!Current()) return;
+                confirmationState = pending with { Launch = result };
+                RenderConfirmation(EngineAccountProbe.Now());
+            }
+            if (!Current()) return;
+            var target = _window.CaptureEngineTarget();
+            if (target is null || (bound is not null && target != bound.Target))
+            {
+                Finish(new LaunchState.Result("EngineLaunchTargetChanged"));
+                return;
+            }
+            if (bound is null)
+            {
+                var probe = new EngineAccountProbe();
+                var binding = await Task.Run<LaunchState>(() =>
+                    EngineAccountGate.Bind(report, handoff, probe.Probe, EngineAccountProbe.Now, out var accounts)
+                        is { } refusal ? Refused(refusal) : new LaunchState.Bound(target, probe, accounts));
+                Finish(binding);
+                return;
+            }
+            var decision = await Task.Run(() => EngineAccountGate.VerifyBeforeLaunch(
+                report, handoff, bound.Bindings, bound.Probe.Probe, EngineAccountProbe.Now));
+            if (!Current()) return;
+            if (decision is EngineLaunchDecision.Refused denied) { Finish(Refused(denied.Refusal)); return; }
+            var ready = (EngineLaunchDecision.Ready)decision;
+            if (EngineAccountGate.ValidateDispatch(report, handoff, ready, EngineAccountProbe.Now()) is { } late)
+            {
+                Finish(Refused(late));
+                return;
+            }
+            // Match macOS. Check every seat, but opening a split starts only the director.
+            Finish(new LaunchState.Result(_window.OpenEngineSplit(target, ready.Seats[0])
+                ? "EngineLaunchStarted" : "EngineLaunchTargetChanged"));
+        }
+
         void RenderConfirmation(long now)
         {
             var candidate = report.ConfirmSelection(now);
@@ -292,7 +357,7 @@ internal sealed class EngineRecommendationView : StackPanel
                     {
                         var clickNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                         confirmationState = report.ConfirmSelection(clickNow) is { } verified
-                            ? new ConfirmationState.Confirmed(verified, Copied: false)
+                            ? new ConfirmationState.Confirmed(verified, false, new LaunchState.CopyOnly())
                             : new ConfirmationState.Idle();
                         RenderConfirmation(clickNow);
                     };
@@ -303,6 +368,18 @@ internal sealed class EngineRecommendationView : StackPanel
                         RenderConfirmation(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     };
                     buttons.Children.Add(confirm);
+                    if (candidate.Outcome == "review")
+                    {
+                        body.Children.Add(Line(Localizer.Get("EngineLaunchConsent")));
+                        var check = MainWindow.SettingsAction("EngineLaunchCheck");
+                        check.Click += async (_, _) =>
+                        {
+                            if (confirmationState is ConfirmationState.Reviewing
+                                && report.ConfirmSelection(EngineAccountProbe.Now()) is { } verified)
+                                await CheckOrLaunchAsync(verified);
+                        };
+                        buttons.Children.Add(check);
+                    }
                     buttons.Children.Add(cancel);
                     body.Children.Add(buttons);
                     confirmationContainer.Children.Add(ConfirmationCard(body));
@@ -332,7 +409,7 @@ internal sealed class EngineRecommendationView : StackPanel
                             var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
                             package.SetText(confirmed.Handoff.ToJson());
                             Clipboard.SetContent(package);
-                            confirmationState = new ConfirmationState.Confirmed(confirmed.Handoff, Copied: true);
+                            confirmationState = confirmed with { Copied = true };
                             RenderConfirmation(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                         }
                         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
@@ -343,6 +420,28 @@ internal sealed class EngineRecommendationView : StackPanel
                         confirmationState = new ConfirmationState.Idle();
                         RenderConfirmation(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     };
+                    switch (confirmed.Launch)
+                    {
+                        case LaunchState.Checking:
+                            copy.IsEnabled = false;
+                            body.Children.Add(Line(Localizer.Get("EngineLaunchChecking")));
+                            break;
+                        case LaunchState.Bound bound:
+                            body.Children.Add(Line(bound.Target.Directory));
+                            var launch = MainWindow.SettingsAction("EngineLaunchDirector");
+                            launch.Click += async (_, _) =>
+                            {
+                                if (ReferenceEquals(confirmationState, confirmed))
+                                    await CheckOrLaunchAsync(confirmed.Handoff, bound);
+                            };
+                            buttons.Children.Add(launch);
+                            break;
+                        case LaunchState.Result result:
+                            body.Children.Add(Line(Localizer.Get(result.MessageKey)));
+                            if (result.MessageKey == "EngineLaunchStarted")
+                                title.Text = Localizer.Get("EngineLaunchDirectorTitle");
+                            break;
+                    }
                     buttons.Children.Add(copy);
                     buttons.Children.Add(clear);
                     body.Children.Add(buttons);

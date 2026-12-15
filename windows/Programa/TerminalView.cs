@@ -55,6 +55,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
     private string? _restoreText;
     /// <summary>A command typed into the first shell (CLI --command), then dropped.</summary>
     private string? _initialCommand;
+    internal EngineAccountProbe.SplitLaunch? EngineProgram { private get; init; }
+    internal bool HasTerminalSession => _session is { IsInvalid: false };
     private readonly IReadOnlyDictionary<string, string>? _extraEnvironment;
     private ulong _cwdGeneration;
     private float _fontSize;
@@ -732,8 +734,20 @@ public sealed partial class TerminalView : UserControl, IDisposable
         if (reattach) _initialCommand = null;
         // Ghostty's command picks the program; initial-command replaces it for the first terminal
         // this launch starts, as Ghostty does on macOS. windows.shell replaces Ghostty's command.
-        var command = reattach ? null : (Interlocked.Exchange(ref _shellStarted, 1) == 0 ? _appearance.InitialCommand : null) ?? terminalSettings.Command ?? _appearance.Command;
-        var config = JsonSerializer.SerializeToUtf8Bytes(new { cols = 80, rows = 24, cell_width = (ushort)MathF.Ceiling(_cellWidth), cell_height = (ushort)MathF.Ceiling(_cellHeight), colors = _appearance.CoreColors, restore_text = _restoreText, shell_integration = true, command, working_directory = directory, env = environment, host });
+        var engine = EngineProgram?.Take(EngineAccountProbe.Now(), reattach, directory);
+        if (EngineProgram is not null)
+        {
+            _retry.Visibility = Visibility.Collapsed;
+            if (engine is null)
+            {
+                _spawnFailureDetail.Text = Localizer.Get("EngineLaunchTargetChanged");
+                _spawnFailure.Visibility = Visibility.Visible;
+                return;
+            }
+            EngineAccountProbe.ClearOverrides(environment);
+        }
+        var command = reattach || engine is not null ? null : (Interlocked.Exchange(ref _shellStarted, 1) == 0 ? _appearance.InitialCommand : null) ?? terminalSettings.Command ?? _appearance.Command;
+        var config = JsonSerializer.SerializeToUtf8Bytes(new { cols = 80, rows = 24, cell_width = (ushort)MathF.Ceiling(_cellWidth), cell_height = (ushort)MathF.Ceiling(_cellHeight), colors = _appearance.CoreColors, restore_text = _restoreText, shell_integration = engine is null, command, shell = engine?.Program, args = engine?.Arguments ?? Array.Empty<string>(), working_directory = directory, env = environment, host });
         var session = NativeTerminal.Create(config, out var error);
         _restoreText = null;
         if (session is null || session.IsInvalid)
