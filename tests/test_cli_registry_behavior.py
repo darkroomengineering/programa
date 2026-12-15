@@ -317,6 +317,42 @@ def main() -> int:
 
     # Connection/dispatch regressions: lookup and help must happen before any socket work.
     expect_without_connection("help command", ["help"], expected_status=0, output_contains="Usage:")
+    expect_without_connection("mission help", ["mission", "--help"], expected_status=0, output_contains="mission.json")
+    expect_without_connection("mission extra argument", ["mission", "unexpected"], expect_failure=True)
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        with SocketRecorder(directory) as recorder:
+            snapshot = dict(version=1, phase="ready", total=5, completed=2, running=0,
+                            ready=3, slots=2, recommended=2)
+            for phase, counts, expected in [
+                ("ready", dict(ready=3, recommended=2), "Recommended workers: 2"),
+                ("running", dict(running=2), "2 running"),
+                ("approval", {}, "Human approval"),
+                ("retry", {}, "before retrying"),
+                ("capacity", dict(ready=3, slots=0), "free worker slot"),
+                ("blocked", {}, "Blocked"),
+                ("completed", dict(completed=5), "Mission complete"),
+            ]:
+                record = dict(snapshot, phase=phase, ready=0, recommended=0) | counts
+                result = run_cli(recorder.path, ["mission"], input_text=json.dumps(record))
+                check(result.returncode == 0 and expected in result.stdout, f"mission {phase}: {merged_output(result)}")
+            result = run_cli(recorder.path, ["--json", "mission"], input_text=json.dumps(snapshot))
+            check(result.returncode == 0 and json.loads(result.stdout) == snapshot, "mission JSON changed")
+            for invalid in [
+                "", "private-text", json.dumps(snapshot) + " " * 4096, "{}",
+                *(json.dumps(snapshot | change) for change in [
+                    dict(version=2), dict(phase="other"), dict(phase="approval"), dict(total=True),
+                    dict(ready=4), dict(running=-1), dict(slots=101), dict(recommended=3),
+                    dict(total=2**63 - 1, completed=2**63 - 1), dict(prompt="private-text"),
+                    dict(phase="blocked", ready=0, recommended=0, running=3),
+                    dict(phase="approval", recommended=0), dict(total=6, running=1),
+                    dict(phase="retry", ready=0, recommended=0, running=1),
+                    dict(phase="capacity", recommended=0, slots=2),
+                ]),
+            ]:
+                result = run_cli(recorder.path, ["--json", "mission"], input_text=invalid)
+                check(result.returncode != 0 and json.loads(result.stdout).get("ok") is False
+                      and "private-text" not in merged_output(result), "mission accepted or echoed invalid input")
+        check(recorder.accept_count == 0, "mission contacted the socket")
     expect_without_connection("codex help", ["codex", "--help"], expected_status=0, output_contains="Usage: programa codex")
     expect_without_connection(
         "claude provider rejects unknown action",
