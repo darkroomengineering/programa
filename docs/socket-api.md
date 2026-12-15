@@ -1392,6 +1392,41 @@ If the task has prerequisites, run
 `programa --json agent-task wait <uuid>` before starting work. Report your outcome
 with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`, using the token saved at claim time.
 
+## `board.*`
+
+Shared agent work on Darky's board (`/board/v1/*`), next to the in-memory `agent.task.*` registry.
+The methods are `board.status`, `board.task.create`, `board.task.list`, `board.task.claim`,
+`board.task.renew`, `board.task.post`, `board.task.complete` and `board.task.fail`; their params and
+errors are in `contracts/v2/methods.json`. They run off the main thread, since each one is a network call.
+
+The board is configured from the environment of the app, not from `settings.json`:
+`PROGRAMA_DARKY_BOARD_URL` and `PROGRAMA_DARKY_BOARD_TOKEN` (or `DARKY_BOARD_URL` and `DARKY_BOARD_TOKEN`),
+optionally `PROGRAMA_DARKY_BOARD_CHANNEL` for the default channel, and
+`PROGRAMA_DARKY_BOARD_POLICY_REVISION`, `_GRANT`, `_ROLES`, `_CHANNELS` and `_REVOKED` (comma-separated sets,
+and a boolean) for the policy. They are read once, on the first `board.*` call. The URL is `https://`, or
+`http://` to an IPv4 loopback or Tailscale (`100.64.0.0/10`) address, without credentials, query or fragment;
+the token is printable ASCII of at most 200 bytes. Requests carry the bearer token and an explicit
+`Content-Length`, send only the fields Darky accepts, stay under 512 KiB and do not follow redirects.
+
+With neither variable set, Programa is standalone: no `board.*` method makes a network call, each answers
+`board_unconfigured` (`data.standalone_available` is true), and `agent.task.*` is unchanged. Only one of
+the two, or an invalid value, answers `board_misconfigured`. A connected board's failures are never
+absorbed into local state: `unavailable` (unreachable or 502/503/504), `unauthorized`, `rate_limited`
+(`data.retry_after`), `conflict`, `not_found`, `board_error` (`data.board_code`), and for leased calls
+`stale_lease` (`data.board_task_id`, `data.attempt`) and `attempt_mismatch`
+(`data.expected_attempt`, `data.actual_attempt`). The policy (revision, grant, role, channel, revocation,
+expiry) is validated apart from the lease before every create, claim, renew, post, complete and fail, and a
+denial is `policy_denied` (`data.policy_code`) before any request is sent.
+
+Every result that follows a task carries `identity`: `parent_issue` (Darky's `linear_issue`),
+`board_task_id`, `role`, `attempt` (0 before the first claim) and `event_id` (the `idempotency_key` on
+create). The five stay separate. `board.task.claim` returns `claimed: false` and null fields when no task is
+queued; otherwise `lease_token`, `lease_expires_at` (UTC, milliseconds) and the `policy_revision`. Renew,
+post, complete and fail take the claim's `board_task_id`, `lease_token`, `attempt`, `role` and `worker_id`.
+
+On Windows the methods go over the control pipe and behave the same. The client is `System.Net.Http`. The
+`agent.task.claim`, `agent.task.wait` and shared helper records of the macOS registry are not on Windows.
+
 ## `agent.event` (docs/plans/agent-events.md)
 
 A normalized alternative to `surface.report_agent_state` for providers whose hooks carry more

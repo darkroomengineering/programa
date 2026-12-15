@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         .. SidebarMetadata.Methods, "workspace.sidebar_state", "workspace.reset_sidebar",
         .. PaneControl.Methods, .. SurfaceActionControl.Methods,
         "snapshot.list", "snapshot.restore", "agent.spawn", "agent.detection.list", "agent.detection.classify",
-        .. SystemControl.Methods, .. TelemetryControl.Methods,
+        .. SystemControl.Methods, .. TelemetryControl.Methods, .. DarkyBoardControl.Methods,
     ];
 
     /// <summary>Runs one request routed to this window (<see cref="WindowRegistry"/> owns the pipe) on
