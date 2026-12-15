@@ -24,17 +24,28 @@ internal sealed record GlobalChatAsk(Guid WorkspaceId, Guid SurfaceId, string Wo
 /// <summary>One card in Ultra's transcript. The follow-up and task cards Windows keeps on its own are listed here too, so
 /// a phone that reads the card list sees them.</summary>
 internal sealed record GlobalChatCard(Guid Id, DateTimeOffset Date, GlobalChatCardState State,
-    GlobalChatAsk? Ask = null, GlobalChatAction? FollowUp = null, GlobalChatTaskProposal? Task = null, GlobalChatShip? Ship = null);
+    GlobalChatAsk? Ask = null, GlobalChatAction? FollowUp = null, GlobalChatTaskProposal? Task = null, GlobalChatShip? Ship = null)
+{
+    /// <summary>The terminal the card is about; a task has none.</summary>
+    internal (Guid WorkspaceId, Guid SurfaceId)? Target =>
+        Ask is { } ask ? (ask.WorkspaceId, ask.SurfaceId)
+        : FollowUp is { } action ? (action.WorkspaceId, action.SurfaceId)
+        : Ship is { } ship ? (ship.WorkspaceId, ship.SurfaceId)
+        : null;
+}
 
 /// <summary>The terminal an ask binds to, as Ultra sees it: its agent and the session the hooks named, and its shell.</summary>
 internal sealed record GlobalAskTarget(string WorkspaceTitle, string SurfaceTitle, GlobalChatProvider? Provider, string? Session, uint ShellPid);
 
 /// <summary>Agents' asks, as macOS's GlobalChatCards keeps them: one open ask per terminal, bound to the agent session
-/// that asked, at most 8 open across terminals and one a second from each terminal. Cards live in memory only, so a
-/// restart drops them. Everything here runs on the UI thread.</summary>
-internal sealed class GlobalChatAsks(Func<Guid, Guid, GlobalAskTarget?> target, Func<DateTimeOffset>? clock = null)
+/// that asked, at most 8 open across terminals and one a second from each terminal. With a <paramref name="store"/>,
+/// cards of workspaces that are not private persist across restarts, and a card whose terminal or agent is gone by then
+/// settles as superseded the way it does while running. Everything here runs on the UI thread.</summary>
+internal sealed class GlobalChatAsks(Func<Guid, Guid, GlobalAskTarget?> target, Func<DateTimeOffset>? clock = null,
+    GlobalChatPendingStateStore? store = null, Func<Guid, bool>? isPrivateWorkspace = null)
 {
-    internal static GlobalChatAsks Shared { get; } = new((workspace, surface) => MainWindow.GlobalAccess.Shared.AskTarget(workspace, surface));
+    internal static GlobalChatAsks Shared { get; } = new((workspace, surface) => MainWindow.GlobalAccess.Shared.AskTarget(workspace, surface),
+        store: GlobalChatPendingStateStore.Shared, isPrivateWorkspace: workspace => MainWindow.GlobalAccess.Shared.IsPrivate(workspace));
 
     internal enum Opened { Opened, TooSoon, TooManyOpen }
     internal enum Choice { Sent, Settled, Stale }
@@ -58,11 +69,38 @@ internal sealed class GlobalChatAsks(Func<Guid, Guid, GlobalAskTarget?> target, 
     ];
 
     private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
-    private readonly List<Entry> _entries = [];
+    private readonly List<Entry> _entries = Restore(store, isPrivateWorkspace);
     private readonly Dictionary<Guid, DateTimeOffset> _lastAsks = [];
 
     /// <summary>Raised after any change, so the chat and the phone show it.</summary>
     internal event Action? Changed;
+
+    private static bool IsAsk(GlobalChatCard card) => card.Ask is not null;
+
+    /// <summary>The stored ask cards, less those of a workspace that has turned private since (which are dropped from the
+    /// file too).</summary>
+    private static List<Entry> Restore(GlobalChatPendingStateStore? store, Func<Guid, bool>? isPrivateWorkspace)
+    {
+        var stored = store?.LoadCards().Where(entry => IsAsk(entry.Card)).ToList() ?? [];
+        var entries = stored.Where(entry => isPrivateWorkspace?.Invoke(entry.Card.Ask!.WorkspaceId) != true)
+            .Select(entry => new Entry(entry.Card, entry.Session)).ToList();
+        if (entries.Count != stored.Count) Save(store, entries, isPrivateWorkspace);
+        Trim(entries);
+        return entries;
+    }
+
+    private static void Save(GlobalChatPendingStateStore? store, List<Entry> entries, Func<Guid, bool>? isPrivateWorkspace) =>
+        store?.SaveCards(entries.Select(entry => new GlobalChatPersistedCard(entry.Card, entry.Session)), IsAsk, isPrivateWorkspace);
+
+    private void Persist() => Save(store, _entries, isPrivateWorkspace);
+
+    /// <summary>The workspace turned private: its cards leave memory and the file at once.</summary>
+    internal void PurgePrivateWorkspace(Guid workspaceId)
+    {
+        var removed = _entries.RemoveAll(entry => entry.Ask.WorkspaceId == workspaceId);
+        store?.PurgeWorkspace(workspaceId);
+        if (removed > 0) Changed?.Invoke();
+    }
 
     internal IReadOnlyList<GlobalChatCard> Cards => _entries.Select(entry => entry.Card).ToList();
 
@@ -120,7 +158,8 @@ internal sealed class GlobalChatAsks(Func<Guid, Guid, GlobalAskTarget?> target, 
         var card = new GlobalChatCard(Guid.NewGuid(), now, GlobalChatCardState.Pending,
             Ask: new GlobalChatAsk(workspaceId, surfaceId, at.WorkspaceTitle, at.SurfaceTitle, at.Provider, question, [.. options]));
         _entries.Add(new Entry(card, at.Session));
-        Trim();
+        Trim(_entries);
+        Persist();
         Changed?.Invoke();
         return (Opened.Opened, card.Id);
     }
@@ -195,13 +234,14 @@ internal sealed class GlobalChatAsks(Func<Guid, Guid, GlobalAskTarget?> target, 
     {
         if (!entry.Card.State.IsPending || next.IsPending) return false;
         entry.Card = entry.Card with { State = next };
+        Persist();
         Changed?.Invoke();
         return true;
     }
 
     /// <summary>Drops the oldest settled cards past the count. Open cards are never dropped.</summary>
-    private void Trim()
+    private static void Trim(List<Entry> entries)
     {
-        while (_entries.Count > MaximumCards && _entries.FindIndex(entry => !entry.Card.State.IsPending) is var index and >= 0) _entries.RemoveAt(index);
+        while (entries.Count > MaximumCards && entries.FindIndex(entry => !entry.Card.State.IsPending) is var index and >= 0) entries.RemoveAt(index);
     }
 }

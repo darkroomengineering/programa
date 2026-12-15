@@ -56,6 +56,9 @@ internal static class WindowRegistry
         DeepLinks.Listen(_dispatcher, OpenLink);
         // iPhone access stays on across launches, as on macOS.
         Companion.ResumeIfEnabled(_dispatcher);
+        // A usage-limit resume kept from the last run is armed again by the chat's start-up check, so the chat starts now
+        // rather than when the phone first asks.
+        if (GlobalChatPendingStateStore.Shared.LoadUsageLimits().Count > 0) _dispatcher.TryEnqueue(() => _ = MainWindow.GlobalChat);
         _autosave = _dispatcher.CreateTimer();
         _autosave.Interval = TimeSpan.FromSeconds(30);
         _autosave.Tick += (_, _) => SaveAll();

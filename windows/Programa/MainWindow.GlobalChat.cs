@@ -17,7 +17,8 @@ public sealed partial class MainWindow
 
     /// <summary>Offers to resume agents stopped at their usage limit; made on the UI thread on first use.</summary>
     internal static GlobalChatUsageLimits UsageLimits =>
-        _usageLimits ??= new GlobalChatUsageLimits(GlobalAccess.Shared, new DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+        _usageLimits ??= new GlobalChatUsageLimits(GlobalAccess.Shared, new DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()),
+            store: GlobalChatPendingStateStore.Shared, isPrivateWorkspace: GlobalAccess.Shared.IsPrivate);
 
     /// <summary>Runs an action later on the UI thread's queue.</summary>
     private sealed class DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue queue) : IGlobalChatScheduler
@@ -48,7 +49,8 @@ public sealed partial class MainWindow
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
-                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits)
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action()),
+                    store: GlobalChatPendingStateStore.Shared, isPrivateWorkspace: GlobalAccess.Shared.IsPrivate), UsageLimits)
             {
                 AllowsTyping = () => Companion.ControlWorkspaces,
             };
@@ -73,7 +75,21 @@ public sealed partial class MainWindow
         /// <summary>Workspaces the chat leaves alone: the ones its Sign In opened.</summary>
         private readonly HashSet<string> _private = new(StringComparer.Ordinal);
 
-        internal void MarkPrivate(string workspaceId) => _private.Add(workspaceId);
+        /// <summary>Leaves the workspace out of the chat from now on. What the chat already holds about it (asks, Ship cards,
+        /// usage-limit resumes) is dropped from memory and from the file that keeps them across restarts.</summary>
+        internal void MarkPrivate(string workspaceId)
+        {
+            _private.Add(workspaceId);
+            var id = GlobalIds.For(workspaceId);
+            if (_globalChat is { } chat) chat.PurgePrivateWorkspace(id);
+            else
+            {
+                GlobalChatAsks.Shared.PurgePrivateWorkspace(id);
+                _usageLimits?.PurgePrivateWorkspace(id);
+            }
+            // Cards no object holds yet (the chat starts on first use) are still on disk.
+            GlobalChatPendingStateStore.Shared.PurgeWorkspace(id);
+        }
 
         /// <summary>Whether the chat leaves this workspace alone (a Sign In workspace), by its Global chat id.</summary>
         internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
