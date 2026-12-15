@@ -25,6 +25,15 @@ DESCENDANT_AGENT_ID = "88888888-8888-8888-8888-888888888888"
 OTHER_HELPER_WORKSPACE_ID = "99999999-9999-9999-9999-999999999999"
 
 
+class RecordedFrame(dict):
+    """Keep exact parameters for assertions without printing login data on failure."""
+
+    def __repr__(self) -> str:
+        if self.get("method") == "auth.login":
+            return "<auth.login redacted>"
+        return super().__repr__()
+
+
 class SocketRecorder:
     """Minimal v2 server that records whether and how the CLI used its socket."""
 
@@ -102,7 +111,7 @@ class SocketRecorder:
                 raw, pending = pending.split(b"\n", 1)
                 if not raw:
                     continue
-                request = json.loads(raw)
+                request = RecordedFrame(json.loads(raw))
                 self.frames.append(request)
                 response = {
                     "id": request.get("id"),
@@ -175,7 +184,7 @@ class FramingRecorder(SocketRecorder):
             while not self._stop.is_set():
                 if b"\n" in pending:
                     line, pending = pending.split(b"\n", 1)
-                    request = json.loads(line)
+                    request = RecordedFrame(json.loads(line))
                     self.frames.append(request)
                     return request
                 try:
@@ -251,17 +260,20 @@ def run_cli(
     env.pop("PROGRAMA_SOCKET_PASSWORD", None)
     env.pop("PROGRAMA_WORKSPACE_ID", None)
     env.pop("PROGRAMA_SURFACE_ID", None)
-    if env_overrides:
-        env.update(env_overrides)
-    return subprocess.run(
-        [CLI_PATH, "--socket", socket_path, *args],
-        capture_output=True,
-        text=True,
-        input=input_text,
-        check=False,
-        timeout=8.0,
-        env=env,
-    )
+    # Foundation resolves Application Support independently of the shell's HOME.
+    with tempfile.TemporaryDirectory(prefix="pcli-home-") as home:
+        env.update(HOME=home, CFFIXED_USER_HOME=home)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [CLI_PATH, "--socket", socket_path, *args],
+            capture_output=True,
+            text=True,
+            input=input_text,
+            check=False,
+            timeout=8.0,
+            env=env,
+        )
 
 
 def merged_output(process: subprocess.CompletedProcess[str]) -> str:
@@ -1061,7 +1073,8 @@ def main() -> int:
                 for key in ("PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET_PASSWORD", "TMUX", "STY",
                             "PROGRAMA_CLAUDE_NATIVE_STATUS"):
                     env.pop(key, None)
-                env.update(hook_env, PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
+                env.update(hook_env, HOME=directory, CFFIXED_USER_HOME=directory,
+                           PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
                            TTY=os.ttyname(slave), TMPDIR=directory)
                 if native:
                     env["PROGRAMA_CLAUDE_NATIVE_STATUS"] = "1"
