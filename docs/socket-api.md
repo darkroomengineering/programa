@@ -344,6 +344,9 @@ Agent helpers (see "agent.task.*" below):
 Agent asks (see "agent.ask" below):
 - `agent.ask`, `agent.ask.close`
 
+Approval gates (see "gate.*" below):
+- `gate.open`, `gate.list`, `gate.resolve`
+
 Agent detection (see "agent.detection.*" below):
 - `agent.detection.list`
 - `agent.detection.classify`
@@ -1308,6 +1311,49 @@ holds (`PROGRAMA_WORKSPACE_ID` and `PROGRAMA_SURFACE_ID`, `workspace-<hex>` styl
 pipe's client process (`GetNamedPipeClientProcessId`) must descend from that terminal's shell, its
 start time confirmed; a `_caller_pid` the client sends is replaced. The card shows in Ultra and on
 the paired iPhone, as on macOS, and asks live in memory, so restarting the app drops them.
+
+## `gate.*`
+
+Structured milestone approval gates: an agent pauses at a milestone with its verification results
+attached, and the owner approves, asks for changes, or holds. None of the three methods changes
+focus or selection.
+
+`gate.open` takes `workspace_id`, `title` (at most 256 characters) and `summary` (4000), plus
+optional `surface_id` (the agent's terminal), `diff_summary` (4000), `pr_label` (128),
+`supersede_pending` and `receipts`. `supersede_pending` first marks the workspace's pending gates
+superseded (only those of `surface_id` when it is given). `receipts` holds at most 32 objects:
+`kind` (`build`, `test`, `browsee`, `ax`, `ci` or `command`) and `summary` (2000) are required;
+`command` (1000), `artifact_path` (1024), `exit_code`, `verdict` (`pass`, `fail` or `cannot_tell`),
+`recorded_at` (ISO 8601, no fractions of a second) and `id` are optional. Without a `verdict`, an
+`exit_code` of 0 passes, any other code fails, and no code cannot tell. It returns `{ok, gate_id,
+gate}`.
+
+A gate's `proof_verdict` is always rolled up from its receipts and fails closed: none, or any
+that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
+
+`gate.list` takes `workspace_id`, `surface_id`, `state` (`pending`, `approved`,
+`changes_requested`, `held` or `superseded`) and `limit` (1 to 200, default 50), and returns
+`{gates, count}` newest first. A private workspace's gates are never listed.
+
+`gate.resolve` takes `gate_id`, `outcome` (`approve`, `changes_requested`, `hold` or `supersede`),
+`resolved_by` (`companion`, `terminal`, `autopilot` or `system`, default `terminal`), and per
+outcome `note` (2000, `approve`), `deliver` (`approve`) and `feedback` (4000, required and
+non-blank for `changes_requested`). A settled gate never reopens: resolving it again fails with
+`conflict` and `data.state`; an unknown id is `not_found`. `changes_requested`, and `approve`
+with `deliver`, type a message into the gate's terminal as the agent's next message, and the
+reply's `delivery_status` says what happened: `delivered` (with `delivered_message`),
+`not_requested`, `skipped_no_surface`, `skipped_private_workspace`, `skipped_auth_prompt` (a
+sign-in is up), `skipped_busy_or_not_waiting` (a question or approval is up, the agent is
+working, or text is typed there), `skipped_invalid_input` or `skipped_delivery_failed`. The gate
+settles in every case. Each settled gate is recorded, with who settled it, in the decision
+history that Ultra's Needs You history reads; private workspaces are not recorded, and their
+gates are not written to disk.
+
+On Windows the three methods go over the control pipe. A workspace or surface id is a UUID or
+the `workspace-<hex>` and `surface-<hex>` form the terminal's environment holds (short refs such
+as `workspace:3` are not used there). Gates live in `%LOCALAPPDATA%\Programa\approval-gates.json`
+and the history in `ultron-decisions.json` beside it, both written whole and atomically in the
+user's profile folder, which is as private as that folder is (there is no `0600`).
 
 ## `agent.task.*`
 
