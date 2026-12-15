@@ -12,6 +12,9 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
     EngineRecommendation.Block[] Blocked)
 {
     internal const int MaximumBytes = 64 * 1024;
+    // Reserved even when a local preview is re-opened from a JSON file.
+    internal const string LocalPreviewRevision = "local-preview";
+    internal bool IsLocalPreview => Revision == LocalPreviewRevision;
     internal const long NoExpiry = 9_007_199_254_740_991;
     internal const long FreshForMilliseconds = 10 * 60 * 1000;
     internal sealed record Seat(string Stage, string Harness, string Model, string Account, string Pool,
@@ -21,7 +24,7 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
     }
     internal sealed record Block(string Stage, string Model, string Reason);
 
-    internal string SummaryKey => Outcome switch
+    internal string SummaryKey => IsLocalPreview && Outcome == "review" ? "EnginePreviewOnly" : Outcome switch
     {
         "review" => "EngineReview",
         "preview-only" => "EnginePreviewOnly",
@@ -80,7 +83,7 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
     /// non-manual, and has an eligible selected seat for every required stage.</summary>
     internal LaunchHandoff? ConfirmSelection(long now)
     {
-        if (!IsCurrent(now) || Outcome == "manual" || Profile is null || Revision is null)
+        if (IsLocalPreview || !IsCurrent(now) || Outcome == "manual" || Profile is null || Revision is null)
             return null;
         string[] requiredStages = Performance ? ["director", "performance"] : ["director"];
         var seats = new List<SeatHandoff>(requiredStages.Length);
@@ -187,7 +190,7 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
         MaxDepth = 4,
     };
 
-    internal sealed record Discovered(string Path, EngineRecommendation Report);
+    internal sealed record Discovered(string? Path, EngineRecommendation Report);
 
     private sealed record PersistedState(string? LastPath);
 
@@ -292,6 +295,12 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
 
     internal static EngineRecommendation? Open(string path)
     {
+        var bytes = ReadLocalJson(path);
+        return bytes is null ? null : Parse(bytes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    internal static byte[]? ReadLocalJson(string path)
+    {
         // The picker can return remote files, cloud placeholders and links. Stay on a local drive.
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\'
             || path.AsSpan(2).Contains(':') || !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -317,7 +326,7 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
         if (length != expected.Length || !resolved.AsSpan(0, expected.Length).Equals(expected, StringComparison.OrdinalIgnoreCase))
             return null;
         using var file = new FileStream(handle, FileAccess.Read);
-        return Read(file, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return ReadBytes(file);
     }
 
     internal static bool Resident(FileAttributes attributes)
@@ -337,12 +346,23 @@ internal sealed record EngineRecommendation(int Version, string Project, string?
 
     internal static EngineRecommendation? Read(Stream file, long now)
     {
+        var bytes = ReadBytes(file);
+        return bytes is null ? null : Parse(bytes, now);
+    }
+
+    private static byte[]? ReadBytes(Stream file)
+    {
         if (!file.CanSeek) return null;
         var size = file.Length;
         if (size is <= 0 or > MaximumBytes) return null;
         var bytes = new byte[size];
         if (file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false) != size) return null;
         if (file.ReadByte() != -1) return null;
+        return bytes;
+    }
+
+    private static EngineRecommendation? Parse(byte[] bytes, long now)
+    {
         try
         {
             var report = JsonSerializer.Deserialize<EngineRecommendation>(bytes, Json);
