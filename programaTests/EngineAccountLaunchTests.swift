@@ -631,6 +631,48 @@ final class EngineAccountLaunchTests: XCTestCase {
         )
     }
 
+    private func runCodexServer(reply: String?, timeout: TimeInterval = 3) throws -> EngineAccountEvidence {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("codex")
+        // Keep stdout open until the client disconnects, just like the app-server.
+        let script = #"""
+        #!/bin/sh
+        set -eu
+        test "$1" = app-server
+        IFS= read -r initialize
+        printf '%s\n' '{"jsonrpc":"2.0","id":0,"result":{}}'
+        IFS= read -r initialized
+        IFS= read -r request
+        \#(reply.map { "printf '%s\\n' '\($0)'" } ?? ":")
+        IFS= read -r done
+        """#
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        return EngineAccountProbe(sessionKey: syntheticKey).probeCodex(
+            executable: executable, timeout: timeout, now: { self.baseNow }
+        )
+    }
+
+    func testCodexProbeReadsShortRepliesBeforeServerClosesOutput() throws {
+        let evidence = try runCodexServer(
+            reply: #"{"jsonrpc":"2.0","id":1,"result":{"account":{"email":"codex-a@example.invalid"}}}"#
+        )
+        guard case .verified("codex", _, baseNow, _) = evidence else {
+            return XCTFail("Expected account verification before EOF")
+        }
+    }
+
+    func testCodexProbeReportsSignedOutBeforeServerClosesOutput() throws {
+        let evidence = try runCodexServer(reply: #"{"jsonrpc":"2.0","id":1,"result":{"account":null}}"#)
+        XCTAssertEqual(evidence, .unauthenticated(harness: "codex"))
+    }
+
+    func testCodexProbeRefusesWhenServerDoesNotReply() throws {
+        XCTAssertEqual(try runCodexServer(reply: nil, timeout: 0.3), .unverifiable(harness: "codex"))
+    }
+
     func testCodexAndAgyParsersEnforceUserIdentityAndDistinguishSignedOut() {
         let codexSignedOut = EngineAccountProbe.parseCodexAccountResponse(
             message: ["jsonrpc": "2.0", "id": 1, "result": ["account": NSNull()]],

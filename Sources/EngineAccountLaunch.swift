@@ -603,7 +603,7 @@ final class EngineAccountProbe: Sendable {
         )
     }
 
-    private func probeCodex(executable: URL, timeout: TimeInterval, now: () -> Int64) -> EngineAccountEvidence {
+    func probeCodex(executable: URL, timeout: TimeInterval, now: () -> Int64) -> EngineAccountEvidence {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["app-server"]
