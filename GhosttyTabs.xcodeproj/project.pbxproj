@@ -94,6 +94,7 @@
 			EC17000003 /* EngineRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000004 /* EngineRecommendation.swift */; };
 			EC17000013 /* EngineRecommendationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000014 /* EngineRecommendationSheet.swift */; };
 			EC17000015 /* EngineRecommendationRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000016 /* EngineRecommendationRunner.swift */; };
+			EC17000017 /* EngineAccountLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000018 /* EngineAccountLaunch.swift */; };
 			AGIS000001 /* AgentIntegrationStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGIS000002 /* AgentIntegrationStatus.swift */; };
 			SETA000001 /* SetupAssistantController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETA000002 /* SetupAssistantController.swift */; };
 			SETV000001 /* SetupAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETV000002 /* SetupAssistantView.swift */; };
@@ -102,6 +103,7 @@
 			AMDT000009 /* AgentManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AMDT000010 /* AgentManifestTests.swift */; };
 			CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */; };
 			ECT7000001 /* EngineRecommendationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECT7000002 /* EngineRecommendationTests.swift */; };
+			ECT7000003 /* EngineAccountLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECT7000004 /* EngineAccountLaunchTests.swift */; };
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
 			UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UCVP000002 /* UnifiedCmdVPasteTests.swift */; };
@@ -777,6 +779,7 @@
 			EC17000004 /* EngineRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendation.swift; sourceTree = "<group>"; };
 			EC17000014 /* EngineRecommendationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationSheet.swift; sourceTree = "<group>"; };
 			EC17000016 /* EngineRecommendationRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationRunner.swift; sourceTree = "<group>"; };
+			EC17000018 /* EngineAccountLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineAccountLaunch.swift; sourceTree = "<group>"; };
 			AGIS000002 /* AgentIntegrationStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentIntegrationStatus.swift; sourceTree = "<group>"; };
 			SETA000002 /* SetupAssistantController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantController.swift; sourceTree = "<group>"; };
 			SETV000002 /* SetupAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantView.swift; sourceTree = "<group>"; };
@@ -785,6 +788,7 @@
 			AMDT000010 /* AgentManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentManifestTests.swift; sourceTree = "<group>"; };
 			CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaSnapshotParserTests.swift; sourceTree = "<group>"; };
 			ECT7000002 /* EngineRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationTests.swift; sourceTree = "<group>"; };
+			ECT7000004 /* EngineAccountLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineAccountLaunchTests.swift; sourceTree = "<group>"; };
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
 			UCVP000002 /* UnifiedCmdVPasteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedCmdVPasteTests.swift; sourceTree = "<group>"; };
@@ -1480,6 +1484,7 @@
 					EC17000004 /* EngineRecommendation.swift */,
 					EC17000014 /* EngineRecommendationSheet.swift */,
 					EC17000016 /* EngineRecommendationRunner.swift */,
+					EC17000018 /* EngineAccountLaunch.swift */,
 					AGIS000002 /* AgentIntegrationStatus.swift */,
 					SETA000002 /* SetupAssistantController.swift */,
 					SETV000002 /* SetupAssistantView.swift */,
@@ -1975,6 +1980,7 @@
 					AMDT000010 /* AgentManifestTests.swift */,
 					CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */,
 					ECT7000002 /* EngineRecommendationTests.swift */,
+					ECT7000004 /* EngineAccountLaunchTests.swift */,
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
 					UCVP000002 /* UnifiedCmdVPasteTests.swift */,
@@ -2273,6 +2279,7 @@
 					EC17000003 /* EngineRecommendation.swift in Sources */,
 					EC17000013 /* EngineRecommendationSheet.swift in Sources */,
 					EC17000015 /* EngineRecommendationRunner.swift in Sources */,
+					EC17000017 /* EngineAccountLaunch.swift in Sources */,
 					AGIS000001 /* AgentIntegrationStatus.swift in Sources */,
 					SETA000001 /* SetupAssistantController.swift in Sources */,
 					SETV000001 /* SetupAssistantView.swift in Sources */,
@@ -2629,6 +2636,7 @@
 					AMDT000009 /* AgentManifestTests.swift in Sources */,
 					CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */,
 					ECT7000001 /* EngineRecommendationTests.swift in Sources */,
+					ECT7000003 /* EngineAccountLaunchTests.swift in Sources */,
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
 					UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */,

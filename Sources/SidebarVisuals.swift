@@ -89,11 +89,12 @@ private struct SidebarEngineRecommendationButton: View {
                 .accessibilityIdentifier("SidebarEngineRecommendationButton")
                 .sheet(isPresented: $showEngineRecommendation) {
                     let workspace = tabManager.selectedWorkspace
+                    let targetWorkspaceID = workspace?.id
                     EngineRecommendationSheet(
                         workspaceTitle: workspace?.title,
                         workspaceDirectory: workspace?.currentDirectory,
-                        onLaunchSeat: { seat in
-                            launchConfirmedSeat(seat)
+                        onLaunchSeat: { verified in
+                            launchConfirmedSeat(verified, targetWorkspaceID: targetWorkspaceID)
                         }
                     )
                 }
@@ -105,14 +106,21 @@ private struct SidebarEngineRecommendationButton: View {
     }
 
     @MainActor
-    private func launchConfirmedSeat(_ seat: EngineRecommendation.SeatHandoff) -> Bool {
-        guard let command = EngineRecommendationRunner.launchCommand(for: seat.harness),
-              let workspace = tabManager.selectedWorkspace else {
+    private func launchConfirmedSeat(_ verified: EngineVerifiedLaunchCommand, targetWorkspaceID: UUID?) -> Bool {
+        guard let command = EngineRecommendationRunner.launchCommand(for: verified.harness),
+              command == verified.command,
+              EngineAccountProbe.shellInvocation(
+                  executablePath: verified.executablePath,
+                  expectedCommand: command
+              ) == verified.shellInvocation,
+              let targetWorkspaceID,
+              let workspace = tabManager.selectedWorkspace,
+              workspace.id == targetWorkspaceID else {
             return false
         }
         let trimmedDirectory = workspace.currentDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         let workingDirectory = trimmedDirectory.hasPrefix("/") ? trimmedDirectory : nil
-        let inputLine = "\(command)\n"
+        let inputLine = "\(verified.shellInvocation)\n"
 
         if workspace.canAddSplitPane,
            let anchorPanelId = workspace.focusedPanelId ?? workspace.panels.keys.first,

@@ -88,6 +88,11 @@ struct EngineRecommendation: Decodable, Sendable, Equatable {
         if let expiresAt, expiresAt != Self.noExpiry, now >= expiresAt { return .expired }
         if now - asOf > Self.freshness { return .old }
         if options.contains(where: { $0.status == .selected && $0.stale(at: now) }) { return .staleCapacity }
+        // The synthetic routing policy can produce a review choice. Its reserved revision
+        // survives export and reload, so keep both the display and the handoff copy-only.
+        if revision == EngineRecommendationRunner.localPreviewRevision, outcome == .review {
+            return .current(.previewOnly)
+        }
         return .current(outcome)
     }
 

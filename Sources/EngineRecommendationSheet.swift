@@ -15,7 +15,7 @@ struct EngineRecommendationSheet: View {
 
     let workspaceTitle: String?
     let workspaceDirectory: String?
-    let onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)?
+    let onLaunchSeat: ((EngineVerifiedLaunchCommand) -> Bool)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var state = LoadState.loading
@@ -25,7 +25,7 @@ struct EngineRecommendationSheet: View {
     init(
         workspaceTitle: String? = nil,
         workspaceDirectory: String? = nil,
-        onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)? = nil
+        onLaunchSeat: ((EngineVerifiedLaunchCommand) -> Bool)? = nil
     ) {
         self.workspaceTitle = workspaceTitle
         self.workspaceDirectory = workspaceDirectory
@@ -363,20 +363,33 @@ struct EngineRecommendationDetails: View {
     private enum ConfirmationState: Equatable {
         case idle
         case reviewing
-        case confirmed(handoff: EngineRecommendation.LaunchHandoff, copied: Bool)
+        case verifying
+        case confirmed(
+            handoff: EngineRecommendation.LaunchHandoff,
+            bindings: [EngineRecommendation.Stage: EngineAccountBinding],
+            refusal: EngineLaunchRefusal?,
+            copied: Bool
+        )
+        case launching(
+            handoff: EngineRecommendation.LaunchHandoff,
+            bindings: [EngineRecommendation.Stage: EngineAccountBinding],
+            copied: Bool
+        )
+        case refused(EngineLaunchRefusal)
     }
 
     let report: EngineRecommendation
     let source: EngineRecommendationRunner.Source
-    let onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)?
+    let onLaunchSeat: ((EngineVerifiedLaunchCommand) -> Bool)?
     let onDismiss: (() -> Void)?
     @StateObject private var clock = EngineRecommendationClock()
     @State private var confirmationState: ConfirmationState = .idle
+    @State private var confirmationGeneration = 0
 
     init(
         report: EngineRecommendation,
         source: EngineRecommendationRunner.Source = .savedPolicyReport(label: ""),
-        onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)? = nil,
+        onLaunchSeat: ((EngineVerifiedLaunchCommand) -> Bool)? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
         self.report = report
@@ -388,6 +401,7 @@ struct EngineRecommendationDetails: View {
     var body: some View {
         details(now: clock.now)
             .onChange(of: report, initial: true) {
+                confirmationGeneration &+= 1
                 confirmationState = .idle
                 clock.start(report)
             }
@@ -405,14 +419,16 @@ struct EngineRecommendationDetails: View {
 
     private func invalidateConfirmationIfNeeded(at now: Int64) {
         switch confirmationState {
-        case .idle:
+        case .idle, .refused:
             break
-        case .reviewing:
+        case .reviewing, .verifying:
             if !report.canConfirm(at: now) {
+                confirmationGeneration &+= 1
                 confirmationState = .idle
             }
-        case .confirmed(let handoff, _):
+        case .confirmed(let handoff, _, _, _), .launching(let handoff, _, _):
             if !report.isHandoffValid(handoff, at: now) {
+                confirmationGeneration &+= 1
                 confirmationState = .idle
             }
         }
@@ -460,21 +476,9 @@ struct EngineRecommendationDetails: View {
         Divider()
         switch confirmationState {
         case .idle:
-            VStack(alignment: .leading, spacing: 6) {
-                Button(String(localized: "sidebar.usage.recommendation.confirm.start", defaultValue: "Confirm Seat Selection…")) {
-                    if report.canConfirm(at: clock.now) {
-                        confirmationState = .reviewing
-                    }
-                }
-                .disabled(candidate == nil)
-                .accessibilityIdentifier("EngineRecommendationConfirmStartButton")
-                if candidate == nil {
-                    Text(String(localized: "sidebar.usage.recommendation.confirm.unavailable", defaultValue: "Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            idleConfirmationView(candidate: candidate, refusal: nil)
+        case .refused(let refusal):
+            idleConfirmationView(candidate: candidate, refusal: refusal)
         case .reviewing:
             if let candidate {
                 VStack(alignment: .leading, spacing: 8) {
@@ -493,15 +497,12 @@ struct EngineRecommendationDetails: View {
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Button(String(localized: "sidebar.usage.recommendation.confirm.action", defaultValue: "Confirm Seat Selection")) {
-                            if let verified = report.confirmSelection(at: clock.now) {
-                                confirmationState = .confirmed(handoff: verified, copied: false)
-                            } else {
-                                confirmationState = .idle
-                            }
+                            startConfirmationBinding()
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("EngineRecommendationConfirmActionButton")
                         Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                            confirmationGeneration &+= 1
                             confirmationState = .idle
                         }
                     }
@@ -510,66 +511,240 @@ struct EngineRecommendationDetails: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
-        case .confirmed(let handoff, let copied):
-            if report.isHandoffValid(handoff, at: now) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
-                        Text(String(localized: "sidebar.usage.recommendation.confirm.confirmedTitle", defaultValue: "Seat selection confirmed (not started)"))
-                            .font(.headline)
-                    }
-                    Text(verbatim: [
-                        handoff.project,
-                        profile,
-                        String(localized: "sidebar.usage.recommendation.policy", defaultValue: "Policy") + " " + handoff.recommendationRevision,
-                        String(localized: "sidebar.usage.recommendation.confirm.noFallback", defaultValue: "No silent fallback"),
-                    ].joined(separator: " · "))
+        case .verifying:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(String(localized: "sidebar.usage.recommendation.confirm.verifying", defaultValue: "Verifying signed-in account identity…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    ForEach(handoff.seats.indices, id: \.self) { index in
-                        confirmationSeatRow(handoff.seats[index], now: now)
-                    }
-                    HStack(spacing: 8) {
-                        if let primarySeat = handoff.seats.first,
-                           EngineRecommendationRunner.launchCommand(for: primarySeat.harness) != nil,
-                           let onLaunchSeat {
-                            Button(
-                                String.localizedStringWithFormat(
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        case .confirmed(let handoff, let bindings, let refusal, let copied):
+            confirmedSection(handoff: handoff, bindings: bindings, refusal: refusal, copied: copied, isLaunching: false, now: now)
+        case .launching(let handoff, let bindings, let copied):
+            confirmedSection(handoff: handoff, bindings: bindings, refusal: nil, copied: copied, isLaunching: true, now: now)
+        }
+    }
+
+    private func idleConfirmationView(
+        candidate: EngineRecommendation.LaunchHandoff?,
+        refusal: EngineLaunchRefusal?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let refusal {
+                Text(refusal.userMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("EngineRecommendationLaunchRefusalText")
+            }
+            Button(String(localized: "sidebar.usage.recommendation.confirm.start", defaultValue: "Confirm Seat Selection…")) {
+                if report.canConfirm(at: clock.now) {
+                    confirmationState = .reviewing
+                }
+            }
+            .disabled(candidate == nil)
+            .accessibilityIdentifier("EngineRecommendationConfirmStartButton")
+            if candidate == nil {
+                Text(String(localized: "sidebar.usage.recommendation.confirm.unavailable", defaultValue: "Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func confirmedSection(
+        handoff: EngineRecommendation.LaunchHandoff,
+        bindings: [EngineRecommendation.Stage: EngineAccountBinding],
+        refusal: EngineLaunchRefusal?,
+        copied: Bool,
+        isLaunching: Bool,
+        now: Int64
+    ) -> some View {
+        if report.isHandoffValid(handoff, at: now) {
+            let primarySeat = handoff.seats.first
+            let primaryBinding = primarySeat.flatMap { bindings[$0.stage] }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    Text(String(localized: "sidebar.usage.recommendation.confirm.confirmedTitle", defaultValue: "Seat selection confirmed (not started)"))
+                        .font(.headline)
+                }
+                Text(verbatim: [
+                    handoff.project,
+                    profile,
+                    String(localized: "sidebar.usage.recommendation.policy", defaultValue: "Policy") + " " + handoff.recommendationRevision,
+                    String(localized: "sidebar.usage.recommendation.confirm.noFallback", defaultValue: "No silent fallback"),
+                ].joined(separator: " · "))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                ForEach(handoff.seats.indices, id: \.self) { index in
+                    confirmationSeatRow(handoff.seats[index], now: now)
+                }
+                if let refusal {
+                    Text(refusal.userMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("EngineRecommendationLaunchRefusalText")
+                } else if primaryBinding != nil {
+                    Text(String(localized: "sidebar.usage.recommendation.confirm.accountBound", defaultValue: "Signed-in account bound for launch. Re-verified immediately before opening a split."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    if let primarySeat,
+                       EngineRecommendationRunner.launchCommand(for: primarySeat.harness) != nil,
+                       let onLaunchSeat {
+                        Button(
+                            isLaunching
+                                ? String(localized: "sidebar.usage.recommendation.confirm.verifyingLaunch", defaultValue: "Verifying account…")
+                                : String.localizedStringWithFormat(
                                     String(localized: "sidebar.usage.recommendation.confirm.launchSplit", defaultValue: "Open %@ Split"),
                                     harnessDisplayName(primarySeat.harness)
                                 )
-                            ) {
-                                guard report.isHandoffValid(handoff, at: clock.now) else {
-                                    confirmationState = .idle
-                                    return
-                                }
-                                if onLaunchSeat(primarySeat) {
-                                    onDismiss?()
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!report.isHandoffValid(handoff, at: now))
-                            .accessibilityIdentifier("EngineRecommendationLaunchSplitButton")
+                        ) {
+                            startAccountBoundLaunch(
+                                handoff: handoff,
+                                seat: primarySeat,
+                                bindings: bindings,
+                                copied: copied,
+                                onLaunchSeat: onLaunchSeat
+                            )
                         }
-                        Button(copied
-                               ? String(localized: "sidebar.usage.recommendation.confirm.copied", defaultValue: "Copied Handoff JSON")
-                               : String(localized: "sidebar.usage.recommendation.confirm.copy", defaultValue: "Copy Handoff JSON")) {
-                            if let json = handoff.formattedJSON() {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(json, forType: .string)
-                                confirmationState = .confirmed(handoff: handoff, copied: true)
-                            }
-                        }
-                        .accessibilityIdentifier("EngineRecommendationCopyHandoffButton")
-                        Button(String(localized: "sidebar.usage.recommendation.confirm.clear", defaultValue: "Clear")) {
-                            confirmationState = .idle
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isLaunching || primaryBinding == nil || !report.isHandoffValid(handoff, at: now))
+                        .accessibilityIdentifier("EngineRecommendationLaunchSplitButton")
+                    }
+                    Button(copied
+                           ? String(localized: "sidebar.usage.recommendation.confirm.copied", defaultValue: "Copied Handoff JSON")
+                           : String(localized: "sidebar.usage.recommendation.confirm.copy", defaultValue: "Copy Handoff JSON")) {
+                        if let json = handoff.formattedJSON() {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(json, forType: .string)
+                            confirmationState = .confirmed(handoff: handoff, bindings: bindings, refusal: refusal, copied: true)
                         }
                     }
+                    .disabled(isLaunching)
+                    .accessibilityIdentifier("EngineRecommendationCopyHandoffButton")
+                    Button(String(localized: "sidebar.usage.recommendation.confirm.clear", defaultValue: "Clear")) {
+                        confirmationGeneration &+= 1
+                        confirmationState = .idle
+                    }
+                    .disabled(isLaunching)
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func startConfirmationBinding() {
+        confirmationGeneration &+= 1
+        let generation = confirmationGeneration
+        let activeReport = report
+        confirmationState = .verifying
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                EngineConfirmedLauncher.confirmAndBind(
+                    report: activeReport,
+                    clock: { Int64(Date.now.timeIntervalSince1970 * 1000) }
+                )
+            }.value
+            guard generation == confirmationGeneration else { return }
+            clock.refresh()
+            switch result {
+            case .success(let outcome):
+                if report.isHandoffValid(outcome.handoff, at: clock.now) {
+                    confirmationState = .confirmed(
+                        handoff: outcome.handoff,
+                        bindings: outcome.bindings,
+                        refusal: outcome.launchBlockedReason,
+                        copied: false
+                    )
+                } else {
+                    confirmationState = .refused(.stalePolicyOrReading)
+                }
+            case .failure(let refusal):
+                confirmationState = .refused(refusal)
+            }
+        }
+    }
+
+    private func startAccountBoundLaunch(
+        handoff: EngineRecommendation.LaunchHandoff,
+        seat: EngineRecommendation.SeatHandoff,
+        bindings: [EngineRecommendation.Stage: EngineAccountBinding],
+        copied: Bool,
+        onLaunchSeat: @escaping (EngineVerifiedLaunchCommand) -> Bool
+    ) {
+        confirmationGeneration &+= 1
+        let generation = confirmationGeneration
+        let activeReport = report
+        let binding = bindings[seat.stage]
+        confirmationState = .launching(handoff: handoff, bindings: bindings, copied: copied)
+        Task {
+            let verification = await Task.detached(priority: .userInitiated) { () -> Result<EngineVerifiedLaunchCommand, EngineLaunchRefusal> in
+                EngineConfirmedLauncher.launch(
+                    report: activeReport,
+                    handoff: handoff,
+                    seat: seat,
+                    confirmedBinding: binding,
+                    clock: { Int64(Date.now.timeIntervalSince1970 * 1000) },
+                    dispatch: { _ in true }
+                )
+            }.value
+            guard generation == confirmationGeneration else { return }
+            clock.refresh()
+            switch verification {
+            case .success(let verifiedCommand):
+                let dispatchNow = Int64(Date.now.timeIntervalSince1970 * 1000)
+                if let refusal = EngineConfirmedLauncher.validateAtDispatch(
+                    verifiedCommand,
+                    report: report,
+                    handoff: handoff,
+                    now: dispatchNow
+                ) {
+                    if report.isHandoffValid(handoff, at: dispatchNow) {
+                        confirmationState = .confirmed(
+                            handoff: handoff,
+                            bindings: bindings,
+                            refusal: refusal,
+                            copied: copied
+                        )
+                    } else {
+                        confirmationState = .refused(refusal)
+                    }
+                    return
+                }
+                if onLaunchSeat(verifiedCommand) {
+                    onDismiss?()
+                } else {
+                    confirmationState = .confirmed(
+                        handoff: handoff,
+                        bindings: bindings,
+                        refusal: .dispatchFailed,
+                        copied: copied
+                    )
+                }
+            case .failure(let refusal):
+                if report.isHandoffValid(handoff, at: clock.now) {
+                    confirmationState = .confirmed(
+                        handoff: handoff,
+                        bindings: bindings,
+                        refusal: refusal,
+                        copied: copied
+                    )
+                } else {
+                    confirmationState = .refused(refusal)
+                }
             }
         }
     }

@@ -29851,6 +29851,261 @@
         }
       }
     },
+    "sidebar.usage.recommendation.confirm.accountBound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed-in account bound for launch. Re-verified immediately before opening a split."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン中のアカウントを起動に紐付けました。分割ペインを開く直前に再検証されます。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.verifying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying signed-in account identity…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン中のアカウントを確認中…"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.confirm.verifyingLaunch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying account…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントを確認中…"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.dispatchFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open a terminal split in the active workspace."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクティブなワークスペースでターミナル分割を開けませんでした。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.expiredPolicy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the project policy expired. Refresh Engine routing before launching."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: プロジェクトポリシーの有効期限が切れています。起動前にEngineのルーティングを更新してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.invalidHandoff": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the confirmed seat no longer matches the current policy recommendation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: 確定したシートが現在のポリシー推奨と一致しません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.mismatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the signed-in %@ account changed after confirmation. Re-confirm the active account before launching."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: 確定後に %@ のサインインアカウントが変更されました。起動前に現在のアカウントを再確定してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.notInstalled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the %@ CLI is not installed. Install it and re-confirm before launching."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: %@ CLI がインストールされていません。インストールして再確定してから起動してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.previewOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: preview-only and named-account seats cannot be launched automatically because the installed CLI cannot verify named accounts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: インストール済みのCLIでは名前付きアカウントを検証できないため、プレビュー専用および名前付きアカウントのシートは自動起動できません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.silentFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: silent fallback is disabled. Confirm a fresh recommendation before launching."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: 自動フォールバックは無効です。起動前に最新の推奨を確定してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.staleAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: account identity verification for %@ expired before launch. Re-confirm and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: %@ のアカウント確認が起動前に期限切れになりました。再確定してやり直してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.stalePolicy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the recommendation or quota reading is stale. Refresh before launching."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: 推奨結果またはクォータ読み取り値が古くなっています。起動前に更新してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.unauthenticated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: %@ is installed, but no account is signed in. Sign in and re-confirm."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: %@ はインストールされていますが、アカウントにサインインしていません。サインインして再確定してください。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.unsupportedSeat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the confirmed harness or model is not supported for workspace launch."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: 確定したハーネスまたはモデルはワークスペース起動に対応していません。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.recommendation.launch.refused.unverifiable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch blocked: the installed %@ CLI could not prove which account is signed in. Executable availability alone is not enough."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動を拒否しました: インストール済みの %@ CLI からサインイン中のアカウントを証明できませんでした。実行ファイルの存在だけでは不十分です。"
+          }
+        }
+      }
+    },
     "sidebar.usage.recommendation.confirm.action": {
       "extractionState": "manual",
       "localizations": {
