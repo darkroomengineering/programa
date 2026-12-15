@@ -1,10 +1,16 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace Programa;
 
 /// <summary>Where a proposed task runs (macOS GlobalChatTaskProposal.Source). The card shows it, and Start runs only
-/// the source the card showed. Windows does not clone, so there is no clone case.</summary>
+/// the source the card showed. Windows does not clone, so there is no clone case. The kind names each case where a card
+/// is kept on disk.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(GlobalChatTaskSource.Granted), "granted")]
+[JsonDerivedType(typeof(GlobalChatTaskSource.GrantedCheckout), "grantedCheckout")]
+[JsonDerivedType(typeof(GlobalChatTaskSource.Checkout), "checkout")]
 internal abstract record GlobalChatTaskSource
 {
     /// <summary>A repository in Task Access.</summary>
