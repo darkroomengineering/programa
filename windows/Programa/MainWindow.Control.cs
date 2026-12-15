@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         .. SidebarMetadata.Methods, "workspace.sidebar_state", "workspace.reset_sidebar",
         .. PaneControl.Methods, .. SurfaceActionControl.Methods,
         "snapshot.list", "snapshot.restore", "agent.spawn", "agent.detection.list", "agent.detection.classify",
-        .. SystemControl.Methods, .. TelemetryControl.Methods, .. ApprovalGateControl.Methods, .. DarkyBoardControl.Methods,
+        .. SystemControl.Methods, .. TelemetryControl.Methods, .. ApprovalGateControl.Methods, .. BlueprintControl.Methods, .. DarkyBoardControl.Methods,
     ];
 
     /// <summary>Runs one request routed to this window (<see cref="WindowRegistry"/> owns the pipe) on
@@ -41,6 +41,8 @@ public sealed partial class MainWindow
             : method == "agent.prompt" ? PromptFromControlAsync(parameters)
             // A helper in its own worktree runs git first, off the UI thread.
             : method == "agent.spawn" ? Task.Run(() => SpawnAgentAsync(parameters))
+            // Blueprint files and git are read first, off the UI thread.
+            : method == "blueprint.launch" ? Task.Run(() => LaunchBlueprintAsync(parameters))
             : OnUiThread(() => HandleControl(method, parameters));
 
     private Task<object?> OnUiThread(Func<object?> work)

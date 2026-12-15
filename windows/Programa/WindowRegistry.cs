@@ -552,6 +552,9 @@ internal static class WindowRegistry
                 return Task.FromResult<object?>(RouteEngine.List());
             case "storage.scan" or "storage.clean":
                 return StorageFromControl(method, p);
+            case "blueprint.list":
+                // Reads files and runs git, for any repository: no window is involved.
+                return Task.Run<object?>(() => BlueprintControl.List(p));
             case var _ when DarkyBoardControl.Methods.Contains(method):
                 // The board is a network call: parsed and answered on a worker thread, never the UI thread.
                 return Task.Run(() => DarkyBoardControl.HandleAsync(method, p));

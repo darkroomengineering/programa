@@ -201,6 +201,8 @@
   <data name="InvalidColorMessage" xml:space="preserve"><value>"{0}" is not a valid hex color. Use #RRGGBB.</value></data>
   <data name="TerminalReset" xml:space="preserve"><value>Reset Terminal</value></data>
   <data name="HelperNumbered" xml:space="preserve"><value>Helper {0}</value></data>
+  <data name="BlueprintPromptNotSentTitle" xml:space="preserve"><value>Blueprint prompt not sent</value></data>
+  <data name="BlueprintPromptNotSentBody" xml:space="preserve"><value>{0} did not get ready within a minute, so the prompt for "{1}" was not sent.</value></data>
   <data name="NotificationDefaultTitle" xml:space="preserve"><value>Notification</value></data>
   <data name="Shortcut_rename_tab" xml:space="preserve"><value>Rename tab</value></data>
   <data name="Shortcut_edit_workspace_description" xml:space="preserve"><value>Edit workspace description</value></data>
