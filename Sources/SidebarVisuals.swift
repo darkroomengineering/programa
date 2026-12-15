@@ -105,8 +105,9 @@ private struct SidebarEngineRecommendationButton: View {
     }
 
     @MainActor
-    private func launchConfirmedSeat(_ seat: EngineRecommendation.SeatHandoff) -> Bool {
-        guard let command = EngineRecommendationRunner.launchCommand(for: seat.harness),
+    private func launchConfirmedSeat(_ verified: EngineVerifiedLaunchCommand) -> Bool {
+        guard let command = EngineRecommendationRunner.launchCommand(for: verified.harness),
+              command == verified.command,
               let workspace = tabManager.selectedWorkspace else {
             return false
         }
