@@ -8,7 +8,7 @@ import XCTest
 @testable import Programa
 #endif
 
-/// `~/.claude/tmp/rate-limits.json` is written by an external tool (cc-settings) that we do
+/// `~/.claude/tmp/rate-limits.json` is written by an external tool (Engine) that we do
 /// not control, so the parser has to be total: malformed input yields `nil`, never a crash
 /// and never a partially-filled snapshot.
 ///

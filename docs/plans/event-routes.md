@@ -278,7 +278,7 @@ v1 has no external sources, and it does not emit a marker. It still needs a rule
 - Every field has a trust class in code: identifier (`workspace_id`, `surface_id`, `state`, `previous_state`, `source`, `kind`, `worktree`, `ts`) or free text (`title`, `subtitle`, `body`, `provider`, `cwd`, `git_branch`, `program_status.*`). `provider` is free text because the agent's hook chooses it.
 - A `when` regex sees at most the first 4096 UTF-16 units of a field.
 - One function builds every agent-bound string, for `send` and `prompt`. In v1 it accepts identifier fields only; a free-text placeholder is a load issue. `notify` accepts all fields. `run` accepts none in the command and passes all as environment variables.
-- When external sources arrive, that function wraps free text in the marker instead of rejecting it. The marker is not defined here. cc-settings has no convention for one today, and the hook that reads it is the other half of the contract, so the two are designed together in the follow-up. Requirements to carry over: the delimiter holds a per-injection random nonce so content cannot close it; it names the source; and the block is delivered as one bracketed paste so a newline in it cannot submit early.
+- When external sources arrive, that function wraps free text in the marker instead of rejecting it. The marker is not defined here. Engine has no convention for one today, and the hook that reads it is the other half of the contract, so the two are designed together in the follow-up. Requirements to carry over: the delimiter holds a per-injection random nonce so content cannot close it; it names the source; and the block is delivered as one bracketed paste so a newline in it cannot submit early.
 
 ## Tasks
 
@@ -333,13 +333,13 @@ Questions 1 to 4 block P3 and P4. Questions 5 to 8 have a default this plan foll
 4. **What is a "worktree agent"?** Recommended: a surface whose workspace was created or opened by `worktree.create` or `worktree.open` (`worktreeBranch` set). Alternatives: any linked git worktree, which needs a git probe per event, or a helper started by `agent.spawn` (`agentParentWorkspaceId`).
 5. **May `commands` become optional** so a routes-only file loads? Default: yes, with the assertion at `ProgramaConfigTests.swift:355` updated in the same diff.
 6. **One action per route?** Default: yes, as the ticket words it; the second example is two routes with the same trigger. An ordered `actions` list is additive later and needs a rule for waiting on `run`.
-7. **Free-text fields in `send` and `prompt`:** default is to reject them in v1 and agree the marker with the cc-settings hook before any external source ships.
+7. **Free-text fields in `send` and `prompt`:** default is to reject them in v1 and agree the marker with the Engine hook before any external source ships.
 8. **`output` topics:** default is to leave them out of v1.
 
 ## Follow-up scope
 
 - Project-level routes behind a review-and-trust dialog.
-- External route inputs (folder, webhook) with the untrusted marker and its cc-settings hook.
+- External route inputs (folder, webhook) with the untrusted marker and its Engine hook.
 - `output` topics with an explicit surface selector.
 - `previous_state` on the wire `agent_state` frame, for scripts that still use `watch-events`.
 
