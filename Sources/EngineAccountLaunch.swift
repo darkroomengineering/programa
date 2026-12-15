@@ -658,13 +658,17 @@ final class EngineAccountProbe: Sendable {
             var awaitingInit = true
             var totalBytes = 0
             var buffer = Data()
+            var chunk = [UInt8](repeating: 0, count: 4096)
 
+            // The server waits for our next request after each short reply. Reading
+            // up to a fixed count with FileHandle can wait for that count or EOF.
             while true {
-                let chunk = (try? reader.read(upToCount: 4096)) ?? Data()
-                if chunk.isEmpty { break }
-                totalBytes += chunk.count
+                let count = Darwin.read(reader.fileDescriptor, &chunk, chunk.count)
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { return }
+                totalBytes += count
                 if totalBytes > Self.maxProbeBytes { return }
-                buffer.append(chunk)
+                buffer.append(contentsOf: chunk.prefix(count))
 
                 while let newlineIndex = buffer.firstIndex(of: 0x0A) {
                     let lineData = buffer.subdata(in: buffer.startIndex..<newlineIndex)
