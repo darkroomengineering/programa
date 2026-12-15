@@ -62,6 +62,101 @@ enum ReviewPanelRow: Identifiable, Equatable {
     }
 }
 
+enum ReviewDiffLayoutMode: String, CaseIterable {
+    case unified
+    case split
+}
+
+struct ReviewPanelSplitPair: Identifiable, Equatable {
+    let id: Int
+    let left: ReviewPanelAnnotatedLine?
+    let right: ReviewPanelAnnotatedLine?
+    let leftAttributed: AttributedString?
+    let rightAttributed: AttributedString?
+
+    /// The new-file anchor line a comment attached to this split row addresses.
+    var anchorLine: Int {
+        right?.anchorLine ?? left?.anchorLine ?? 0
+    }
+}
+
+enum ReviewPanelSplitRowID: Hashable {
+    case fileHeader(ReviewPanelFileKey)
+    case notDiffable(ReviewPanelFileKey)
+    case hunkHeader(ReviewPanelFileKey, Int)
+    case pair(ReviewPanelFileKey, Int, Int)
+    case composer(ReviewPanelFileKey, Int, Int)
+    case fileSpacing(ReviewPanelFileKey)
+}
+
+enum ReviewPanelSplitRow: Identifiable, Equatable {
+    case fileHeader(key: ReviewPanelFileKey, file: ReviewFileDiff)
+    case notDiffable(key: ReviewPanelFileKey, reason: ReviewNotDiffableReason)
+    case hunkHeader(key: ReviewPanelFileKey, hunkIndex: Int, header: String)
+    case pair(
+        key: ReviewPanelFileKey,
+        hunkIndex: Int,
+        pairIndex: Int,
+        pair: ReviewPanelSplitPair,
+        filePath: String
+    )
+    case composer(key: ReviewPanelFileKey, hunkIndex: Int, pairIndex: Int)
+    case fileSpacing(key: ReviewPanelFileKey)
+
+    var id: ReviewPanelSplitRowID {
+        switch self {
+        case .fileHeader(let key, _):
+            return .fileHeader(key)
+        case .notDiffable(let key, _):
+            return .notDiffable(key)
+        case .hunkHeader(let key, let hunkIndex, _):
+            return .hunkHeader(key, hunkIndex)
+        case .pair(let key, let hunkIndex, let pairIndex, _, _):
+            return .pair(key, hunkIndex, pairIndex)
+        case .composer(let key, let hunkIndex, let pairIndex):
+            return .composer(key, hunkIndex, pairIndex)
+        case .fileSpacing(let key):
+            return .fileSpacing(key)
+        }
+    }
+}
+
+enum InlineEditorState: Equatable {
+    struct EditingSession: Equatable {
+        let path: String
+        let originalContents: String
+        var draftContents: String
+        let token: String
+
+        var isDirty: Bool {
+            draftContents != originalContents
+        }
+    }
+
+    case idle
+    case loading(path: String, requestID: UUID)
+    case loadFailed(path: String, error: ReviewFileEditError)
+    case editing(EditingSession)
+    case saving(EditingSession)
+    case saveFailed(EditingSession, error: ReviewFileEditError)
+
+    var isPresented: Bool {
+        if case .idle = self { return false }
+        return true
+    }
+
+    var path: String? {
+        switch self {
+        case .idle:
+            return nil
+        case .loading(let path, _), .loadFailed(let path, _):
+            return path
+        case .editing(let session), .saving(let session), .saveFailed(let session, _):
+            return session.path
+        }
+    }
+}
+
 /// Computes the stable row topology consumed by the lazy review list. The revision is supplied
 /// by `ReviewPanel.apply(snapshot:)`; composer fields that do not move the composer are excluded
 /// from the cache key so editing text or extending a range upward does not rebuild every row.
@@ -78,9 +173,32 @@ final class ReviewPanelRowPlanner {
         let composerPlacement: ComposerPlacement?
     }
 
+    private struct HighlightCacheKey: Equatable {
+        let panelID: UUID
+        let filesRevision: UInt64
+    }
+
+    private struct HunkCacheKey: Hashable {
+        let fileKey: ReviewPanelFileKey
+        let hunkIndex: Int
+    }
+
+    private struct CachedHunkContent {
+        let unifiedAttributed: [AttributedString]
+        let splitPairs: [ReviewPanelSplitPair]
+    }
+
     private var key: CacheKey?
     private var cachedRows: [ReviewPanelRow] = []
     private(set) var rebuildCount = 0
+
+    private var splitKey: CacheKey?
+    private var cachedSplitRows: [ReviewPanelSplitRow] = []
+    private(set) var splitRebuildCount = 0
+
+    private var highlightCacheKey: HighlightCacheKey?
+    private var cachedHunks: [HunkCacheKey: CachedHunkContent] = [:]
+    private(set) var highlightBuildCount = 0
 
     func rows(
         panelID: UUID,
@@ -140,6 +258,275 @@ final class ReviewPanelRowPlanner {
         return rows
     }
 
+    func splitRows(
+        panelID: UUID,
+        filesRevision: UInt64,
+        collapsedFilePaths: Set<String>,
+        composer: ReviewPanelComposerTopology?,
+        files: [ReviewFileDiff]
+    ) -> [ReviewPanelSplitRow] {
+        let nextKey = CacheKey(
+            panelID: panelID,
+            filesRevision: filesRevision,
+            collapsedFilePaths: collapsedFilePaths,
+            composerPlacement: composer.map {
+                ComposerPlacement(filePath: $0.filePath, endLine: $0.endLine)
+            }
+        )
+        guard splitKey != nextKey else { return cachedSplitRows }
+
+        ensureHighlightCache(panelID: panelID, filesRevision: filesRevision, files: files)
+
+        var rows: [ReviewPanelSplitRow] = []
+        var fileOccurrences: [String: Int] = [:]
+
+        for file in files {
+            let occurrence = fileOccurrences[file.id, default: 0]
+            fileOccurrences[file.id] = occurrence + 1
+            let fileKey = ReviewPanelFileKey(path: file.id, occurrence: occurrence)
+            rows.append(.fileHeader(key: fileKey, file: file))
+
+            if let reason = file.notDiffableReason {
+                rows.append(.notDiffable(key: fileKey, reason: reason))
+            } else if !collapsedFilePaths.contains(file.id) {
+                for (hunkIndex, hunk) in file.hunks.enumerated() {
+                    rows.append(.hunkHeader(key: fileKey, hunkIndex: hunkIndex, header: hunk.header))
+                    let cacheKey = HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)
+                    let pairs = cachedHunks[cacheKey]?.splitPairs ?? []
+                    let composerPairIndex = targetComposerPairIndex(
+                        in: pairs,
+                        fileID: file.id,
+                        placement: nextKey.composerPlacement
+                    )
+                    for (pairIndex, pair) in pairs.enumerated() {
+                        rows.append(
+                            .pair(
+                                key: fileKey,
+                                hunkIndex: hunkIndex,
+                                pairIndex: pairIndex,
+                                pair: pair,
+                                filePath: file.id
+                            )
+                        )
+                        if composerPairIndex == pairIndex {
+                            rows.append(.composer(key: fileKey, hunkIndex: hunkIndex, pairIndex: pairIndex))
+                        }
+                    }
+                }
+            }
+
+            rows.append(.fileSpacing(key: fileKey))
+        }
+
+        splitKey = nextKey
+        cachedSplitRows = rows
+        splitRebuildCount += 1
+        return rows
+    }
+
+    func highlightedLine(
+        panelID: UUID,
+        filesRevision: UInt64,
+        files: [ReviewFileDiff],
+        fileKey: ReviewPanelFileKey,
+        hunkIndex: Int,
+        lineIndex: Int
+    ) -> AttributedString? {
+        ensureHighlightCache(panelID: panelID, filesRevision: filesRevision, files: files)
+        guard let hunk = cachedHunks[HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)],
+              lineIndex >= 0,
+              lineIndex < hunk.unifiedAttributed.count else {
+            return nil
+        }
+        return hunk.unifiedAttributed[lineIndex]
+    }
+
+    private func targetComposerPairIndex(
+        in pairs: [ReviewPanelSplitPair],
+        fileID: String,
+        placement: ComposerPlacement?
+    ) -> Int? {
+        guard let placement, placement.filePath == fileID else { return nil }
+        if let exact = pairs.firstIndex(where: { $0.right?.line.newLineNumber == placement.endLine }) {
+            return exact
+        }
+        return pairs.lastIndex(where: { $0.anchorLine == placement.endLine })
+    }
+
+    private func ensureHighlightCache(
+        panelID: UUID,
+        filesRevision: UInt64,
+        files: [ReviewFileDiff]
+    ) {
+        let nextKey = HighlightCacheKey(panelID: panelID, filesRevision: filesRevision)
+        guard highlightCacheKey != nextKey else { return }
+
+        var nextHunks: [HunkCacheKey: CachedHunkContent] = [:]
+        var fileOccurrences: [String: Int] = [:]
+
+        for file in files {
+            let occurrence = fileOccurrences[file.id, default: 0]
+            fileOccurrences[file.id] = occurrence + 1
+            let fileKey = ReviewPanelFileKey(path: file.id, occurrence: occurrence)
+            guard file.notDiffableReason == nil else { continue }
+            let language = NativeCodeLanguage.detect(filePath: file.displayPath)
+            for (hunkIndex, hunk) in file.hunks.enumerated() {
+                nextHunks[HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)] = buildHunkContent(
+                    hunk: hunk,
+                    language: language
+                )
+            }
+        }
+
+        highlightCacheKey = nextKey
+        cachedHunks = nextHunks
+        highlightBuildCount += 1
+    }
+
+    private func buildHunkContent(
+        hunk: ReviewHunk,
+        language: NativeCodeLanguage
+    ) -> CachedHunkContent {
+        let annotated = annotatedRows(for: hunk)
+        var unifiedAttributed = Array(repeating: AttributedString(), count: annotated.count)
+        var splitPairs: [ReviewPanelSplitPair] = []
+        splitPairs.reserveCapacity(annotated.count)
+
+        var index = 0
+        while index < annotated.count {
+            let current = annotated[index]
+            switch current.line.kind {
+            case .context:
+                let attributed = NativeCodeHighlighter.highlight(
+                    current.line.text,
+                    language: language,
+                    diffKind: .context
+                )
+                unifiedAttributed[index] = attributed
+                splitPairs.append(
+                    ReviewPanelSplitPair(
+                        id: splitPairs.count,
+                        left: current,
+                        right: current,
+                        leftAttributed: attributed,
+                        rightAttributed: attributed
+                    )
+                )
+                index += 1
+
+            case .deletion:
+                let delStart = index
+                while index < annotated.count, annotated[index].line.kind == .deletion {
+                    index += 1
+                }
+                let delEnd = index
+                let addStart = index
+                while index < annotated.count, annotated[index].line.kind == .addition {
+                    index += 1
+                }
+                let addEnd = index
+
+                let delCount = delEnd - delStart
+                let addCount = addEnd - addStart
+                let pairCount = max(delCount, addCount)
+
+                for offset in 0..<pairCount {
+                    let delIdx = offset < delCount ? delStart + offset : nil
+                    let addIdx = offset < addCount ? addStart + offset : nil
+
+                    switch (delIdx, addIdx) {
+                    case let (d?, a?):
+                        let delRow = annotated[d]
+                        let addRow = annotated[a]
+                        let wordDiff = NativeWordDiff.changedRanges(
+                            old: delRow.line.text,
+                            new: addRow.line.text
+                        )
+                        let delAttr = NativeCodeHighlighter.highlight(
+                            delRow.line.text,
+                            language: language,
+                            wordDiffRanges: wordDiff.oldRanges,
+                            diffKind: .deletion
+                        )
+                        let addAttr = NativeCodeHighlighter.highlight(
+                            addRow.line.text,
+                            language: language,
+                            wordDiffRanges: wordDiff.newRanges,
+                            diffKind: .addition
+                        )
+                        unifiedAttributed[d] = delAttr
+                        unifiedAttributed[a] = addAttr
+                        splitPairs.append(
+                            ReviewPanelSplitPair(
+                                id: splitPairs.count,
+                                left: delRow,
+                                right: addRow,
+                                leftAttributed: delAttr,
+                                rightAttributed: addAttr
+                            )
+                        )
+                    case let (d?, nil):
+                        let delRow = annotated[d]
+                        let delAttr = NativeCodeHighlighter.highlight(
+                            delRow.line.text,
+                            language: language,
+                            diffKind: .deletion
+                        )
+                        unifiedAttributed[d] = delAttr
+                        splitPairs.append(
+                            ReviewPanelSplitPair(
+                                id: splitPairs.count,
+                                left: delRow,
+                                right: nil,
+                                leftAttributed: delAttr,
+                                rightAttributed: nil
+                            )
+                        )
+                    case let (nil, a?):
+                        let addRow = annotated[a]
+                        let addAttr = NativeCodeHighlighter.highlight(
+                            addRow.line.text,
+                            language: language,
+                            diffKind: .addition
+                        )
+                        unifiedAttributed[a] = addAttr
+                        splitPairs.append(
+                            ReviewPanelSplitPair(
+                                id: splitPairs.count,
+                                left: nil,
+                                right: addRow,
+                                leftAttributed: nil,
+                                rightAttributed: addAttr
+                            )
+                        )
+                    case (nil, nil):
+                        break
+                    }
+                }
+
+            case .addition:
+                let attributed = NativeCodeHighlighter.highlight(
+                    current.line.text,
+                    language: language,
+                    diffKind: .addition
+                )
+                unifiedAttributed[index] = attributed
+                splitPairs.append(
+                    ReviewPanelSplitPair(
+                        id: splitPairs.count,
+                        left: nil,
+                        right: current,
+                        leftAttributed: nil,
+                        rightAttributed: attributed
+                    )
+                )
+                index += 1
+            }
+        }
+
+        return CachedHunkContent(unifiedAttributed: unifiedAttributed, splitPairs: splitPairs)
+    }
+
     private func annotatedRows(for hunk: ReviewHunk) -> [ReviewPanelAnnotatedLine] {
         var anchor = hunk.lines.first(where: { $0.newLineNumber != nil })?.newLineNumber ?? 0
         return hunk.lines.map { line in
@@ -152,7 +539,7 @@ final class ReviewPanelRowPlanner {
 }
 
 extension ReviewNotDiffableReason {
-    /// Shown in place of the file's hunks, in the native list and in the Pierre viewer.
+    /// Shown in place of the file's hunks in the Review panel.
     var label: String {
         switch self {
         case .binary:
@@ -168,9 +555,7 @@ extension ReviewNotDiffableReason {
 
 /// SwiftUI view for a `ReviewPanel`: per-file collapsible diff sections, click-a-line (or
 /// shift-click a range) to attach a comment, and a "Send to agent" action. Modeled on
-/// `MarkdownPanelView.swift`'s structure (focus-flash overlay, read-only content). The diff body
-/// is drawn by `ReviewDiffWebView` unless `app.reviewDiffRenderer` is `native`; the native list
-/// renders colored +/- rows in a monospace font, without syntax highlighting.
+/// `MarkdownPanelView.swift`'s structure (focus-flash overlay, read-only content).
 /// See docs/plans/diff-review-panel.md §1/§3.
 struct ReviewPanelView: View {
     @ObservedObject var panel: ReviewPanel
@@ -183,11 +568,12 @@ struct ReviewPanelView: View {
     @State private var composer: InlineComposerState?
     @State private var commentAdmissionError: String?
     @State private var rowPlanner = ReviewPanelRowPlanner()
+    @State private var layoutMode: ReviewDiffLayoutMode = .unified
+    @State private var inlineEditorState: InlineEditorState = .idle
     @State private var isConfirmingCheckpointRevert = false
     @State private var isShowingTurnTimeline = false
     @State private var pendingTimelineRevertCheckpoint: ReviewCheckpoint?
     @FocusState private var isComposerFocused: Bool
-    @AppStorage(ReviewDiffRendererSettings.rendererKey) private var diffRenderer = ReviewDiffRendererSettings.defaultRenderer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct InlineComposerState {
@@ -216,27 +602,27 @@ struct ReviewPanelView: View {
                     .padding(.vertical, 10)
             }
             Divider()
-            if diffRenderer == .pierre, let bundleDirectory = ReviewDiffWebView.bundleDirectory {
-                pierreDiffContent(bundleDirectory: bundleDirectory)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if let lastError = panel.lastError {
-                            errorBanner(for: lastError)
-                                .padding(16)
-                        } else if panel.files.isEmpty {
-                            emptyStateView
-                                .padding(24)
-                        } else {
-                            ForEach(reviewRows) { row in
-                                reviewRow(row)
-                            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let lastError = panel.lastError {
+                        errorBanner(for: lastError)
+                            .padding(16)
+                    } else if panel.files.isEmpty {
+                        emptyStateView
+                            .padding(24)
+                    } else if layoutMode == .split {
+                        ForEach(reviewSplitRows) { row in
+                            reviewSplitRow(row)
                         }
+                    } else {
+                        ForEach(reviewRows) { row in
+                            reviewRow(row)
+                        }
+                    }
 
-                        if !panel.comments.isEmpty {
-                            pendingCommentsSection
-                                .padding(16)
-                        }
+                    if !panel.comments.isEmpty {
+                        pendingCommentsSection
+                            .padding(16)
                     }
                 }
             }
@@ -291,6 +677,17 @@ struct ReviewPanelView: View {
                 defaultValue: "Reverses the file changes from this checkpoint. Your current files are saved first so you can undo the revert."
             ))
         }
+        .sheet(isPresented: Binding(
+            get: { inlineEditorState.isPresented },
+            set: { if !$0 { inlineEditorState = .idle } }
+        )) {
+            ReviewInlineFileEditorSheet(
+                state: $inlineEditorState,
+                onReload: { path in openInlineEditor(path: path) },
+                onSave: { saveInlineEditor() },
+                onCancel: { inlineEditorState = .idle }
+            )
+        }
         .background(Color(nsColor: .textBackgroundColor))
         .background {
             if isVisibleInUI {
@@ -315,73 +712,6 @@ struct ReviewPanelView: View {
         }
     }
 
-    // MARK: - Pierre diff viewer
-
-    /// Same states as the native list, but the diff rows come from `ReviewDiffWebView`, which
-    /// scrolls itself. The composer and pending comments stay native below it.
-    private func pierreDiffContent(bundleDirectory: URL) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let lastError = panel.lastError {
-                errorBanner(for: lastError)
-                    .padding(16)
-                Spacer(minLength: 0)
-            } else if panel.files.isEmpty {
-                emptyStateView
-                    .padding(24)
-                Spacer(minLength: 0)
-            } else {
-                // Mounted while the tab is hidden too (Bonsplit keeps every tab's view), so
-                // switching tabs keeps the page and its scroll position instead of reloading.
-                ReviewDiffWebView(
-                    patch: panel.viewerPatch,
-                    files: panel.files,
-                    editablePaths: panel.inlineEditablePaths,
-                    revision: panel.filesRevision,
-                    style: .split,
-                    isVisibleInUI: isVisibleInUI,
-                    bundleDirectory: bundleDirectory,
-                    onLoadFile: { [weak panel] path, completion in
-                        guard let panel else { return completion(.failure(.notEditable)) }
-                        panel.loadEditableFile(path: path, completion: completion)
-                    },
-                    onSaveFile: { [weak panel] path, contents, token, completion in
-                        guard let panel else { return completion(.failure(.notEditable)) }
-                        panel.saveEditedFile(path: path, contents: contents, token: token, completion: completion)
-                    }
-                ) { selection in
-                    composer = InlineComposerState(
-                        filePath: selection.filePath,
-                        anchorLine: selection.startLine,
-                        startLine: selection.startLine,
-                        endLine: selection.endLine
-                    )
-                    isComposerFocused = true
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            if let composer {
-                Divider()
-                Text(verbatim: "\(composer.filePath):\(composer.startLine == composer.endLine ? "\(composer.startLine)" : "\(composer.startLine)-\(composer.endLine)")")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                inlineComposer(composer)
-                    .padding(.bottom, 4)
-            }
-
-            if !panel.comments.isEmpty {
-                ScrollView {
-                    pendingCommentsSection
-                        .padding(16)
-                }
-                .frame(maxHeight: 240)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
     // MARK: - Header
 
     private var header: some View {
@@ -396,6 +726,20 @@ struct ReviewPanelView: View {
                 ProgressView()
                     .controlSize(.small)
             }
+            Picker(
+                String(localized: "review.layout.label", defaultValue: "Diff layout"),
+                selection: $layoutMode
+            ) {
+                Text(String(localized: "review.layout.unified", defaultValue: "Unified"))
+                    .tag(ReviewDiffLayoutMode.unified)
+                Text(String(localized: "review.layout.split", defaultValue: "Split"))
+                    .tag(ReviewDiffLayoutMode.split)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .safeHelp(String(localized: "review.layout.help", defaultValue: "Switch between unified and side-by-side diff"))
             if let checkpoint = panel.latestCheckpoint {
                 checkpointRevertButton(for: checkpoint)
             }
@@ -985,8 +1329,8 @@ struct ReviewPanelView: View {
 
     // MARK: - Flattened review rows
 
-    private var reviewRows: [ReviewPanelRow] {
-        let composerTopology = composer.map {
+    private var composerTopology: ReviewPanelComposerTopology? {
+        composer.map {
             ReviewPanelComposerTopology(
                 filePath: $0.filePath,
                 anchorLine: $0.anchorLine,
@@ -995,7 +1339,20 @@ struct ReviewPanelView: View {
                 text: $0.text
             )
         }
-        return rowPlanner.rows(
+    }
+
+    private var reviewRows: [ReviewPanelRow] {
+        rowPlanner.rows(
+            panelID: panel.id,
+            filesRevision: panel.filesRevision,
+            collapsedFilePaths: collapsedFilePaths,
+            composer: composerTopology,
+            files: panel.files
+        )
+    }
+
+    private var reviewSplitRows: [ReviewPanelSplitRow] {
+        rowPlanner.splitRows(
             panelID: panel.id,
             filesRevision: panel.filesRevision,
             collapsedFilePaths: collapsedFilePaths,
@@ -1015,8 +1372,40 @@ struct ReviewPanelView: View {
                 .padding(.vertical, 8)
         case .hunkHeader(_, _, let header):
             hunkHeader(header)
-        case .line(_, _, _, let row, let filePath):
-            lineRow(row, filePath: filePath)
+        case .line(let fileKey, let hunkIndex, let lineIndex, let row, let filePath):
+            let attributed = rowPlanner.highlightedLine(
+                panelID: panel.id,
+                filesRevision: panel.filesRevision,
+                files: panel.files,
+                fileKey: fileKey,
+                hunkIndex: hunkIndex,
+                lineIndex: lineIndex
+            )
+            lineRow(row, attributed: attributed, filePath: filePath)
+        case .composer:
+            if let composer {
+                inlineComposer(composer)
+            }
+        case .fileSpacing(_):
+            Color.clear
+                .frame(height: 4)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func reviewSplitRow(_ row: ReviewPanelSplitRow) -> some View {
+        switch row {
+        case .fileHeader(_, let file):
+            fileHeader(file)
+        case .notDiffable(_, let reason):
+            notDiffableRow(reason)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        case .hunkHeader(_, _, let header):
+            hunkHeader(header)
+        case .pair(_, _, _, let pair, let filePath):
+            splitPairRow(pair, filePath: filePath)
         case .composer:
             if let composer {
                 inlineComposer(composer)
@@ -1029,29 +1418,54 @@ struct ReviewPanelView: View {
     }
 
     private func fileHeader(_ file: ReviewFileDiff) -> some View {
-        Button {
-            if collapsedFilePaths.contains(file.id) {
-                collapsedFilePaths.remove(file.id)
-            } else {
-                collapsedFilePaths.insert(file.id)
+        HStack(spacing: 6) {
+            Button {
+                if collapsedFilePaths.contains(file.id) {
+                    collapsedFilePaths.remove(file.id)
+                } else {
+                    collapsedFilePaths.insert(file.id)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: collapsedFilePaths.contains(file.id) ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    statusBadge(file.status)
+                    Text(file.displayPath)
+                        .font(.system(size: 12, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: collapsedFilePaths.contains(file.id) ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+            .buttonStyle(.plain)
+
+            if ReviewPanel.canEditInline(file, mode: panel.mode), let editablePath = file.newPath {
+                Button {
+                    openInlineEditor(path: editablePath)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 10, weight: .medium))
+                        Text(String(localized: "review.file.edit", defaultValue: "Edit"))
+                            .font(.system(size: 11))
+                    }
                     .foregroundColor(.secondary)
-                statusBadge(file.status)
-                Text(file.displayPath)
-                    .font(.system(size: 12, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                }
+                .buttonStyle(.plain)
+                .safeHelp(String(localized: "review.file.edit.help", defaultValue: "Edit this file here"))
+                .accessibilityLabel(String(localized: "review.file.edit.help", defaultValue: "Edit this file here"))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
         .background(Color.primary.opacity(0.04))
     }
 
@@ -1096,16 +1510,25 @@ struct ReviewPanelView: View {
             .background(Color.primary.opacity(0.02))
     }
 
-    private func lineRow(_ row: ReviewPanelAnnotatedLine, filePath: String) -> some View {
-        Button {
+    private func lineRow(
+        _ row: ReviewPanelAnnotatedLine,
+        attributed: AttributedString?,
+        filePath: String
+    ) -> some View {
+        let isSelected = isLineSelectedForComment(filePath: filePath, anchorLine: row.anchorLine)
+        return Button {
             handleLineTap(filePath: filePath, anchorLine: row.anchorLine)
         } label: {
-            lineRowLabel(row)
+            lineRowLabel(row, attributed: attributed, isSelected: isSelected)
         }
         .buttonStyle(.plain)
     }
 
-    private func lineRowLabel(_ row: ReviewPanelAnnotatedLine) -> some View {
+    private func lineRowLabel(
+        _ row: ReviewPanelAnnotatedLine,
+        attributed: AttributedString?,
+        isSelected: Bool
+    ) -> some View {
         HStack(spacing: 0) {
             Text(row.line.oldLineNumber.map(String.init) ?? "")
                 .frame(width: 36, alignment: .trailing)
@@ -1113,17 +1536,140 @@ struct ReviewPanelView: View {
             Text(row.line.newLineNumber.map(String.init) ?? "")
                 .frame(width: 36, alignment: .trailing)
                 .foregroundColor(.secondary)
-                .padding(.trailing, 8)
-            Text(row.line.text.isEmpty ? " " : row.line.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .padding(.trailing, 4)
+            diffSignMarker(for: row.line.kind)
+            highlightedCodeText(text: row.line.text, attributed: attributed)
             Spacer(minLength: 0)
         }
         .font(.system(size: 11, design: .monospaced))
         .padding(.vertical, 1)
         .padding(.horizontal, 4)
         .background(backgroundColor(for: row.line.kind))
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Rectangle()
+                    .fill(programaAccentColor())
+                    .frame(width: 2)
+            }
+        }
         .contentShape(Rectangle())
+    }
+
+    private func splitPairRow(_ pair: ReviewPanelSplitPair, filePath: String) -> some View {
+        let isSelected = isLineSelectedForComment(filePath: filePath, anchorLine: pair.anchorLine)
+        return HStack(spacing: 0) {
+            splitSideCell(
+                annotated: pair.left,
+                attributed: pair.leftAttributed,
+                isLeftSide: true,
+                filePath: filePath,
+                fallbackAnchor: pair.anchorLine,
+                isSelected: isSelected
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+                .accessibilityHidden(true)
+
+            splitSideCell(
+                annotated: pair.right,
+                attributed: pair.rightAttributed,
+                isLeftSide: false,
+                filePath: filePath,
+                fallbackAnchor: pair.anchorLine,
+                isSelected: false
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func splitSideCell(
+        annotated: ReviewPanelAnnotatedLine?,
+        attributed: AttributedString?,
+        isLeftSide: Bool,
+        filePath: String,
+        fallbackAnchor: Int,
+        isSelected: Bool
+    ) -> some View {
+        let anchor = annotated?.anchorLine ?? fallbackAnchor
+        return Button {
+            handleLineTap(filePath: filePath, anchorLine: anchor)
+        } label: {
+            HStack(spacing: 0) {
+                if let annotated {
+                    let lineNumber = isLeftSide ? annotated.line.oldLineNumber : annotated.line.newLineNumber
+                    Text(lineNumber.map(String.init) ?? "")
+                        .frame(width: 36, alignment: .trailing)
+                        .foregroundColor(.secondary)
+                        .padding(.trailing, 4)
+                    diffSignMarker(for: annotated.line.kind)
+                    highlightedCodeText(text: annotated.line.text, attributed: attributed)
+                } else {
+                    Text("")
+                        .frame(width: 36, alignment: .trailing)
+                        .padding(.trailing, 4)
+                    Text(" ")
+                        .frame(width: 12)
+                    Text(" ")
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11, design: .monospaced))
+            .padding(.vertical, 1)
+            .padding(.horizontal, 4)
+            .background(
+                annotated.map { backgroundColor(for: $0.line.kind) }
+                    ?? Color.primary.opacity(0.03)
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Rectangle()
+                        .fill(programaAccentColor())
+                        .frame(width: 2)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func highlightedCodeText(text: String, attributed: AttributedString?) -> some View {
+        if text.isEmpty {
+            Text(" ")
+                .lineLimit(1)
+                .truncationMode(.tail)
+        } else if let attributed {
+            Text(attributed)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        } else {
+            Text(verbatim: text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private func diffSignMarker(for kind: ReviewDiffLineKind) -> some View {
+        let (symbol, color): (String, Color) = {
+            switch kind {
+            case .addition: return ("+", .green)
+            case .deletion: return ("-", .red)
+            case .context: return (" ", .clear)
+            }
+        }()
+        return Text(verbatim: symbol)
+            .foregroundColor(color)
+            .frame(width: 12, alignment: .center)
+            .accessibilityHidden(true)
+    }
+
+    private func isLineSelectedForComment(filePath: String, anchorLine: Int) -> Bool {
+        guard let composer, composer.filePath == filePath else { return false }
+        return composer.startLine <= anchorLine && anchorLine <= composer.endLine
     }
 
     private func backgroundColor(for kind: ReviewDiffLineKind) -> Color {
@@ -1275,12 +1821,319 @@ struct ReviewPanelView: View {
         panel.sendPendingComments()
     }
 
+    // MARK: - Inline file editing
+
+    private func openInlineEditor(path: String) {
+        let requestID = UUID()
+        inlineEditorState = .loading(path: path, requestID: requestID)
+        panel.loadEditableFile(path: path) { result in
+            guard case .loading(let currentPath, let currentRequestID) = inlineEditorState,
+                  currentPath == path,
+                  currentRequestID == requestID else {
+                return
+            }
+            switch result {
+            case .success(let editable):
+                inlineEditorState = .editing(
+                    InlineEditorState.EditingSession(
+                        path: path,
+                        originalContents: editable.newContents,
+                        draftContents: editable.newContents,
+                        token: editable.token
+                    )
+                )
+            case .failure(let error):
+                inlineEditorState = .loadFailed(path: path, error: error)
+            }
+        }
+    }
+
+    private func saveInlineEditor() {
+        let session: InlineEditorState.EditingSession
+        switch inlineEditorState {
+        case .editing(let active), .saveFailed(let active, _):
+            session = active
+        case .idle, .loading, .loadFailed, .saving:
+            return
+        }
+        inlineEditorState = .saving(session)
+        panel.saveEditedFile(path: session.path, contents: session.draftContents, token: session.token) { result in
+            guard case .saving(let currentSession) = inlineEditorState,
+                  currentSession == session else {
+                return
+            }
+            switch result {
+            case .success:
+                inlineEditorState = .idle
+            case .failure(let error):
+                inlineEditorState = .saveFailed(session, error: error)
+            }
+        }
+    }
+
     private func deliveryFailureMessage(_ failure: ReviewCommentDeliveryFailure) -> String {
         switch failure {
         case .sourceUnavailable:
             return String(localized: "review.delivery.unavailable", defaultValue: "The source terminal is unavailable. Your comments are saved here; retry when it is ready or copy them.")
         case .awaitingApproval:
             return String(localized: "review.delivery.awaitingApproval", defaultValue: "The agent is waiting on an approval prompt. Answer it in its pane, then send again. Your comments are saved here.")
+        }
+    }
+}
+
+private struct ReviewInlineFileEditorSheet: View {
+    @Binding var state: InlineEditorState
+    let onReload: (String) -> Void
+    let onSave: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sheetHeader
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            Divider()
+            sheetContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 640, minHeight: 460)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var sheetHeader: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.text")
+                .foregroundColor(.secondary)
+                .accessibilityHidden(true)
+            Text(verbatim: state.path ?? "")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let session = activeSession, session.isDirty {
+                Text(String(localized: "review.file.edit.dirty", defaultValue: "Modified"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.orange.opacity(0.16)))
+            }
+            Spacer()
+            if case .saving = state {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(String(localized: "review.file.edit.saving", defaultValue: "Saving…"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+            }
+            Button(String(localized: "review.file.cancel", defaultValue: "Cancel")) {
+                onCancel()
+            }
+            .keyboardShortcut(.cancelAction)
+            .safeHelp(String(localized: "review.file.cancel.help", defaultValue: "Discard your changes"))
+            .disabled(isSaving)
+
+            if let session = activeSession {
+                Button(String(localized: "review.file.save", defaultValue: "Save")) {
+                    onSave()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("s", modifiers: .command)
+                .safeHelp(String(localized: "review.file.save.help", defaultValue: "Save your changes to the file (⌘S)"))
+                .disabled(isSaving || !session.isDirty)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sheetContent: some View {
+        switch state {
+        case .idle:
+            EmptyView()
+        case .loading:
+            VStack(spacing: 10) {
+                ProgressView()
+                Text(String(localized: "review.file.edit.loading", defaultValue: "Loading file…"))
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .loadFailed(let path, let error):
+            VStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 24))
+                    .foregroundColor(.orange)
+                    .accessibilityHidden(true)
+                Text(error.message)
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+                Button(String(localized: "review.file.edit.retry", defaultValue: "Retry")) {
+                    onReload(path)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .editing(let session):
+            editorArea(session: session, error: nil, isEditable: true)
+        case .saving(let session):
+            editorArea(session: session, error: nil, isEditable: false)
+        case .saveFailed(let session, let error):
+            editorArea(session: session, error: error, isEditable: true)
+        }
+    }
+
+    private func editorArea(
+        session: InlineEditorState.EditingSession,
+        error: ReviewFileEditError?,
+        isEditable: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let error {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                        .accessibilityHidden(true)
+                    Text(error.message)
+                        .font(.system(size: 11))
+                        .foregroundColor(.primary)
+                        .lineLimit(3)
+                    Spacer()
+                    if error == .changedOnDisk {
+                        Button(String(localized: "review.file.edit.reload", defaultValue: "Reload")) {
+                            onReload(session.path)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.12))
+                Divider()
+            }
+
+            NativeCodeTextView(
+                text: Binding(
+                    get: { activeSession?.draftContents ?? session.draftContents },
+                    set: { newValue in
+                        switch state {
+                        case .editing(var current):
+                            current.draftContents = newValue
+                            state = .editing(current)
+                        case .saveFailed(var current, let currentError):
+                            current.draftContents = newValue
+                            state = .saveFailed(current, error: currentError)
+                        case .idle, .loading, .loadFailed, .saving:
+                            break
+                        }
+                    }
+                ),
+                isEditable: isEditable
+            )
+        }
+    }
+
+    private var activeSession: InlineEditorState.EditingSession? {
+        switch state {
+        case .editing(let session), .saving(let session), .saveFailed(let session, _):
+            return session
+        case .idle, .loading, .loadFailed:
+            return nil
+        }
+    }
+
+    private var isSaving: Bool {
+        if case .saving = state { return true }
+        return false
+    }
+}
+
+private struct NativeCodeTextView: NSViewRepresentable {
+    @Binding var text: String
+    let isEditable: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+
+        let textView = NSTextView()
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .labelColor
+        textView.backgroundColor = .textBackgroundColor
+        textView.drawsBackground = true
+        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.delegate = context.coordinator
+        textView.string = text
+        textView.isEditable = isEditable
+
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.text = $text
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        if textView.isEditable != isEditable {
+            textView.isEditable = isEditable
+        }
+        if textView.string != text {
+            let selectedRanges = textView.selectedRanges
+            let utf16Length = (text as NSString).length
+            let clampedRanges = selectedRanges.map { value -> NSValue in
+                let range = value.rangeValue
+                let location = min(range.location, utf16Length)
+                let length = min(range.length, utf16Length - location)
+                return NSValue(range: NSRange(location: location, length: length))
+            }
+            context.coordinator.isUpdatingFromSwiftUI = true
+            textView.string = text
+            if !clampedRanges.isEmpty {
+                textView.selectedRanges = clampedRanges
+            }
+            context.coordinator.isUpdatingFromSwiftUI = false
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+        var isUpdatingFromSwiftUI = false
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdatingFromSwiftUI,
+                  let textView = notification.object as? NSTextView else { return }
+            text.wrappedValue = textView.string
         }
     }
 }

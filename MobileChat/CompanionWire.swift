@@ -38,6 +38,8 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     /// Opens a long-lived stream of `LiveTerminalFrame`s for one terminal instead of one answer. A nil `surfaceID`
     /// names the workspace's focused terminal. Sent only when the snapshot's `supportsLiveTerminal` is set.
     case liveTerminal(workspaceID: UUID, surfaceID: UUID?)
+    /// First-class workspace management requests, decoupled from Global Chat.
+    case workspace(WorkspaceRequest)
 }
 
 nonisolated enum MobileChatResponse: Codable, Sendable {
@@ -49,6 +51,7 @@ nonisolated enum MobileChatResponse: Codable, Sendable {
     case global(GlobalChatResponse)
     case failure(MobileChatFailure)
     case pushRegistered
+    case workspace(WorkspaceResponse)
 }
 
 nonisolated enum MobileChatFailure: String, Codable, Sendable {
@@ -66,11 +69,14 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let supportsPush: Bool?
     /// Whether this Mac answers `.liveTerminal` and `.global(.terminalInput)`. Nil from older Macs.
     var supportsLiveTerminal: Bool? = nil
+    /// Whether this host answers `.workspace(...)` requests and `.workspaces` push frames. Nil from older hosts.
+    var supportsWorkspaces: Bool? = nil
 
     init(
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
         supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
-        supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil, supportsLiveTerminal: Bool? = nil
+        supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil, supportsLiveTerminal: Bool? = nil,
+        supportsWorkspaces: Bool? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
@@ -80,15 +86,16 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         self.supportsGlobalChat = supportsGlobalChat
         self.supportsPush = supportsPush
         self.supportsLiveTerminal = supportsLiveTerminal
+        self.supportsWorkspaces = supportsWorkspaces
     }
 }
 
 /// One frame of a `.subscribe` stream. `response` is the Mac's current answer for `topic`, the same value a
-/// `.list` or `.global(.snapshot)` request would return, so a phone applies it as it applies a poll. A frame
-/// without a topic is a heartbeat: it proves the stream is up and says every change up to `sequence` was sent.
+/// `.list`, `.workspace(.snapshot)`, or `.global(.snapshot)` request would return, so a phone applies it as it applies a poll.
+/// A frame without a topic is a heartbeat: it proves the stream is up and says every change up to `sequence` was sent.
 /// Sequences restart when the Mac relaunches, which `epoch` tells apart.
 nonisolated struct MobileChatPush: Codable, Sendable {
-    enum Topic: String, Codable, Sendable, CaseIterable { case list, global }
+    enum Topic: String, Codable, Sendable, CaseIterable { case list, global, workspaces }
 
     let epoch: UUID
     let sequence: Int64
@@ -383,7 +390,7 @@ nonisolated struct ApprovalRequest: Codable, Sendable, Hashable {
     var arguments: [Argument]? = nil
 }
 
-nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable {
+nonisolated struct GlobalChatPrompt: Codable, Identifiable, Sendable, Equatable {
     enum Kind: String, Codable, Sendable { case question, permission }
     let id: UUID
     let kind: Kind

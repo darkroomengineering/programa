@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime.mjs";var t=class{},n=()=>{throw Error(`highlights backend disabled`)},r=()=>!1,i=e({LiveTokenizer:()=>a,codeToTokens:()=>o,default:()=>c,isSupportedLanguage:()=>s}),a=class{},o=()=>{throw Error(`highlights backend disabled`)},s=()=>!1,c={};export{r as i,t as n,n as r,i as t};

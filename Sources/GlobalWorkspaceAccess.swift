@@ -66,6 +66,7 @@ final class GlobalWorkspaceAccess {
         fileprivate let session: AgentSessionKey
         fileprivate let process: ProcessIdentity
 
+        var sessionKey: AgentSessionKey { session }
         var provider: GlobalChatProvider? { session.provider == "codex" ? .codex : session.provider == "claude-code" ? .claude : nil }
     }
 
@@ -100,8 +101,11 @@ final class GlobalWorkspaceAccess {
     func markPrivate(_ workspace: Workspace) {
         let references = UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey) ?? []
         let reference = workspace.referenceID.uuidString
-        guard !references.contains(reference) else { return }
-        UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        if !references.contains(reference) {
+            UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        }
+        GlobalChatCards.shared.purgePrivateWorkspace(workspace.id)
+        GlobalChatUsageLimits.shared.purgePrivateWorkspace(workspace.id)
     }
 
     private func isPrivate(_ workspace: Workspace) -> Bool {
@@ -155,6 +159,12 @@ final class GlobalWorkspaceAccess {
         prompts = prompts.filter { livePrompts.contains($0.key) }
         hookSessions = hookSessions.filter { liveTargets.contains($0.key) }
         return workspaces
+    }
+
+    /// Whether the terminal is reachable and currently showing an authentication/sign-in prompt.
+    func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
     }
 
     /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
@@ -615,7 +625,7 @@ final class GlobalWorkspaceAccess {
             ),
             session: currentSession, shownSince: since, requestID: requestID
         )
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
         // A second permission report while the first menu is still up would leave the judged text
@@ -650,7 +660,7 @@ final class GlobalWorkspaceAccess {
             GlobalChatOutbox.shared.promptClosed(promptID: prompt.value.id)
         }
         AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
     }
 
     func noteHookChange(
@@ -658,7 +668,7 @@ final class GlobalWorkspaceAccess {
         stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
-        defer { MobileChatChangeSignal.shared.note(.list, .global) }
+        defer { MobileChatChangeSignal.shared.note(.list, .workspaces, .global) }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
         if eventType == "session.exited" {

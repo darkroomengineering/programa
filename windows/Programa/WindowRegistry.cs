@@ -56,12 +56,16 @@ internal static class WindowRegistry
         DeepLinks.Listen(_dispatcher, OpenLink);
         // iPhone access stays on across launches, as on macOS.
         Companion.ResumeIfEnabled(_dispatcher);
+        // A usage-limit resume kept from the last run is armed again by the chat's start-up check, so the chat starts now
+        // rather than when the phone first asks.
+        if (GlobalChatPendingStateStore.Shared.LoadUsageLimits().Count > 0) _dispatcher.TryEnqueue(() => _ = MainWindow.GlobalChat);
         _autosave = _dispatcher.CreateTimer();
         _autosave.Interval = TimeSpan.FromSeconds(30);
         _autosave.Tick += (_, _) => SaveAll();
         _autosave.Start();
         WatchSettings();
         StartEvents();
+        CIFailureTrigger.Shared = new CIFailureTrigger(MainWindow.LiveCIFailureEnvironment(_dispatcher));
         RouteEngine.Start(_dispatcher);
         Helpers.Changed += workspaceId => OwnerOfWorkspace(workspaceId)?.OnHelpersChanged(workspaceId);
         SidebarMetadata.Changed += workspaceId => OwnerOfWorkspace(workspaceId)?.OnSidebarMetadataChanged(workspaceId);
@@ -172,6 +176,8 @@ internal static class WindowRegistry
             _knownWorkspaces = now;
             Helpers.Retain(now.Keys);
             SidebarMetadata.Retain(now.Keys);
+            if (before is not null)
+                foreach (var gone in before.Keys.Where(id => !now.ContainsKey(id))) CIFailureTrigger.Shared.WorkspaceClosed(gone);
             if (before is null || (!EventHub.Wants("workspace_lifecycle") && !RouteEngine.HasRoutes)) return;
             // Only an explicit rename changes the given name; a shell's title (every cd) does not.
             foreach (var (id, names) in now)
@@ -336,6 +342,7 @@ internal static class WindowRegistry
         }
         // The last window: keep the windows that closed with it (a shutdown), then stop.
         SaveAll(includeRecentlyClosed: true, clean: true);
+        Companion.WillTerminate();
         _autosave?.Stop();
         _control?.Dispose();
         _settingsWatcher?.Dispose();
@@ -368,6 +375,7 @@ internal static class WindowRegistry
     internal static void Quit()
     {
         SaveAll(clean: true);
+        Companion.WillTerminate();
         _quitting = true;
         _autosave?.Stop();
         foreach (var window in Open.ToList()) window.CloseWithoutAsking();
@@ -520,6 +528,8 @@ internal static class WindowRegistry
                 return Task.FromResult<object?>(menuWindow.PaletteDebug(method, p));
             case "agent.ask" or "agent.ask.close":
                 return Task.FromResult<object?>(MainWindow.AskFromControl(method, p));
+            case "gate.open" or "gate.list" or "gate.resolve":
+                return Task.FromResult<object?>(MainWindow.GateFromControl(method, p));
             case "agent.task.start" or "agent.task.update" or "agent.task.finish" or "agent.task.finish_session" or "agent.task.list":
                 return Task.FromResult<object?>(Helpers.FromControl(method, p, id => OwnerOfWorkspace(id) is not null,
                     (workspace, surface) => OwnerOfWorkspace(workspace)?.WorkspaceHasSurface(workspace, surface) == true, DateTimeOffset.UtcNow));
@@ -548,6 +558,12 @@ internal static class WindowRegistry
                 return Task.FromResult<object?>(RouteEngine.List());
             case "storage.scan" or "storage.clean":
                 return StorageFromControl(method, p);
+            case "blueprint.list":
+                // Reads files and runs git, for any repository: no window is involved.
+                return Task.Run<object?>(() => BlueprintControl.List(p));
+            case var _ when DarkyBoardControl.Methods.Contains(method):
+                // The board is a network call: parsed and answered on a worker thread, never the UI thread.
+                return Task.Run(() => DarkyBoardControl.HandleAsync(method, p));
             case "ports.stop":
                 foreach (var window in Open) window.RescanPorts();
                 var pid = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("pid", out var value) && value.TryGetInt32(out var number) ? number : 0;

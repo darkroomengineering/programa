@@ -47,7 +47,8 @@ public sealed partial class MainWindow
             }
             // The last 40 lines are enough for every manifest's anchors and recognition.
             var text = terminal.OutputText(40);
-            var byProcess = AgentDetection.RecognizeProcess(_manifests, running);
+            // A name other tools share (`copilot`, `goose`) only keeps the agent the screen already recognized here.
+            var byProcess = AgentDetection.RecognizeProcess(_manifests, running, _detectedAgents.GetValueOrDefault(terminal.SurfaceId)?.Agent);
             if (!_detectedAgents.TryGetValue(terminal.SurfaceId, out var manifest))
             {
                 if ((AgentDetection.Recognize(_manifests, text) ?? byProcess) is not { } recognized) continue;

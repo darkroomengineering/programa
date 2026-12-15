@@ -56,11 +56,11 @@ private struct SampleConversation: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ConversationMessageRow(message: workspace.request, endsRun: true, onCopy: nil)
-                    ConversationMessageRow(message: workspace.question, endsRun: true, onCopy: nil)
+                    SampleMessageRow(message: workspace.request)
+                    SampleMessageRow(message: workspace.question)
                     if let choice = workspace.selection {
-                        ConversationMessageRow(message: choice.answer, endsRun: true, onCopy: nil)
-                        ConversationMessageRow(message: choice.response, endsRun: true, onCopy: nil)
+                        SampleMessageRow(message: choice.answer)
+                        SampleMessageRow(message: choice.response)
                             .id(choice.id)
                         Button(String(localized: "sample.retry", defaultValue: "Try Another Answer")) {
                             workspace.selection = nil
@@ -83,6 +83,50 @@ private struct SampleConversation: View {
             .onChange(of: workspace.selection?.id) { _, id in
                 if let id { reader.scrollTo(id, anchor: .bottom) }
             }
+        }
+    }
+}
+
+private struct SampleMessageRow: View {
+    let message: MobileChatMessage
+
+    var body: some View {
+        switch message.role {
+        case .user:
+            Text(verbatim: message.text)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color.accentColor, in: MessageBubble(fromOwner: true, tail: true))
+                .padding(.leading, 56)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .assistant:
+            Text(verbatim: message.text)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.fill.tertiary, in: MessageBubble(fromOwner: false, tail: true))
+                .padding(.trailing, 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(verbatim: "\(message.role.label): \(message.text)"))
+        case .system:
+            Text(verbatim: message.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 6)
+        }
+    }
+}
+
+private extension MobileChatRole {
+    var label: String {
+        switch self {
+        case .user: String(localized: "thread.role.user", defaultValue: "You")
+        case .assistant: String(localized: "thread.role.agent", defaultValue: "Agent")
+        case .system: String(localized: "thread.role.programa", defaultValue: "Programa")
         }
     }
 }

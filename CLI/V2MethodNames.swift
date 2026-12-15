@@ -30,6 +30,16 @@ enum V2MethodNames {
     static let appReloadConfig = "app.reload_config"
     static let appSimulateActive = "app.simulate_active"
     static let authLogin = "auth.login"
+    static let blueprintLaunch = "blueprint.launch"
+    static let blueprintList = "blueprint.list"
+    static let boardStatus = "board.status"
+    static let boardTaskClaim = "board.task.claim"
+    static let boardTaskComplete = "board.task.complete"
+    static let boardTaskCreate = "board.task.create"
+    static let boardTaskFail = "board.task.fail"
+    static let boardTaskList = "board.task.list"
+    static let boardTaskPost = "board.task.post"
+    static let boardTaskRenew = "board.task.renew"
     static let debugAppActivate = "debug.app.activate"
     static let debugBonsplitUnderflowCount = "debug.bonsplit_underflow.count"
     static let debugBonsplitUnderflowReset = "debug.bonsplit_underflow.reset"
@@ -70,6 +80,9 @@ enum V2MethodNames {
     static let debugWindowScreenshot = "debug.window.screenshot"
     static let feedbackOpen = "feedback.open"
     static let feedbackSubmit = "feedback.submit"
+    static let gateList = "gate.list"
+    static let gateOpen = "gate.open"
+    static let gateResolve = "gate.resolve"
     static let layoutApply = "layout.apply"
     static let layoutList = "layout.list"
     static let layoutSave = "layout.save"
@@ -199,6 +212,7 @@ enum V2MethodNames {
     static let windowScoped: Set<String> = [
         "agent.detection.classify",
         "agent.prompt",
+        "blueprint.launch",
         "debug.command_palette.rename_input.delete_backward",
         "debug.command_palette.rename_input.interact",
         "debug.command_palette.rename_input.selection",

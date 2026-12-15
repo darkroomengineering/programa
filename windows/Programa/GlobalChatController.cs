@@ -146,6 +146,23 @@ internal sealed class GlobalChatController
             _storageFailed = true;
             _issue = GlobalChatIssue.Storage;
         }
+        // Cards and resumes restored from the last run are checked against the open workspaces now, so a resume still ahead
+        // is armed without waiting for the phone to ask.
+        if (_workspaces.Snapshot() is { Count: > 0 } open)
+        {
+            _asks?.SupersedeOrphans();
+            _limits?.Reconcile(open);
+            _ships?.Reconcile();
+        }
+    }
+
+    /// <summary>A workspace turned private: Ship cards, asks and usage-limit resumes about it are dropped from memory and
+    /// from the file at once.</summary>
+    internal void PurgePrivateWorkspace(Guid workspaceId)
+    {
+        _asks?.PurgePrivateWorkspace(workspaceId);
+        _ships?.PurgePrivateWorkspace(workspaceId);
+        _limits?.PurgePrivateWorkspace(workspaceId);
     }
 
     /// <summary>Where the app keeps the conversation: %LOCALAPPDATA%\Programa\Global Chat (the
@@ -660,7 +677,9 @@ internal sealed class GlobalChatController
         var shown = Shown(_history.Messages, _history.ClearedThrough);
         var messages = VisibleMessages(shown);
         var (persona, identity) = _settings();
-        return new GlobalChatSnapshot(messages, messages.Count < shown.Count, _workspaces.Snapshot(),
+        var workspaces = _workspaces.Snapshot();
+        _limits?.Reconcile(workspaces);
+        return new GlobalChatSnapshot(messages, messages.Count < shown.Count, workspaces,
             _history.Events.TakeLast(50).ToList(), _history.SeenThrough, _history.Provider, _history.ProviderRevision,
             persona, identity, _running is not null, _pendingAction, _running is null ? _issue : null)
         {

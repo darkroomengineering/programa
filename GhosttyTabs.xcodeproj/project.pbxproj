@@ -13,7 +13,9 @@
 			AB1C00000000000000000002 /* MobileChatHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000012 /* MobileChatHost.swift */; };
 			AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C000000000000000005A2 /* MobileChatPush.swift */; };
 			AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C0000000000002297000B /* MacAwakeKeeper.swift */; };
-			AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000013 /* MobileChatJobs.swift */; };
+			2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000002 /* CompanionTaskAccess.swift */; };
+			2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000004 /* CompanionWorkspaceService.swift */; };
+			2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		A2961F0000000000000000A1 /* APNsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000A2 /* APNsClient.swift */; };
@@ -75,6 +77,10 @@
 			AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */; };
 			AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */; };
 			AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */; };
+			DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */; };
+			DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */; };
+			DKBD0005A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */; };
+			DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */; };
 			LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */; };
 			AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */; };
 			AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */; };
@@ -87,6 +93,7 @@
 			CQTA000003 /* SidebarQuotaFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTA000004 /* SidebarQuotaFooter.swift */; };
 			EC17000003 /* EngineRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000004 /* EngineRecommendation.swift */; };
 			EC17000013 /* EngineRecommendationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000014 /* EngineRecommendationSheet.swift */; };
+			EC17000015 /* EngineRecommendationRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000016 /* EngineRecommendationRunner.swift */; };
 			AGIS000001 /* AgentIntegrationStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGIS000002 /* AgentIntegrationStatus.swift */; };
 			SETA000001 /* SetupAssistantController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETA000002 /* SetupAssistantController.swift */; };
 			SETV000001 /* SetupAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETV000002 /* SetupAssistantView.swift */; };
@@ -103,6 +110,8 @@
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
+		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
+		2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
 			AGT0000001 /* AntigravityUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGT0000002 /* AntigravityUsageTests.swift */; };
 			PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUC0000002 /* ProviderUsageCreditsTests.swift */; };
@@ -199,6 +208,11 @@
 		ULTR000011 /* UltronStateSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000012 /* UltronStateSnapshot.swift */; };
 		ULTR000023 /* GlobalChatRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000024 /* GlobalChatRouting.swift */; };
 		ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000026 /* GlobalChatDecisionHistory.swift */; };
+		2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */; };
+		2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2657DA000000000000000004 /* DurableAttentionStoreTests.swift */; };
+		2660AA000000000000000001 /* WorkspaceApprovalGateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */; };
+		2660AA000000000000000003 /* TerminalController+ApprovalGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */; };
+		2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */; };
 		ULTR000013 /* UltronUsageLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000014 /* UltronUsageLedger.swift */; };
 		ULTR000015 /* SnapshotPinStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000016 /* SnapshotPinStore.swift */; };
 		ULTR000005 /* UltronSSEServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000006 /* UltronSSEServer.swift */; };
@@ -246,6 +260,8 @@
 		WTMG000003 /* TerminalController+Worktree.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTMG000004 /* TerminalController+Worktree.swift */; };
 		WTST000003 /* TerminalController+Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTST000004 /* TerminalController+Storage.swift */; };
 		WTMG000007 /* TerminalController+Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTMG000008 /* TerminalController+Layout.swift */; };
+		2658B1000000000000000001 /* WorkspaceBlueprintStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */; };
+		2658B1000000000000000003 /* TerminalController+Blueprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000004 /* TerminalController+Blueprint.swift */; };
 		ACED00000000000000000003 /* TerminalController+SocketContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACED00000000000000000004 /* TerminalController+SocketContext.swift */; };
 			SNAP000001 /* TerminalController+Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = SNAP000002 /* TerminalController+Snapshot.swift */; };
 		NRTC0015 /* TerminalController+Surface.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRTC0005 /* TerminalController+Surface.swift */; };
@@ -275,7 +291,7 @@
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
-		PDIF00000001 /* ReviewDiffWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDIF00000002 /* ReviewDiffWebView.swift */; };
+		NHLT000001 /* NativeCodeHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = NHLT000002 /* NativeCodeHighlighter.swift */; };
 		MCMP000001 /* MarkdownCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCMP000002 /* MarkdownCompareView.swift */; };
 		RVPN00000000000000000002 /* ReviewComment.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000001 /* ReviewComment.swift */; };
 		RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000003 /* ReviewCommentSerializer.swift */; };
@@ -291,10 +307,10 @@
 		ULTR000045 /* CLI+Race.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000046 /* CLI+Race.swift */; };
 		FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000004 /* CLI+HookSettingsIO.swift */; };
 		FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADE00000000000000000002 /* CLI+AgentDetection.swift */; };
-		A5001290 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = A5001291 /* MarkdownUI */; };
 		A5001405 /* PanelContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001415 /* PanelContentView.swift */; };
 		A5001406 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001416 /* Workspace.swift */; };
 		NRWS00000000000000000028 /* Workspace+Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRWS00000000000000000027 /* Workspace+Persistence.swift */; };
+		WTRL00000000000000000002 /* WorktreeRole.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTRL00000000000000000001 /* WorktreeRole.swift */; };
 		NRWS00000000000000000030 /* Workspace+Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRWS00000000000000000029 /* Workspace+Layout.swift */; };
 		NRWS00000000000000000032 /* Workspace+Bonsplit.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRWS00000000000000000031 /* Workspace+Bonsplit.swift */; };
 		A5001407 /* WorkspaceContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001417 /* WorkspaceContentView.swift */; };
@@ -302,6 +318,7 @@
 			E3E96C3E34893DE5905D6218 /* SessionAutosaveCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E68FD3C9918B5717603304 /* SessionAutosaveCoordinator.swift */; };
 			5B5711B8348F309563272B9D /* ShortcutRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE5A5F043A04829779CF356 /* ShortcutRouting.swift */; };
 			NRAD1001 /* MainWindowHostingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NRAD0001 /* MainWindowHostingView.swift */; };
+			AINT0001 /* ProgramaAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AINT0002 /* ProgramaAppIntents.swift */; };
 			SPLT5851 /* MainSidebarSplitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5850 /* MainSidebarSplitViewController.swift */; };
 			SPLT5853 /* MainWindowToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = SPLT5852 /* MainWindowToolbar.swift */; };
 			DTBR0002A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */; };
@@ -504,8 +521,6 @@
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */; };
 		DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000001 /* Localizable.xcstrings */; };
 		DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000002 /* InfoPlist.xcstrings */; };
-		MRMD000003 /* mermaid.min.js in Resources */ = {isa = PBXBuildFile; fileRef = MRMD000004 /* mermaid.min.js */; };
-		PDIF00000003 /* review-diff-viewer in Resources */ = {isa = PBXBuildFile; fileRef = PDIF00000004 /* review-diff-viewer */; };
 					46F6AC15863EC84DCD3770A2 /* TerminalAndGhosttyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */; };
 					6B524A0BA34FD46A771335AB /* WorkspaceUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */; };
 					063BC42CEE257D6213A2E30C /* WindowAndDragTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */; };
@@ -513,6 +528,7 @@
 					1521D55DC63D5E5FC4955E31 /* ShortcutAndCommandPaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */; };
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */; };
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */; };
+					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000006 /* MermaidDiagramParserTests.swift */; };
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */; };
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */; };
 			5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */; };
@@ -551,6 +567,7 @@
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */; };
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */; };
 					C1A2B3C4D5E6F70800000001 /* ProgramaConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */; };
+					2658B1000000000000000005 /* WorkspaceBlueprintStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */; };
 					EVRT0000000000000000000E /* ProgramaRouteDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */; };
 					EVRT00000000000000000010 /* RouteGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT0000000000000000000F /* RouteGateTests.swift */; };
 					EVRT00000000000000000012 /* RouteEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EVRT00000000000000000011 /* RouteEngineTests.swift */; };
@@ -583,6 +600,7 @@
 		RTCL000001 /* UltronReceiptTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = RTCL000002 /* UltronReceiptTools.swift */; };
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
+			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -681,7 +699,9 @@
 			AB1C00000000000000000012 /* MobileChatHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatHost.swift; sourceTree = "<group>"; };
 			AB1C0000000000002297000B /* MacAwakeKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAwakeKeeper.swift; sourceTree = "<group>"; };
 			AB1C000000000000000005A2 /* MobileChatPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPush.swift; sourceTree = "<group>"; };
-			AB1C00000000000000000013 /* MobileChatJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatJobs.swift; sourceTree = "<group>"; };
+			2652CA000000000000000002 /* CompanionTaskAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTaskAccess.swift; sourceTree = "<group>"; };
+			2652CA000000000000000004 /* CompanionWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceService.swift; sourceTree = "<group>"; };
+			2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTrigger.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000A2 /* APNsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APNsClient.swift; sourceTree = "<group>"; };
@@ -740,6 +760,10 @@
 			AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentSupervision.swift"; sourceTree = "<group>"; };
 			AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRPCDispatcher.swift; sourceTree = "<group>"; };
 			AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervisionTests.swift; sourceTree = "<group>"; };
+			DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardClient.swift; sourceTree = "<group>"; };
+			DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardCoordinator.swift; sourceTree = "<group>"; };
+			DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+DarkyBoard.swift"; sourceTree = "<group>"; };
+			DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardBridgeTests.swift; sourceTree = "<group>"; };
 			LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftoverProcessReaperTests.swift; sourceTree = "<group>"; };
 			AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopover.swift; sourceTree = "<group>"; };
 			AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopoverTests.swift; sourceTree = "<group>"; };
@@ -752,6 +776,7 @@
 			CQTA000004 /* SidebarQuotaFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarQuotaFooter.swift; sourceTree = "<group>"; };
 			EC17000004 /* EngineRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendation.swift; sourceTree = "<group>"; };
 			EC17000014 /* EngineRecommendationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationSheet.swift; sourceTree = "<group>"; };
+			EC17000016 /* EngineRecommendationRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationRunner.swift; sourceTree = "<group>"; };
 			AGIS000002 /* AgentIntegrationStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentIntegrationStatus.swift; sourceTree = "<group>"; };
 			SETA000002 /* SetupAssistantController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantController.swift; sourceTree = "<group>"; };
 			SETV000002 /* SetupAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantView.swift; sourceTree = "<group>"; };
@@ -768,6 +793,8 @@
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
+		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
+		2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTriggerTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
 			AGT0000002 /* AntigravityUsageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageTests.swift; sourceTree = "<group>"; };
 			PUC0000002 /* ProviderUsageCreditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageCreditsTests.swift; sourceTree = "<group>"; };
@@ -821,6 +848,11 @@
 			ULTR000012 /* UltronStateSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronStateSnapshot.swift; sourceTree = "<group>"; };
 			ULTR000024 /* GlobalChatRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatRouting.swift; sourceTree = "<group>"; };
 			ULTR000026 /* GlobalChatDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDecisionHistory.swift; sourceTree = "<group>"; };
+		2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPendingStateStore.swift; sourceTree = "<group>"; };
+		2657DA000000000000000004 /* DurableAttentionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurableAttentionStoreTests.swift; sourceTree = "<group>"; };
+		2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceApprovalGateStore.swift; sourceTree = "<group>"; };
+		2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+ApprovalGate.swift"; sourceTree = "<group>"; };
+		2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceApprovalGateTests.swift; sourceTree = "<group>"; };
 			ULTR000014 /* UltronUsageLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronUsageLedger.swift; sourceTree = "<group>"; };
 			ULTR000016 /* SnapshotPinStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotPinStore.swift; sourceTree = "<group>"; };
 			ULTR000006 /* UltronSSEServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronSSEServer.swift; sourceTree = "<group>"; };
@@ -911,6 +943,8 @@
 		WTMG000004 /* TerminalController+Worktree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Worktree.swift"; sourceTree = "<group>"; };
 		WTST000004 /* TerminalController+Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Storage.swift"; sourceTree = "<group>"; };
 		WTMG000008 /* TerminalController+Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Layout.swift"; sourceTree = "<group>"; };
+		2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBlueprintStore.swift; sourceTree = "<group>"; };
+		2658B1000000000000000004 /* TerminalController+Blueprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Blueprint.swift"; sourceTree = "<group>"; };
 		ACED00000000000000000004 /* TerminalController+SocketContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+SocketContext.swift"; sourceTree = "<group>"; };
 			SNAP000002 /* TerminalController+Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Snapshot.swift"; sourceTree = "<group>"; };
 		NRTC0005 /* TerminalController+Surface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Surface.swift"; sourceTree = "<group>"; };
@@ -955,10 +989,11 @@
 		A5001419 /* MarkdownPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanelView.swift; sourceTree = "<group>"; };
 		MDRD00000000000000000002 /* MarkdownDocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownDocumentView.swift; sourceTree = "<group>"; };
 		MRMD000002 /* MermaidDiagramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MermaidDiagramView.swift; sourceTree = "<group>"; };
-		PDIF00000002 /* ReviewDiffWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewDiffWebView.swift; sourceTree = "<group>"; };
+		NHLT000002 /* NativeCodeHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/NativeCodeHighlighter.swift; sourceTree = "<group>"; };
 		MCMP000002 /* MarkdownCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownCompareView.swift; sourceTree = "<group>"; };
 		A5001416 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		NRWS00000000000000000027 /* Workspace+Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+Persistence.swift"; sourceTree = "<group>"; };
+		WTRL00000000000000000001 /* WorktreeRole.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeRole.swift; sourceTree = "<group>"; };
 		NRWS00000000000000000029 /* Workspace+Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+Layout.swift"; sourceTree = "<group>"; };
 		NRWS00000000000000000031 /* Workspace+Bonsplit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+Bonsplit.swift"; sourceTree = "<group>"; };
 		A5001417 /* WorkspaceContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentView.swift; sourceTree = "<group>"; };
@@ -966,6 +1001,7 @@
 		C5E68FD3C9918B5717603304 /* SessionAutosaveCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAutosaveCoordinator.swift; sourceTree = "<group>"; };
 		DDE5A5F043A04829779CF356 /* ShortcutRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRouting.swift; sourceTree = "<group>"; };
 		NRAD0001 /* MainWindowHostingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowHostingView.swift; sourceTree = "<group>"; };
+		AINT0002 /* ProgramaAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaAppIntents.swift; sourceTree = "<group>"; };
 		SPLT5850 /* MainSidebarSplitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSidebarSplitViewController.swift; sourceTree = "<group>"; };
 		SPLT5852 /* MainWindowToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowToolbar.swift; sourceTree = "<group>"; };
 		DTBR0001A1B2C3D4E5F60719 /* DetailTitlebarBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTitlebarBackdropView.swift; sourceTree = "<group>"; };
@@ -1156,8 +1192,6 @@
 				A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStoreTests.swift; sourceTree = "<group>"; };
 		DA7A10CA710E000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DA7A10CA710E000000000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
-		MRMD000004 /* mermaid.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mermaid.min.js; sourceTree = "<group>"; };
-		PDIF00000004 /* review-diff-viewer */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "review-diff-viewer"; sourceTree = "<group>"; };
 				02FC74F2C27127CC565B3E8C /* TerminalAndGhosttyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAndGhosttyTests.swift; sourceTree = "<group>"; };
 				71F8ED91A4B55D34BE6A0668 /* WorkspaceUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceUnitTests.swift; sourceTree = "<group>"; };
 				BEE83F8394D90ACACD8E19DD /* WindowAndDragTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAndDragTests.swift; sourceTree = "<group>"; };
@@ -1165,6 +1199,7 @@
 				6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutAndCommandPaletteTests.swift; sourceTree = "<group>"; };
 				BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarOrderingTests.swift; sourceTree = "<group>"; };
 				D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMarkdownRendererTests.swift; sourceTree = "<group>"; };
+				MRMD000006 /* MermaidDiagramParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MermaidDiagramParserTests.swift; sourceTree = "<group>"; };
 				B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OmnibarAndToolsTests.swift; sourceTree = "<group>"; };
 				D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAndMenuBarTests.swift; sourceTree = "<group>"; };
 		5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterServiceTests.swift; sourceTree = "<group>"; };
@@ -1203,6 +1238,7 @@
 				7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClosedTerminalUndoStoreTests.swift; sourceTree = "<group>"; };
 				7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCloseConfirmationTests.swift; sourceTree = "<group>"; };
 				C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaConfigTests.swift; sourceTree = "<group>"; };
+				2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBlueprintStoreTests.swift; sourceTree = "<group>"; };
 				EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramaRouteDecodingTests.swift; sourceTree = "<group>"; };
 				EVRT0000000000000000000F /* RouteGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteGateTests.swift; sourceTree = "<group>"; };
 				EVRT00000000000000000011 /* RouteEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteEngineTests.swift; sourceTree = "<group>"; };
@@ -1233,6 +1269,7 @@
 		RTCL000002 /* UltronReceiptTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronReceiptTools.swift; sourceTree = "<group>"; };
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
+			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1242,7 +1279,6 @@
 				files = (
 					A5001006 /* GhosttyKit.xcframework in Frameworks */,
 					A5001230 /* Sparkle in Frameworks */,
-					A5001290 /* MarkdownUI in Frameworks */,
 					AB1C00000000000000000005 /* IrohLib in Frameworks */,
 				);
 				runOnlyForDeploymentPostprocessing = 0;
@@ -1290,8 +1326,6 @@
 				AMDT000007 /* AgentDetection in Resources */,
 				DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */,
 				DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */,
-				MRMD000003 /* mermaid.min.js in Resources */,
-				PDIF00000003 /* review-diff-viewer in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1370,7 +1404,9 @@
 					AB1C000000000000000005A2 /* MobileChatPush.swift */,
 					AB1C0000000000002297000B /* MacAwakeKeeper.swift */,
 					AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */,
-					AB1C00000000000000000013 /* MobileChatJobs.swift */,
+					2652CA000000000000000002 /* CompanionTaskAccess.swift */,
+					2652CA000000000000000004 /* CompanionWorkspaceService.swift */,
+					2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					A2961F0000000000000000A2 /* APNsClient.swift */,
@@ -1389,6 +1425,7 @@
 					AGU0000002 /* AntigravityUsageFetcher.swift */,
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
+					1C2299000000000000000012 /* WorkspaceWire.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -1430,6 +1467,8 @@
 					7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */,
 					C7A3000002 /* AgentEventNormalizer.swift */,
 					AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */,
+					DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */,
+					DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */,
 					AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */,
 					AMDT000002 /* AgentManifest.swift */,
 					AMDT000004 /* AgentManifestLoader.swift */,
@@ -1440,6 +1479,7 @@
 					CQTA000004 /* SidebarQuotaFooter.swift */,
 					EC17000004 /* EngineRecommendation.swift */,
 					EC17000014 /* EngineRecommendationSheet.swift */,
+					EC17000016 /* EngineRecommendationRunner.swift */,
 					AGIS000002 /* AgentIntegrationStatus.swift */,
 					SETA000002 /* SetupAssistantController.swift */,
 					SETV000002 /* SetupAssistantView.swift */,
@@ -1493,6 +1533,9 @@
 					ULTR000012 /* UltronStateSnapshot.swift */,
 					ULTR000024 /* GlobalChatRouting.swift */,
 					ULTR000026 /* GlobalChatDecisionHistory.swift */,
+				2657DA000000000000000002 /* GlobalChatPendingStateStore.swift */,
+				2660AA000000000000000002 /* WorkspaceApprovalGateStore.swift */,
+				2660AA000000000000000004 /* TerminalController+ApprovalGate.swift */,
 					ULTR000014 /* UltronUsageLedger.swift */,
 					ULTR000016 /* SnapshotPinStore.swift */,
 					ULTR000006 /* UltronSSEServer.swift */,
@@ -1548,6 +1591,7 @@
 					A5001511 /* UITestRecorder.swift */,
 					A5001416 /* Workspace.swift */,
 					NRWS00000000000000000027 /* Workspace+Persistence.swift */,
+					WTRL00000000000000000001 /* WorktreeRole.swift */,
 					NRWS00000000000000000029 /* Workspace+Layout.swift */,
 					NRWS00000000000000000031 /* Workspace+Bonsplit.swift */,
 				A5001417 /* WorkspaceContentView.swift */,
@@ -1570,10 +1614,13 @@
 				NRTC0003 /* TerminalController+Window.swift */,
 				NRTC0004 /* TerminalController+Workspace.swift */,
 				AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */,
+				DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */,
 				AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */,
 				WTMG000004 /* TerminalController+Worktree.swift */,
 				WTST000004 /* TerminalController+Storage.swift */,
 				WTMG000008 /* TerminalController+Layout.swift */,
+				2658B1000000000000000002 /* WorkspaceBlueprintStore.swift */,
+				2658B1000000000000000004 /* TerminalController+Blueprint.swift */,
 				ACED00000000000000000004 /* TerminalController+SocketContext.swift */,
 					SNAP000002 /* TerminalController+Snapshot.swift */,
 				NRTC0005 /* TerminalController+Surface.swift */,
@@ -1647,9 +1694,10 @@
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
-				PDIF00000002 /* ReviewDiffWebView.swift */,
+				NHLT000002 /* NativeCodeHighlighter.swift */,
 				MCMP000002 /* MarkdownCompareView.swift */,
 				A5001415 /* PanelContentView.swift */,
+				AINT0002 /* ProgramaAppIntents.swift */,
 				A5001211 /* UpdateController.swift */,
 				A5001212 /* UpdateDelegate.swift */,
 				A5001213 /* UpdateDriver.swift */,
@@ -1815,8 +1863,6 @@
 				A6SC00000000000000000001 /* restore-node-options.cjs */,
 				DA7A10CA710E000000000001 /* Localizable.xcstrings */,
 				DA7A10CA710E000000000002 /* InfoPlist.xcstrings */,
-				MRMD000004 /* mermaid.min.js */,
-				PDIF00000004 /* review-diff-viewer */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -1899,7 +1945,9 @@
 					6083A7DAD962E287FC2FFE94 /* ShortcutAndCommandPaletteTests.swift */,
 					BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */,
 					D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */,
+					MRMD000006 /* MermaidDiagramParserTests.swift */,
 					AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */,
+					DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */,
 					LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */,
 					AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */,
 					B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */,
@@ -1934,7 +1982,11 @@
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
 					A2961F0000000000000000C2 /* PhonePushTests.swift */,
 					A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */,
+				2657DA000000000000000004 /* DurableAttentionStoreTests.swift */,
+				2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
+					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
+					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					AGT0000002 /* AntigravityUsageTests.swift */,
 					PUC0000002 /* ProviderUsageCreditsTests.swift */,
@@ -1954,6 +2006,7 @@
 					7C135CU00000000000000003 /* ClosedTerminalUndoStoreTests.swift */,
 					7C10SE2A0000000000000001 /* WorkspaceCloseConfirmationTests.swift */,
 					C1A2B3C4D5E6F70800000002 /* ProgramaConfigTests.swift */,
+					2658B1000000000000000006 /* WorkspaceBlueprintStoreTests.swift */,
 					EVRT0000000000000000000D /* ProgramaRouteDecodingTests.swift */,
 					EVRT0000000000000000000F /* RouteGateTests.swift */,
 					EVRT00000000000000000011 /* RouteEngineTests.swift */,
@@ -2013,7 +2066,6 @@
 				packageProductDependencies = (
 					A5001231 /* Sparkle */,
 					A5001261 /* Bonsplit */,
-					A5001291 /* MarkdownUI */,
 					AB1C00000000000000000022 /* IrohLib */,
 				);
 			name = GhosttyTabs;
@@ -2116,7 +2168,6 @@
 			mainGroup = A5001040;
 			packageReferences = (
 				A5001232 /* XCRemoteSwiftPackageReference "Sparkle" */,
-				A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				A5001260 /* XCLocalSwiftPackageReference "bonsplit" */,
 				05A57C4D24BA3C92ED8757AB /* XCRemoteSwiftPackageReference "swift-sdk" */,
 				TOML0001 /* XCRemoteSwiftPackageReference "swift-toml" */,
@@ -2146,7 +2197,9 @@
 					AB1C000000000000000005A1 /* MobileChatPush.swift in Sources */,
 					AB1C0000000000002297000A /* MacAwakeKeeper.swift in Sources */,
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */,
-					AB1C00000000000000000003 /* MobileChatJobs.swift in Sources */,
+					2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */,
+					2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */,
+					2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					A2961F0000000000000000A1 /* APNsClient.swift in Sources */,
@@ -2165,6 +2218,7 @@
 					AGU0000001 /* AntigravityUsageFetcher.swift in Sources */,
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
+					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
@@ -2206,6 +2260,8 @@
 					7501A0000000000000000003 /* GhosttyApp+ProgramStatus.swift in Sources */,
 					C7A3000001 /* AgentEventNormalizer.swift in Sources */,
 					AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */,
+					DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */,
+					DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */,
 					AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */,
 					AMDT000001 /* AgentManifest.swift in Sources */,
 					AMDT000003 /* AgentManifestLoader.swift in Sources */,
@@ -2216,6 +2272,7 @@
 					CQTA000003 /* SidebarQuotaFooter.swift in Sources */,
 					EC17000003 /* EngineRecommendation.swift in Sources */,
 					EC17000013 /* EngineRecommendationSheet.swift in Sources */,
+					EC17000015 /* EngineRecommendationRunner.swift in Sources */,
 					AGIS000001 /* AgentIntegrationStatus.swift in Sources */,
 					SETA000001 /* SetupAssistantController.swift in Sources */,
 					SETV000001 /* SetupAssistantView.swift in Sources */,
@@ -2270,6 +2327,9 @@
 					ULTR000011 /* UltronStateSnapshot.swift in Sources */,
 					ULTR000023 /* GlobalChatRouting.swift in Sources */,
 					ULTR000025 /* GlobalChatDecisionHistory.swift in Sources */,
+				2657DA000000000000000001 /* GlobalChatPendingStateStore.swift in Sources */,
+				2660AA000000000000000001 /* WorkspaceApprovalGateStore.swift in Sources */,
+				2660AA000000000000000003 /* TerminalController+ApprovalGate.swift in Sources */,
 					ULTR000013 /* UltronUsageLedger.swift in Sources */,
 					ULTR000015 /* SnapshotPinStore.swift in Sources */,
 					ULTR000005 /* UltronSSEServer.swift in Sources */,
@@ -2325,6 +2385,7 @@
 						A5001501 /* UITestRecorder.swift in Sources */,
 						A5001406 /* Workspace.swift in Sources */,
 						NRWS00000000000000000028 /* Workspace+Persistence.swift in Sources */,
+						WTRL00000000000000000002 /* WorktreeRole.swift in Sources */,
 						NRWS00000000000000000030 /* Workspace+Layout.swift in Sources */,
 						NRWS00000000000000000032 /* Workspace+Bonsplit.swift in Sources */,
 				A5001407 /* WorkspaceContentView.swift in Sources */,
@@ -2351,10 +2412,13 @@
 				NRTC0013 /* TerminalController+Window.swift in Sources */,
 				NRTC0014 /* TerminalController+Workspace.swift in Sources */,
 				AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */,
+				DKBD0005A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift in Sources */,
 				AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */,
 				WTMG000003 /* TerminalController+Worktree.swift in Sources */,
 				WTST000003 /* TerminalController+Storage.swift in Sources */,
 				WTMG000007 /* TerminalController+Layout.swift in Sources */,
+				2658B1000000000000000001 /* WorkspaceBlueprintStore.swift in Sources */,
+				2658B1000000000000000003 /* TerminalController+Blueprint.swift in Sources */,
 				ACED00000000000000000003 /* TerminalController+SocketContext.swift in Sources */,
 					SNAP000001 /* TerminalController+Snapshot.swift in Sources */,
 				NRTC0015 /* TerminalController+Surface.swift in Sources */,
@@ -2435,9 +2499,10 @@
 				A5001421 /* MarkdownPanelView.swift in Sources */,
 				MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */,
 				MRMD000001 /* MermaidDiagramView.swift in Sources */,
-				PDIF00000001 /* ReviewDiffWebView.swift in Sources */,
+				NHLT000001 /* NativeCodeHighlighter.swift in Sources */,
 				MCMP000001 /* MarkdownCompareView.swift in Sources */,
 				A5001405 /* PanelContentView.swift in Sources */,
+				AINT0001 /* ProgramaAppIntents.swift in Sources */,
 				A5001201 /* UpdateController.swift in Sources */,
 				A5001202 /* UpdateDelegate.swift in Sources */,
 				A5001203 /* UpdateDriver.swift in Sources */,
@@ -2533,7 +2598,9 @@
 					1521D55DC63D5E5FC4955E31 /* ShortcutAndCommandPaletteTests.swift in Sources */,
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */,
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,
+					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */,
 					AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */,
+					DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */,
 					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
 					LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */,
 					AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */,
@@ -2569,7 +2636,11 @@
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
 					A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */,
 					A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */,
+				2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */,
+				2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
+					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
+					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					AGT0000001 /* AntigravityUsageTests.swift in Sources */,
 					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,
@@ -2589,6 +2660,7 @@
 					7C135CU00000000000000004 /* ClosedTerminalUndoStoreTests.swift in Sources */,
 					7C10SE2A0000000000000002 /* WorkspaceCloseConfirmationTests.swift in Sources */,
 					C1A2B3C4D5E6F70800000001 /* ProgramaConfigTests.swift in Sources */,
+					2658B1000000000000000005 /* WorkspaceBlueprintStoreTests.swift in Sources */,
 					EVRT0000000000000000000E /* ProgramaRouteDecodingTests.swift in Sources */,
 					EVRT00000000000000000010 /* RouteGateTests.swift in Sources */,
 					EVRT00000000000000000012 /* RouteEngineTests.swift in Sources */,
@@ -2809,7 +2881,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2818,7 +2890,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				OTHER_LDFLAGS = (
 					"-lc++",
 					"-framework",
@@ -2849,7 +2921,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2858,7 +2930,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				OTHER_LDFLAGS = (
 					"-lc++",
 					"-framework",
@@ -2964,10 +3036,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2981,10 +3053,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2998,10 +3070,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3017,10 +3089,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 48835258218001002;
+				CURRENT_PROJECT_VERSION = 49343425389001002;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.11.0;
+				MARKETING_VERSION = 0.14.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3039,14 +3111,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 2.10.1;
-			};
-		};
-		A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/swift-markdown-ui";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.4.1;
 			};
 		};
 		A5001260 /* XCLocalSwiftPackageReference "bonsplit" */ = {
@@ -3089,11 +3153,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A5001260 /* XCLocalSwiftPackageReference "bonsplit" */;
 			productName = Bonsplit;
-		};
-		A5001291 /* MarkdownUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A5001292 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
-			productName = MarkdownUI;
 		};
 		8B642EDBCCB415DF7E33F5C4 /* MCP */ = {
 			isa = XCSwiftPackageProductDependency;

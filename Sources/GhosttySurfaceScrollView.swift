@@ -2226,14 +2226,16 @@ final class GhosttySurfaceScrollView: NSView {
             tab.bonsplitController.focusedPaneId == paneId
     }
 
-    /// Suppress the surface view's onFocus callback and ghostty_surface_set_focus during
-    /// SwiftUI reparenting (programmatic splits). Call clearSuppressReparentFocus() after layout settles.
-    func suppressReparentFocus() {
-        surfaceView.suppressingReparentFocus = true
+    var scheduleReparentFocusClear: (@escaping @MainActor () -> Void) -> Void = { clear in
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { clear() }
     }
 
-    func clearSuppressReparentFocus() {
-        surfaceView.suppressingReparentFocus = false
+    func suppressReparentFocus() -> UUID {
+        surfaceView.reparentFocusGate.suppress()
+    }
+
+    func clearSuppressReparentFocus(token: UUID) {
+        guard surfaceView.reparentFocusGate.clear(token: token) else { return }
         let hasUsablePortalGeometry: Bool = {
             let size = bounds.size
             return size.width > 1 && size.height > 1

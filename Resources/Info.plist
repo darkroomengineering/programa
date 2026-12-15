@@ -58,6 +58,10 @@
 	<string>A program running within Programa would like to use your camera.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.darkroom.programa.workspace</string>
+	</array>
 	<key>NSServices</key>
 	<array>
 		<dict>

@@ -383,6 +383,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// subscribers, sent when the state, its source or the program's own state changes.</summary>
     private void StatusChanged()
     {
+        UpdateInterruptedBanner();
         ProgramStatusChanged?.Invoke(SurfaceId);
         var (state, source) = AgentState;
         BadgeRouteTransition(state, source);
@@ -951,6 +952,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
             ProgramStatusChangedAt = DateTimeOffset.Now;
             if (status.Root == ProgramStatus) return;
             ProgramStatus = status.Root;
+            if (status.Root is not null) _interruption.NoteProgramReport();
             StatusChanged();
         }
         catch (JsonException error)

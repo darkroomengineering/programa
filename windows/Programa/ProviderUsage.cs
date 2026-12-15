@@ -15,9 +15,12 @@ internal sealed record UsageWindow(string Id, string Kind, int Minutes, int Used
 /// <summary>Codex's plan and credits; Unlimited and Balance are set only when the account has credits.</summary>
 internal sealed record UsageSummary(string? Plan, bool Unlimited, string? Balance, int? ResetCredits);
 
+internal enum EngineSyncStatus { Idle, Synced, Failed }
+
 /// <summary>State is "available", "unavailable" (left out of the popover) or "failed" with Error:
 /// claudeInvalid, claudeRead, claudeSignedOut, claudeNoActiveWindow, codexInvalid, codexRead or antigravityRead.</summary>
-internal sealed record UsageResult(string Provider, string State, IReadOnlyList<UsageWindow> Windows, UsageSummary? Summary = null, string? Error = null)
+internal sealed record UsageResult(string Provider, string State, IReadOnlyList<UsageWindow> Windows, UsageSummary? Summary = null,
+    string? Error = null, DateTimeOffset? ObservedAt = null, bool PercentagesInRange = true)
 {
     internal static UsageResult Unavailable(string provider) => new(provider, "unavailable", []);
 
@@ -36,10 +39,35 @@ internal sealed class ProviderUsageCache
     }
 
     private long _next;
+    private long _syncOrder;
     private readonly Dictionary<string, long> _published = [];
     internal List<UsageResult>? Results { get; private set; }
+    internal EngineSyncStatus EngineSyncState { get; private set; } = EngineSyncStatus.Idle;
+    internal DateTimeOffset? EngineLastSyncedAt { get; private set; }
 
     internal Refresh BeginRefresh() => new(++_next);
+
+    internal long BeginEngineSync() => ++_syncOrder;
+
+    internal bool RecordEngineSync(long order, EngineCapacityExport.SyncOutcome outcome, DateTimeOffset syncedAt)
+    {
+        if (order != _syncOrder) return false;
+        switch (outcome)
+        {
+            case EngineCapacityExport.SyncOutcome.Skipped:
+                EngineSyncState = EngineSyncStatus.Idle;
+                EngineLastSyncedAt = null;
+                break;
+            case EngineCapacityExport.SyncOutcome.Synced:
+                EngineSyncState = EngineSyncStatus.Synced;
+                EngineLastSyncedAt = syncedAt;
+                break;
+            case EngineCapacityExport.SyncOutcome.Failed:
+                EngineSyncState = EngineSyncStatus.Failed;
+                break;
+        }
+        return true;
+    }
 
     internal bool Merge(Refresh refresh, UsageResult result)
     {
@@ -135,7 +163,8 @@ internal static class ProviderUsage
         deadline.CancelAfter(timeout);
         try
         {
-            var output = await process.StandardOutput.ReadToEndAsync(deadline.Token);
+            // WaitAsync: a pipe read does not always stop for its token.
+            var output = await process.StandardOutput.ReadToEndAsync(deadline.Token).WaitAsync(deadline.Token);
             await process.WaitForExitAsync(deadline.Token);
             if (output.Length > 65_536) return (null, null);
             using var document = JsonDocument.Parse(output);
@@ -175,6 +204,7 @@ internal static class ProviderUsage
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
             var windows = new List<UsageWindow>();
+            var percentagesInRange = true;
             foreach (var (key, id, kind, minutes) in new[] { ("five_hour", "claude.five_hour", "session", 300), ("seven_day", "claude.seven_day", "weekly", 10_080) })
             {
                 if (!root.TryGetProperty(key, out var window) || window.ValueKind == JsonValueKind.Null) continue;
@@ -184,11 +214,13 @@ internal static class ProviderUsage
                     || !double.TryParse(resets.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
                     || !double.IsFinite(seconds) || seconds < 0 || seconds > LatestSeconds)
                     return null;
+                if (percent is < 0 or > 100) percentagesInRange = false;
                 windows.Add(new UsageWindow(id, kind, minutes, (int)Math.Clamp(percent, 0, 100), DateTimeOffset.UnixEpoch.AddSeconds(seconds)));
             }
             if (windows.Count == 0 || !root.TryGetProperty("updated_at", out var updated) || updated.ValueKind != JsonValueKind.Number || !updated.TryGetInt64(out var millis))
                 return null;
-            return (new UsageResult("claude", "available", windows), DateTimeOffset.UnixEpoch.AddMilliseconds(millis));
+            var updatedAt = DateTimeOffset.UnixEpoch.AddMilliseconds(millis);
+            return (new UsageResult("claude", "available", windows, ObservedAt: updatedAt, PercentagesInRange: percentagesInRange), updatedAt);
         }
         catch (Exception error) when (error is JsonException or ArgumentOutOfRangeException) { return null; }
     }
@@ -207,12 +239,13 @@ internal static class ProviderUsage
         try
         {
             var version = BuildIdentity.Version;
-            await Send(process, new { jsonrpc = "2.0", id = 0, method = "initialize", @params = new { clientInfo = new { name = "programa", title = "Programa", version }, capabilities = new { } } });
+            await Send(process, deadline.Token, new { jsonrpc = "2.0", id = 0, method = "initialize", @params = new { clientInfo = new { name = "programa", title = "Programa", version }, capabilities = new { } } });
             var initialized = false;
             var received = 0;
             while (account is null || rateLimits is null)
             {
-                var line = await process.StandardOutput.ReadLineAsync(deadline.Token);
+                // WaitAsync: a pipe read does not always stop for its token.
+                var line = await process.StandardOutput.ReadLineAsync(deadline.Token).AsTask().WaitAsync(deadline.Token);
                 if (line is null) break;
                 received += line.Length + 1;
                 if (received > 1_048_576) return UsageResult.Failed("codex", "codexRead");
@@ -221,9 +254,10 @@ internal static class ProviderUsage
                     case 0 when !initialized:
                         if (isError || !hasResult) return UsageResult.Failed("codex", "codexRead");
                         initialized = true;
-                        await Send(process, new { jsonrpc = "2.0", method = "initialized", @params = new { } });
-                        await Send(process, new { jsonrpc = "2.0", id = 1, method = "account/read", @params = new { refreshToken = false } });
-                        await Send(process, new { jsonrpc = "2.0", id = 2, method = "account/rateLimits/read", @params = new { } });
+                        await Send(process, deadline.Token,
+                            new { jsonrpc = "2.0", method = "initialized", @params = new { } },
+                            new { jsonrpc = "2.0", id = 1, method = "account/read", @params = new { refreshToken = false } },
+                            new { jsonrpc = "2.0", id = 2, method = "account/rateLimits/read", @params = new { } });
                         break;
                     case 1 when initialized: account = AccountMarker(line); break;
                     case 2 when initialized: rateLimits = line; break;
@@ -235,10 +269,12 @@ internal static class ProviderUsage
         return account is null || rateLimits is null ? UsageResult.Failed("codex", "codexRead") : ParseCodex(account, rateLimits);
     }
 
-    private static async Task Send(Process process, object message)
+    private static async Task Send(Process process, CancellationToken token, params object[] messages)
     {
-        await process.StandardInput.WriteAsync(JsonSerializer.Serialize(message) + "\n");
-        await process.StandardInput.FlushAsync();
+        var payload = string.Concat(messages.Select(message => JsonSerializer.Serialize(message) + "\n"));
+        // WaitAsync: a pipe write does not always stop for its token.
+        await process.StandardInput.WriteAsync(payload.AsMemory(), token).WaitAsync(token);
+        await process.StandardInput.FlushAsync(token).WaitAsync(token);
     }
 
     private static int? ResponseId(string line, out bool isError, out bool hasResult)
@@ -319,24 +355,26 @@ internal static class ProviderUsage
             }
 
             var windows = new List<UsageWindow>();
+            var percentagesInRange = true;
             foreach (var name in new[] { "primary", "secondary" })
             {
                 if (!aggregate.TryGetProperty(name, out var raw) || raw.ValueKind == JsonValueKind.Null) continue;
-                if (raw.ValueKind != JsonValueKind.Object || CodexWindow(raw, "codex." + name) is not { } window) return invalid;
+                if (raw.ValueKind != JsonValueKind.Object || CodexWindow(raw, "codex." + name, ref percentagesInRange) is not { } window) return invalid;
                 windows.Add(window);
             }
             if (windows.Count == 0) return UsageResult.Unavailable("codex");
-            return new UsageResult("codex", "available", windows, Summary(aggregate, rate));
+            return new UsageResult("codex", "available", windows, Summary(aggregate, rate), ObservedAt: DateTimeOffset.UtcNow, PercentagesInRange: percentagesInRange);
         }
         catch (JsonException) { return invalid; }
     }
 
-    private static UsageWindow? CodexWindow(JsonElement raw, string id)
+    private static UsageWindow? CodexWindow(JsonElement raw, string id, ref bool percentagesInRange)
     {
         if (Number(raw, "usedPercent") is not { } used || Number(raw, "windowDurationMins") is not { } duration || Number(raw, "resetsAt") is not { } resets) return null;
         if (duration <= 0 || duration >= long.MaxValue || resets < 0 || resets > LatestSeconds) return null;
         var minutes = (int)Math.Min(int.MaxValue, Math.Round(duration, MidpointRounding.AwayFromZero));
         if (minutes <= 0) return null;
+        if (used is < 0 or > 100) percentagesInRange = false;
         var kind = minutes < 10_080 ? "window" : minutes == 10_080 ? "weekly" : "duration";
         return new UsageWindow(id, kind, minutes, (int)Math.Round(Math.Clamp(used, 0, 100), MidpointRounding.AwayFromZero), DateTimeOffset.UnixEpoch.AddSeconds(resets));
     }
@@ -439,6 +477,7 @@ internal static class ProviderUsage
                 || !data.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array) return unavailable;
             var windows = new List<UsageWindow>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            DateTimeOffset? observedAt = DateTimeOffset.UtcNow;
             foreach (var group in groups.EnumerateArray())
             {
                 if (group.ValueKind != JsonValueKind.Object || Text(group, "name") is not { } name
@@ -447,10 +486,14 @@ internal static class ProviderUsage
                 foreach (var bucket in buckets.EnumerateArray())
                 {
                     if (AntigravityWindow(bucket, label) is not { } window || !seen.Add(window.Id)) return unavailable;
+                    var fraction = Number(bucket, "remaining_fraction");
+                    var unused = Text(bucket, "reset_time") == "1970-01-01T00:00:00Z" && fraction == 1d;
+                    if (fraction is not (>= 0d and <= 1d) || (window.ResetsAt is null && !unused))
+                        observedAt = null;
                     windows.Add(window);
                 }
             }
-            return windows.Count == 0 ? unavailable : new UsageResult("antigravity", "available", windows);
+            return windows.Count == 0 ? unavailable : new UsageResult("antigravity", "available", windows, ObservedAt: observedAt);
         }
         catch (JsonException) { return unavailable; }
     }

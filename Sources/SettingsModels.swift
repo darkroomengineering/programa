@@ -201,26 +201,6 @@ enum CommandPaletteSwitcherSearchSettings {
 
 }
 
-/// `app.reviewDiffRenderer`: which view draws the Review panel's diff body.
-enum ReviewDiffRendererSettings {
-    enum Renderer: String, CaseIterable {
-        /// `@pierre/diffs` in a web view (`ReviewDiffWebView`).
-        case pierre
-        /// The SwiftUI row list in `ReviewPanelView`.
-        case native
-
-        var displayName: String {
-            switch self {
-            case .pierre: String(localized: "settings.app.reviewDiffRenderer.pierre", defaultValue: "Split View")
-            case .native: String(localized: "settings.app.reviewDiffRenderer.native", defaultValue: "Plain List")
-            }
-        }
-    }
-
-    static let rendererKey = "reviewDiffRenderer"
-    static let defaultRenderer = Renderer.pierre
-}
-
 /// `app.reviewPanel`: who may open a Review panel. A person's own action (pane header button,
 /// sidebar nudge, command palette, shortcut) opens one under `onDemand` and `agentsToo`;
 /// `review.open`, route actions and the phone open one only under `agentsToo`.

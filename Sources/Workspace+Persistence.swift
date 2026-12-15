@@ -65,10 +65,7 @@ extension Workspace {
             logEntries: logSnapshots,
             progress: progressSnapshot,
             gitBranch: gitBranchSnapshot,
-            worktreeFolderId: worktreeFolderId,
-            worktreeFolderRepoRoot: worktreeFolderRepoRoot,
-            isWorktreeFolder: isWorktreeFolder,
-            isWorktreeFolderCollapsed: isWorktreeFolderCollapsed,
+            worktreeRole: worktreeRole,
             worktreeBranch: worktreeBranch,
             id: id,
             referenceID: referenceID,
@@ -148,10 +145,13 @@ extension Workspace {
         setCustomDescription(snapshot.customDescription)
         setCustomColor(snapshot.customColor)
         isPinned = snapshot.isPinned
-        worktreeFolderId = snapshot.worktreeFolderId
-        worktreeFolderRepoRoot = normalizedSidebarDirectory(snapshot.worktreeFolderRepoRoot ?? "")
-        isWorktreeFolder = snapshot.isWorktreeFolder ?? false
-        isWorktreeFolderCollapsed = snapshot.isWorktreeFolderCollapsed ?? false
+        if case .folder(let folderId, let repoRoot, let collapsed) = snapshot.worktreeRole {
+            worktreeRole = .folder(
+                id: folderId, repoRoot: normalizedSidebarDirectory(repoRoot), collapsed: collapsed
+            )
+        } else {
+            worktreeRole = snapshot.worktreeRole
+        }
         worktreeBranch = normalizedSidebarBranchName(snapshot.worktreeBranch)
         worktreeParentWorkspaceId = nil
 

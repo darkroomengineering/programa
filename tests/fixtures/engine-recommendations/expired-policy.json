@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "project": "public-demo",
+  "revision": "rev-2026-05",
+  "profile": "approved-cloud",
+  "asOf": 1797053050000,
+  "expiresAt": 1797053000000,
+  "performance": false,
+  "outcome": "manual",
+  "options": [],
+  "blocked": [
+    {
+      "stage": "director",
+      "model": "gpt-6.3-astra",
+      "reason": "expired-policy"
+    }
+  ]
+}

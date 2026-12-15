@@ -38,6 +38,7 @@ class TabManager: ObservableObject {
         didSet {
             canonicalizeHierarchyOrderIfNeeded()
             MobileChatChangeSignal.shared.note(.list, .global)
+            WorkspaceSpotlightIndexer.shared.scheduleSync()
 #if DEBUG
             // UI-test seam: lets XCUITests read the workspace count without the control socket.
             // No-op unless PROGRAMA_UI_TEST_KEYEQUIV_PATH is set.
@@ -67,8 +68,8 @@ class TabManager: ObservableObject {
             if let newValue,
                let child = tabs.first(where: { $0.id == newValue }),
                let parentId = child.worktreeParentWorkspaceId,
-               let parent = tabs.first(where: { $0.id == parentId && $0.isWorktreeFolderCollapsed }) {
-                parent.isWorktreeFolderCollapsed = false
+               let parent = tabs.first(where: { $0.id == parentId && $0.worktreeRole.isCollapsedFolder }) {
+                parent.worktreeRole = parent.worktreeRole.settingCollapsed(false)
                 tabs = Array(tabs)
             }
 #if DEBUG
@@ -967,11 +968,21 @@ class TabManager: ObservableObject {
                 headSHA: pullRequest.headSHA,
                 source: pullRequest.source
             )
+            WorkspaceCIFailureTrigger.shared.observePullRequest(
+                workspaceID: probeKey.workspaceId,
+                surfaceID: probeKey.panelId,
+                pullRequest: pullRequest
+            )
         case .notFound:
             GlobalWorkspaceAccess.shared.noteShipProbe(workspaceID: probeKey.workspaceId, surfaceID: probeKey.panelId, probedAt: nil)
             if workspace.panelPullRequests[probeKey.panelId] != nil {
                 workspace.clearPanelPullRequest(panelId: probeKey.panelId)
             }
+            WorkspaceCIFailureTrigger.shared.observePullRequest(
+                workspaceID: probeKey.workspaceId,
+                surfaceID: probeKey.panelId,
+                pullRequest: nil
+            )
         case .unsupportedRepository, .transientFailure:
             break
         }
@@ -1365,14 +1376,12 @@ class TabManager: ObservableObject {
 
     func enableWorktreeFolder(_ workspace: Workspace, repoRoot: String) {
         guard tabs.contains(where: { $0.id == workspace.id }) else { return }
-        let folderId = workspace.worktreeFolderId ?? UUID()
-        workspace.isWorktreeFolder = true
-        workspace.isWorktreeFolderCollapsed = false
-        workspace.worktreeFolderId = folderId
-        workspace.worktreeFolderRepoRoot = repoRoot
+        // A child's folder id belongs to its parent folder; only a folder keeps its own.
+        let folderId = workspace.isWorktreeFolder ? workspace.worktreeRole.folderId : nil
+        workspace.worktreeRole = .folder(id: folderId ?? UUID(), repoRoot: repoRoot, collapsed: false)
         workspace.worktreeParentWorkspaceId = nil
-        for child in worktreeChildren(of: workspace) {
-            child.worktreeFolderId = folderId
+        for child in worktreeChildren(of: workspace) where !child.isWorktreeFolder {
+            child.worktreeRole = workspace.worktreeRole.roleForChild
         }
         tabs = Array(tabs)
     }
@@ -1382,12 +1391,9 @@ class TabManager: ObservableObject {
         let childIds = Set(worktreeChildren(of: workspace).map(\.id))
         for child in tabs where childIds.contains(child.id) {
             child.worktreeParentWorkspaceId = nil
-            child.worktreeFolderId = nil
+            if !child.isWorktreeFolder { child.worktreeRole = .none }
         }
-        workspace.isWorktreeFolder = false
-        workspace.isWorktreeFolderCollapsed = false
-        workspace.worktreeFolderId = nil
-        workspace.worktreeFolderRepoRoot = nil
+        workspace.worktreeRole = .none
         tabs = Array(tabs)
     }
 
@@ -1399,7 +1405,7 @@ class TabManager: ObservableObject {
            worktreeChildren(of: workspace).contains(where: { $0.id == selectedTabId }) {
             selectWorkspace(workspace)
         }
-        workspace.isWorktreeFolderCollapsed = collapsed
+        workspace.worktreeRole = workspace.worktreeRole.settingCollapsed(collapsed)
         tabs = Array(tabs)
     }
 
@@ -1429,8 +1435,8 @@ class TabManager: ObservableObject {
             parent = worktreeParentWorkspace(repoRoot: repoRoot)
         }
         let insertionAnchor = parent.map { worktreeInsertionAnchor(for: $0) }
-        if select, let parent, parent.isWorktreeFolderCollapsed {
-            parent.isWorktreeFolderCollapsed = false
+        if select, let parent, parent.worktreeRole.isCollapsedFolder {
+            parent.worktreeRole = parent.worktreeRole.settingCollapsed(false)
             tabs = Array(tabs)
         }
         let workspace = addWorkspace(
@@ -1442,9 +1448,7 @@ class TabManager: ObservableObject {
         workspace.worktreeBranch = branch
         if let parent {
             workspace.worktreeParentWorkspaceId = parent.id
-            if parent.isWorktreeFolder, let folderId = parent.worktreeFolderId {
-                workspace.worktreeFolderId = folderId
-            }
+            workspace.worktreeRole = parent.worktreeRole.roleForChild
             let anchor = insertionAnchor ?? parent
             _ = reorderWorkspace(tabId: workspace.id, after: anchor.id)
         }
@@ -1468,16 +1472,14 @@ class TabManager: ObservableObject {
         guard let repoKey else { return nil }
         if let selectedWorkspace,
            let selectedKey = SidebarBranchOrdering.canonicalDirectoryKey(
-               selectedWorkspace.isWorktreeFolder
-                   ? selectedWorkspace.worktreeFolderRepoRoot
-                   : selectedWorkspace.currentDirectory,
+               selectedWorkspace.worktreeRole.folderRepoRoot ?? selectedWorkspace.currentDirectory,
                homeDirectoryForTildeExpansion: homeDirectory
            ),
            selectedKey == repoKey || selectedKey.hasPrefix(repoKey == "/" ? "/" : repoKey + "/") {
             return selectedWorkspace
         }
         if let folder = tabs.first(where: {
-            guard $0.isWorktreeFolder, let folderRoot = $0.worktreeFolderRepoRoot else { return false }
+            guard let folderRoot = $0.worktreeRole.folderRepoRoot else { return false }
             return SidebarBranchOrdering.canonicalDirectoryKey(
                 folderRoot,
                 homeDirectoryForTildeExpansion: homeDirectory
@@ -1496,11 +1498,11 @@ class TabManager: ObservableObject {
     private func detachWorktreeFolderRelationships(for workspace: Workspace) {
         for child in worktreeChildren(of: workspace) {
             child.worktreeParentWorkspaceId = nil
-            child.worktreeFolderId = nil
+            if !child.isWorktreeFolder { child.worktreeRole = .none }
         }
         workspace.worktreeParentWorkspaceId = nil
         if !workspace.isWorktreeFolder {
-            workspace.worktreeFolderId = nil
+            workspace.worktreeRole = .none
         }
     }
 
@@ -1821,6 +1823,7 @@ class TabManager: ObservableObject {
 
         // #167 workspace_lifecycle "closed" event -- single funnel point for both UI-driven and
         // socket-driven (workspace.close) closure.
+        WorkspaceCIFailureTrigger.shared.workspaceClosed(closedWorkspaceId)
         SocketEventBroadcaster.shared.publishWorkspaceLifecycle(kind: "closed", workspaceId: closedWorkspaceId, title: closedWorkspaceTitle)
     }
 

@@ -146,30 +146,73 @@ public sealed class ProviderUsageTests
     [TestMethod]
     public async Task TheAppServerIsAskedForUsageOnlyAfterItInitializes()
     {
+        // Windows Stopwatch uses the same performance counter across processes. Save the
+        // checkpoints before the final reply, since the reader immediately kills the server.
+        string TracePath(string name) => Path.Combine(_root, name + ".ticks");
+        string Prologue(string name) => $"$entered = [Diagnostics.Stopwatch]::GetTimestamp()\n$trace = '{TracePath(name).Replace("'", "''")}'\n";
+        string Timing(string name, long start, long returned)
+        {
+            string Milliseconds(long ticks) => $"{Stopwatch.GetElapsedTime(start, ticks).TotalMilliseconds:F0}ms";
+            var total = $"FetchCodexAsync returned at {Milliseconds(returned)}.";
+            try
+            {
+                var ticks = File.ReadAllText(TracePath(name)).Split(' ');
+                if (ticks.Length == 3 && long.TryParse(ticks[0], out var entered) &&
+                    long.TryParse(ticks[1], out var received) && long.TryParse(ticks[2], out var ready))
+                    return $" PowerShell entered at {Milliseconds(entered)}, initialize received at {Milliseconds(received)}, final reply ready at {Milliseconds(ready)}. {total}";
+            }
+            catch (IOException) { }
+            return $" Fixture checkpoints unavailable. {total}";
+        }
+
         // Answers initialize, then expects exactly initialized, account/read and account/rateLimits/read.
-        var server = """
+        var server = Prologue("success") + """
             $first = [Console]::In.ReadLine()
+            $received = [Diagnostics.Stopwatch]::GetTimestamp()
             if ($first -notmatch '"method":"initialize"') { exit 3 }
             [Console]::Out.WriteLine('{"id":0,"result":{"userAgent":"x"}}'); [Console]::Out.Flush()
             $methods = 1..3 | ForEach-Object { ([Console]::In.ReadLine() | ConvertFrom-Json).method }
             if (($methods -join ',') -ne 'initialized,account/read,account/rateLimits/read') { exit 4 }
             [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"note","params":{}}')
             [Console]::Out.WriteLine('{"id":1,"result":{"account":{"type":"chatgpt","email":"person@example.com"}}}')
+            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
             [Console]::Out.WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1785171600},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1785664800}}}}')
             [Console]::Out.Flush()
             Start-Sleep -Seconds 30
             """;
+        var start = Stopwatch.GetTimestamp();
         var clock = Stopwatch.StartNew();
         var result = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", server], TimeSpan.FromSeconds(20), default);
+        var returned = Stopwatch.GetTimestamp();
         Assert.AreEqual("available", result.State, result.Error);
         CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive");
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
 
+        var refusal = Prologue("refusal") + """
+            $null = [Console]::In.ReadLine()
+            $received = [Diagnostics.Stopwatch]::GetTimestamp()
+            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
+            [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush()
+            Start-Sleep -Seconds 30
+            """;
+        start = Stopwatch.GetTimestamp();
         clock.Restart();
-        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command",
-            """$null = [Console]::In.ReadLine(); [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush(); Start-Sleep -Seconds 30"""], TimeSpan.FromSeconds(20), default);
+        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", refusal], TimeSpan.FromSeconds(20), default);
+        returned = Stopwatch.GetTimestamp();
         Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error));
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit");
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
+    }
+
+    [TestMethod]
+    public async Task AHungCodexAppServerHoldsItsTimeLimit()
+    {
+        var server = Path.Combine(_root, $"codex-{++_files}.cmd");
+        File.WriteAllText(server, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n");
+        var clock = Stopwatch.StartNew();
+        var hung = await ProviderUsage.FetchCodexAsync(server, ["app-server"], TimeSpan.FromSeconds(1), default);
+        Assert.AreEqual(("failed", "codexRead"), (hung.State, hung.Error));
+        Assert.IsTrue(clock.Elapsed >= TimeSpan.FromMilliseconds(500), "the child held stdout open until the deadline");
+        Assert.IsLessThan(10, clock.Elapsed.TotalSeconds, "a server that keeps stdout open is stopped at the time limit");
     }
 
     private static string Antigravity(string buckets = """{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-07-27T18:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}""", string status = "SUCCESS") =>

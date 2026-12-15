@@ -23,53 +23,77 @@ public sealed class CompanionTests
     public void ExistingPhoneKeepsItsChoicesAndReplacementStartsWithNoAccess()
     {
         var existing = new Companion.Peer { Id = "key", Name = "Phone" };
-        var saved = new Companion.Configuration
-        {
-            Enabled = true, ShareGlobalChat = true, ShareOpenWorkspaces = false, ShareTerminalControl = true,
-        };
-        saved.Bind(existing, hasRepositories: true);
-        Assert.IsTrue(saved.ShareGlobalChat == true);
-        Assert.IsTrue(saved.ShareOpenWorkspaces == false);
-        Assert.IsTrue(saved.ShareTerminalControl == true);
-        Assert.IsTrue(saved.ShareTaskRepositories == true);
-        saved.ShareTaskRepositories = false;
-        saved.Bind(existing, hasRepositories: true);
-        Assert.IsTrue(saved.ShareTaskRepositories == false);
-        saved.ShareTaskRepositories = true;
+        var saved = new Companion.Configuration { Enabled = true, ViewWorkspaces = true, ControlWorkspaces = true, ShareGlobalChat = false };
+        saved.Bind(existing);
+        Assert.IsTrue(saved.ViewWorkspaces == true);
+        Assert.IsTrue(saved.ControlWorkspaces == true);
+        Assert.IsTrue(saved.ShareGlobalChat == false);
         var replacement = new Companion.Peer { Id = existing.Id, Name = existing.Name, EnrollmentId = Guid.NewGuid() };
-        saved.Bind(replacement, hasRepositories: true);
+        saved.Bind(replacement);
         Assert.IsTrue(saved.Enabled);
-        Assert.IsFalse(saved.ShareOpenWorkspaces == true);
+        Assert.IsFalse(saved.ViewWorkspaces == true);
+        Assert.IsFalse(saved.ControlWorkspaces == true);
         Assert.IsFalse(saved.ShareGlobalChat == true);
-        Assert.IsFalse(saved.ShareTerminalControl == true);
-        Assert.IsFalse(saved.ShareTaskRepositories == true);
-        saved.ShareGlobalChat = saved.ShareTerminalControl = true;
-        saved.Bind(replacement, hasRepositories: true);
-        Assert.IsFalse(saved.ShareTaskRepositories == true);
-        saved.ShareTaskRepositories = true;
-        saved.Bind(replacement, hasRepositories: true);
-        Assert.IsTrue(saved.ShareTaskRepositories == true);
-        saved.Bind(replacement, hasRepositories: false);
-        saved.Bind(replacement, hasRepositories: true);
-        Assert.IsFalse(saved.ShareTaskRepositories == true);
-        Assert.IsTrue(saved.ShareTerminalControl == true);
-        saved.Bind(null, hasRepositories: true);
+        // The same phone again keeps what was chosen for it since.
+        saved.ViewWorkspaces = saved.ShareGlobalChat = true;
+        saved.Bind(replacement);
+        Assert.IsTrue(saved.ViewWorkspaces == true);
+        Assert.IsTrue(saved.ShareGlobalChat == true);
+        saved.Bind(null);
+        Assert.IsFalse(saved.ViewWorkspaces == true);
         Assert.IsFalse(saved.ShareGlobalChat == true);
-        Assert.IsFalse(saved.ShareTerminalControl == true);
+    }
+
+    [TestMethod]
+    public void ControlWorkspacesNeverOutlivesViewWorkspaces()
+    {
+        var saved = new Companion.Configuration { ViewWorkspaces = false, ControlWorkspaces = true, ShareGlobalChat = true, PairingId = "key" };
+        saved.Bind(new Companion.Peer { Id = "key", Name = "Phone" });
+        Assert.IsFalse(saved.ControlWorkspaces == true);
+        // The Global chat stands on its own.
+        Assert.IsTrue(saved.ShareGlobalChat == true);
+    }
+
+    [TestMethod]
+    public void OlderSettingsFoldIntoTheThreeGrants()
+    {
+        static Companion.Configuration Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Companion.Configuration>(json)!;
+        // Share Global Chat alone used to show workspaces too, so it grants View.
+        var chat = Read("""{"Enabled":true,"ShareOpenWorkspaces":false,"ShareGlobalChat":true,"ShareTerminalControl":true,"ShareTaskRepositories":true,"PairingId":"key"}""");
+        Assert.IsTrue(chat.ViewWorkspaces == true);
+        Assert.IsTrue(chat.ControlWorkspaces == true);
+        Assert.IsTrue(chat.ShareGlobalChat == true);
+        Assert.IsNull(chat.ShareOpenWorkspaces);
+        Assert.IsNull(chat.ShareTerminalControl);
+        Assert.IsNull(chat.ShareTaskRepositories);
+        var view = Read("""{"ShareOpenWorkspaces":true,"ShareGlobalChat":false,"ShareTerminalControl":false}""");
+        Assert.IsTrue(view.ViewWorkspaces == true);
+        Assert.IsFalse(view.ControlWorkspaces == true);
+        Assert.IsFalse(view.ShareGlobalChat == true);
+        // Typing without anything to view grants nothing.
+        var typing = Read("""{"ShareOpenWorkspaces":false,"ShareGlobalChat":false,"ShareTerminalControl":true}""");
+        Assert.IsFalse(typing.ViewWorkspaces == true);
+        Assert.IsFalse(typing.ControlWorkspaces == true);
+        // A file that already has the grants keeps them as they are, whatever older keys it still holds.
+        var current = Read("""{"ViewWorkspaces":false,"ControlWorkspaces":false,"ShareGlobalChat":true,"WorkspaceScope":"DeveloperAndOpenWorkspaces"}""");
+        Assert.IsTrue(current.ViewWorkspaces == false);
+        Assert.IsTrue(current.ShareGlobalChat == true);
+        Assert.AreEqual(WorkspaceScope.DeveloperAndOpenWorkspaces, current.WorkspaceScope);
+        // The older keys are never written back.
+        var written = System.Text.Json.JsonSerializer.Serialize(chat);
+        foreach (var older in new[] { "ShareOpenWorkspaces", "ShareTerminalControl", "ShareTaskRepositories" })
+            Assert.IsFalse(written.Contains(older, StringComparison.Ordinal), older);
+        StringAssert.Contains(written, "\"ViewWorkspaces\":true");
     }
 
     [TestMethod]
     public void UnboundSettingsCannotGrantAccessToAFreshEnrollment()
     {
-        var saved = new Companion.Configuration
-        {
-            ShareGlobalChat = true, ShareOpenWorkspaces = true, ShareTerminalControl = true, ShareTaskRepositories = true,
-        };
-        saved.Bind(new Companion.Peer { Id = "key", Name = "Phone", EnrollmentId = Guid.NewGuid() }, hasRepositories: true);
-        Assert.IsFalse(saved.ShareOpenWorkspaces == true);
+        var saved = new Companion.Configuration { ViewWorkspaces = true, ControlWorkspaces = true, ShareGlobalChat = true };
+        saved.Bind(new Companion.Peer { Id = "key", Name = "Phone", EnrollmentId = Guid.NewGuid() });
+        Assert.IsFalse(saved.ViewWorkspaces == true);
+        Assert.IsFalse(saved.ControlWorkspaces == true);
         Assert.IsFalse(saved.ShareGlobalChat == true);
-        Assert.IsFalse(saved.ShareTerminalControl == true);
-        Assert.IsFalse(saved.ShareTaskRepositories == true);
     }
 
     [TestMethod]
@@ -149,15 +173,22 @@ public sealed class CompanionTests
         var global = """{"global":{"_0":{"snapshot":{}}}}"""u8.ToArray();
         var list = """{"list":{}}"""u8.ToArray();
 
+        var workspace = """{"workspace":{"_0":{"snapshot":{}}}}"""u8.ToArray();
+
         Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"unavailable"}}}}""",
-            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: true)));
+            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: true, viewWorkspaces: false)));
         Assert.AreEqual("""{"global":{"_0":{"failure":{"_0":"disabled"}}}}""",
-            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: false)));
+            Encoding.UTF8.GetString(Companion.AccessChanged(global, samePairing: true, shareGlobalChat: false, viewWorkspaces: true)));
         Assert.AreEqual("""{"failure":{"_0":"unavailable"}}""",
-            Encoding.UTF8.GetString(Companion.AccessChanged(list, samePairing: true, shareGlobalChat: false)));
-        foreach (var request in new[] { list, global })
+            Encoding.UTF8.GetString(Companion.AccessChanged(list, samePairing: true, shareGlobalChat: false, viewWorkspaces: false)));
+        // Workspace answers follow View Workspaces, whatever the Global chat's grant.
+        Assert.AreEqual("""{"workspace":{"_0":{"failure":{"_0":"unavailable"}}}}""",
+            Encoding.UTF8.GetString(Companion.AccessChanged(workspace, samePairing: true, shareGlobalChat: false, viewWorkspaces: true)));
+        Assert.AreEqual("""{"workspace":{"_0":{"failure":{"_0":"disabled"}}}}""",
+            Encoding.UTF8.GetString(Companion.AccessChanged(workspace, samePairing: true, shareGlobalChat: true, viewWorkspaces: false)));
+        foreach (var request in new[] { list, global, workspace })
             Assert.AreEqual("""{"failure":{"_0":"unauthorized"}}""",
-                Encoding.UTF8.GetString(Companion.AccessChanged(request, samePairing: false, shareGlobalChat: true)));
+                Encoding.UTF8.GetString(Companion.AccessChanged(request, samePairing: false, shareGlobalChat: true, viewWorkspaces: true)));
     }
 
     [TestMethod]

@@ -12,7 +12,6 @@ public sealed partial class MainWindow
     {
         var title = SubHeading(key);
         title.Margin = new Thickness(0);
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         return title;
     }
 
@@ -39,7 +38,7 @@ public sealed partial class MainWindow
         });
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var rows = new StackPanel { Spacing = 12 };
+        var rows = new StackPanel { Spacing = 20 };
         panel.Children.Add(status);
         panel.Children.Add(rows);
 
@@ -59,16 +58,39 @@ public sealed partial class MainWindow
             Report("CompanionChecking", announce: false);
             try
             {
-                var report = await BrowseeWindowsStatus.ReadAsync();
+                var access = new CompanionAccess();
+                var report = await BrowseeWindowsStatus.ReadAsync(access);
                 if (!panel.IsLoaded) return;
                 foreach (var peer in report.Apps)
                 {
-                    var name = new TextBlock { Text = peer.Title, TextWrapping = TextWrapping.Wrap };
+                    var name = new TextBlock { Text = peer.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
                     AutomationProperties.SetHeadingLevel(name, AutomationHeadingLevel.Level3);
-                    var row = new StackPanel { Spacing = 2, Children = { name } };
+                    var row = new StackPanel { Spacing = 4, Children = { name } };
                     row.Children.Add(new TextBlock { Text = Localizer.Get(StatusKey(peer)), TextWrapping = TextWrapping.Wrap });
                     if (peer.Present && peer.Verified)
                         row.Children.Add(new TextBlock { Text = Localizer.Get(AccessKey(peer)), TextWrapping = TextWrapping.Wrap });
+                    if (access.Manage(peer) is { } manage)
+                    {
+                        var button = new Button { Content = Localizer.Get("CompanionManageAccess"), MinHeight = 44 };
+                        AutomationProperties.SetName(button, string.Format(Localizer.Get("CompanionManageAccessLabel"), peer.Title));
+                        button.Click += async (_, _) =>
+                        {
+                            if (!button.IsEnabled || !button.IsLoaded) return;
+                            button.IsEnabled = false;
+                            using var request = new CancellationTokenSource();
+                            void Cancel(object sender, RoutedEventArgs args) => request.Cancel();
+                            button.Unloaded += Cancel;
+                            try
+                            {
+                                var opened = await Task.Run(() => manage(request.Token));
+                                if (!button.IsLoaded || request.IsCancellationRequested) return;
+                                if (opened) button.IsEnabled = true;
+                                else Report("CompanionManageFailed", announce: true);
+                            }
+                            finally { button.Unloaded -= Cancel; }
+                        };
+                        row.Children.Add(button);
+                    }
                     if (SettingsCatalog.Website(peer) is { } site)
                     {
                         var website = new HyperlinkButton { Content = Localizer.Get("CompanionWebsite"), NavigateUri = site, MinHeight = 44, Padding = new Thickness(0) };

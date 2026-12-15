@@ -2,8 +2,9 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap3 rescap">
+         IgnorableNamespaces="uap uap3 desktop rescap">
   <Identity Name="DarkroomEngineering.Programa.Pilot" Publisher="CN=Programa MSIX Pilot"
             Version="1.0.0.0" ProcessorArchitecture="x64" />
   <Properties>
@@ -28,6 +29,13 @@
         <!-- programa://settings links (DeepLinks.cs); the unpackaged build registers the scheme itself. -->
         <uap3:Extension Category="windows.protocol">
           <uap3:Protocol Name="programa" Parameters="&quot;%1&quot;" />
+        </uap3:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias"
+                        Executable="programa.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="programa.exe" />
+          </uap3:AppExecutionAlias>
         </uap3:Extension>
       </Extensions>
     </Application>

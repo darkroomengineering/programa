@@ -561,13 +561,6 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["commandPaletteSearchesAllSurfaces"]) {
             snapshot.managedUserDefaults[CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey] = .bool(value)
         }
-        if let raw = jsonString(section["reviewDiffRenderer"]) {
-            if let renderer = ReviewDiffRendererSettings.Renderer(rawValue: raw) {
-                snapshot.managedUserDefaults[ReviewDiffRendererSettings.rendererKey] = .string(renderer.rawValue)
-            } else {
-                snapshot.addProblem("app.reviewDiffRenderer", expectedOneOf(ReviewDiffRendererSettings.Renderer.allCases.map(\.rawValue)))
-            }
-        }
         if let rawReviewPanel = section["reviewPanel"] {
             if let raw = jsonString(rawReviewPanel), let opens = ReviewPanelSettings.Opens(rawValue: raw) {
                 snapshot.managedUserDefaults[ReviewPanelSettings.key] = .string(opens.rawValue)
@@ -1350,7 +1343,6 @@ final class ProgramaSettingsFileStore {
                     "reapLeftoverAgentProcesses": LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
                     "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,
                     "commandPaletteSearchesAllSurfaces": CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
-                    "reviewDiffRenderer": ReviewDiffRendererSettings.defaultRenderer.rawValue,
                     "reviewPanel": ReviewPanelSettings.defaultOpens.rawValue,
                 ],
             ],

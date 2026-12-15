@@ -49,14 +49,14 @@ struct SettingsCardRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: subtitle == nil ? 0 : 2) {
+            VStack(alignment: .leading, spacing: subtitle == nil ? 0 : 4) {
                 Text(title)
                     .font(.body)
                 if let subtitle {
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,8 +129,6 @@ struct SettingsIconTile: View {
     }
 }
 
-/// Centered hero header for each Settings pane (matches macOS System Settings):
-/// icon tile, category title, and plain-English summary with no card chrome.
 private struct SettingsPaneHeader: View {
     let category: SettingsCategory
     @AppStorage(SocketControlSettings.appStorageKey) private var socketControlMode = SocketControlSettings.defaultMode.rawValue
@@ -140,42 +138,39 @@ private struct SettingsPaneHeader: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            SettingsIconTile(category, size: 48)
-                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-            HStack(spacing: 8) {
-                Text(category.title())
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                if showsOpenAccessBadge {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.red).frame(width: 6, height: 6)
-                        Text(String(localized: "settings.automation.openAccessBadge", defaultValue: "Open Access"))
+        HStack(alignment: .top, spacing: 14) {
+            SettingsIconTile(category, size: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(category.title())
+                        .font(.title2.bold())
+                        .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    if showsOpenAccessBadge {
+                        Label(
+                            String(localized: "settings.automation.openAccessBadge", defaultValue: "Open Access"),
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .symbolRenderingMode(.multicolor)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.primary)
                     }
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2.5)
-                    .background(.quaternary.opacity(0.6), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.red.opacity(0.35), lineWidth: 0.5))
                 }
+                Text(category.summary())
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
-            Text(category.summary())
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 420)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
         .textCase(nil)
     }
 }
 
-/// A Settings category's detail pane: a grouped form that shows the centered category hero header
-/// at scroll top and cross-fades the title into the native toolbar once the header scrolls past.
+/// Keep the native window title available to accessibility and the Window menu,
+/// even while the category heading is visible in the form.
 struct SettingsForm<Content: View>: View {
     @EnvironmentObject private var navigation: SettingsNavigationModel
     @EnvironmentObject private var fileStatus: SettingsFileStatusModel
@@ -191,18 +186,7 @@ struct SettingsForm<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             settingsForm(proxy: proxy)
-                .navigationTitle("")
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Text(navigation.state.category.title())
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .opacity(showToolbarTitle ? 1 : 0)
-                            .offset(y: showToolbarTitle || reduceMotion ? 0 : 4)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: showToolbarTitle)
-                            .accessibilityHidden(!showToolbarTitle)
-                    }
-                }
+                .navigationTitle(navigation.state.category.title())
         }
     }
 
@@ -222,9 +206,6 @@ struct SettingsForm<Content: View>: View {
         .formStyle(.grouped)
         .environment(\.settingsHighlightedAnchor, highlightedAnchor)
         .onAppear {
-            if #unavailable(macOS 15.0) {
-                showToolbarTitle = true
-            }
             reveal(navigation.state.reveal, with: proxy)
         }
         .onChange(of: navigation.state.reveal) { _, reveal in
@@ -232,12 +213,13 @@ struct SettingsForm<Content: View>: View {
         }
 
         if #available(macOS 15.0, *) {
-            let tracked = baseForm.onScrollGeometryChange(for: Bool.self) { geometry in
-                (geometry.contentOffset.y + geometry.contentInsets.top) > 68
-            } action: { _, scrolledPastHeader in
-                guard showToolbarTitle != scrolledPastHeader else { return }
-                showToolbarTitle = scrolledPastHeader
-            }
+            let tracked = baseForm
+                .toolbar(removing: showToolbarTitle ? nil : .title)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    (geometry.contentOffset.y + geometry.contentInsets.top) > 44
+                } action: { _, scrolledPastHeader in
+                    showToolbarTitle = scrolledPastHeader
+                }
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 tracked.scrollEdgeEffectStyle(.soft, for: .top)
@@ -259,14 +241,14 @@ struct SettingsForm<Content: View>: View {
             withAnimation(reduceMotion ? nil : .smooth) {
                 proxy.scrollTo(reveal.anchor, anchor: .center)
             }
-            withAnimation(.easeOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 highlightedAnchor = reveal.anchor
             }
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
             if highlightedAnchor == reveal.anchor {
-                withAnimation(.easeOut(duration: 0.5)) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                     highlightedAnchor = nil
                 }
             }
@@ -337,7 +319,8 @@ private struct SettingsRowModifier: ViewModifier {
                 .id(anchor)
                 .background {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.18))
+                        .fill(Color.accentColor.opacity(0.12))
+                        .strokeBorder(Color.accentColor, lineWidth: 1)
                         .padding(-6)
                         .opacity(highlightedAnchor == anchor ? 1 : 0)
                         .accessibilityHidden(true)

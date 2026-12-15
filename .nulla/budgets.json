@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "2.0",
+  "project": "programa",
+  "status": "draft",
+  "deviceProfiles": {
+    "macos-floor-emulated": {
+      "name": "MacBook Pro M1 Pro floor (capped emulation pending physical capture)",
+      "tier": "full",
+      "emulation": {
+        "floorDevice": "MacBook Pro M1 Pro (16 GiB)",
+        "hostDevice": "Apple Silicon Mac",
+        "memoryLimitBytes": 17179869184,
+        "cpuCores": 8,
+        "startedAt": "2026-12-13T00:00:00Z"
+      }
+    },
+    "windows-floor": {
+      "name": "Windows x64 floor desktop (8 GiB)",
+      "tier": "full",
+      "realDeviceId": "windows-x64-8gb-floor"
+    },
+    "ios-floor": {
+      "name": "Base iPhone, previous generation",
+      "tier": "full",
+      "realDeviceId": "iphone-previous-gen-floor"
+    },
+    "web-reduced-phone": {
+      "name": "Reduced-tier mobile browser (4x CPU / slow 4G)",
+      "tier": "reduced",
+      "throttling": {
+        "cpuSlowdownMultiplier": 4,
+        "network": {
+          "latencyMs": 160,
+          "downloadKbps": 1600,
+          "uploadKbps": 750
+        }
+      }
+    }
+  },
+  "routes": {
+    "/": {
+      "web-reduced-phone": {
+        "cold": {
+          "content": {
+            "mainContentVisible": { "limit": 1200, "unit": "ms" },
+            "firstInteractionResponse": { "limit": 100, "unit": "ms" },
+            "layoutShift": { "limit": 0.05, "unit": "score" },
+            "compressedJavaScript": { "limit": 0, "unit": "bytes" },
+            "javaScriptExecution": { "limit": 0, "unit": "ms" },
+            "compressedTransfer": { "limit": 120000, "unit": "bytes" }
+          }
+        },
+        "warm": {
+          "content": {
+            "mainContentVisible": { "limit": 600, "unit": "ms" },
+            "firstInteractionResponse": { "limit": 80, "unit": "ms" },
+            "layoutShift": { "limit": 0.05, "unit": "score" },
+            "compressedJavaScript": { "limit": 0, "unit": "bytes" },
+            "javaScriptExecution": { "limit": 0, "unit": "ms" },
+            "compressedTransfer": { "limit": 60000, "unit": "bytes" }
+          }
+        }
+      }
+    }
+  },
+  "journeys": {
+    "start-terminal": {
+      "macos-floor-emulated": {
+        "cold": {
+          "timeToContent": { "limit": 450, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 157286400, "unit": "bytes" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 200, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 134217728, "unit": "bytes" }
+        }
+      },
+      "windows-floor": {
+        "cold": {
+          "timeToContent": { "limit": 600, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 209715200, "unit": "bytes" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 250, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 157286400, "unit": "bytes" }
+        }
+      }
+    },
+    "type-and-read-output": {
+      "macos-floor-emulated": {
+        "cold": {
+          "timeToContent": { "limit": 35, "unit": "ms", "percentile": 95 },
+          "frameTime": { "limit": 16, "unit": "ms", "percentile": 95 },
+          "missedFrameRatio": { "limit": 0.02, "unit": "ratio" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 25, "unit": "ms", "percentile": 95 },
+          "frameTime": { "limit": 16, "unit": "ms", "percentile": 95 },
+          "missedFrameRatio": { "limit": 0.01, "unit": "ratio" }
+        }
+      }
+    },
+    "switch-workspace-and-resize-splits": {
+      "macos-floor-emulated": {
+        "cold": {
+          "timeToContent": { "limit": 100, "unit": "ms", "percentile": 95 },
+          "frameTime": { "limit": 16, "unit": "ms", "percentile": 95 },
+          "missedFrameRatio": { "limit": 0.02, "unit": "ratio" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 50, "unit": "ms", "percentile": 95 },
+          "frameTime": { "limit": 16, "unit": "ms", "percentile": 95 },
+          "missedFrameRatio": { "limit": 0.02, "unit": "ratio" }
+        }
+      }
+    },
+    "restore-after-relaunch": {
+      "macos-floor-emulated": {
+        "cold": {
+          "timeToContent": { "limit": 800, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 262144000, "unit": "bytes" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 450, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 209715200, "unit": "bytes" }
+        }
+      }
+    },
+    "leave-prompt-idle": {
+      "macos-floor-emulated": {
+        "cold": {
+          "mainThreadCpu": { "limit": 150, "unit": "ms" },
+          "peakMemory": { "limit": 209715200, "unit": "bytes" }
+        },
+        "warm": {
+          "mainThreadCpu": { "limit": 100, "unit": "ms" },
+          "peakMemory": { "limit": 157286400, "unit": "bytes" }
+        }
+      }
+    },
+    "discover-workspace": {
+      "ios-floor": {
+        "cold": {
+          "timeToContent": { "limit": 500, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 104857600, "unit": "bytes" }
+        },
+        "warm": {
+          "timeToContent": { "limit": 200, "unit": "ms", "percentile": 95 },
+          "peakMemory": { "limit": 83886080, "unit": "bytes" }
+        }
+      }
+    }
+  }
+}

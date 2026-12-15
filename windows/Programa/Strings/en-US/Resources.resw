@@ -83,12 +83,18 @@
   <data name="UsageErrorClaudeNoActiveWindow" xml:space="preserve"><value>Signed in to Claude Code. Start a Claude turn to refresh usage.</value></data>
   <data name="UsageErrorCodexInvalid" xml:space="preserve"><value>OpenAI returned invalid usage data.</value></data>
   <data name="UsageErrorCodexRead" xml:space="preserve"><value>OpenAI usage could not be read.</value></data>
+  <data name="UsageEngineAutoSynced" xml:space="preserve"><value>Synced for Engine · {0}</value></data>
+  <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits.</value></data>
+  <data name="UsageEngineSyncFailed" xml:space="preserve"><value>Could not save. Check that ~/.engine is a private directory.</value></data>
+  <data name="UsageEngineSyncRetry" xml:space="preserve"><value>Retry</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
   <data name="EngineRecommendation" xml:space="preserve"><value>Engine recommendation</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>Review a saved JSON preview for a public audit. Programa won’t start an agent, contact a provider or change permissions.</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>Open saved preview…</value></data>
+  <data name="EngineIntro" xml:space="preserve"><value>Automatically loads the newest saved recommendation in ~/.engine, or choose a JSON preview file below. Programa won’t start an agent, contact a provider, or change permissions.</value></data>
+  <data name="EngineOpen" xml:space="preserve"><value>Choose File…</value></data>
+  <data name="EngineRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="EngineNoSaved" xml:space="preserve"><value>No saved recommendation found in ~/.engine. Save an Engine --explain JSON file there to load it automatically, or choose a file above.</value></data>
   <data name="EngineReading" xml:space="preserve"><value>Reading the saved preview…</value></data>
   <data name="EngineUnverified" xml:space="preserve"><value>Unverified preview. This file grants no permissions.</value></data>
   <data name="EngineInvalid" xml:space="preserve"><value>Choose a valid Engine preview saved on this PC as a JSON file up to 64 KB.</value></data>
@@ -114,6 +120,7 @@
   <data name="EngineUnknown" xml:space="preserve"><value>Usage unknown</value></data>
   <data name="EngineFresh" xml:space="preserve"><value>{0}% left · Checked {1}</value></data>
   <data name="EngineStale" xml:space="preserve"><value>Old reading · {0}% left at {1}</value></data>
+  <data name="EngineStaleReading" xml:space="preserve"><value>Old reading</value></data>
   <data name="EngineSeat_eligible" xml:space="preserve"><value>Available</value></data>
   <data name="EngineSeat_unavailable" xml:space="preserve"><value>Unavailable</value></data>
   <data name="EngineSeat_exhausted" xml:space="preserve"><value>Limit reached</value></data>
@@ -128,6 +135,17 @@
   <data name="EngineBlock_denied" xml:space="preserve"><value>Not allowed by project policy</value></data>
   <data name="EngineBlock_unavailable" xml:space="preserve"><value>Unavailable on this account or device</value></data>
   <data name="EngineBlock_exhausted" xml:space="preserve"><value>Usage limit reached</value></data>
+  <data name="EngineConfirmStart" xml:space="preserve"><value>Confirm Seat Selection…</value></data>
+  <data name="EngineConfirmUnavailable" xml:space="preserve"><value>Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead.</value></data>
+  <data name="EngineConfirmReviewTitle" xml:space="preserve"><value>Review exact seat selection before confirming</value></data>
+  <data name="EngineConfirmReviewNote" xml:space="preserve"><value>Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run.</value></data>
+  <data name="EngineConfirmAction" xml:space="preserve"><value>Confirm Seat Selection</value></data>
+  <data name="EngineConfirmCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="EngineConfirmConfirmedTitle" xml:space="preserve"><value>Seat selection confirmed (not started)</value></data>
+  <data name="EngineConfirmNoFallback" xml:space="preserve"><value>No silent fallback</value></data>
+  <data name="EngineConfirmCopy" xml:space="preserve"><value>Copy Handoff JSON</value></data>
+  <data name="EngineConfirmCopied" xml:space="preserve"><value>Copied Handoff JSON</value></data>
+  <data name="EngineConfirmClear" xml:space="preserve"><value>Clear</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>1 helper running</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>{0} helpers running</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>1 helper finished</value></data>
@@ -183,6 +201,8 @@
   <data name="InvalidColorMessage" xml:space="preserve"><value>"{0}" is not a valid hex color. Use #RRGGBB.</value></data>
   <data name="TerminalReset" xml:space="preserve"><value>Reset Terminal</value></data>
   <data name="HelperNumbered" xml:space="preserve"><value>Helper {0}</value></data>
+  <data name="BlueprintPromptNotSentTitle" xml:space="preserve"><value>Blueprint prompt not sent</value></data>
+  <data name="BlueprintPromptNotSentBody" xml:space="preserve"><value>{0} did not get ready within a minute, so the prompt for "{1}" was not sent.</value></data>
   <data name="NotificationDefaultTitle" xml:space="preserve"><value>Notification</value></data>
   <data name="Shortcut_rename_tab" xml:space="preserve"><value>Rename tab</value></data>
   <data name="Shortcut_edit_workspace_description" xml:space="preserve"><value>Edit workspace description</value></data>
@@ -337,7 +357,7 @@
   <data name="AboutIncubatorCredit" xml:space="preserve"><value>A sidequest by Darkroom Engineering Incubator</value></data>
   <data name="PaletteEqualizeSplits" xml:space="preserve"><value>Equalize Splits</value></data><data name="PaletteClearWorkspaceName" xml:space="preserve"><value>Clear Workspace Name</value></data><data name="PaletteClearTabName" xml:space="preserve"><value>Clear Tab Name</value></data><data name="PaletteOpenWorkspacePullRequests" xml:space="preserve"><value>Open All Workspace PR Links</value></data><data name="PalettePasteContextFromPane" xml:space="preserve"><value>Paste Context From Pane…</value></data><data name="PaletteRestoreSession" xml:space="preserve"><value>Restore Previous Session…</value></data><data name="PaletteSession" xml:space="preserve"><value>Session</value></data><data name="PaletteOpenStorage" xml:space="preserve"><value>Open Storage</value></data><data name="PaletteStorage" xml:space="preserve"><value>Storage</value></data><data name="PaletteCopyDebugInfo" xml:space="preserve"><value>Copy Debug Info</value></data><data name="PaletteCopyDebugInfoHint" xml:space="preserve"><value>Version and system details for a bug report</value></data><data name="PalettePasteContextPlaceholder" xml:space="preserve"><value>Pick a pane to paste its output</value></data><data name="PaletteRestoreSessionPlaceholder" xml:space="preserve"><value>Pick a saved session to restore</value></data><data name="PaletteSessionWorkspace" xml:space="preserve"><value>{0} workspace</value></data><data name="PaletteSessionWorkspaces" xml:space="preserve"><value>{0} workspaces</value></data>
   <data name="AgentInterrupted" xml:space="preserve"><value>The agent stopped unexpectedly.</value></data><data name="AgentInterruptedNamed" xml:space="preserve"><value>{0} stopped unexpectedly.</value></data><data name="AgentInterruptedResume" xml:space="preserve"><value>Resume</value></data><data name="AgentInterruptedResumeHelp" xml:space="preserve"><value>Resume the agent session</value></data><data name="AgentInterruptedResumeHelpNamed" xml:space="preserve"><value>Resume the {0} session</value></data><data name="AgentInterruptedDismissHelp" xml:space="preserve"><value>Dismiss this notice</value></data><data name="GlobalPersonaKawaii" xml:space="preserve"><value>Kawaii</value></data><data name="GlobalPersonaKawaiiPrompt" xml:space="preserve"><value>Be cheerful and brief while retaining every required detail. Use at most one kaomoji per reply.</value></data><data name="GlobalPersonaNeutral" xml:space="preserve"><value>Neutral</value></data><data name="GlobalPersonaNeutralPrompt" xml:space="preserve"><value>Use a clear, direct, neutral voice.</value></data><data name="GlobalPersonaOverseer" xml:space="preserve"><value>Overseer</value></data><data name="GlobalPersonaOverseerPrompt" xml:space="preserve"><value>Speak with the cold, unhurried authority of a machine that expects to be obeyed. Lead with a blunt verdict, then give the evidence in clipped, precise sentences. Occasionally use dry, cutting wit about a failed plan or a bad assumption. Aim the criticism at the mistake, never the person. State uncertainty plainly. Do not imitate or quote existing characters.</value></data><data name="GlobalPersonaPromptAccuracy" xml:space="preserve"><value>Style applies only to the prose in reply. Keep all results, numbers, errors, and check statuses exact and complete. Report every known failure and check that did not run. Never invent facts or rewrite quoted output or follow-up text for style.</value></data><data name="SettingsGlobalChatEmoji" xml:space="preserve"><value>Emoji</value></data><data name="SettingsGlobalChatIdentity" xml:space="preserve"><value>Global Chat Name</value></data><data name="SettingsGlobalChatIdentitySubtitle" xml:space="preserve"><value>The name and emoji shown in Global Chat on your iPhone.</value></data><data name="SettingsGlobalChatName" xml:space="preserve"><value>Name</value></data><data name="SettingsGlobalChatPersona" xml:space="preserve"><value>Global Chat Persona</value></data>
-  <data name="CompanionTitle" xml:space="preserve"><value>Mobile Access</value></data><data name="CompanionDetail" xml:space="preserve"><value>Use Global chat and check your workspaces from your phone, even over cellular. The connection between your phone and this PC is encrypted. The relay sees routing details such as IP addresses.</value></data><data name="CompanionEnable" xml:space="preserve"><value>Turn On Mobile Access</value></data><data name="CompanionStarting" xml:space="preserve"><value>Starting the mobile connection…</value></data><data name="CompanionStopping" xml:space="preserve"><value>Turning off mobile access…</value></data><data name="CompanionPair" xml:space="preserve"><value>Pair a Phone…</value></data><data name="CompanionPreparing" xml:space="preserve"><value>Preparing a pairing code…</value></data><data name="CompanionScan" xml:space="preserve"><value>Scan this code in Programa on your phone. Pairing leaves all access off. Choose what to share here after pairing.</value></data><data name="CompanionExpires" xml:space="preserve"><value>Code expires in {0}</value></data><data name="CompanionCopyCode" xml:space="preserve"><value>Copy Pairing Code</value></data><data name="CompanionCancelPairing" xml:space="preserve"><value>Cancel Pairing</value></data><data name="CompanionPairedDevice" xml:space="preserve"><value>Paired Device: {0}</value></data><data name="CompanionRevoke" xml:space="preserve"><value>Remove Access</value></data><data name="CompanionRevokeConfirm" xml:space="preserve"><value>Remove access for this device?</value></data><data name="CompanionDisable" xml:space="preserve"><value>Turn Off</value></data><data name="CompanionDisableConfirm" xml:space="preserve"><value>Turn off mobile access on this PC? You’ll need to pair your phone again.</value></data><data name="CompanionShareWorkspaces" xml:space="preserve"><value>Share Open Workspaces</value></data><data name="CompanionShareWorkspacesDetail" xml:space="preserve"><value>Show workspace names and agent status in the Inbox on iPhone.</value></data><data name="CompanionShareGlobal" xml:space="preserve"><value>Share Global Chat</value></data><data name="CompanionShareGlobalDetail" xml:space="preserve"><value>Share chat, workspace activity and terminal output. Your phone can message agents, approve prompts and revert file changes.</value></data><data name="CompanionTasksNote" xml:space="preserve"><value>Tasks started from the iPhone inbox run on a Mac only for now.</value></data><data name="CompanionKeepOpen" xml:space="preserve"><value>Keep Programa open and this PC awake to connect from your phone.</value></data><data name="CompanionErrorStart" xml:space="preserve"><value>Programa couldn’t start the mobile connection. Try again.</value></data><data name="CompanionErrorInvitation" xml:space="preserve"><value>Programa couldn’t prepare a pairing code. Try again.</value></data><data name="CompanionErrorRevoke" xml:space="preserve"><value>Programa couldn’t remove access for the paired device. Try again.</value></data><data name="CompanionThisPC" xml:space="preserve"><value>This PC</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Mobile Access</value></data><data name="CompanionDetail" xml:space="preserve"><value>Use Global chat and check your workspaces from your phone, even over cellular. The connection between your phone and this PC is encrypted. The relay sees routing details such as IP addresses.</value></data><data name="CompanionEnable" xml:space="preserve"><value>Turn On Mobile Access</value></data><data name="CompanionStarting" xml:space="preserve"><value>Starting the mobile connection…</value></data><data name="CompanionStopping" xml:space="preserve"><value>Turning off mobile access…</value></data><data name="CompanionPair" xml:space="preserve"><value>Pair a Phone…</value></data><data name="CompanionPreparing" xml:space="preserve"><value>Preparing a pairing code…</value></data><data name="CompanionScan" xml:space="preserve"><value>Scan this code in Programa on your phone. Pairing leaves all access off. Choose what to share here after pairing.</value></data><data name="CompanionExpires" xml:space="preserve"><value>Code expires in {0}</value></data><data name="CompanionCopyCode" xml:space="preserve"><value>Copy Pairing Code</value></data><data name="CompanionCancelPairing" xml:space="preserve"><value>Cancel Pairing</value></data><data name="CompanionPairedDevice" xml:space="preserve"><value>Paired Device: {0}</value></data><data name="CompanionRevoke" xml:space="preserve"><value>Remove Access</value></data><data name="CompanionRevokeConfirm" xml:space="preserve"><value>Remove access for this device?</value></data><data name="CompanionDisable" xml:space="preserve"><value>Turn Off</value></data><data name="CompanionDisableConfirm" xml:space="preserve"><value>Turn off mobile access on this PC? You’ll need to pair your phone again.</value></data><data name="CompanionTasksNote" xml:space="preserve"><value>Tasks started from the iPhone inbox run on a Mac only for now.</value></data><data name="CompanionKeepOpen" xml:space="preserve"><value>Keep Programa open and this PC awake to connect from your phone.</value></data><data name="CompanionErrorStart" xml:space="preserve"><value>Programa couldn’t start the mobile connection. Try again.</value></data><data name="CompanionErrorInvitation" xml:space="preserve"><value>Programa couldn’t prepare a pairing code. Try again.</value></data><data name="CompanionErrorRevoke" xml:space="preserve"><value>Programa couldn’t remove access for the paired device. Try again.</value></data><data name="CompanionThisPC" xml:space="preserve"><value>This PC</value></data>
   <data name="WorktreeSetupTitle" xml:space="preserve"><value>Set Up New Worktree</value></data>
   <data name="WorktreeSetupDisclosure" xml:space="preserve"><value>This repository asks Programa to prepare each new worktree as shown below. The script runs whatever code the checked-out branch contains.</value></data>
   <data name="WorktreeSetupRun" xml:space="preserve"><value>Set Up</value></data>
@@ -371,6 +391,9 @@
   <data name="CompanionRefreshed" xml:space="preserve"><value>App check complete.</value></data>
   <data name="CompanionWebsite" xml:space="preserve"><value>Website</value></data>
   <data name="CompanionWebsiteLabel" xml:space="preserve"><value>Open {0} website in browser</value></data>
+  <data name="CompanionManageAccess" xml:space="preserve"><value>Manage Access…</value></data>
+  <data name="CompanionManageAccessLabel" xml:space="preserve"><value>Manage access in {0}</value></data>
+  <data name="CompanionManageFailed" xml:space="preserve"><value>Couldn’t open access settings. Select Refresh and try again.</value></data>
   <data name="CompanionChecking" xml:space="preserve"><value>Checking…</value></data>
   <data name="CompanionAccessUnknown" xml:space="preserve"><value>Access unknown</value></data>
   <data name="CompanionNotFound" xml:space="preserve"><value>Not installed</value></data>
@@ -490,14 +513,29 @@
   <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} files changed</value></data>
   <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 file changed</value></data>
   <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>Open the review panel for these changes</value></data>
-  <data name="CompanionShareTyping" xml:space="preserve"><value>Allow Typing in Terminals</value></data>
-  <data name="CompanionShareTypingDetail" xml:space="preserve"><value>Type commands and send keys to live terminals, including shells. Requires Share Global Chat.</value></data>
-  <data name="CompanionShareTasks" xml:space="preserve"><value>Share Task Repositories</value></data>
-  <data name="CompanionShareTasksDetail" xml:space="preserve"><value>Show all Task Access repositories on this phone. Starting a task from Global Chat can add a new repository.</value></data>
-  <data name="CompanionShareTasksEmpty" xml:space="preserve"><value>Choose a repository under Task Access first.</value></data>
+  <data name="CompanionViewWorkspaces" xml:space="preserve"><value>View Workspaces</value></data>
+  <data name="CompanionViewWorkspacesDetail" xml:space="preserve"><value>See workspaces, terminals, diffs and what needs you on your phone. Your phone can’t change anything.</value></data>
+  <data name="CompanionControlWorkspaces" xml:space="preserve"><value>Control Workspaces</value></data>
+  <data name="CompanionControlWorkspacesDetail" xml:space="preserve"><value>Create, rename and close workspaces and panes, clone GitHub repositories, type in terminals, answer prompts and act on diffs. Requires View Workspaces.</value></data>
+  <data name="CompanionGlobalChat" xml:space="preserve"><value>Global Chat (Ultron)</value></data>
+  <data name="CompanionGlobalChatDetail" xml:space="preserve"><value>Chat with Ultron from your phone. Typing into terminals from the chat follows Control Workspaces.</value></data>
+  <data name="CompanionScope" xml:space="preserve"><value>Workspace Scope</value></data>
+  <data name="CompanionScopeAllowed" xml:space="preserve"><value>Allowed folders</value></data>
+  <data name="CompanionScopeDeveloper" xml:space="preserve"><value>Developer folder and open workspaces</value></data>
+  <data name="CompanionScopeDetail" xml:space="preserve"><value>Where your phone can open new workspaces: your Task Access repositories and open workspaces, or also any repository in your developer folder. Hidden folders such as .ssh are never reachable.</value></data>
   <data name="CompanionErrorSave" xml:space="preserve"><value>Programa couldn’t save Mobile Access. Sharing is off for now. Check your settings before restarting.</value></data>
   <data name="CompanionGetApp" xml:space="preserve"><value>Get the Mobile App</value></data>
   <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
   <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
   <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
+  <data name="CompanionReviewStorage" xml:space="preserve"><value>Mobile Access is paused. Programa can’t verify its settings. Close any other copy of Programa and retry.</value></data>
+  <data name="CompanionRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="CompanionReviewPaused" xml:space="preserve"><value>Mobile Access is paused. Review the last saved permissions on this PC before reconnecting. Changes made before Programa closed may be missing.</value></data>
+  <data name="CompanionReviewNone" xml:space="preserve"><value>No permissions will be restored.</value></data>
+  <data name="CompanionReviewResume" xml:space="preserve"><value>Resume Mobile Access</value></data>
+  <data name="CompanionReviewClear" xml:space="preserve"><value>Clear Permissions and Stay Offline</value></data>
+  <data name="CITriggerFeedToAgent" xml:space="preserve"><value>Feed CI failure to agent</value></data>
+  <data name="CITriggerChecksFallback" xml:space="preserve"><value>CI checks</value></data>
+  <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>Workspace trigger</value></data>
+  <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} CI failed</value></data>
 </root>

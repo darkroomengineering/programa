@@ -1,44 +1,283 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct EngineRecommendationSheet: View {
-    private enum LoadState {
-        case empty, reading, invalid, loaded(EngineRecommendation)
+    private enum LoadState: Equatable {
+        case loading
+        case empty(EngineRecommendationRunner.UnavailableReason)
+        case invalid
+        case loaded(EngineRecommendationRunner.Resolved)
     }
 
+    private static let lastOpenedPathKey = "engineRecommendationLastPath"
     static let title = String(localized: "sidebar.usage.recommendation.title", defaultValue: "Engine recommendation")
+
+    let workspaceTitle: String?
+    let workspaceDirectory: String?
+    let onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)?
+
     @Environment(\.dismiss) private var dismiss
-    @State private var state = LoadState.empty
+    @State private var state = LoadState.loading
+    @State private var manualURL: URL?
+    @State private var loadGeneration = 0
+
+    init(
+        workspaceTitle: String? = nil,
+        workspaceDirectory: String? = nil,
+        onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)? = nil
+    ) {
+        self.workspaceTitle = workspaceTitle
+        self.workspaceDirectory = workspaceDirectory
+        self.onLaunchSeat = onLaunchSeat
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(Self.title).font(.title2.bold())
-            Text(String(localized: "sidebar.usage.recommendation.intro", defaultValue: "Unverified saved preview. This file cannot confirm your account, grant permission or start an agent."))
+            HStack(alignment: .center, spacing: 8) {
+                Text(Self.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button {
+                    reload()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .disabled(isLoading)
+                .safeHelp(String(localized: "common.refresh", defaultValue: "Refresh"))
+                .accessibilityLabel(String(localized: "common.refresh", defaultValue: "Refresh"))
+
+                Menu {
+                    Button(String(localized: "sidebar.usage.recommendation.openSavedReport", defaultValue: "Open Saved Report…"), action: choose)
+                    if manualURL != nil {
+                        Button(String(localized: "sidebar.usage.recommendation.returnLive", defaultValue: "Return to Live Routing")) {
+                            manualURL = nil
+                            reload()
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(isLoading)
+                .safeHelp(String(localized: "sidebar.usage.recommendation.moreActions", defaultValue: "More options"))
+                .accessibilityLabel(String(localized: "sidebar.usage.recommendation.moreActions", defaultValue: "More options"))
+                .accessibilityIdentifier("EngineRecommendationOverflowMenu")
+            }
+
+            switch state {
+            case .loading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(String(localized: "sidebar.usage.recommendation.checking", defaultValue: "Checking Engine routing…"))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 12)
+            case .empty(let reason):
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(emptyTitle(for: reason))
+                        .font(.headline)
+                    Text(emptyBody(for: reason))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(String(localized: "sidebar.usage.recommendation.openSavedReport", defaultValue: "Open Saved Report…"), action: choose)
+                        .buttonStyle(.link)
+                        .disabled(isLoading)
+                }
+                .padding(.vertical, 4)
+            case .invalid:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB."))
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(String(localized: "sidebar.usage.recommendation.openSavedReport", defaultValue: "Open Saved Report…"), action: choose)
+                        .buttonStyle(.link)
+                        .disabled(isLoading)
+                }
+            case .loaded(let resolved):
+                sourceBanner(for: resolved.source)
+                EngineRecommendationDetails(
+                    report: resolved.report,
+                    source: resolved.source,
+                    onLaunchSeat: onLaunchSeat,
+                    onDismiss: { dismiss() }
+                )
+            }
+
+            Text(String(localized: "sidebar.usage.recommendation.footnote", defaultValue: "Read-only preview until you explicitly confirm and launch. Never changes default providers or grants Engine permissions."))
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            switch state {
-            case .empty: EmptyView()
-            case .reading: ProgressView().controlSize(.small)
-            case .invalid:
-                Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB.")).foregroundStyle(.red)
-            case .loaded(let report):
-                EngineRecommendationDetails(report: report)
-            }
+
             HStack {
-                Button(String(localized: "sidebar.usage.recommendation.open", defaultValue: "Open saved preview…"), action: choose)
-                    .disabled(isReading)
+                if let workspaceDirectory, !workspaceDirectory.isEmpty {
+                    Text(verbatim: URL(fileURLWithPath: workspaceDirectory).lastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Spacer()
                 Button(String(localized: "common.close", defaultValue: "Close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)
-        .frame(width: 510)
+        .frame(width: 520)
+        .task {
+            reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            reload(quiet: true)
+        }
     }
 
-    private var isReading: Bool {
-        if case .reading = state { return true }
+    @ViewBuilder
+    private func sourceBanner(for source: EngineRecommendationRunner.Source) -> some View {
+        switch source {
+        case .liveLocalPreview:
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(String(localized: "sidebar.usage.recommendation.source.liveLocalPreview", defaultValue: "Live (Local Preview)"))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.orange)
+                    if let workspaceTitle, !workspaceTitle.isEmpty {
+                        Text(verbatim: workspaceTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Text(String(localized: "sidebar.usage.recommendation.source.liveLocalPreviewNote", defaultValue: "Computed live from local provider quotas and installed harnesses — not a server-approved Engine policy."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .savedPolicyReport(let label):
+            HStack(spacing: 6) {
+                Text(String(localized: "sidebar.usage.recommendation.source.savedPolicyReport", defaultValue: "Saved Policy Report"))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.15), in: Capsule())
+                    .foregroundStyle(Color.accentColor)
+                if !label.isEmpty {
+                    Text(verbatim: label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+        }
+    }
+
+    private func emptyTitle(for reason: EngineRecommendationRunner.UnavailableReason) -> String {
+        switch reason {
+        case .engineNotInstalled:
+            String(localized: "sidebar.usage.recommendation.emptyEngineMissingTitle", defaultValue: "Engine CLI is not installed locally")
+        case .executionFailed:
+            String(localized: "sidebar.usage.recommendation.emptyExecutionFailedTitle", defaultValue: "No recommendation available")
+        }
+    }
+
+    private func emptyBody(for reason: EngineRecommendationRunner.UnavailableReason) -> String {
+        switch reason {
+        case .engineNotInstalled:
+            String(localized: "sidebar.usage.recommendation.emptyEngineMissingBody", defaultValue: "Install the Engine runtime with Bun to compute live workspace routing automatically, or open a saved Engine --explain JSON report below.")
+        case .executionFailed:
+            String(localized: "sidebar.usage.recommendation.emptyExecutionFailedBody", defaultValue: "Could not compute live Engine routing and no saved recommendation was found in ~/.engine. Refresh to retry, or open a saved report below.")
+        }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = state { return true }
         return false
+    }
+
+    private func reload(quiet: Bool = false) {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        if !quiet {
+            state = .loading
+        }
+        let explicitURL = manualURL
+        let savedPath = UserDefaults.standard.string(forKey: Self.lastOpenedPathKey)
+        let activeWorkspaceName = workspaceTitle ?? workspaceDirectory.map { URL(fileURLWithPath: $0).lastPathComponent }
+        Task {
+            let nextState = await Task.detached(priority: .userInitiated) { () -> LoadState in
+                let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+                let savedAuto = EngineRecommendation.discoverLatest()
+
+                if let explicitURL, let explicitReport = EngineRecommendation.read(explicitURL) {
+                    if let savedAuto, savedAuto.report.asOf > explicitReport.asOf {
+                        return .loaded(EngineRecommendationRunner.Resolved(
+                            report: savedAuto.report,
+                            source: .savedPolicyReport(label: savedAuto.url.lastPathComponent),
+                            fileURL: savedAuto.url
+                        ))
+                    }
+                    return .loaded(EngineRecommendationRunner.Resolved(
+                        report: explicitReport,
+                        source: .savedPolicyReport(label: explicitURL.lastPathComponent),
+                        fileURL: explicitURL
+                    ))
+                }
+
+                // Prefer a fresh saved policy report in ~/.engine/ when present.
+                if let savedAuto, savedAuto.report.display(at: now).showsChoices {
+                    return .loaded(EngineRecommendationRunner.Resolved(
+                        report: savedAuto.report,
+                        source: .savedPolicyReport(label: savedAuto.url.lastPathComponent),
+                        fileURL: savedAuto.url
+                    ))
+                }
+
+                switch EngineRecommendationRunner.runLive(workspaceName: activeWorkspaceName) {
+                case .loaded(let live):
+                    if let savedAuto, savedAuto.report.asOf > live.report.asOf {
+                        return .loaded(EngineRecommendationRunner.Resolved(
+                            report: savedAuto.report,
+                            source: .savedPolicyReport(label: savedAuto.url.lastPathComponent),
+                            fileURL: savedAuto.url
+                        ))
+                    }
+                    return .loaded(live)
+                case .unavailable(let reason):
+                    if let savedAuto {
+                        return .loaded(EngineRecommendationRunner.Resolved(
+                            report: savedAuto.report,
+                            source: .savedPolicyReport(label: savedAuto.url.lastPathComponent),
+                            fileURL: savedAuto.url
+                        ))
+                    }
+                    if let savedPath {
+                        let savedURL = URL(fileURLWithPath: savedPath)
+                        if let savedReport = EngineRecommendation.read(savedURL) {
+                            return .loaded(EngineRecommendationRunner.Resolved(
+                                report: savedReport,
+                                source: .savedPolicyReport(label: savedURL.lastPathComponent),
+                                fileURL: savedURL
+                            ))
+                        }
+                    }
+                    return .empty(reason)
+                }
+            }.value
+            guard generation == loadGeneration else { return }
+            if quiet, case .loaded(let current) = state, case .loaded(let incoming) = nextState, current == incoming {
+                return
+            }
+            if !quiet || isLoading || nextState != .empty(.executionFailed) {
+                state = nextState
+            }
+        }
     }
 
     private func choose() {
@@ -46,13 +285,30 @@ struct EngineRecommendationSheet: View {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
+        let engineDir = EngineRecommendation.defaultDirectory
+        if EngineCapacityExport.isConfigured() {
+            panel.directoryURL = engineDir
+        }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        state = .reading
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        state = .loading
         Task {
             let report = await Task.detached(priority: .userInitiated) {
                 EngineRecommendation.read(url)
             }.value
-            state = report.map(LoadState.loaded) ?? .invalid
+            guard generation == loadGeneration else { return }
+            if let report {
+                manualURL = url
+                UserDefaults.standard.set(url.path, forKey: Self.lastOpenedPathKey)
+                state = .loaded(EngineRecommendationRunner.Resolved(
+                    report: report,
+                    source: .savedPolicyReport(label: url.lastPathComponent),
+                    fileURL: url
+                ))
+            } else {
+                state = .invalid
+            }
         }
     }
 }
@@ -104,12 +360,40 @@ final class EngineRecommendationClock: ObservableObject {
 }
 
 struct EngineRecommendationDetails: View {
+    private enum ConfirmationState: Equatable {
+        case idle
+        case reviewing
+        case confirmed(handoff: EngineRecommendation.LaunchHandoff, copied: Bool)
+    }
+
     let report: EngineRecommendation
+    let source: EngineRecommendationRunner.Source
+    let onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)?
+    let onDismiss: (() -> Void)?
     @StateObject private var clock = EngineRecommendationClock()
+    @State private var confirmationState: ConfirmationState = .idle
+
+    init(
+        report: EngineRecommendation,
+        source: EngineRecommendationRunner.Source = .savedPolicyReport(label: ""),
+        onLaunchSeat: ((EngineRecommendation.SeatHandoff) -> Bool)? = nil,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        self.report = report
+        self.source = source
+        self.onLaunchSeat = onLaunchSeat
+        self.onDismiss = onDismiss
+    }
 
     var body: some View {
         details(now: clock.now)
-            .onChange(of: report, initial: true) { clock.start(report) }
+            .onChange(of: report, initial: true) {
+                confirmationState = .idle
+                clock.start(report)
+            }
+            .onChange(of: clock.now) {
+                invalidateConfirmationIfNeeded(at: clock.now)
+            }
             .onReceive(
                 NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
                     .merge(with: NotificationCenter.default.publisher(for: .NSSystemClockDidChange),
@@ -117,6 +401,21 @@ struct EngineRecommendationDetails: View {
                     .receive(on: RunLoop.main)
             ) { _ in clock.refresh() }
             .onDisappear { clock.stop() }
+    }
+
+    private func invalidateConfirmationIfNeeded(at now: Int64) {
+        switch confirmationState {
+        case .idle:
+            break
+        case .reviewing:
+            if !report.canConfirm(at: now) {
+                confirmationState = .idle
+            }
+        case .confirmed(let handoff, _):
+            if !report.isHandoffValid(handoff, at: now) {
+                confirmationState = .idle
+            }
+        }
     }
 
     private func details(now: Int64) -> some View {
@@ -134,31 +433,183 @@ struct EngineRecommendationDetails: View {
                 switch display {
                 case .current: EmptyView()
                 case .future:
-                    Text(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB.")).foregroundStyle(.red)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.invalid", defaultValue: "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB."), severity: .error)
                 case .expired:
-                    Text(String(localized: "sidebar.usage.recommendation.expired", defaultValue: "Project policy expired. Get a new preview before deciding.")).foregroundStyle(.red)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.expired", defaultValue: "Project policy expired. Get a new preview before deciding."), severity: .error)
                 case .old:
-                    Text(String(localized: "sidebar.usage.recommendation.old", defaultValue: "This preview is over 10 minutes old. Check the latest usage before deciding.")).foregroundStyle(.secondary)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.old", defaultValue: "This preview is over 10 minutes old. Check the latest usage before deciding."), severity: .warning)
                 case .staleCapacity:
-                    Text(String(localized: "sidebar.usage.recommendation.stale", defaultValue: "Old reading")).foregroundStyle(.secondary)
+                    SettingsStatusLabel(String(localized: "sidebar.usage.recommendation.stale", defaultValue: "Old reading"), severity: .warning)
                 }
                 stage(.director, now: now, display: display, title: String(localized: "sidebar.usage.recommendation.director", defaultValue: "Audit direction and final report"))
                 if report.performance {
                     stage(.performance, now: now, display: display, title: String(localized: "sidebar.usage.recommendation.performance", defaultValue: "Performance analysis"))
                 }
+                confirmationSection(now: now)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.trailing, 12)
         }
-        .frame(height: 340)
+        .frame(height: 360)
+    }
+
+    @ViewBuilder
+    private func confirmationSection(now: Int64) -> some View {
+        let candidate = report.confirmSelection(at: now)
+        Divider()
+        switch confirmationState {
+        case .idle:
+            VStack(alignment: .leading, spacing: 6) {
+                Button(String(localized: "sidebar.usage.recommendation.confirm.start", defaultValue: "Confirm Seat Selection…")) {
+                    if report.canConfirm(at: clock.now) {
+                        confirmationState = .reviewing
+                    }
+                }
+                .disabled(candidate == nil)
+                .accessibilityIdentifier("EngineRecommendationConfirmStartButton")
+                if candidate == nil {
+                    Text(String(localized: "sidebar.usage.recommendation.confirm.unavailable", defaultValue: "Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        case .reviewing:
+            if let candidate {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "sidebar.usage.recommendation.confirm.reviewTitle", defaultValue: "Review exact seat selection before confirming"))
+                        .font(.headline)
+                    Text(verbatim: [profile, String(localized: "sidebar.usage.recommendation.policy", defaultValue: "Policy") + " " + candidate.recommendationRevision]
+                        .joined(separator: " · "))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    ForEach(candidate.seats.indices, id: \.self) { index in
+                        confirmationSeatRow(candidate.seats[index], now: now)
+                    }
+                    Text(String(localized: "sidebar.usage.recommendation.confirm.reviewNote", defaultValue: "Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button(String(localized: "sidebar.usage.recommendation.confirm.action", defaultValue: "Confirm Seat Selection")) {
+                            if let verified = report.confirmSelection(at: clock.now) {
+                                confirmationState = .confirmed(handoff: verified, copied: false)
+                            } else {
+                                confirmationState = .idle
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("EngineRecommendationConfirmActionButton")
+                        Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
+                            confirmationState = .idle
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+        case .confirmed(let handoff, let copied):
+            if report.isHandoffValid(handoff, at: now) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                        Text(String(localized: "sidebar.usage.recommendation.confirm.confirmedTitle", defaultValue: "Seat selection confirmed (not started)"))
+                            .font(.headline)
+                    }
+                    Text(verbatim: [
+                        handoff.project,
+                        profile,
+                        String(localized: "sidebar.usage.recommendation.policy", defaultValue: "Policy") + " " + handoff.recommendationRevision,
+                        String(localized: "sidebar.usage.recommendation.confirm.noFallback", defaultValue: "No silent fallback"),
+                    ].joined(separator: " · "))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    ForEach(handoff.seats.indices, id: \.self) { index in
+                        confirmationSeatRow(handoff.seats[index], now: now)
+                    }
+                    HStack(spacing: 8) {
+                        if let primarySeat = handoff.seats.first,
+                           EngineRecommendationRunner.launchCommand(for: primarySeat.harness) != nil,
+                           let onLaunchSeat {
+                            Button(
+                                String.localizedStringWithFormat(
+                                    String(localized: "sidebar.usage.recommendation.confirm.launchSplit", defaultValue: "Open %@ Split"),
+                                    harnessDisplayName(primarySeat.harness)
+                                )
+                            ) {
+                                guard report.isHandoffValid(handoff, at: clock.now) else {
+                                    confirmationState = .idle
+                                    return
+                                }
+                                if onLaunchSeat(primarySeat) {
+                                    onDismiss?()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!report.isHandoffValid(handoff, at: now))
+                            .accessibilityIdentifier("EngineRecommendationLaunchSplitButton")
+                        }
+                        Button(copied
+                               ? String(localized: "sidebar.usage.recommendation.confirm.copied", defaultValue: "Copied Handoff JSON")
+                               : String(localized: "sidebar.usage.recommendation.confirm.copy", defaultValue: "Copy Handoff JSON")) {
+                            if let json = handoff.formattedJSON() {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(json, forType: .string)
+                                confirmationState = .confirmed(handoff: handoff, copied: true)
+                            }
+                        }
+                        .accessibilityIdentifier("EngineRecommendationCopyHandoffButton")
+                        Button(String(localized: "sidebar.usage.recommendation.confirm.clear", defaultValue: "Clear")) {
+                            confirmationState = .idle
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private func harnessDisplayName(_ harness: String) -> String {
+        switch harness {
+        case "codex": "Codex"
+        case "claude": "Claude Code"
+        case "agy": "Antigravity"
+        default: harness
+        }
+    }
+
+    private func confirmationSeatRow(_ seat: EngineRecommendation.SeatHandoff, now: Int64) -> some View {
+        let stageTitle = seat.stage == .director
+            ? String(localized: "sidebar.usage.recommendation.director", defaultValue: "Audit direction and final report")
+            : String(localized: "sidebar.usage.recommendation.performance", defaultValue: "Performance analysis")
+        let account = seat.expectedAccount == "current"
+            ? String(localized: "sidebar.usage.recommendation.current", defaultValue: "Current account")
+            : seat.expectedAccount
+        let freshnessText: String
+        if seat.freshness == "fresh", let observed = seat.observedAt, observed <= now {
+            freshnessText = String(localized: "sidebar.usage.recommendation.fresh", defaultValue: "Checked") + " " + date(observed)
+        } else {
+            freshnessText = String(localized: "sidebar.usage.recommendation.unknown", defaultValue: "Usage unknown")
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: [stageTitle, seat.model, seat.harness].joined(separator: " · "))
+                .font(.callout.weight(.medium))
+            Text(verbatim: [account, freshnessText].joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
     private func stage(_ stage: EngineRecommendation.Stage, now: Int64, display: EngineRecommendation.Display, title: String) -> some View {
         let seats = report.options.filter { $0.stage == stage }
         Divider()
-        Text(title).font(.headline)
+        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
         if display.showsChoices, let selected = seats.first(where: { $0.status == .selected }) {
             row(selected, now: now, display: display)
         } else {
@@ -187,6 +638,8 @@ struct EngineRecommendationDetails: View {
                 .compactMap { $0 }.joined(separator: " · "))
                 .font(.callout).foregroundStyle(.secondary)
         }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 
     private func usage(_ seat: EngineRecommendation.Seat, now: Int64) -> String {

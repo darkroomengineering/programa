@@ -34,10 +34,12 @@ internal interface IGlobalShipAccess
 
 /// <summary>Ultra's Ship cards, as macOS's GlobalChatCards keeps them: one per pull request and commit, offered while a
 /// hook-named agent runs in the terminal that looked it up. Ship asks GitHub again and types the merge request only
-/// if the pull request is still open at that commit with every check passed, to the same agent. Cards live in memory
-/// only; everything here runs on the UI thread.</summary>
+/// if the pull request is still open at that commit with every check passed, to the same agent. With a
+/// <paramref name="store"/>, the cards of workspaces that are not private persist across restarts and are checked against
+/// GitHub's state again once the app is back. Everything here runs on the UI thread.</summary>
 internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> post, Func<DateTimeOffset>? clock = null,
-    Func<Func<GlobalShipVerdict>, Task<GlobalShipVerdict>>? offThread = null)
+    Func<Func<GlobalShipVerdict>, Task<GlobalShipVerdict>>? offThread = null, GlobalChatPendingStateStore? store = null,
+    Func<Guid, bool>? isPrivateWorkspace = null)
 {
     internal enum Choice { Started, Sent, Settled, Stale }
 
@@ -61,11 +63,37 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
 
     private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly Func<Func<GlobalShipVerdict>, Task<GlobalShipVerdict>> _offThread = offThread ?? (work => Task.Run(work));
-    private readonly List<Entry> _entries = [];
+    private readonly List<Entry> _entries = Restore(store, isPrivateWorkspace);
     private readonly HashSet<Guid> _inFlight = [];
     private readonly Dictionary<(Guid, Guid), DateTimeOffset> _lastRefreshes = [];
 
     internal event Action? Changed;
+
+    private static bool IsShip(GlobalChatCard card) => card.Ship is not null;
+
+    /// <summary>The stored Ship cards, less those of a workspace that has turned private since (which are dropped from the
+    /// file too).</summary>
+    private static List<Entry> Restore(GlobalChatPendingStateStore? store, Func<Guid, bool>? isPrivateWorkspace)
+    {
+        var stored = store?.LoadCards().Where(entry => IsShip(entry.Card) && entry.Session is not null && entry.RepoSlug is not null).ToList() ?? [];
+        var entries = stored.Where(entry => isPrivateWorkspace?.Invoke(entry.Card.Ship!.WorkspaceId) != true)
+            .Select(entry => new Entry(entry.Card, entry.Session!, entry.RepoSlug!)).ToList();
+        if (entries.Count != stored.Count) Save(store, entries, isPrivateWorkspace);
+        return entries;
+    }
+
+    private static void Save(GlobalChatPendingStateStore? store, List<Entry> entries, Func<Guid, bool>? isPrivateWorkspace) =>
+        store?.SaveCards(entries.Select(entry => new GlobalChatPersistedCard(entry.Card, entry.Session, entry.RepoSlug)), IsShip, isPrivateWorkspace);
+
+    private void Persist() => Save(store, _entries, isPrivateWorkspace);
+
+    /// <summary>The workspace turned private: its cards leave memory and the file at once.</summary>
+    internal void PurgePrivateWorkspace(Guid workspaceId)
+    {
+        var removed = _entries.RemoveAll(entry => entry.Ship.WorkspaceId == workspaceId);
+        store?.PurgeWorkspace(workspaceId);
+        if (removed > 0) Changed?.Invoke();
+    }
 
     internal IReadOnlyList<GlobalChatCard> Cards => _entries.Select(entry => entry.Card).ToList();
 
@@ -101,7 +129,11 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
         RefreshOpenTerminals();
         changed |= Offer();
         changed |= Trim();
-        if (changed) Changed?.Invoke();
+        if (changed)
+        {
+            Persist();
+            Changed?.Invoke();
+        }
     }
 
     /// <summary>Whether a card keeps its commit from being offered again (macOS holdsShipOffer). One that ended because
@@ -306,7 +338,11 @@ internal sealed class GlobalChatShips(IGlobalShipAccess access, Action<Action> p
             : current.IsPending || (current.Status == GlobalChatCardStatus.Answered && next.Status is GlobalChatCardStatus.Shipped or GlobalChatCardStatus.Closed or GlobalChatCardStatus.Superseded);
         if (!allowed) return false;
         entry.Card = entry.Card with { State = next };
-        if (notify) Changed?.Invoke();
+        if (notify)
+        {
+            Persist();
+            Changed?.Invoke();
+        }
         return true;
     }
 

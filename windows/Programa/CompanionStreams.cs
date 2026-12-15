@@ -17,7 +17,27 @@ internal static partial class Companion
     private static readonly byte[] GlobalSnapshotRequest = "{\"global\":{\"_0\":{\"snapshot\":{}}}}"u8.ToArray();
     private static readonly byte[] UnauthorizedAnswer = CompanionWire.Failed(CompanionWire.Failure.Unauthorized);
 
-    private static readonly CompanionWire.Topic[] Topics = [CompanionWire.Topic.List, CompanionWire.Topic.Global];
+    private static readonly CompanionWire.Topic[] Topics = [CompanionWire.Topic.List, CompanionWire.Topic.Global, CompanionWire.Topic.Workspaces];
+
+    /// <summary>Whether a subscription carries <paramref name="topic"/> now: the workspaces with View Workspaces, the
+    /// Global chat with its own grant, the inbox always.</summary>
+    internal static bool Carries(CompanionWire.Topic topic, CompanionGrant grant) => topic switch
+    {
+        CompanionWire.Topic.Workspaces => grant.ViewWorkspaces,
+        CompanionWire.Topic.Global => grant.GlobalChat,
+        _ => true,
+    };
+
+    /// <summary>What a poll of <paramref name="topic"/> would answer right now.</summary>
+    private static byte[] TopicAnswer(string peer, CompanionWire.Topic topic) => topic switch
+    {
+        CompanionWire.Topic.List => Answer(peer, ListRequest),
+        CompanionWire.Topic.Global => Answer(peer, GlobalSnapshotRequest),
+        _ => !IsPairedPeer(peer) ? UnauthorizedAnswer
+            : CompanionWire.WorkspaceAnswer(ViewWorkspaces
+                ? new WorkspaceResponse.Snapshot(WorkspaceService.Snapshot(Grant))
+                : new WorkspaceResponse.Failure(WorkspaceIssue.Disabled)),
+    };
 
     private static (CompanionTransport Transport, ulong Request, PushStream Stream)? _subscriber;
     private static ulong? _liveTerminal;
@@ -49,9 +69,12 @@ internal static partial class Companion
         {
             while (_subscriber?.Stream == stream && _transport == transport && _identity == identity && IsPairedPeer(peer))
             {
+                var grant = Grant;
                 foreach (var topic in Topics)
                 {
-                    var answer = Answer(peer, topic == CompanionWire.Topic.List ? ListRequest : GlobalSnapshotRequest);
+                    // A topic the owner turned off sends its Disabled answer once, so the phone clears what it showed.
+                    if (!Carries(topic, grant) && !stream.HasSent(topic)) continue;
+                    var answer = TopicAnswer(peer, topic);
                     if (answer.AsSpan().SequenceEqual(UnauthorizedAnswer)) return;
                     if (stream.Change(topic, answer) is not { } frame) continue;
                     switch (transport.Push(request, frame))
@@ -92,7 +115,8 @@ internal static partial class Companion
         {
             while (_liveTerminal == request && _transport == transport && _identity == identity && IsPairedPeer(peer))
             {
-                var frame = ShareGlobalChat
+                // Watching a terminal is reading a workspace, so it follows View Workspaces, not the Global chat.
+                var frame = ViewWorkspaces
                     ? MainWindow.GlobalAccess.Shared.LiveScreen(workspaceId, stream.SurfaceId)
                     : new LiveTerminalFrame.End(LiveTerminalEnd.Unavailable);
                 if (stream.Next(frame, DateTimeOffset.UtcNow) is { } shown)
@@ -137,6 +161,8 @@ internal sealed class PushStream(Guid epoch)
         var frame = CompanionWire.Push(epoch, _sequence + 1, topic, answer);
         return frame.Length <= CompanionWire.MaximumResponseBytes ? frame : null;
     }
+
+    internal bool HasSent(CompanionWire.Topic topic) => _sent.ContainsKey(topic);
 
     internal void Sent(CompanionWire.Topic topic, byte[] answer, DateTimeOffset now)
     {

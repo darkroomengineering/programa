@@ -43,10 +43,6 @@ struct SidebarQuotaPresentation {
 /// Provider usage content hosted by the sidebar footer's on-demand popover.
 struct SidebarQuotaFooter: View {
     @ObservedObject var store: ProviderUsageStore
-    private enum ExportState: Equatable {
-        case ready, saving, saved([ProviderUsageSnapshot]), failed
-    }
-    @State private var exportState: ExportState = .ready
 
     private var presentation: SidebarQuotaPresentation {
         SidebarQuotaPresentation(results: store.results)
@@ -77,9 +73,9 @@ struct SidebarQuotaFooter: View {
                             failureSection(provider: failure.provider, message: failure.message)
                         }
 
-                        if !presentation.availableSnapshots.isEmpty {
+                        if !presentation.availableSnapshots.isEmpty, store.engineSyncState != .idle {
                             Divider()
-                            exportSection
+                            engineSyncFooter
                         }
                     }
                 }
@@ -102,37 +98,52 @@ struct SidebarQuotaFooter: View {
         .frame(maxHeight: 480, alignment: .top)
     }
 
-    private var exportSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button(String(localized: "sidebar.usage.engine.export", defaultValue: "Save usage for Engine")) {
-                let snapshots = presentation.availableSnapshots
-                exportState = .saving
-                Task {
-                    let saved = await Task.detached(priority: .utility) {
-                        do {
-                            try EngineCapacityExport(snapshots: snapshots, now: Date()).save()
-                            return true
-                        } catch {
-                            return false
-                        }
-                    }.value
-                    exportState = saved ? .saved(snapshots) : .failed
-                }
+    @ViewBuilder
+    private var engineSyncFooter: some View {
+        switch store.engineSyncState {
+        case .idle:
+            EmptyView()
+        case .synced(let syncedAt):
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 10))
+                Text(
+                    String.localizedStringWithFormat(
+                        String(
+                            localized: "sidebar.usage.engine.autoSynced",
+                            defaultValue: "Synced for Engine · %@"
+                        ),
+                        syncedAt.formatted(date: .omitted, time: .shortened)
+                    )
+                )
+                .font(.system(size: 10))
+                .lineLimit(1)
             }
-            .disabled(store.isRefreshing || exportState == .saving)
-            Group {
-                switch exportState {
-                case .saved(let snapshots) where !store.isRefreshing && snapshots == presentation.availableSnapshots:
-                    Text(String(localized: "sidebar.usage.engine.saved", defaultValue: "Saved to ~/.engine/programa-capacity.json"))
-                case .ready, .saving, .saved:
-                    Text(String(localized: "sidebar.usage.engine.detail", defaultValue: "Saves local quota readings only. Account identity is unverified."))
-                case .failed:
-                    Text(String(localized: "sidebar.usage.engine.failed", defaultValue: "Could not save. Check that ~/.engine is a private directory."))
-                }
-            }
-            .font(.caption)
             .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .help(
+                String(
+                    localized: "sidebar.usage.engine.autoSyncHelp",
+                    defaultValue: "Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits."
+                )
+            )
+        case .failed:
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(
+                    String(
+                        localized: "sidebar.usage.engine.failed",
+                        defaultValue: "Could not save. Check that ~/.engine is a private directory."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(String(localized: "common.retry", defaultValue: "Retry")) {
+                    store.retryEngineCapacitySync()
+                }
+                .controlSize(.small)
+                .disabled(store.isRefreshing)
+            }
         }
     }
 

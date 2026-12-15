@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace Programa;
 
@@ -8,16 +10,33 @@ namespace Programa;
 /// above it, each category's page under its title and summary, and Keyboard Shortcuts grouped with a filter.</summary>
 public sealed partial class MainWindow
 {
-    private static TextBlock SubHeading(string titleKey) =>
-        new() { Text = Localizer.Get(titleKey), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 8, 0, -8) };
+    internal static Button SettingsAction(string key)
+    {
+        var label = Localizer.Get(key);
+        var button = new Button { MinHeight = 44, Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap } };
+        AutomationProperties.SetName(button, label);
+        return button;
+    }
+
+    private static TextBlock SubHeading(string titleKey)
+    {
+        var heading = new TextBlock
+        {
+            Text = Localizer.Get(titleKey), TextWrapping = TextWrapping.Wrap,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 8, 0, -4),
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        return heading;
+    }
 
     /// <summary>Keyboard Shortcuts: a filter box, then each group's header and its recorder rows. The filter matches
     /// an action's name or its shortcut, as macOS's "Filter by action or shortcut".</summary>
     private (StackPanel Page, List<FrameworkElement> Rows, TextBox Filter) ShortcutsPage(Dictionary<string, Button> editors, Dictionary<string, FrameworkElement> rowIds)
     {
-        var filter = new TextBox { PlaceholderText = Localizer.Get("ShortcutFilter"), MinWidth = 320, HorizontalAlignment = HorizontalAlignment.Left };
+        var filter = new TextBox { PlaceholderText = Localizer.Get("ShortcutFilter") };
         AutomationProperties.SetName(filter, Localizer.Get("ShortcutFilter"));
-        var noMatches = new TextBlock { Text = Localizer.Get("ShortcutNoMatches"), Opacity = 0.7, Visibility = Visibility.Collapsed };
+        var noMatches = new TextBlock { Text = Localizer.Get("ShortcutNoMatches"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
         var page = new StackPanel { Spacing = 8 };
         page.Children.Add(new TextBlock { Text = Localizer.Get("ShortcutRecordHint"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
         page.Children.Add(filter);
@@ -64,7 +83,7 @@ public sealed partial class MainWindow
     private (Grid Layout, Action<SettingsCategory, FrameworkElement> Reveal) SettingsLayout(
         Dictionary<SettingsCategory, UIElement[]> pages, List<FrameworkElement> shortcutRows, TextBox shortcutFilter, SettingsCategory first)
     {
-        var bar = new ListView { SelectionMode = ListViewSelectionMode.Single, Width = 190 };
+        var bar = new ListView { SelectionMode = ListViewSelectionMode.Single };
         var page = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         var items = new Dictionary<SettingsCategory, ListViewItem>();
         var index = new List<(SettingsCategory Category, FrameworkElement Row)>();
@@ -73,20 +92,22 @@ public sealed partial class MainWindow
             // A group's name, as the macOS sidebar's section headers: shown, never selected.
             bar.Items.Add(new ListViewItem
             {
-                Content = new TextBlock { Text = Localizer.Get(groupKey), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0.6 },
+                Content = new TextBlock { Text = Localizer.Get(groupKey), TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 IsEnabled = false, IsTabStop = false, MinHeight = 28, Padding = new Thickness(12, 8, 12, 0),
             });
             foreach (var category in categories)
             {
                 var title = Localizer.Get(SettingsCatalog.TitleKey(category));
-                var panel = new StackPanel { Spacing = 16, Padding = new Thickness(4, 8, 16, 8) };
+                var panel = new StackPanel { Spacing = 16, Padding = new Thickness(4, 4, 16, 16) };
+                var heading = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+                AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
                 panel.Children.Add(new StackPanel
                 {
-                    Spacing = 2,
+                    Spacing = 4,
                     Children =
                     {
-                        new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                        new TextBlock { Text = Localizer.Get(SettingsCatalog.SummaryKey(category)), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
+                        heading,
+                        new TextBlock { Text = Localizer.Get(SettingsCatalog.SummaryKey(category)), TextWrapping = TextWrapping.Wrap },
                     },
                 });
                 foreach (var control in pages[category])
@@ -98,7 +119,7 @@ public sealed partial class MainWindow
                 var item = new ListViewItem
                 {
                     Content = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap },
-                    Tag = new ScrollViewer { Content = panel, Height = 440 },
+                    Tag = new ScrollViewer { Content = panel, HorizontalContentAlignment = HorizontalAlignment.Stretch },
                 };
                 AutomationProperties.SetName(item, title);
                 AutomationProperties.SetHelpText(item, Localizer.Get(SettingsCatalog.SummaryKey(category)));
@@ -107,10 +128,11 @@ public sealed partial class MainWindow
             }
         }
 
-        var search = new TextBox { PlaceholderText = Localizer.Get("SettingsSearch"), Width = 190 };
+        var search = new TextBox { PlaceholderText = Localizer.Get("SettingsSearch") };
         AutomationProperties.SetName(search, Localizer.Get("SettingsSearch"));
-        var results = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, Height = 440 };
-        var noResults = new TextBlock { Text = Localizer.Get("SettingsNoResults"), Opacity = 0.7, Margin = new Thickness(4, 8, 0, 0) };
+        var results = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true };
+        var noResults = new TextBlock { Text = Localizer.Get("SettingsNoResults"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 0, 0) };
+        AutomationProperties.SetLiveSetting(noResults, AutomationLiveSetting.Polite);
 
         void Reveal(SettingsCategory category, FrameworkElement row)
         {
@@ -120,14 +142,16 @@ public sealed partial class MainWindow
             // After the page is laid out, or there is nothing to scroll to yet.
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                row.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1, AnimationDesired = true });
-                if (row is Control control) control.Focus(FocusState.Programmatic);
+                if (!row.IsLoaded) return;
+                row.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1, AnimationDesired = false });
+                var target = row as Control ?? FocusManager.FindFirstFocusableElement(row) as Control;
+                target?.Focus(FocusState.Programmatic);
             });
         }
 
         bar.SelectionChanged += (_, _) =>
         {
-            if (bar.SelectedItem is ListViewItem { Tag: UIElement shown } && search.Text.Length == 0) page.Content = shown;
+            if (bar.SelectedItem is ListViewItem { Tag: UIElement shown } && string.IsNullOrWhiteSpace(search.Text)) page.Content = shown;
         };
         search.TextChanged += (_, _) =>
         {
@@ -150,8 +174,8 @@ public sealed partial class MainWindow
                     Padding = new Thickness(0, 4, 0, 4), Tag = (category, row),
                     Children =
                     {
-                        new TextBlock { Text = words[0], TextWrapping = TextWrapping.Wrap },
-                        new TextBlock { Text = Localizer.Get(SettingsCatalog.TitleKey(category)), FontSize = 12, Opacity = 0.7 },
+                        new TextBlock { Text = words[0], TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                        new TextBlock { Text = Localizer.Get(SettingsCatalog.TitleKey(category)), TextWrapping = TextWrapping.Wrap, FontSize = 12 },
                     },
                 };
                 AutomationProperties.SetName(result, $"{words[0]}, {Localizer.Get(SettingsCatalog.TitleKey(category))}");
@@ -168,11 +192,34 @@ public sealed partial class MainWindow
 
         bar.SelectedItem = items[first];
         page.Content = items[first].Tag;
-        var left = new StackPanel { Spacing = 8, Children = { search, bar } };
-        var layout = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() { Width = new GridLength(1, GridUnitType.Star) } } };
+        Grid.SetRow(bar, 1);
+        var left = new Grid
+        {
+            RowSpacing = 8, RowDefinitions = { new() { Height = GridLength.Auto }, new() },
+            Children = { search, bar },
+        };
+        var layout = new Grid
+        {
+            ColumnSpacing = 20,
+            ColumnDefinitions = { new() { Width = new GridLength(190) }, new() },
+            RowDefinitions = { new() { Height = new GridLength(0) }, new() },
+        };
+        Grid.SetRow(left, 1);
+        Grid.SetRow(page, 1);
         Grid.SetColumn(page, 1);
         layout.Children.Add(left);
         layout.Children.Add(page);
+        // Keep the same controls and selection when navigation moves above the page.
+        layout.SizeChanged += (_, args) =>
+        {
+            var compact = args.NewSize.Width < 600;
+            layout.ColumnSpacing = compact ? 0 : 20;
+            layout.RowSpacing = compact ? 12 : 0;
+            layout.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : 190);
+            layout.RowDefinitions[0].Height = new GridLength(compact ? 152 : 0);
+            Grid.SetColumn(left, compact ? 1 : 0);
+            Grid.SetRow(left, compact ? 0 : 1);
+        };
         return (layout, Reveal);
     }
 
