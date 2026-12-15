@@ -552,6 +552,9 @@ internal static class WindowRegistry
                 return Task.FromResult<object?>(RouteEngine.List());
             case "storage.scan" or "storage.clean":
                 return StorageFromControl(method, p);
+            case "blueprint.list":
+                // Reads files and runs git, for any repository: no window is involved.
+                return Task.Run<object?>(() => BlueprintControl.List(p));
             case "ports.stop":
                 foreach (var window in Open) window.RescanPorts();
                 var pid = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("pid", out var value) && value.TryGetInt32(out var number) ? number : 0;
