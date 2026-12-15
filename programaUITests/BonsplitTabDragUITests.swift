@@ -54,10 +54,22 @@ final class BonsplitTabDragUITests: XCTestCase {
         XCTAssertLessThan(alphaTab.frame.minX, betaTab.frame.minX, "Expected beta tab to start to the right of alpha")
         let windowFrameBeforeDrag = window.frame
 
-        let start = CGPoint(x: betaTab.frame.midX, y: betaTab.frame.midY)
-        let destination = CGPoint(x: alphaTab.frame.midX - 14, y: alphaTab.frame.midY)
+        // Resolve both points in Quartz space before pressing. AppKit mouse locations
+        // use a different Y axis and the virtual desktop need not start at zero.
+        let desktopBounds = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertFalse(desktopBounds.isNull, "Expected at least one screen when converting raw mouse coordinates")
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        alphaTab.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: -14, dy: 0)).hover()
+        guard let destination = CGEvent(source: nil)?.location else {
+            return XCTFail("Expected the Alpha drop position")
+        }
+        betaTab.coordinate(withNormalizedOffset: center).hover()
+        guard let start = CGEvent(source: nil)?.location else {
+            return XCTFail("Expected the Beta drag position")
+        }
+        XCTAssertGreaterThan(start.x, destination.x)
         guard let dragSession = beginMouseDrag(
-            fromAccessibilityPoint: start,
+            from: start,
             holdDuration: 0.20
         ) else {
             XCTFail("Expected raw mouse drag session to start")
@@ -65,7 +77,7 @@ final class BonsplitTabDragUITests: XCTestCase {
         }
         continueMouseDrag(
             dragSession,
-            toAccessibilityPoint: destination,
+            to: destination,
             steps: 28,
             dragDuration: 0.45
         )
@@ -73,7 +85,7 @@ final class BonsplitTabDragUITests: XCTestCase {
             waitForCondition(timeout: 2.0) { dropIndicator.exists },
             "Expected dragging beta onto alpha to reveal the Bonsplit drop indicator."
         )
-        endMouseDrag(dragSession, atAccessibilityPoint: destination)
+        endMouseDrag(dragSession, at: destination)
 
         XCTAssertTrue(
             waitForJSONKey("trackedPaneTabTitles", equals: reorderedOrder, atPath: dataPath, timeout: 5.0) != nil,
@@ -634,40 +646,37 @@ final class BonsplitTabDragUITests: XCTestCase {
 
     private struct RawMouseDragSession {
         let source: CGEventSource
+        let start: CGPoint
     }
 
     private func beginMouseDrag(
-        fromAccessibilityPoint start: CGPoint,
+        from start: CGPoint,
         holdDuration: TimeInterval = 0.15
     ) -> RawMouseDragSession? {
         let source = CGEventSource(stateID: .hidSystemState)
         XCTAssertNotNil(source, "Expected CGEventSource for raw mouse drag")
         guard let source else { return nil }
 
-        let quartzStart = quartzPoint(fromAccessibilityPoint: start)
-
-        postMouseEvent(type: .mouseMoved, at: quartzStart, source: source)
+        postMouseEvent(type: .mouseMoved, at: start, source: source)
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
 
-        postMouseEvent(type: .leftMouseDown, at: quartzStart, source: source)
+        postMouseEvent(type: .leftMouseDown, at: start, source: source)
         RunLoop.current.run(until: Date().addingTimeInterval(holdDuration))
-        return RawMouseDragSession(source: source)
+        return RawMouseDragSession(source: source, start: start)
     }
 
     private func continueMouseDrag(
         _ session: RawMouseDragSession,
-        toAccessibilityPoint end: CGPoint,
+        to end: CGPoint,
         steps: Int = 20,
         dragDuration: TimeInterval = 0.30
     ) {
-        let currentLocation = NSEvent.mouseLocation
-        let quartzEnd = quartzPoint(fromAccessibilityPoint: end)
         let clampedSteps = max(2, steps)
         for step in 1...clampedSteps {
             let progress = CGFloat(step) / CGFloat(clampedSteps)
             let point = CGPoint(
-                x: currentLocation.x + ((quartzEnd.x - currentLocation.x) * progress),
-                y: currentLocation.y + ((quartzEnd.y - currentLocation.y) * progress)
+                x: session.start.x + ((end.x - session.start.x) * progress),
+                y: session.start.y + ((end.y - session.start.y) * progress)
             )
             postMouseEvent(type: .leftMouseDragged, at: point, source: session.source)
             RunLoop.current.run(until: Date().addingTimeInterval(dragDuration / Double(clampedSteps)))
@@ -676,10 +685,9 @@ final class BonsplitTabDragUITests: XCTestCase {
 
     private func endMouseDrag(
         _ session: RawMouseDragSession,
-        atAccessibilityPoint end: CGPoint
+        at end: CGPoint
     ) {
-        let quartzEnd = quartzPoint(fromAccessibilityPoint: end)
-        postMouseEvent(type: .leftMouseUp, at: quartzEnd, source: session.source)
+        postMouseEvent(type: .leftMouseUp, at: end, source: session.source)
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     }
 
@@ -702,12 +710,4 @@ final class BonsplitTabDragUITests: XCTestCase {
         event.post(tap: .cghidEventTap)
     }
 
-    private func quartzPoint(fromAccessibilityPoint point: CGPoint) -> CGPoint {
-        let desktopBounds = NSScreen.screens.reduce(CGRect.null) { partialResult, screen in
-            partialResult.union(screen.frame)
-        }
-        XCTAssertFalse(desktopBounds.isNull, "Expected at least one screen when converting raw mouse coordinates")
-        guard !desktopBounds.isNull else { return point }
-        return CGPoint(x: point.x, y: desktopBounds.maxY - point.y)
-    }
 }
