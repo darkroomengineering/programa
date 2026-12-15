@@ -11,6 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 CLI_PATH = os.environ.get("PROGRAMA_CLI_BIN", "")
@@ -22,6 +23,15 @@ DESCENDANT_WORKSPACE_ID = "66666666-6666-6666-6666-666666666666"
 HELPER_AGENT_ID = "77777777-7777-7777-7777-777777777777"
 DESCENDANT_AGENT_ID = "88888888-8888-8888-8888-888888888888"
 OTHER_HELPER_WORKSPACE_ID = "99999999-9999-9999-9999-999999999999"
+
+
+class RecordedFrame(dict):
+    """Keep exact parameters for assertions without printing login data on failure."""
+
+    def __repr__(self) -> str:
+        if self.get("method") == "auth.login":
+            return "<auth.login redacted>"
+        return super().__repr__()
 
 
 class SocketRecorder:
@@ -101,7 +111,7 @@ class SocketRecorder:
                 raw, pending = pending.split(b"\n", 1)
                 if not raw:
                     continue
-                request = json.loads(raw)
+                request = RecordedFrame(json.loads(raw))
                 self.frames.append(request)
                 response = {
                     "id": request.get("id"),
@@ -174,7 +184,7 @@ class FramingRecorder(SocketRecorder):
             while not self._stop.is_set():
                 if b"\n" in pending:
                     line, pending = pending.split(b"\n", 1)
-                    request = json.loads(line)
+                    request = RecordedFrame(json.loads(line))
                     self.frames.append(request)
                     return request
                 try:
@@ -250,17 +260,20 @@ def run_cli(
     env.pop("PROGRAMA_SOCKET_PASSWORD", None)
     env.pop("PROGRAMA_WORKSPACE_ID", None)
     env.pop("PROGRAMA_SURFACE_ID", None)
-    if env_overrides:
-        env.update(env_overrides)
-    return subprocess.run(
-        [CLI_PATH, "--socket", socket_path, *args],
-        capture_output=True,
-        text=True,
-        input=input_text,
-        check=False,
-        timeout=8.0,
-        env=env,
-    )
+    # Foundation resolves Application Support independently of the shell's HOME.
+    with tempfile.TemporaryDirectory(prefix="pcli-home-") as home:
+        env.update(HOME=home, CFFIXED_USER_HOME=home)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [CLI_PATH, "--socket", socket_path, *args],
+            capture_output=True,
+            text=True,
+            input=input_text,
+            check=False,
+            timeout=8.0,
+            env=env,
+        )
 
 
 def merged_output(process: subprocess.CompletedProcess[str]) -> str:
@@ -905,17 +918,21 @@ def main() -> int:
                 password_path.symlink_to(target)
             else:
                 password_path.write_text("file-secret\n", encoding="utf-8")
-                password_path.chmod(0o600 if kind == "secure" else 0o644)
+                password_path.chmod(0o600 if kind in {"secure", "ambient"} else 0o644)
 
+            fixture_home = {"HOME": home, "CFFIXED_USER_HOME": home}
             with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as socket_directory:
                 with SocketRecorder(socket_directory) as recorder:
-                    process = run_cli(
-                        recorder.path,
-                        ["ping"],
-                        env_overrides={"HOME": home, "CFFIXED_USER_HOME": home},
-                    )
+                    if kind == "ambient":
+                        with patch.dict(os.environ, fixture_home):
+                            process = run_cli(recorder.path, ["ping"])
+                    else:
+                        process = run_cli(recorder.path, ["ping"], env_overrides=fixture_home)
             return process, recorder.frames
 
+    ambient_process, ambient_frames = password_file_frames("ambient")
+    check(ambient_process.returncode == 0 and [f.get("method") for f in ambient_frames] == ["system.ping"],
+          "registry inherited a socket login from the parent home")
     secure_process, secure_frames = password_file_frames("secure")
     check(secure_process.returncode == 0, f"secure password file ping failed: {merged_output(secure_process)!r}")
     secure_auth = [frame for frame in secure_frames if frame.get("method") == "auth.login"]
@@ -923,6 +940,8 @@ def main() -> int:
         len(secure_auth) == 1 and secure_auth[0].get("params", {}).get("password") == "file-secret",
         f"secure password file was not used exactly once: {secure_frames!r}",
     )
+
+    check("file-secret" not in repr(secure_frames), "registry diagnostics exposed a synthetic login")
 
     for kind in ["permissive", "symlink"]:
         process, frames = password_file_frames(kind)
@@ -1090,7 +1109,8 @@ def main() -> int:
                 for key in ("PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET_PASSWORD", "TMUX", "STY",
                             "PROGRAMA_CLAUDE_NATIVE_STATUS"):
                     env.pop(key, None)
-                env.update(hook_env, PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
+                env.update(hook_env, HOME=directory, CFFIXED_USER_HOME=directory,
+                           PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
                            TTY=os.ttyname(slave), TMPDIR=directory)
                 if native:
                     env["PROGRAMA_CLAUDE_NATIVE_STATUS"] = "1"
