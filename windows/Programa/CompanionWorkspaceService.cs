@@ -27,7 +27,7 @@ internal interface ICompanionWorkspaceHost
     /// under the developer folder.</summary>
     IReadOnlyList<RemoteRepository> Repositories(bool discovered);
     IReadOnlyList<string> Layouts();
-    /// <summary>Waiting prompts, open asks, usage limits and ready pull requests. A date of <see cref="DateTimeOffset.MinValue"/>
+    /// <summary>Waiting prompts, open asks, usage limits, ready pull requests, and CI failures and attention routes. A date of <see cref="DateTimeOffset.MinValue"/>
     /// means the host does not know when it appeared.</summary>
     IReadOnlyList<WorkspaceAttentionItem> Attention();
     /// <summary>The Task Access checkouts and the open workspaces' folders and repositories.</summary>
@@ -56,13 +56,15 @@ internal interface ICompanionWorkspaceHost
 
 /// <summary>The phone's workspace requests, as macOS's MobileChatWorkspaceService: every request is checked against the
 /// owner's grant before it runs and again after anything it awaits, creations are done once per id however often the
-/// phone retries, and nothing here moves the owner's focus.</summary>
-internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Func<DateTimeOffset>? clock = null)
+/// phone retries, and nothing here moves the owner's focus. CI failure and route attention items (<see cref="CIFailureTrigger"/>)
+/// answer their one-tap option and their Dismiss here, before the Global chat's cards.</summary>
+internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Func<DateTimeOffset>? clock = null, CIFailureTrigger? ciTrigger = null)
 {
     internal const int MaximumTitleBytes = 256, MaximumCommandBytes = 1024, MaximumPromptBytes = 16 * 1024, MaximumQueryBytes = 256;
     private const int RememberedIds = 64, MaximumSearchResults = 50;
 
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    private CIFailureTrigger Ci => ciTrigger ?? CIFailureTrigger.Shared;
     /// <summary>Request id to what it made, so a retry answers the first result instead of making another.</summary>
     private readonly Dictionary<Guid, Guid> _done = [];
     private readonly Queue<Guid> _doneOrder = new();
@@ -137,14 +139,16 @@ internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Fu
             case WorkspaceRequest.PickPrompt pick:
                 return pick.Number is < 1 or > 9 ? Fail(WorkspaceIssue.Invalid) : Result(host.Chat(new GlobalChatRequest.Pick(pick.PromptId, pick.Number)), grant);
             case WorkspaceRequest.ChooseAsk choose:
-                return choose.Option is < 0 or >= GlobalChatAsk.MaximumOptions ? Fail(WorkspaceIssue.Invalid)
-                    : Result(host.Chat(new GlobalChatRequest.Choose(choose.CardId, choose.Option)), grant);
+                if (choose.Option is < 0 or >= GlobalChatAsk.MaximumOptions) return Fail(WorkspaceIssue.Invalid);
+                if (Ci.HasPendingItem(choose.CardId)) return Result(Issue(Ci.HandleAskOption(choose.CardId, choose.Option)), grant);
+                return Result(host.Chat(new GlobalChatRequest.Choose(choose.CardId, choose.Option)), grant);
             case WorkspaceRequest.ShipPR ship:
                 return !IsCommit(ship.HeadSha) ? Fail(WorkspaceIssue.Invalid) : Result(host.ShipPR(ship.WorkspaceId, ship.HeadSha), grant);
             case WorkspaceRequest.ScheduleUsageLimitResume resume:
                 return Result(host.ResumeUsageLimit(resume.ActionId), grant);
             case WorkspaceRequest.DismissAttention dismiss:
                 Remember(_dismissed, _dismissedOrder, dismiss.Id);
+                Ci.Dismiss(dismiss.Id);
                 // Asks, ship offers and usage limits settle like the chat's Dismiss; a prompt only leaves the list.
                 host.Chat(new GlobalChatRequest.Dismiss(dismiss.Id));
                 return new WorkspaceResponse.Snapshot(Snapshot(grant()));
@@ -177,6 +181,16 @@ internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Fu
         GlobalChatIssue.Stale => WorkspaceIssue.Stale,
         GlobalChatIssue.Storage => WorkspaceIssue.Storage,
         _ => WorkspaceIssue.Unavailable,
+    };
+
+    /// <summary>A CI trigger delivery's answer: none when it was typed, else why the phone's tap did nothing.</summary>
+    internal static WorkspaceIssue? Issue(CIFailureDeliveryOutcome outcome) => outcome.Refusal switch
+    {
+        null => null,
+        CIFailureDeliveryRefusal.AuthPromptShowing => WorkspaceIssue.AuthPrompt,
+        CIFailureDeliveryRefusal.AgentBusy or CIFailureDeliveryRefusal.DraftInProgress or CIFailureDeliveryRefusal.PromptHoldShowing => WorkspaceIssue.Busy,
+        CIFailureDeliveryRefusal.InvalidPrompt => WorkspaceIssue.Invalid,
+        _ => WorkspaceIssue.Stale,
     };
 
     /// <summary>A diff answer as a workspace answer.</summary>

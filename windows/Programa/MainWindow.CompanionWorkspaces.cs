@@ -239,6 +239,15 @@ public sealed partial class MainWindow
                     items.Add(new WorkspaceAttentionItem(GlobalIds.For($"ready-pr:{workspace.Id:N}:{ready.Number}"), WorkspaceAttentionKind.ReadyPR, workspace.Id,
                         ready.SurfaceId, workspace.Title, null, unknown,
                         PullRequest: new RemotePullRequest(ready.Number, ready.Label, RemotePullRequestStatus.Open, RemotePullRequestChecks.Pass, SurfaceId: ready.SurfaceId)));
+            // CI failures and attention routes, for the workspaces shown here; one without a surface of its own goes to the focused tab.
+            if (CIFailureTrigger.Shared.PendingItems.Count > 0)
+            {
+                var fallbackSurfaces = new Dictionary<Guid, Guid>();
+                foreach (var (id, (_, workspace)) in Places())
+                    if ((workspace.SelectedPane?.SelectedSurfaceId ?? workspace.Panes.SelectMany(pane => pane.Surfaces).FirstOrDefault()?.Id) is { } surface)
+                        fallbackSurfaces[id] = GlobalIds.For(surface);
+                items.AddRange(CIFailureTrigger.Shared.AttentionItems(fallbackSurfaces.Keys.ToHashSet(), fallbackSurfaces));
+            }
             return items;
         }
 

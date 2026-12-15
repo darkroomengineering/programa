@@ -359,9 +359,9 @@ public sealed class CompanionWorkspaceServiceTests
     }
 
     /// <summary>This PC as the service sees it: one root, counted changes, nothing on screen.</summary>
-    private sealed class FakeHost(string root) : ICompanionWorkspaceHost
+    internal sealed class FakeHost(string root) : ICompanionWorkspaceHost
     {
-        internal int Created, Renamed;
+        internal int Created, Renamed, ChatRequests;
         internal Action? DuringCreate;
 
         public string HostName => "DESKTOP-1";
@@ -394,7 +394,11 @@ public sealed class CompanionWorkspaceServiceTests
         public WorkspaceIssue? ClosePane(Guid workspaceId, Guid surfaceId) => WorkspaceIssue.NotFound;
         public WorkspaceResponse Terminal(Guid workspaceId, Guid surfaceId, Guid? promptId) => new WorkspaceResponse.Failure(WorkspaceIssue.NotFound);
         public WorkspaceIssue? Input(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id, Guid? promptId) => WorkspaceIssue.NotFound;
-        public WorkspaceIssue? Chat(GlobalChatRequest request) => null;
+        public WorkspaceIssue? Chat(GlobalChatRequest request)
+        {
+            ChatRequests++;
+            return null;
+        }
         public WorkspaceIssue? ShipPR(Guid workspaceId, string headSha) => WorkspaceIssue.Stale;
         public WorkspaceIssue? ResumeUsageLimit(Guid actionId) => WorkspaceIssue.Stale;
         public Task<WorkspaceResponse> DiffAsync(GlobalChatRequest request, Func<bool> view, Func<bool> control) =>

@@ -60,6 +60,7 @@ public sealed partial class MainWindow
                 _pullRequestProbes[key] = DateTimeOffset.UtcNow;
                 var changed = !_pullRequests.TryGetValue(key, out var previous) || previous != pullRequest;
                 _pullRequests[key] = pullRequest;
+                ObserveCIFailure(key, pullRequest);
                 if (!changed) return;
                 foreach (var item in _snapshot.Workspaces.Where(item => item.Panes.SelectMany(pane => pane.Surfaces).Any(surface => PullRequestKey(surface.Id) == key)))
                     UpdateSidebarRow(item.Id);

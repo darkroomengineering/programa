@@ -91,6 +91,8 @@ public sealed partial class MainWindow
             GlobalChatPendingStateStore.Shared.PurgeWorkspace(id);
         }
 
+        internal bool IsPrivate(string workspaceId) => _private.Contains(workspaceId);
+
         /// <summary>Whether the chat leaves this workspace alone (a Sign In workspace), by its Global chat id.</summary>
         internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
 
@@ -119,17 +121,9 @@ public sealed partial class MainWindow
             if (terminal.EffectiveStatus?.Kind == "auth") return ApprovalGateDelivery.SkippedAuthPrompt;
             if (ActivePrompt(target, terminal) is not null || terminal.StoppedForInput || terminal.RouteState == "working" || terminal.AgentState.State == "working")
                 return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
-            if (!AcceptsFollowUp(message)) return ApprovalGateDelivery.SkippedInvalidInput;
+            if (!GlobalChatFollowUp.Accepts(message)) return ApprovalGateDelivery.SkippedInvalidInput;
             if (Prepare(workspaceId, surfaceId, message) is not { } action) return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
             return Deliver(action) ? ApprovalGateDelivery.Delivered : ApprovalGateDelivery.SkippedDeliveryFailed;
-        }
-
-        /// <summary>Text a follow-up may type: up to 4 KiB, no slash command or shell escape, no control character but a line break.</summary>
-        internal static bool AcceptsFollowUp(string text)
-        {
-            var input = text.Trim();
-            return input.Length > 0 && Utf8Text.Bytes(input) <= 4 * 1024 && !input.StartsWith('/') && !input.StartsWith('!')
-                && !input.Any(c => char.IsControl(c) && c != '\n');
         }
 
         public IReadOnlyList<GlobalChatWorkspace> Snapshot()
@@ -173,7 +167,7 @@ public sealed partial class MainWindow
         public GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text)
         {
             var input = text.Trim();
-            if (!AcceptsFollowUp(input)) return null;
+            if (!GlobalChatFollowUp.Accepts(input)) return null;
             if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal) || Runnable(terminal) is not { } agent) return null;
             var action = new GlobalChatAction(Guid.NewGuid(), workspaceId, surfaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256),
                 Utf8Text.Bounded(window.TabTitle(terminal), 256), input);
