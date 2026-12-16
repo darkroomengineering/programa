@@ -167,6 +167,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             ("notification_create", "notification.create"),
             ("review_comment_add", "review.comment.add"),
             ("review_send_comments", "review.send_comments"),
+            ("asset_open", "asset.open"),
             ("model_open", "model.open"),
             ("agent_spawn", "agent.spawn"),
             ("agent_ask", nil),
