@@ -79,6 +79,7 @@ extension TerminalController {
         do {
             let agentId = try agentIdentifier(params, key: "agent_id", required: true)!
             let surfaceId = try agentUUID(params, key: "surface_id", required: true)!
+            let ifReady = try agentBool(params, key: "if_ready", default: false)
             // Surface membership and the observable registry both belong to the main actor.
             // Resolve the live terminal and claim in the same hop.
             return v2MainSync {
@@ -90,9 +91,10 @@ extension TerminalController {
                     ])
                 }
                 do {
-                    let claim = try AgentSupervisionRegistry.shared.claim(
-                        id: agentId, workspaceId: workspace.id, surfaceId: surfaceId
-                    )
+                    let registry = AgentSupervisionRegistry.shared
+                    let claim = try ifReady
+                        ? registry.claimIfReady(id: agentId, workspaceId: workspace.id, surfaceId: surfaceId)
+                        : registry.claim(id: agentId, workspaceId: workspace.id, surfaceId: surfaceId)
                     var result: [String: Any] = ["agent": claim.record.payload()]
                     result["claim_token"] = claim.token?.uuidString
                     return .ok(result)
@@ -657,6 +659,11 @@ extension TerminalController {
             if let owner { data["surface_id"] = owner.uuidString }
             let message = owner == nil ? "Shared task must be claimed first" : "Shared task is claimed by another surface"
             return .err(code: "conflict", message: message, data: data)
+        case AgentSupervisionRegistryError.notReady(let id, let blocking):
+            return .err(code: "not_ready", message: "Shared task prerequisites have not all completed", data: [
+                "agent_id": id.uuidString,
+                "blocking": blocking.map { ["id": $0.id.uuidString, "reason": $0.reason.rawValue] },
+            ])
         default:
             return .err(code: "internal_error", message: "Could not update helper", data: nil)
         }

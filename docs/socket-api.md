@@ -1395,6 +1395,17 @@ task to `working` and records your surface and its workspace. Another surface's 
 finished task, returns `conflict`. Save the top-level `claim_token` UUID from the first
 successful claim. Same-surface retries return the task without the token.
 
+Pass `if_ready: true` to claim only when every direct prerequisite reached `completed`. The
+check and the claim happen in one step, so among concurrent claimants exactly one receives the
+token and the rest get `conflict`. Otherwise the request returns `not_ready`, changes nothing,
+and returns no token. `error.data.blocking` lists each prerequisite that is holding the task
+back as `{"id": "...", "reason": "pending" | "failed" | "cancelled" | "missing"}`. `missing`
+means the prerequisite is no longer on the board. A prerequisite must exist when its dependent
+is published, so the board has no cycles. Without `if_ready` the claim behaves as before and
+does not look at prerequisites. Programa does not start any work when a task becomes ready:
+poll with `if_ready`, or wait first and then claim with `if_ready`.
+On Windows, `if_ready` is not available: the Windows app has no local shared board (see `board.*`).
+
 ### `agent.task.update`
 
 Updates a running helper. Params: `agent_id` (required), and any of `workspace_id`,
@@ -1435,7 +1446,8 @@ From a race or worktree terminal, run `programa agent-task list` and claim a tas
 `token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)`. The CLI
 requires redirected claim output to keep the credential out of terminal history.
 If the task has prerequisites, run
-`programa --json agent-task wait <uuid>` before starting work. Report your outcome
+`programa --json agent-task wait <uuid>` before starting work, or claim with
+`programa --json agent-task claim <uuid> --if-ready` to get the token only when they all completed. Report your outcome
 with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`, using the token saved at claim time.
 
 ## `board.*`

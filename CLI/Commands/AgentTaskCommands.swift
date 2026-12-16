@@ -3,7 +3,7 @@ import Foundation
 extension ProgramaCLI {
     func agentTaskDescriptor() -> CommandDescriptor {
         let flags = ["id", "workspace", "host", "depends-on", "surface", "task", "state", "summary", "timeout"]
-        let booleanFlags = ["active"]
+        let booleanFlags = ["active", "if-ready"]
         return CommandDescriptor(
             names: ["agent-task"],
             helpLines: ["agent-task <start|list|claim|update|finish|wait> ..."],
@@ -13,7 +13,7 @@ extension ProgramaCLI {
               start <description> [--id <uuid>] [--workspace <ref>] [--host <name>]
                                   [--depends-on <uuid,uuid,...>]
               list [--workspace <ref>] [--active]
-              claim <uuid> [--surface <ref>]
+              claim <uuid> [--surface <ref>] [--if-ready]
               update <uuid> [--surface <ref>] [--task <description>] [--state <idle|working|blocked>]
               finish <uuid> [--surface <ref>] [--state <completed|failed|cancelled>] [--summary <text>]
               wait <uuid> [--timeout <seconds>]
@@ -25,7 +25,8 @@ extension ProgramaCLI {
             List shows the app-wide board unless a workspace is specified.
             Workspace for start and surface for claim/update/finish default to the caller's
             Programa environment. Wait returns every dependency's final state, defaulting
-            to a 30-second timeout. Use global --json for machine-readable results.
+            to a 30-second timeout. Claim with --if-ready succeeds only when every
+            prerequisite completed, and otherwise lists the blocking tasks. Use global --json for machine-readable results.
             """,
             grammar: CLIArgumentGrammar(
                 valueOptions: Set(flags), booleanOptions: Set(booleanFlags), minPositionals: 1, maxPositionals: 2,
@@ -86,7 +87,7 @@ extension ProgramaCLI {
             allowedOptions = ["workspace", "active"]
         case "claim":
             method = V2MethodNames.agentTaskClaim
-            allowedOptions = ["surface"]
+            allowedOptions = ["surface", "if-ready"]
         case "update":
             method = V2MethodNames.agentTaskUpdate
             allowedOptions = ["surface", "task", "state"]
@@ -135,6 +136,7 @@ extension ProgramaCLI {
             throw CLIError(message: "agent-task \(subcommand) requires --surface outside a Programa surface")
         }
         params["surface_id"] = surface
+        if options["if-ready"] != nil { params["if_ready"] = true }
         if subcommand == "finish" || subcommand == "update" {
             params["claim_token"] = environment["PROGRAMA_CLAIM_TOKEN"]
         }

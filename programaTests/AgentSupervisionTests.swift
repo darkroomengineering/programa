@@ -132,6 +132,166 @@ final class AgentSupervisionRegistryTests: XCTestCase {
         XCTAssertEqual(signal.wait(timeout: .now()), .success)
     }
 
+    func testClaimIfReadyRejectsUntilEveryPrerequisiteCompletedAndGrantsNothing() throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let owner = UUID()
+        let worker = UUID()
+        func start(_ dependencies: [UUID] = []) throws -> UUID {
+            try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: dependencies).id
+        }
+        let pending = try start()
+        let failing = try start()
+        let cancelled = try start()
+        let dependent = try start([pending, failing, cancelled])
+        let failingClaim = try registry.claim(id: failing, workspaceId: workspace, surfaceId: owner)
+        _ = try registry.finish(id: failing, state: .failed, ownerSurfaceId: owner, claimToken: failingClaim.token)
+        let cancelledClaim = try registry.claim(id: cancelled, workspaceId: workspace, surfaceId: owner)
+        _ = try registry.finish(id: cancelled, state: .cancelled, ownerSurfaceId: owner, claimToken: cancelledClaim.token)
+
+        XCTAssertThrowsError(try registry.claimIfReady(id: dependent, workspaceId: workspace, surfaceId: worker)) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .notReady(dependent, blocking: [
+                AgentTaskBlocker(id: pending, reason: .pending),
+                AgentTaskBlocker(id: failing, reason: .failed),
+                AgentTaskBlocker(id: cancelled, reason: .cancelled),
+            ]))
+        }
+        let untouched = try XCTUnwrap(registry.record(id: dependent))
+        XCTAssertEqual(untouched.state, .idle)
+        XCTAssertNil(untouched.surfaceId)
+
+        // The plain claim keeps its contract: it does not look at prerequisites.
+        let plain = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [failing])
+        XCTAssertNotNil(try registry.claim(id: plain.id, workspaceId: workspace, surfaceId: worker).token)
+        // The wait keeps its contract: it returns once every prerequisite reached any final state.
+        let signal = DispatchSemaphore(value: 0)
+        let waitToken = UUID()
+        try registry.watchDependencies(of: plain.id, token: waitToken, signal: signal)
+        registry.cancelDependencyWait(token: waitToken)
+        XCTAssertEqual(signal.wait(timeout: .now()), .success)
+    }
+
+    func testClaimIfReadyReportsMissingPrerequisiteAndRejectsNonBoardTasks() throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let surface = UUID()
+        let prerequisite = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        let dependent = try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [prerequisite.id]
+        )
+        registry.discard(id: prerequisite.id)
+        XCTAssertThrowsError(try registry.claimIfReady(id: dependent.id, workspaceId: workspace, surfaceId: surface)) { error in
+            XCTAssertEqual(
+                error as? AgentSupervisionRegistryError,
+                .notReady(dependent.id, blocking: [AgentTaskBlocker(id: prerequisite.id, reason: .missing)])
+            )
+        }
+
+        let helper = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace)
+        XCTAssertThrowsError(try registry.claimIfReady(id: helper.id, workspaceId: workspace, surfaceId: surface)) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .notShared(helper.id))
+        }
+        let unknown = UUID()
+        XCTAssertThrowsError(try registry.claimIfReady(id: unknown, workspaceId: workspace, surfaceId: surface)) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .missing(unknown))
+        }
+    }
+
+    func testBoardCannotFormACycleForClaimIfReadyToDeadlockOn() throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let future = UUID()
+        // A dependency must already be published, so neither a forward edge nor a
+        // self-edge can be created, and edges never change after creation.
+        XCTAssertThrowsError(try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [future]
+        )) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .dependencyMissing(future))
+        }
+        XCTAssertThrowsError(try registry.start(
+            id: future, host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [future]
+        )) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .dependencyMissing(future))
+        }
+        XCTAssertNil(registry.record(id: future))
+    }
+
+    func testClaimIfReadyHasExactlyOneWinnerAmongConcurrentClaimants() async throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let owner = UUID()
+        let prerequisite = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        let dependent = try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [prerequisite.id]
+        )
+        let claim = try registry.claim(id: prerequisite.id, workspaceId: workspace, surfaceId: owner)
+        _ = try registry.finish(id: prerequisite.id, ownerSurfaceId: owner, claimToken: claim.token)
+
+        let claimants = (0..<16).map { _ in UUID() }
+        let outcomes = await withTaskGroup(of: (surface: UUID, token: UUID?, error: AgentSupervisionRegistryError?).self) { group in
+            for surface in claimants {
+                group.addTask { @MainActor in
+                    do {
+                        let result = try registry.claimIfReady(id: dependent.id, workspaceId: workspace, surfaceId: surface)
+                        return (surface, result.token, nil)
+                    } catch {
+                        return (surface, nil, error as? AgentSupervisionRegistryError)
+                    }
+                }
+            }
+            var collected: [(surface: UUID, token: UUID?, error: AgentSupervisionRegistryError?)] = []
+            for await outcome in group { collected.append(outcome) }
+            return collected
+        }
+        let winners = outcomes.filter { $0.token != nil }
+        XCTAssertEqual(winners.count, 1)
+        let winner = try XCTUnwrap(winners.first)
+        XCTAssertEqual(registry.record(id: dependent.id)?.surfaceId, winner.surface)
+        for loser in outcomes where loser.surface != winner.surface {
+            XCTAssertEqual(loser.error, .claimConflict(dependent.id, owner: winner.surface))
+        }
+        // A same-surface retry returns the task without a second token, as for the plain claim.
+        XCTAssertNil(try registry.claimIfReady(id: dependent.id, workspaceId: workspace, surfaceId: winner.surface).token)
+    }
+
+    func testClaimIfReadySucceedsOnRetryAndSeesAnOwnerThatDisappeared() throws {
+        let registry = AgentSupervisionRegistry()
+        let workspace = UUID()
+        let owner = UUID()
+        let worker = UUID()
+        let first = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        let second = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        let dependent = try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [first.id, second.id]
+        )
+        let firstClaim = try registry.claim(id: first.id, workspaceId: workspace, surfaceId: owner)
+        _ = try registry.claim(id: second.id, workspaceId: workspace, surfaceId: owner)
+        XCTAssertThrowsError(try registry.claimIfReady(id: dependent.id, workspaceId: workspace, surfaceId: worker))
+
+        _ = try registry.finish(id: first.id, ownerSurfaceId: owner, claimToken: firstClaim.token)
+        // The owner of the second prerequisite closes its terminal before finishing.
+        registry.cancelClaims(surfaceId: owner)
+        XCTAssertThrowsError(try registry.claimIfReady(id: dependent.id, workspaceId: workspace, surfaceId: worker)) { error in
+            XCTAssertEqual(
+                error as? AgentSupervisionRegistryError,
+                .notReady(dependent.id, blocking: [AgentTaskBlocker(id: second.id, reason: .cancelled)])
+            )
+        }
+
+        // A replacement prerequisite that completes lets a retry on a new task succeed.
+        let replacement = try registry.start(host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [])
+        let retried = try registry.start(
+            host: "test", placement: .runsWithParent, workspaceId: workspace, dependsOn: [first.id, replacement.id]
+        )
+        XCTAssertThrowsError(try registry.claimIfReady(id: retried.id, workspaceId: workspace, surfaceId: worker))
+        let replacementClaim = try registry.claim(id: replacement.id, workspaceId: workspace, surfaceId: owner)
+        _ = try registry.finish(id: replacement.id, ownerSurfaceId: owner, claimToken: replacementClaim.token)
+        let claimed = try registry.claimIfReady(id: retried.id, workspaceId: workspace, surfaceId: worker)
+        XCTAssertNotNil(claimed.token)
+        XCTAssertEqual(claimed.record.state, .working)
+        XCTAssertEqual(claimed.record.surfaceId, worker)
+    }
+
     func testLifecycleKeepsTypedStateAndTimestamps() throws {
         let registry = AgentSupervisionRegistry(capacity: 4)
         let workspaceId = UUID()

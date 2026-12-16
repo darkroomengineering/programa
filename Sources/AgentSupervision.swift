@@ -111,6 +111,19 @@ struct AgentTaskRecord: Sendable, Equatable {
 
 }
 
+/// A direct prerequisite that keeps a shared task from being claimed with `claimIfReady`.
+struct AgentTaskBlocker: Sendable, Equatable {
+    enum Reason: String, Sendable {
+        case missing
+        case pending
+        case failed
+        case cancelled
+    }
+
+    let id: UUID
+    let reason: Reason
+}
+
 enum AgentSupervisionRegistryError: Error, Equatable {
     case duplicate(UUID)
     case missing(UUID)
@@ -122,6 +135,7 @@ enum AgentSupervisionRegistryError: Error, Equatable {
     case dependencyMissing(UUID)
     case claimConflict(UUID, owner: UUID?)
     case invalidClaimToken(UUID)
+    case notReady(UUID, blocking: [AgentTaskBlocker])
 }
 
 @MainActor
@@ -339,6 +353,31 @@ final class AgentSupervisionRegistry: ObservableObject {
         let token = UUID()
         claimTokens[id] = token
         return (record, token)
+    }
+
+    /// Claims a shared task only when every direct prerequisite completed. The check and the
+    /// claim run in one actor turn, so no prerequisite can change between them and concurrent
+    /// callers serialize: one surface receives the token, the others get `claimConflict`.
+    /// A rejection changes nothing and grants nothing.
+    func claimIfReady(id: UUID, workspaceId: UUID, surfaceId: UUID) throws -> (record: AgentTaskRecord, token: UUID?) {
+        let blocking = try blockers(of: id)
+        guard blocking.isEmpty else { throw AgentSupervisionRegistryError.notReady(id, blocking: blocking) }
+        return try claim(id: id, workspaceId: workspaceId, surfaceId: surfaceId)
+    }
+
+    /// Direct prerequisites that did not complete, in `dependsOn` order.
+    func blockers(of taskId: UUID) throws -> [AgentTaskBlocker] {
+        guard let record = recordsById[taskId] else { throw AgentSupervisionRegistryError.missing(taskId) }
+        guard let ids = record.dependsOn else { throw AgentSupervisionRegistryError.notShared(taskId) }
+        return ids.compactMap { id in
+            guard let dependency = recordsById[id] else { return AgentTaskBlocker(id: id, reason: .missing) }
+            switch dependency.state {
+            case .completed: return nil
+            case .failed: return AgentTaskBlocker(id: id, reason: .failed)
+            case .cancelled: return AgentTaskBlocker(id: id, reason: .cancelled)
+            case .idle, .working, .blocked: return AgentTaskBlocker(id: id, reason: .pending)
+            }
+        }
     }
 
     func cancelClaims(surfaceId: UUID) {
