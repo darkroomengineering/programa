@@ -266,7 +266,7 @@ struct SessionMarkdownPanelSnapshot: Codable, Sendable {
     var filePath: String
 }
 
-struct SessionModelPanelSnapshot: Codable, Sendable {
+struct SessionAssetPanelSnapshot: Codable, Sendable {
     var filePath: String
 }
 
@@ -301,7 +301,10 @@ struct SessionPanelSnapshot: Codable, Sendable {
     var terminal: SessionTerminalPanelSnapshot?
     var markdown: SessionMarkdownPanelSnapshot?
     var review: SessionReviewPanelSnapshot?
-    var model: SessionModelPanelSnapshot? = nil
+    var asset: SessionAssetPanelSnapshot? = nil
+    /// The asset panel's file in snapshots that name the panel type `model` (see
+    /// `PanelType(compatibleRawValue:)`). Read on restore, never written.
+    var model: SessionAssetPanelSnapshot? = nil
     var race: SessionRacePanelSnapshot? = nil
     /// Terminal panels only: the agent session the panel last ran. Absent in older snapshots.
     var agentResume: AgentResumeTarget?
@@ -1189,11 +1192,8 @@ enum SessionPersistenceStore {
            ) {
             return false
         }
-        if let model = panel.model,
-           !isValidString(
-               model.filePath,
-               maxBytes: SessionPersistencePolicy.maxPathStringBytes
-           ) {
+        for asset in [panel.asset, panel.model].compactMap({ $0 })
+        where !isValidString(asset.filePath, maxBytes: SessionPersistencePolicy.maxPathStringBytes) {
             return false
         }
         if let review = panel.review {

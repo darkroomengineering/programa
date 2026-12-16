@@ -561,6 +561,9 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["commandPaletteSearchesAllSurfaces"]) {
             snapshot.managedUserDefaults[CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey] = .bool(value)
         }
+        if let value = jsonBool(section["openFilesInPanels"]) {
+            snapshot.managedUserDefaults[FilePanelRoutingSettings.key] = .bool(value)
+        }
         if let rawReviewPanel = section["reviewPanel"] {
             if let raw = jsonString(rawReviewPanel), let opens = ReviewPanelSettings.Opens(rawValue: raw) {
                 snapshot.managedUserDefaults[ReviewPanelSettings.key] = .string(opens.rawValue)
@@ -1344,6 +1347,7 @@ final class ProgramaSettingsFileStore {
                     "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,
                     "commandPaletteSearchesAllSurfaces": CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
                     "reviewPanel": ReviewPanelSettings.defaultOpens.rawValue,
+                    "openFilesInPanels": FilePanelRoutingSettings.defaultEnabled,
                 ],
             ],
             [

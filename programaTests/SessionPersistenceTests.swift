@@ -155,6 +155,46 @@ final class SessionPersistenceTests: XCTestCase {
     }
 
     @MainActor
+    func testWorkspaceSessionSnapshotRestoresLegacyModelPanelAsAssetPanel() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-session-model-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let modelURL = root.appendingPathComponent("bracket.stl")
+        try "solid empty\nendsolid empty\n".write(to: modelURL, atomically: true, encoding: .utf8)
+
+        let workspace = Workspace()
+        let paneId = try XCTUnwrap(workspace.bonsplitController.allPaneIds.first)
+        let panel = try XCTUnwrap(workspace.newAssetSurface(inPane: paneId, filePath: modelURL.path, focus: true))
+        let snapshot = workspace.sessionSnapshot(includeScrollback: false)
+
+        // Rewrite the panel the way older builds stored it: type `model`, its file under `model`.
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        var panels = try XCTUnwrap(json["panels"] as? [[String: Any]])
+        let index = try XCTUnwrap(panels.firstIndex { ($0["id"] as? String) == panel.id.uuidString })
+        XCTAssertEqual(panels[index]["type"] as? String, "asset")
+        panels[index]["type"] = "model"
+        panels[index]["model"] = try XCTUnwrap(panels[index].removeValue(forKey: "asset"))
+        json["panels"] = panels
+        let legacy = try JSONDecoder().decode(
+            SessionWorkspaceSnapshot.self,
+            from: JSONSerialization.data(withJSONObject: json)
+        )
+
+        let restored = Workspace()
+        restored.restoreSessionSnapshot(legacy)
+
+        let restoredPanelId = try XCTUnwrap(restored.focusedPanelId)
+        let restoredPanel = try XCTUnwrap(restored.assetPanel(for: restoredPanelId))
+        XCTAssertEqual(restoredPanel.panelType, .asset)
+        XCTAssertEqual(restoredPanel.filePath, modelURL.path)
+        XCTAssertEqual(restoredPanel.format, .model(.stl))
+        XCTAssertEqual(restored.sessionSnapshot(includeScrollback: false).panels
+            .first { $0.id == restoredPanelId }?.asset?.filePath, modelURL.path)
+    }
+
+    @MainActor
     func testWorkspaceSessionSnapshotToleratesDuplicatePanelIDs() throws {
         let workspace = Workspace()
         var snapshot = workspace.sessionSnapshot(includeScrollback: false)

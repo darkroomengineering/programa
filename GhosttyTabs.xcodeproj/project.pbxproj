@@ -284,7 +284,12 @@
 		BA000001A1B2C3D4E5F60720 /* BrowserAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA000002A1B2C3D4E5F60720 /* BrowserAvailability.swift */; };
 		A5001403 /* TerminalPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001413 /* TerminalPanelView.swift */; };
 		A5001420 /* MarkdownPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001418 /* MarkdownPanel.swift */; };
-		MODL000001 /* ModelPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* ModelPanel.swift */; };
+		MODL000001 /* AssetPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* AssetPanel.swift */; };
+		ASST000001 /* AssetImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000002 /* AssetImageView.swift */; };
+		ASST000003 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000004 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000006 /* PanelFileRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000007 /* PanelFileRouter.swift */; };
+		ASST000008 /* PanelFileRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000009 /* PanelFileRouterTests.swift */; };
 		ULTR000031 /* AgentReclamation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000032 /* AgentReclamation.swift */; };
 		ULTR000033 /* UltronMemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000034 /* UltronMemoryStore.swift */; };
 		ULTR000035 /* UltronArtifactStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000036 /* UltronArtifactStore.swift */; };
@@ -979,7 +984,11 @@
 		A5001413 /* TerminalPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/TerminalPanelView.swift; sourceTree = "<group>"; };
 		A5001415 /* PanelContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/PanelContentView.swift; sourceTree = "<group>"; };
 		A5001418 /* MarkdownPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanel.swift; sourceTree = "<group>"; };
-		MODL000002 /* ModelPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanel.swift; sourceTree = "<group>"; };
+		MODL000002 /* AssetPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetPanel.swift; sourceTree = "<group>"; };
+		ASST000002 /* AssetImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetImageView.swift; sourceTree = "<group>"; };
+		ASST000005 /* PanelFileKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileKind.swift; sourceTree = "<group>"; };
+		ASST000007 /* PanelFileRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileRouter.swift; sourceTree = "<group>"; };
+		ASST000009 /* PanelFileRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileRouterTests.swift; sourceTree = "<group>"; };
 		ULTR000032 /* AgentReclamation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReclamation.swift; sourceTree = "<group>"; };
 		ULTR000034 /* UltronMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronMemoryStore.swift; sourceTree = "<group>"; };
 		ULTR000036 /* UltronArtifactStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronArtifactStore.swift; sourceTree = "<group>"; };
@@ -1470,6 +1479,8 @@
 				NRPA00010 /* SettingsView.swift */,
 				THTM0001 /* TerminalThemeStore.swift */,
 				A1D000000000000000000003 /* PaneHandoffFormatter.swift */,
+				ASST000005 /* PanelFileKind.swift */,
+				ASST000007 /* PanelFileRouter.swift */,
 				TPEV00000000000000000001 /* TerminalPathEnvironment.swift */,
 					REND0001A1B2C3D4E5F60719 /* RendererRealization.swift */,
 					A5FF0017 /* SettingDefinition.swift */,
@@ -1707,7 +1718,8 @@
 				BA000002A1B2C3D4E5F60720 /* BrowserAvailability.swift */,
 				A5001413 /* TerminalPanelView.swift */,
 				A5001418 /* MarkdownPanel.swift */,
-				MODL000002 /* ModelPanel.swift */,
+				MODL000002 /* AssetPanel.swift */,
+				ASST000002 /* AssetImageView.swift */,
 				ULTR000032 /* AgentReclamation.swift */,
 				ULTR000034 /* UltronMemoryStore.swift */,
 				ULTR000036 /* UltronArtifactStore.swift */,
@@ -1938,6 +1950,7 @@
 					F3000001A1B2C3D4E5F60718 /* CJKIMEInputTests.swift */,
 					F4000001A1B2C3D4E5F60718 /* GhosttyConfigTests.swift */,
 					F5000001A1B2C3D4E5F60718 /* SessionPersistenceTests.swift */,
+					ASST000009 /* PanelFileRouterTests.swift */,
 					BEEF5040A1B2C3D4E5F60004 /* ConfigFixSweepRegressionTests.swift */,
 					BEEF50200000000000000003 /* WorkspaceFixSweepWKSPRegressionTests.swift */,
 					BEEF5050000000000000A004 /* EscrowFDPassingRegressionTests.swift */,
@@ -2512,7 +2525,10 @@
 				BA000001A1B2C3D4E5F60720 /* BrowserAvailability.swift in Sources */,
 				A5001403 /* TerminalPanelView.swift in Sources */,
 				A5001420 /* MarkdownPanel.swift in Sources */,
-				MODL000001 /* ModelPanel.swift in Sources */,
+				MODL000001 /* AssetPanel.swift in Sources */,
+				ASST000001 /* AssetImageView.swift in Sources */,
+				ASST000003 /* PanelFileKind.swift in Sources */,
+				ASST000006 /* PanelFileRouter.swift in Sources */,
 				ULTR000031 /* AgentReclamation.swift in Sources */,
 				ULTR000033 /* UltronMemoryStore.swift in Sources */,
 				ULTR000035 /* UltronArtifactStore.swift in Sources */,
@@ -2601,6 +2617,7 @@
 					F3000000A1B2C3D4E5F60718 /* CJKIMEInputTests.swift in Sources */,
 					F4000000A1B2C3D4E5F60718 /* GhosttyConfigTests.swift in Sources */,
 					F5000000A1B2C3D4E5F60718 /* SessionPersistenceTests.swift in Sources */,
+					ASST000008 /* PanelFileRouterTests.swift in Sources */,
 					BEEF5040A1B2C3D4E5F60003 /* ConfigFixSweepRegressionTests.swift in Sources */,
 					BEEF50200000000000000004 /* WorkspaceFixSweepWKSPRegressionTests.swift in Sources */,
 					BEEF5050000000000000A003 /* EscrowFDPassingRegressionTests.swift in Sources */,
@@ -2743,6 +2760,7 @@
 					B9000037A1B2C3D4E5F60719 /* CLI+Themes.swift in Sources */,
 					THTM0003 /* TerminalThemeStore.swift in Sources */,
 					A1D000000000000000000005 /* PaneHandoffFormatter.swift in Sources */,
+					ASST000004 /* PanelFileKind.swift in Sources */,
 					TPEV00000000000000000003 /* TerminalPathEnvironment.swift in Sources */,
 				B9000039A1B2C3D4E5F60719 /* CLI+Tree.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B8000A /* CLI+Ports.swift in Sources */,

@@ -337,6 +337,7 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
         "ultron_receipt_record": .collaborate,
 
         // Inline / viewer tools
+        "asset_open": .collaborate,
         "model_open": .collaborate,
         "markdown_open": .collaborate,
 
