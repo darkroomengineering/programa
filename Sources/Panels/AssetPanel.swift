@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Bonsplit
 import Combine
@@ -137,7 +138,7 @@ enum AssetLoadState {
 
 // MARK: - AssetPanel
 
-/// A panel that previews an image (`.png`, `.jpg`, `.heic`, `.gif`, `.webp`, `.tiff`, `.bmp`) or a
+/// A panel that previews an image (`.png`, `.jpg`, `.heic`, `.gif`, `.webp`, `.avif`, `.svg`, ...) or a
 /// 3D model (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`, `.usdz`) with live file watching. When the
 /// file changes on disk it reloads in place, keeping the image zoom or the model camera.
 @MainActor
@@ -543,7 +544,10 @@ final class AssetPanel: Panel, ObservableObject {
 
         switch format {
         case .image(let fileExtension):
-            guard let image = decodeImage(data: data, fileExtension: fileExtension) else {
+            let decoded = fileExtension == "svg"
+                ? decodeSVG(data: data)
+                : decodeImage(data: data, fileExtension: fileExtension)
+            guard let image = decoded else {
 #if DEBUG
                 dlog("asset.image.decodeFailed path=\(path)")
 #endif
@@ -604,6 +608,46 @@ final class AssetPanel: Panel, ObservableObject {
             pixelHeight: height,
             typeName: typeName,
             frameCount: CGImageSourceGetCount(source)
+        )
+    }
+
+    /// Rasterizes an SVG through `NSImage`, which reads SVG with CoreSVG. The size readout keeps the
+    /// SVG's own width and height; the bitmap is drawn at up to 4x that (at least 2048 px on the long
+    /// side, at most `maxDecodedPixelSide`) so zooming in stays sharp.
+    nonisolated static func decodeSVG(data: Data) -> LoadedAssetImage? {
+        // SHORTCUT: one raster per load. ceiling: blurs past ~4x zoom on small SVGs.
+        // upgrade: re-render at the visible zoom when users inspect fine SVG detail.
+        guard let image = NSImage(data: data) else { return nil }
+        let size = image.size
+        guard size.width.isFinite, size.height.isFinite, size.width >= 1, size.height >= 1 else { return nil }
+        let longSide = max(size.width, size.height)
+        let scale = min(CGFloat(maxDecodedPixelSide) / longSide, max(4, 2048 / longSide))
+        let width = max(1, Int((size.width * scale).rounded()))
+        let height = max(1, Int((size.height * scale).rounded()))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return nil
+        }
+        // The current graphics context is per thread, so drawing here does not touch the main thread's.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cgImage = context.makeImage() else { return nil }
+        return LoadedAssetImage(
+            cgImage: cgImage,
+            pixelWidth: max(1, Int(size.width.rounded())),
+            pixelHeight: max(1, Int(size.height.rounded())),
+            typeName: "SVG",
+            frameCount: 1
         )
     }
 
