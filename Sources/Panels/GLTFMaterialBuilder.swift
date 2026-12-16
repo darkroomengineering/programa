@@ -58,6 +58,7 @@ final class GLTFMaterialBuilder {
     }
 
     private struct TextureBinding {
+        let imageIndex: Int
         let image: CGImage
         let texCoord: Int
         let sampler: [String: Any]?
@@ -69,7 +70,15 @@ final class GLTFMaterialBuilder {
     private let rawTextures: [[String: Any]]
     private let rawImages: [[String: Any]]
     private let rawSamplers: [[String: Any]]
+    /// A tinted or alpha-stripped copy of a decoded image, shared by materials that ask for the same one.
+    private struct DerivedImageKey: Hashable {
+        let imageIndex: Int
+        let factor: SIMD4<Double>
+        let opaque: Bool
+    }
+
     private var imageSlots: [Int: ImageSlot] = [:]
+    private var derivedImages: [DerivedImageKey: CGImage] = [:]
     private var materialCache: [Int: SCNMaterial] = [:]
     private var remainingTexels = GLTFLimits.maxTotalTexturePixels
     private lazy var defaultMaterial = ModelMeshLoader.makeFilamentMaterial()
@@ -135,7 +144,7 @@ final class GLTFMaterialBuilder {
             baseFactor.w = 1
         }
         if let ref = GLTFJSON.object(pbr["baseColorTexture"]), let binding = textureBinding(ref) {
-            let tinted = colorTexture(binding.image, factor: baseFactor, forceOpaque: alphaMode == .opaque)
+            let tinted = colorTexture(binding, factor: baseFactor, forceOpaque: alphaMode == .opaque)
             bind(binding, contents: tinted, to: material.diffuse)
         } else {
             material.diffuse.contents = Self.linearColor(baseFactor)
@@ -195,7 +204,7 @@ final class GLTFMaterialBuilder {
         guard factor.x > 0 || factor.y > 0 || factor.z > 0 else { return }
         let strength = GLTFJSON.double(GLTFJSON.object(extensions["KHR_materials_emissive_strength"])?["emissiveStrength"]) ?? 1
         if let ref = GLTFJSON.object(dict["emissiveTexture"]), let binding = textureBinding(ref) {
-            bind(binding, contents: colorTexture(binding.image, factor: factor, forceOpaque: true), to: material.emission)
+            bind(binding, contents: colorTexture(binding, factor: factor, forceOpaque: true), to: material.emission)
         } else {
             material.emission.contents = Self.linearColor(factor)
         }
@@ -231,7 +240,7 @@ final class GLTFMaterialBuilder {
         let sampler = GLTFJSON.index(texture["sampler"]).flatMap { $0 < rawSamplers.count ? rawSamplers[$0] : nil }
         let transform = GLTFJSON.object(GLTFJSON.object(ref["extensions"])?["KHR_texture_transform"])
         let texCoord = GLTFJSON.index(transform?["texCoord"]) ?? GLTFJSON.index(ref["texCoord"]) ?? 0
-        return TextureBinding(image: image, texCoord: texCoord, sampler: sampler, transform: transform)
+        return TextureBinding(imageIndex: source, image: image, texCoord: texCoord, sampler: sampler, transform: transform)
     }
 
     private func bind(_ binding: TextureBinding, contents: CGImage, to property: SCNMaterialProperty) {
@@ -385,8 +394,11 @@ final class GLTFMaterialBuilder {
     }
 
     /// Bakes a linear RGBA factor into an sRGB color texture (base color, emissive), and drops alpha
-    /// for opaque materials. CoreImage applies the matrix in its linear working space.
-    private func colorTexture(_ image: CGImage, factor: SIMD4<Double>, forceOpaque: Bool) -> CGImage {
+    /// for opaque materials. CoreImage applies the matrix in its linear working space. Each distinct
+    /// copy is made once and charged to the texel budget; past the budget the source image is used
+    /// untinted.
+    private func colorTexture(_ binding: TextureBinding, factor: SIMD4<Double>, forceOpaque: Bool) -> CGImage {
+        let image = binding.image
         let needsTint = factor != SIMD4<Double>(1, 1, 1, 1)
         let hasAlpha: Bool
         switch image.alphaInfo {
@@ -397,6 +409,16 @@ final class GLTFMaterialBuilder {
         }
         let needsOpaque = forceOpaque && hasAlpha
         guard needsTint || needsOpaque else { return image }
+
+        let key = DerivedImageKey(imageIndex: binding.imageIndex, factor: factor, opaque: needsOpaque)
+        if let cached = derivedImages[key] {
+            return cached
+        }
+        let texels = image.width * image.height
+        guard texels <= remainingTexels else {
+            note(.textureBudgetExceeded)
+            return image
+        }
 
         var output = CIImage(cgImage: image)
         if needsTint {
@@ -416,6 +438,8 @@ final class GLTFMaterialBuilder {
               let rendered = ciContext.createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: space) else {
             return image
         }
+        remainingTexels -= texels
+        derivedImages[key] = rendered
         return rendered
     }
 
