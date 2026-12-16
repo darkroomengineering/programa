@@ -59,7 +59,8 @@ extension ProgramaCLI {
                         print("claim_token: \(token)")
                     }
                     for record in records {
-                        let owner = (record["surface_id"] as? String) ?? "unclaimed"
+                        let owner = (record["surface_id"] as? String)
+                            ?? (record["interrupted"] as? Bool == true ? "interrupted" : "unclaimed")
                         let task = AgentTaskFormatter.description(record["task"] as? String ?? "")
                         let dependencies = record["depends_on"] as? [String] ?? []
                         let suffix = dependencies.isEmpty ? "" : " [depends on \(dependencies.joined(separator: ", "))]"

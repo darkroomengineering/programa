@@ -421,7 +421,7 @@ final class AgentSupervisionRegistryTests: XCTestCase {
 
     func testFullRegistryEvictsOldestUnfinishedRecordOfAClosedWorkspace() throws {
         let liveWorkspaceId = UUID()
-        let registry = AgentSupervisionRegistry(capacity: 3) { $0 == liveWorkspaceId }
+        let registry = AgentSupervisionRegistry(capacity: 3, isWorkspaceLive: { $0 == liveWorkspaceId })
         let live = try registry.start(
             host: "codex",
             placement: .runsWithParent,
@@ -857,5 +857,234 @@ final class AgentSupervisionCommandTests: XCTestCase {
         XCTAssertEqual(summary["agent_state"] as? String, AgentTaskState.working.rawValue)
         XCTAssertEqual(summary["agent_state_source"] as? String, "helpers")
         XCTAssertEqual(summary["helper_count"] as? Int, 1)
+    }
+}
+
+@MainActor
+final class AgentTaskBoardRestoreTests: XCTestCase {
+    private var profile: URL!
+    private var boardURL: URL!
+    /// The store is off in test hosts unless a test passes an environment without those markers.
+    private let enabled: [String: String] = [:]
+
+    override func setUpWithError() throws {
+        profile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("programa-task-board-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        boardURL = try XCTUnwrap(AgentTaskBoardStore.defaultFileURL(
+            bundleIdentifier: "com.example.programa.board-tests", appSupportDirectory: profile
+        ))
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: boardURL.deletingLastPathComponent().path)
+        try? FileManager.default.removeItem(at: profile)
+    }
+
+    private struct Board {
+        let registry: AgentSupervisionRegistry
+        let workspace = UUID()
+        let owner = UUID()
+        var done = UUID(), failed = UUID(), claimed = UUID(), dependent = UUID()
+        var claimToken: UUID?
+    }
+
+    /// A launch that found no file, then published work: one completed with a report, one
+    /// failed, one claimed and running, and one waiting on two of them.
+    private func launchWithWork() throws -> Board {
+        let registry = AgentSupervisionRegistry()
+        XCTAssertEqual(AgentTaskBoardStore.restore(into: registry, fileURL: boardURL, environment: enabled), [])
+        var board = Board(registry: registry)
+        let workspace = board.workspace
+        func publish(_ name: String, _ dependencies: [UUID] = []) throws -> UUID {
+            try registry.start(
+                host: "codex", task: name, placement: .runsWithParent, workspaceId: workspace, dependsOn: dependencies
+            ).id
+        }
+        board.done = try publish("Prepare fixtures")
+        board.failed = try publish("Lint fixtures")
+        board.claimed = try publish("Build fixtures")
+        board.dependent = try publish("Check fixtures", [board.done, board.claimed])
+        let doneClaim = try registry.claim(id: board.done, workspaceId: board.workspace, surfaceId: board.owner)
+        _ = try registry.finish(
+            id: board.done, summary: "private report", ownerSurfaceId: board.owner, claimToken: doneClaim.token
+        )
+        let failedClaim = try registry.claim(id: board.failed, workspaceId: board.workspace, surfaceId: board.owner)
+        _ = try registry.finish(id: board.failed, state: .failed, ownerSurfaceId: board.owner, claimToken: failedClaim.token)
+        board.claimToken = try registry.claim(id: board.claimed, workspaceId: board.workspace, surfaceId: board.owner).token
+        return board
+    }
+
+    func testCleanShutdownRestoresOutcomesAndEdgesOnceWithoutOwnershipOrSecrets() throws {
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        let written = try String(contentsOf: boardURL, encoding: .utf8)
+        XCTAssertFalse(written.contains(try XCTUnwrap(board.claimToken).uuidString))
+        XCTAssertFalse(written.contains("private report"))
+
+        let next = AgentSupervisionRegistry()
+        let restored = AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled)
+        XCTAssertEqual(Set(restored.map(\.id)), [board.done, board.failed, board.claimed, board.dependent])
+        XCTAssertEqual(next.record(id: board.done)?.state, .completed)
+        XCTAssertNil(next.record(id: board.done)?.summary)
+        XCTAssertEqual(next.record(id: board.failed)?.state, .failed)
+        XCTAssertEqual(next.record(id: board.dependent)?.dependsOn, [board.done, board.claimed])
+        XCTAssertEqual(next.record(id: board.dependent)?.state, .idle)
+
+        let interrupted = try XCTUnwrap(next.record(id: board.claimed))
+        XCTAssertEqual(interrupted.state, .idle)
+        XCTAssertNil(interrupted.surfaceId)
+        XCTAssertEqual(interrupted.interruptedOwner, board.owner)
+        XCTAssertEqual(interrupted.payload()["interrupted"] as? Bool, true)
+        XCTAssertEqual(next.record(id: board.dependent)?.payload()["interrupted"] as? Bool, false)
+        // The previous launch's claim grants nothing now.
+        XCTAssertThrowsError(try next.finish(
+            id: board.claimed, ownerSurfaceId: board.owner, claimToken: board.claimToken
+        )) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .claimConflict(board.claimed, owner: nil))
+        }
+        XCTAssertThrowsError(try next.claimIfReady(id: board.dependent, workspaceId: board.workspace, surfaceId: UUID())) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .notReady(board.dependent, blocking: [
+                AgentTaskBlocker(id: board.claimed, reason: .pending),
+            ]))
+        }
+
+        XCTAssertEqual(AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled), [])
+        XCTAssertEqual(next.restoreBoard(try XCTUnwrap(AgentTaskBoardStore.load(fileURL: boardURL))), [])
+        XCTAssertEqual(next.records(shared: true).count, 4)
+    }
+
+    func testAbruptShutdownRestoresTheLastSavedBoard() throws {
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        // The claimed task finishes, and the app is killed before the next save.
+        _ = try board.registry.finish(id: board.claimed, ownerSurfaceId: board.owner, claimToken: board.claimToken)
+
+        let next = AgentSupervisionRegistry()
+        AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled)
+        XCTAssertEqual(next.record(id: board.claimed)?.state, .idle)
+        XCTAssertEqual(next.record(id: board.claimed)?.interruptedOwner, board.owner)
+    }
+
+    func testInterruptedTaskWaitsForItsLiveOwnerAndOpensOnceOwnershipExpired() throws {
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        let other = UUID()
+
+        var live: Set<UUID> = [board.owner]
+        let next = AgentSupervisionRegistry(isSurfaceLive: { live.contains($0) })
+        AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled)
+        XCTAssertThrowsError(try next.claim(id: board.claimed, workspaceId: board.workspace, surfaceId: other)) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .claimConflict(board.claimed, owner: board.owner))
+        }
+        XCTAssertEqual(next.record(id: board.claimed)?.interruptedOwner, board.owner)
+        let reclaimed = try next.claim(id: board.claimed, workspaceId: board.workspace, surfaceId: board.owner)
+        XCTAssertNotNil(reclaimed.token)
+        XCTAssertNotEqual(reclaimed.token, board.claimToken)
+        XCTAssertNil(reclaimed.record.interruptedOwner)
+
+        // The previous owner's terminal did not come back: the claim has expired.
+        live = []
+        let later = AgentSupervisionRegistry(isSurfaceLive: { live.contains($0) })
+        AgentTaskBoardStore.restore(into: later, fileURL: boardURL, environment: enabled)
+        let reassigned = try later.claim(id: board.claimed, workspaceId: board.workspace, surfaceId: other)
+        XCTAssertNotNil(reassigned.token)
+        XCTAssertEqual(reassigned.record.surfaceId, other)
+        XCTAssertNil(reassigned.record.interruptedOwner)
+    }
+
+    func testTasksOfADeletedWorkspaceStayOnTheAppWideBoard() throws {
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        let next = AgentSupervisionRegistry(isWorkspaceLive: { _ in false })
+        AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled)
+        next.retainWorkspaces([])
+        XCTAssertEqual(next.records(shared: true).count, 4)
+        let claim = try next.claim(id: board.claimed, workspaceId: UUID(), surfaceId: UUID())
+        XCTAssertNotNil(claim.token)
+    }
+
+    func testDisabledPersistenceNeitherRestoresNorSaves() throws {
+        let disabled = ["PROGRAMA_DISABLE_SESSION_RESTORE": "1"]
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        let saved = try Data(contentsOf: boardURL)
+
+        let next = AgentSupervisionRegistry()
+        XCTAssertEqual(AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: disabled), [])
+        XCTAssertFalse(next.hasRestoredBoard)
+        _ = try next.start(host: "codex", placement: .runsWithParent, workspaceId: UUID(), dependsOn: [])
+        XCTAssertFalse(AgentTaskBoardStore.save(next, fileURL: boardURL, environment: disabled))
+        // Persistence on, but this launch never read the file: the file is not replaced.
+        XCTAssertFalse(AgentTaskBoardStore.save(next, fileURL: boardURL, environment: enabled))
+        XCTAssertEqual(try Data(contentsOf: boardURL), saved)
+        XCTAssertFalse(AgentTaskBoardStore.isEnabled(environment: ["XCTestConfigurationFilePath": "/tmp/x"]))
+    }
+
+    func testMalformedOlderOrDamagedStateRestoresOnlyWhatIsConsistent() throws {
+        try Data("{not json".utf8).write(to: boardURL)
+        let garbled = AgentSupervisionRegistry()
+        XCTAssertEqual(AgentTaskBoardStore.restore(into: garbled, fileURL: boardURL, environment: enabled), [])
+        XCTAssertTrue(garbled.hasRestoredBoard)
+
+        let now = Date(timeIntervalSince1970: 1_000)
+        func task(_ id: UUID, _ dependsOn: [UUID] = [], state: AgentTaskState = .idle) -> AgentTaskBoardSnapshot.Task {
+            AgentTaskBoardSnapshot.Task(
+                id: id, workspaceId: UUID(), host: "codex", task: nil, role: nil, state: state,
+                placement: .runsWithParent, dependsOn: dependsOn, startedAt: now, updatedAt: now, endedAt: nil, owner: nil
+            )
+        }
+        var older = AgentTaskBoardSnapshot(tasks: [task(UUID())])
+        older.version = 0
+        XCTAssertTrue(AgentTaskBoardStore.save(older, fileURL: boardURL))
+        XCTAssertNil(AgentTaskBoardStore.load(fileURL: boardURL))
+        let unknownState = try String(contentsOf: boardURL, encoding: .utf8)
+            .replacingOccurrences(of: "\"version\":0", with: "\"version\":1")
+            .replacingOccurrences(of: "\"idle\"", with: "\"paused\"")
+        try Data(unknownState.utf8).write(to: boardURL)
+        XCTAssertNil(AgentTaskBoardStore.load(fileURL: boardURL))
+
+        let (a, b, selfLoop, orphan, base, dependent) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
+        let damaged = AgentTaskBoardSnapshot(tasks: [
+            task(a, [b]), task(b, [a]), task(selfLoop, [selfLoop]), task(orphan, [UUID()]),
+            task(dependent, [base]), task(base, state: .completed), task(base, state: .failed),
+        ])
+        let registry = AgentSupervisionRegistry(capacity: 2)
+        XCTAssertEqual(Set(registry.restoreBoard(damaged).map(\.id)), [base, dependent])
+        XCTAssertEqual(registry.record(id: base)?.state, .completed)
+        XCTAssertEqual(try registry.dependencies(for: dependent).map(\.id), [base])
+    }
+
+    func testFailedSaveReportsFalseAndKeepsTheLastGoodFile() throws {
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        let saved = try Data(contentsOf: boardURL)
+        _ = try board.registry.finish(id: board.claimed, ownerSurfaceId: board.owner, claimToken: board.claimToken)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: boardURL.deletingLastPathComponent().path
+        )
+        XCTAssertFalse(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        XCTAssertEqual(try Data(contentsOf: boardURL), saved)
+        XCTAssertEqual(board.registry.record(id: board.claimed)?.state, .completed)
+
+        let blocker = profile.appendingPathComponent("not-a-directory")
+        try Data().write(to: blocker)
+        XCTAssertFalse(AgentTaskBoardStore.save(board.registry.boardSnapshot(), fileURL: blocker.appendingPathComponent("board.json")))
+    }
+
+    func testEachBuildInATemporaryProfileKeepsItsOwnBoardFile() throws {
+        let other = try XCTUnwrap(AgentTaskBoardStore.defaultFileURL(
+            bundleIdentifier: "com.example.programa.other", appSupportDirectory: profile
+        ))
+        XCTAssertNotEqual(other, boardURL)
+        XCTAssertEqual(boardURL.deletingLastPathComponent(), profile.appendingPathComponent("programa", isDirectory: true))
+        XCTAssertTrue(boardURL.lastPathComponent.hasPrefix("task-board-"))
+
+        let board = try launchWithWork()
+        XCTAssertTrue(AgentTaskBoardStore.save(board.registry, fileURL: boardURL, environment: enabled))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
+        let next = AgentSupervisionRegistry()
+        XCTAssertEqual(AgentTaskBoardStore.restore(into: next, fileURL: other, environment: enabled), [])
+        XCTAssertTrue(next.records(shared: true).isEmpty)
     }
 }

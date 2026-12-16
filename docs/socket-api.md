@@ -1364,6 +1364,19 @@ The in-memory board holds 256 tasks. A new task evicts the oldest finished task 
 no retained task, incoming dependency, or pending wait references. If none can be
 evicted, creation returns `capacity_reached`.
 
+Shared board tasks survive a restart. Programa writes them to `task-board-<bundle id>.json`
+next to the session file whenever it saves the session, and reads them back once after the
+session is restored. Only ids, dependencies, states, timestamps, descriptions, host and role
+are written; claim tokens, summaries, host sessions and terminal output are not. Finished tasks
+keep their outcome. Unfinished tasks come back `idle` and unclaimed, and nothing starts, so a
+previous claim token no longer works. A task that was claimed when Programa stopped is listed
+with `interrupted: true` and `interrupted_surface_id`, the terminal that held it. While that
+terminal is open again, for example because its session reconnected, only it can claim the
+task; once it is gone, any terminal can. Persistence follows session restore: it is off with
+`PROGRAMA_DISABLE_SESSION_RESTORE=1`, and a launch that skips session restore (an explicit open)
+neither reads nor replaces the file. In-process helpers (`shared` false) are not kept.
+This is separate from the Darky board (`board.*`), whose leases live on the server.
+
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
 Start, claim, update, and finish return `{"agent": {...}}`. Finish session and list
 return `{"agents": [...], "count": N}`.
@@ -1431,7 +1444,7 @@ and `session` (both required), and `state` (`completed`, `failed` or `cancelled`
 
 All filters are optional. Pass `workspace_id`, `parent_id`, `include_finished` (defaults to
 `true`), or `shared` (`true` for board tasks, `false` for helpers). Shared records include
-`shared: true`, `depends_on`, and a `surface_id` that is null until claimed.
+`shared: true`, `depends_on`, `interrupted`, and a `surface_id` that is null until claimed.
 
 ### `agent.task.wait`
 
