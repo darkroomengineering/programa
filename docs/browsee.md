@@ -57,3 +57,22 @@ Browsee Chat from Clipboard**. These references open items saved on this Mac.
 Cmd-clicked terminal links and `open https://...` leave Programa for the macOS default
 browser. Make browsee the default browser in System Settings > Desktop & Dock and those
 links land in the browser that has your logins.
+
+## Waiting chats in Notifications
+
+A Browsee chat that waits on you for approval, an answer or a sign-in appears as one item in Programa's
+Notifications list, labeled with Browsee and the kind of wait. It shows the chat's title only when Browsee
+authorizes Programa to see it. Programa raises no banner for it: Browsee asks on the Mac, and Mesinyer handles
+alerts while you are away.
+
+Choosing the item rechecks that the same request is still waiting in the same Browsee session before it opens the
+chat in Browsee. A request that was answered, withdrawn or replaced, or one kept from before a reconnect, opens
+nothing and leaves the list. The item clears when the chat moves on. Losing the connection to Browsee, a revoked
+grant, or Browsee quitting clears every Browsee item until Browsee sends a fresh snapshot. Updates that arrive late
+or out of order cannot bring an item back. A missed update clears every item and asks Browsee for current state.
+
+Browsee chat items stay out of `notification.list` on the socket, since agents in Programa terminals can read it.
+
+The rules live in `Sources/BrowseeChatAttention.swift`. Browsee's signed chat status link is not available yet,
+so nothing feeds these items today and Programa behaves as if Browsee were absent. The Windows app has no
+equivalent.
