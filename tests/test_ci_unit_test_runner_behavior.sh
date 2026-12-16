@@ -201,12 +201,15 @@ Test Case '-[programaTests.Suite testDone]' started.
 Test Case '-[programaTests.Suite testDone]' passed (0.001 seconds).
 Test Case '-[programaTests.Suite testBroken]' started.
 Test Case '-[programaTests.Suite testBroken]' failed (0.2 seconds).
+Test Case '-[programaTests.Suite testAgain]' started.
+Test Case '-[programaTests.Suite testAgain]' passed (0.001 seconds).
+Test Case '-[programaTests.Suite testAgain]' started.
 error: assertion payload: Test Case 'Suite.testPayload' started.
 Test case 'Suite.user's label' started on 'Host'
 Test Case '-[programaTests.Suite testStuck]' started.
 EOF
   )"
-  if [[ "$report" != $'### Failed tests (first 50)\n\n    -[programaTests.Suite testBroken]\n\n### Tests started without a result (first 50)\n\n    -[programaTests.Suite testStuck]' ]]; then
+  if [[ "$report" != $'### Failed tests (first 50)\n\n    -[programaTests.Suite testBroken]\n\n### Tests started without a result (first 50)\n\n    -[programaTests.Suite testAgain]\n    -[programaTests.Suite testStuck]' ]]; then
     fail "a timed-out pass must name failed and unfinished tests, and nothing else: $report"
   fi
   if [[ -n "$(LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" </dev/null)" ]]; then
