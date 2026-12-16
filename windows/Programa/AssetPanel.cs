@@ -1,7 +1,10 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using System.Globalization;
+using System.Xml;
 using Windows.Graphics.Imaging;
 
 namespace Programa;
@@ -109,23 +112,73 @@ public sealed partial class AssetPanel : Grid, IPanel
         _viewer.ChangeView(0, 0, Math.Clamp((float)scale, _viewer.MinZoomFactor, _viewer.MaxZoomFactor), true);
     }
 
-    private static async Task<(long Bytes, SoftwareBitmap? Bitmap, string? Message)> ReadAsync(string path)
+    /// <summary>The result of reading a file off the UI thread: a decoded bitmap, an SVG to render on the UI thread, or a message key.</summary>
+    private sealed record AssetRead(long Bytes, SoftwareBitmap? Bitmap = null, string? Message = null, byte[]? Svg = null, double SvgWidth = 0, double SvgHeight = 0);
+
+    private static async Task<AssetRead> ReadAsync(string path)
     {
         // SHORTCUT: Windows only shows model metadata. Render models here when a native 3D renderer is available.
         if (FileRouter.Classify(path) == FileRoute.Model)
-            return (new FileInfo(path).Length, null, "AssetModelUnavailable");
+            return new AssetRead(new FileInfo(path).Length, Message: "AssetModelUnavailable");
 
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var bytes = file.Length;
-        if (bytes > 50 * 1024 * 1024) return (bytes, null, "AssetTooLarge");
+        if (bytes > 50 * 1024 * 1024) return new AssetRead(bytes, Message: "AssetTooLarge");
+        if (Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase))
+        {
+            var svg = new byte[bytes];
+            await file.ReadExactlyAsync(svg);
+            var (width, height) = SvgSize(svg);
+            return new AssetRead(bytes, Svg: svg, SvgWidth: width, SvgHeight: height);
+        }
         using var stream = file.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream);
         // Bound the decoded BGRA buffer to 256 MiB even for highly compressed files.
         if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 64 * 1024 * 1024)
-            return (bytes, null, "AssetTooManyPixels");
+            return new AssetRead(bytes, Message: "AssetTooManyPixels");
         var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        return (bytes, bitmap, null);
+        return new AssetRead(bytes, bitmap);
     }
+
+    /// <summary>
+    /// The SVG's own size in CSS pixels: <c>width</c> and <c>height</c> when they are plain or
+    /// <c>px</c> lengths, else the <c>viewBox</c> size, else the 300 × 150 browsers use, scaled
+    /// down to fit 65536 on the long side.
+    /// Throws <see cref="XmlException"/> when the root element is not <c>svg</c>.
+    /// </summary>
+    internal static (double Width, double Height) SvgSize(byte[] svg)
+    {
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
+        using var reader = XmlReader.Create(new MemoryStream(svg, writable: false), settings);
+        reader.MoveToContent();
+        if (reader.LocalName != "svg") throw new XmlException("The root element is not svg.");
+        double? Length(string name)
+        {
+            var value = reader.GetAttribute(name)?.Trim();
+            if (value is null) return null;
+            if (value.EndsWith("px", StringComparison.Ordinal)) value = value[..^2];
+            return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number > 0 && double.IsFinite(number) ? number : null;
+        }
+        var width = Length("width");
+        var height = Length("height");
+        var box = reader.GetAttribute("viewBox")?.Split([' ', ',', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
+        double? boxWidth = null, boxHeight = null;
+        if (box is { Length: 4 }
+            && double.TryParse(box[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var w) && w > 0 && double.IsFinite(w)
+            && double.TryParse(box[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && h > 0 && double.IsFinite(h))
+            (boxWidth, boxHeight) = (w, h);
+        var size = width is { } bothWidth && height is { } bothHeight ? (bothWidth, bothHeight)
+            : boxWidth is { } vw && boxHeight is { } vh
+                ? width is { } onlyWidth ? (onlyWidth, onlyWidth * vh / vw)
+                    : height is { } onlyHeight ? (onlyHeight * vw / vh, onlyHeight)
+                    : (vw, vh)
+                : (width ?? 300, height ?? 150);
+        // Keep the layout size bounded for SVGs that declare absurd sizes.
+        var fit = Math.Min(1, MaxSvgSide / Math.Max(size.Item1, size.Item2));
+        return (size.Item1 * fit, size.Item2 * fit);
+    }
+
+    private const double MaxSvgSide = 65536;
 
     private async void ReloadAsync()
     {
@@ -135,13 +188,35 @@ public sealed partial class AssetPanel : Grid, IPanel
         var format = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
         try
         {
-            var (bytes, result, message) = await Task.Run(() => ReadAsync(path));
-            using var bitmap = result;
+            var read = await Task.Run(() => ReadAsync(path));
+            using var bitmap = read.Bitmap;
             if (_generation != generation) return;
-            var details = string.Format(Localizer.Get("AssetDetails"), format, bytes);
+            var details = string.Format(Localizer.Get("AssetDetails"), format, read.Bytes);
+            if (read.Svg is { } svg)
+            {
+                // Render at up to 4x the SVG's size (at least 2048 px on the long side, at most
+                // 8192) so zooming in stays sharp, matching the macOS panel.
+                var longSide = Math.Max(read.SvgWidth, read.SvgHeight);
+                var scale = Math.Min(8192 / longSide, Math.Max(4, 2048 / longSide));
+                var svgSource = new SvgImageSource
+                {
+                    RasterizePixelWidth = Math.Max(1, Math.Round(read.SvgWidth * scale)),
+                    RasterizePixelHeight = Math.Max(1, Math.Round(read.SvgHeight * scale)),
+                };
+                using var svgStream = new MemoryStream(svg, writable: false).AsRandomAccessStream();
+                var status = await svgSource.SetSourceAsync(svgStream);
+                if (_generation != generation) return;
+                if (status != SvgImageSourceLoadStatus.Success)
+                {
+                    ShowNotice("AssetDecodeError", details);
+                    return;
+                }
+                ShowImage(svgSource, read.SvgWidth, read.SvgHeight, details);
+                return;
+            }
             if (bitmap is null)
             {
-                ShowNotice(message!, details);
+                ShowNotice(read.Message!, details);
                 return;
             }
 
@@ -152,25 +227,36 @@ public sealed partial class AssetPanel : Grid, IPanel
                 source.Dispose();
                 return;
             }
-            _image.Width = bitmap.PixelWidth;
-            _image.Height = bitmap.PixelHeight;
-            ReplaceSource(source);
-            _notice.Visibility = Visibility.Collapsed;
-            _toggle.Visibility = _viewer.Visibility = Visibility.Visible;
-            _info.Text = $"{bitmap.PixelWidth} × {bitmap.PixelHeight} px · {details}";
-            ResetZoom();
+            ShowImage(source, bitmap.PixelWidth, bitmap.PixelHeight, details);
         }
         catch (Exception error)
         {
             if (_generation != generation) return;
             var key = error is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException ? "MarkdownFileUnavailableTitle"
-                : format is "HEIC" or "HEIF" ? "AssetHeifError" : "AssetDecodeError";
+                : format switch
+                {
+                    "HEIC" or "HEIF" => "AssetHeifError",
+                    "AVIF" => "AssetAvifError",
+                    "JXL" => "AssetJxlError",
+                    _ => "AssetDecodeError",
+                };
             ShowNotice(key, format);
         }
     }
 
+    private void ShowImage(ImageSource source, double width, double height, string details)
+    {
+        _image.Width = width;
+        _image.Height = height;
+        ReplaceSource(source);
+        _notice.Visibility = Visibility.Collapsed;
+        _toggle.Visibility = _viewer.Visibility = Visibility.Visible;
+        _info.Text = $"{Math.Round(width)} × {Math.Round(height)} px · {details}";
+        ResetZoom();
+    }
+
     /// <summary>SoftwareBitmapSource holds a native surface, so the replaced one is disposed now rather than at finalization.</summary>
-    private void ReplaceSource(SoftwareBitmapSource? source)
+    private void ReplaceSource(ImageSource? source)
     {
         var previous = _image.Source as IDisposable;
         _image.Source = source;

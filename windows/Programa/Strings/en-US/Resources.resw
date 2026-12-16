@@ -565,4 +565,6 @@
   <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} bytes</value></data>
   <data name="AssetDecodeError" xml:space="preserve"><value>Windows could not decode this image.</value></data>
   <data name="AssetHeifError" xml:space="preserve"><value>Windows could not decode this image. Try installing HEIF Image Extensions from the Microsoft Store.</value></data>
+  <data name="AssetAvifError" xml:space="preserve"><value>Windows could not decode this image. Try installing AV1 Video Extension from the Microsoft Store.</value></data>
+  <data name="AssetJxlError" xml:space="preserve"><value>Windows could not decode this image. Try installing JPEG XL Image Extension from the Microsoft Store (Windows 11 24H2 or later).</value></data>
 </root>

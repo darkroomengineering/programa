@@ -565,4 +565,6 @@
   <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} バイト</value></data>
   <data name="AssetDecodeError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。</value></data>
   <data name="AssetHeifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から HEIF 画像拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetAvifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から AV1 ビデオ拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetJxlError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から JPEG XL 画像拡張機能をインストールしてみてください (Windows 11 24H2 以降)。</value></data>
 </root>
