@@ -176,18 +176,24 @@ enum AgentTaskBoardStore {
     /// Unlinks the board file or a link in its place. Anything else at the path, such as a folder,
     /// is not the board's to delete, so the purge reports failure instead.
     private static func remove(_ fileURL: URL) -> Bool {
-        do {
-            let type = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.type] as? FileAttributeType
-            guard type == .typeRegular || type == .typeSymbolicLink else {
-                dilog("agent", "task board purge skipped a non-file at the board path")
-                return false
-            }
-            try FileManager.default.removeItem(at: fileURL)
-            return true
-        } catch {
-            if (error as? CocoaError)?.code == .fileNoSuchFile { return true }
-            dilog("agent", "task board purge failed error=\(error)")
+        var info = stat()
+        if lstat(fileURL.path, &info) != 0 {
+            let code = errno
+            if code == ENOENT { return true }
+            dilog("agent", "task board purge failed errno=\(code)")
             return false
         }
+        let type = info.st_mode & S_IFMT
+        guard type == S_IFREG || type == S_IFLNK else {
+            dilog("agent", "task board purge skipped a non-file at the board path")
+            return false
+        }
+        // `unlink` refuses a folder at deletion time, so a folder swapped in after the check is
+        // never removed.
+        if unlink(fileURL.path) == 0 { return true }
+        let code = errno
+        if code == ENOENT { return true }
+        dilog("agent", "task board purge failed errno=\(code)")
+        return false
     }
 }
