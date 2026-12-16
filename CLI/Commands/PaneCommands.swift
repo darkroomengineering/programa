@@ -763,7 +763,7 @@ extension ProgramaCLI {
 
             CommandDescriptor(
                 names: ["model"],
-                helpLines: ["model [open] <path>                (open 3D model .glb/.gltf/.stl/.obj/.3mf in live-reloading print viewer)"],
+                helpLines: ["model [open] <path>                (open 3D model .glb/.gltf/.stl/.obj/.3mf/.usdz or image in live-reloading asset viewer)"],
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "window", "surface", "direction"], minPositionals: 1, maxPositionals: 2, validate: { _, parsed in
                     if parsed.positional.count == 2, parsed.positional[0].lowercased() != "open" {
                         throw CLIError(message: "model: unexpected subcommand \(parsed.positional[0])")
@@ -771,6 +771,18 @@ extension ProgramaCLI {
                 }),
                 execute: { ctx in
                     try self.runModelCommand(commandArgs: ctx.commandArgs, client: ctx.client, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat, windowOverride: ctx.windowId)
+                }
+            ),
+
+            CommandDescriptor(
+                names: ["open"],
+                helpLines: ["open <path>                        (open markdown, image or 3D model file in its Programa panel)"],
+                grammar: CLIArgumentGrammar(valueOptions: ["workspace", "window", "surface", "direction"], minPositionals: 1, maxPositionals: 1, validate: { command, parsed in
+                    // Checked before connecting, so an unsupported file fails fast without the app.
+                    _ = try ProgramaCLI.panelFileKind(of: parsed.positional[0], command: command, allowedKinds: [.markdown, .image, .model])
+                }),
+                execute: { ctx in
+                    try self.runOpenCommand(commandArgs: ctx.commandArgs, client: ctx.client, jsonOutput: ctx.jsonOutput, idFormat: ctx.idFormat, windowOverride: ctx.windowId)
                 }
             ),
 

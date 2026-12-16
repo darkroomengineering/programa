@@ -287,6 +287,7 @@
 		MODL000001 /* AssetPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* AssetPanel.swift */; };
 		ASST000001 /* AssetImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000002 /* AssetImageView.swift */; };
 		ASST000003 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000004 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
 		ULTR000031 /* AgentReclamation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000032 /* AgentReclamation.swift */; };
 		ULTR000033 /* UltronMemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000034 /* UltronMemoryStore.swift */; };
 		ULTR000035 /* UltronArtifactStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000036 /* UltronArtifactStore.swift */; };
@@ -2751,6 +2752,7 @@
 					B9000037A1B2C3D4E5F60719 /* CLI+Themes.swift in Sources */,
 					THTM0003 /* TerminalThemeStore.swift in Sources */,
 					A1D000000000000000000005 /* PaneHandoffFormatter.swift in Sources */,
+					ASST000004 /* PanelFileKind.swift in Sources */,
 					TPEV00000000000000000003 /* TerminalPathEnvironment.swift in Sources */,
 				B9000039A1B2C3D4E5F60719 /* CLI+Tree.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B8000A /* CLI+Ports.swift in Sources */,

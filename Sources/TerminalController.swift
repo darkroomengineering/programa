@@ -2097,7 +2097,7 @@ class TerminalController {
         // Markdown
         case "markdown.open":
             return v2Result(id: id, self.v2MarkdownOpen(params: params))
-        case "model.open":
+        case "asset.open", "model.open":
             return v2Result(id: id, self.v2AssetOpen(params: params))
 
         // Race comparison panel

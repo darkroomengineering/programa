@@ -30,6 +30,7 @@ enum V2CommandCatalog {
         "agent.task.wait",
         "app.browsers",
         "app.reload_config",
+        "asset.open",
         "auth.login",
         "blueprint.launch",
         "blueprint.list",

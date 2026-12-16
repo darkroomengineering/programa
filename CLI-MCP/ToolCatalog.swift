@@ -177,6 +177,33 @@ enum ToolCatalog {
         + UltronReceiptTools.tools
         + [
             ProgramaTool(
+                name: "asset_open",
+                socketMethod: V2MethodNames.assetOpen,
+                description: "Open an image (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .tiff, .tif, .bmp) or a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native preview panel: images with zoom and pixel dimensions, models in the Metal viewer with mm dimensions.",
+                inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "path": .object([
+                            "type": .string("string"),
+                            "description": .string("Absolute path to the image or 3D model file.")
+                        ]),
+                        "direction": .object([
+                            "type": .string("string"),
+                            "description": .string("Split direction relative to the current surface: left, right, up, or down (default: right).")
+                        ]),
+                        "workspace_id": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional workspace ID or ref (workspace:N).")
+                        ]),
+                        "surface_id": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional source surface ID or ref (surface:N) to split from.")
+                        ])
+                    ]),
+                    "required": .array([.string("path")])
+                ])
+            ),
+            ProgramaTool(
                 name: "model_open",
                 socketMethod: V2MethodNames.modelOpen,
                 description: "Open a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native Metal viewer panel with mm bounding-box dimensions and print review controls.",
@@ -185,7 +212,7 @@ enum ToolCatalog {
                     "properties": .object([
                         "path": .object([
                             "type": .string("string"),
-                            "description": .string("Absolute path to the 3D model file (.glb, .gltf, .stl, .obj, or .3mf).")
+                            "description": .string("Absolute path to the 3D model file (.glb, .gltf, .stl, .obj, .3mf, or .usdz).")
                         ]),
                         "direction": .object([
                             "type": .string("string"),

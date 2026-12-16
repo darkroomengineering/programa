@@ -29,6 +29,7 @@ enum V2MethodNames {
     static let appFocusOverrideSet = "app.focus_override.set"
     static let appReloadConfig = "app.reload_config"
     static let appSimulateActive = "app.simulate_active"
+    static let assetOpen = "asset.open"
     static let authLogin = "auth.login"
     static let blueprintLaunch = "blueprint.launch"
     static let blueprintList = "blueprint.list"
@@ -212,6 +213,7 @@ enum V2MethodNames {
     static let windowScoped: Set<String> = [
         "agent.detection.classify",
         "agent.prompt",
+        "asset.open",
         "blueprint.launch",
         "debug.command_palette.rename_input.delete_backward",
         "debug.command_palette.rename_input.interact",
