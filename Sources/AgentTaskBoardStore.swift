@@ -16,6 +16,9 @@ struct AgentTaskBoardSnapshot: Codable, Equatable, Sendable {
         var state: AgentTaskState
         var placement: AgentTaskPlacement
         var dependsOn: [UUID]
+        /// `referenceID` of every workspace the task belonged to, which outlives a restart, so a
+        /// workspace made private later still keeps the task off disk.
+        var workspaceReferences: [UUID]
         var startedAt: Date
         var updatedAt: Date
         var endedAt: Date?
@@ -136,5 +139,45 @@ enum AgentTaskBoardStore {
     ) -> Bool {
         guard isEnabled(environment: environment), registry.boardRestore == .restored, let fileURL else { return false }
         return save(registry.boardSnapshot(), fileURL: fileURL)
+    }
+
+    /// Takes private tasks off disk now, after a workspace turned private or a task was claimed
+    /// into one. A launch that read the file rewrites it from the board; any other launch filters
+    /// the file where it lies, and removes a file it cannot read. If the rewrite fails the file is
+    /// removed; the next session save writes the board again. False when a private task may remain.
+    @discardableResult
+    static func purgePrivate(
+        _ registry: AgentSupervisionRegistry,
+        fileURL: URL? = defaultFileURL(),
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        isReferencePrivate: ((UUID) -> Bool)? = nil
+    ) -> Bool {
+        let isReferencePrivate = isReferencePrivate ?? { GlobalWorkspaceAccess.shared.isPrivate(reference: $0) }
+        guard let fileURL, !SessionRestorePolicy.isRunningUnderAutomatedTests(environment: environment) else { return true }
+        if isEnabled(environment: environment), registry.boardRestore == .restored {
+            return save(registry.boardSnapshot(), fileURL: fileURL) || remove(fileURL)
+        }
+        switch read(fileURL: fileURL) {
+        case .missing:
+            return true
+        case .loaded(let snapshot):
+            var kept = snapshot
+            kept.tasks.removeAll { $0.workspaceReferences.contains(where: isReferencePrivate) }
+            return kept == snapshot || save(kept, fileURL: fileURL) || remove(fileURL)
+        case .unreadable:
+            // It may hold the workspace's tasks and cannot be filtered.
+            return remove(fileURL)
+        }
+    }
+
+    private static func remove(_ fileURL: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: fileURL)
+            return true
+        } catch {
+            if (error as? CocoaError)?.code == .fileNoSuchFile { return true }
+            dilog("agent", "task board purge failed error=\(error)")
+            return false
+        }
     }
 }

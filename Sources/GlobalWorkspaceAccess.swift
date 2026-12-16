@@ -106,10 +106,17 @@ final class GlobalWorkspaceAccess {
         }
         GlobalChatCards.shared.purgePrivateWorkspace(workspace.id)
         GlobalChatUsageLimits.shared.purgePrivateWorkspace(workspace.id)
+        // Take its tasks off disk now rather than at the next session save.
+        AgentTaskBoardStore.purgePrivate(AgentSupervisionRegistry.shared)
+    }
+
+    /// Whether the owner made the workspace with this `referenceID` private, even if it has closed.
+    func isPrivate(reference: UUID) -> Bool {
+        UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey)?.contains(reference.uuidString) == true
     }
 
     private func isPrivate(_ workspace: Workspace) -> Bool {
-        UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey)?.contains(workspace.referenceID.uuidString) == true
+        isPrivate(reference: workspace.referenceID)
     }
 
     func snapshot() -> [GlobalChatWorkspace] {

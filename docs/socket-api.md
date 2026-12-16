@@ -1366,7 +1366,7 @@ evicted, creation returns `capacity_reached`.
 
 Shared board tasks survive a restart. Programa writes them to `task-board-<bundle id>.json`
 next to the session file whenever it saves the session, and reads them back once after the
-session is restored. Only ids, dependencies, states, timestamps, descriptions, host and role
+session is restored. Only ids, dependencies, states, timestamps, descriptions, host, role and workspace references
 are written; claim tokens, summaries, host sessions and terminal output are not. Finished tasks
 keep their outcome. Unfinished tasks come back `idle` and unclaimed, and nothing starts, so a
 previous claim token no longer works. A task that was claimed when Programa stopped is listed
@@ -1376,6 +1376,15 @@ task; once it is gone, any terminal can. Persistence follows session restore: it
 `PROGRAMA_DISABLE_SESSION_RESTORE=1`. A launch that opens a path before session restore is
 prepared skips the board too: it starts empty and leaves the file unchanged. A file Programa cannot read, such
 as one written by a newer build, is not restored and is not overwritten during that launch. In-process helpers (`shared` false) are not kept.
+A task is never written while any workspace it belonged to, where it was published or claimed
+from, is private, even after that workspace closed or the app restarted. The file records each
+task's workspaces by their lasting reference for this. Making a workspace private, or claiming a
+task from a private workspace's terminal, rewrites the file at once; a launch that did not read the
+file filters it in place, and a file it cannot read is deleted. If that write fails the file is
+deleted; the next session save writes it again.
+A saved task of a workspace that is private now is not restored. A task that depends on one of
+them keeps the dependency, so after a restart it reports that prerequisite `missing` and a claim
+with `if_ready` refuses it.
 This is separate from the Darky board (`board.*`), whose leases live on the server.
 
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
