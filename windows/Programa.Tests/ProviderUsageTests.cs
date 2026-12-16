@@ -146,16 +146,11 @@ public sealed class ProviderUsageTests
     [TestMethod]
     public async Task TheAppServerIsAskedForUsageOnlyAfterItInitializes()
     {
-        // Windows Stopwatch uses the same performance counter across processes. Persist
-        // each phase separately because the reader can kill the server at any point.
+        // A small .NET app server over real stdio, so startup time does not depend on Windows PowerShell.
+        // Windows Stopwatch uses the same performance counter across processes; the server persists
+        // each phase separately because the reader can kill it at any point.
+        var server = Path.Combine(AppContext.BaseDirectory, "Programa.Tests.CodexServer.exe");
         string TracePath(string name) => Path.Combine(_root, name + ".ticks");
-        string Prologue(string name) => $"""
-            $entered = [Diagnostics.Stopwatch]::GetTimestamp()
-            $trace = '{TracePath(name).Replace("'", "''")}'
-            [IO.File]::WriteAllText("$trace.entered", "$entered")
-            $first = [Console]::In.ReadLine()
-            [IO.File]::WriteAllText("$trace.received", "$([Diagnostics.Stopwatch]::GetTimestamp())")
-            """ + "\n";
         string Timing(string name, long start, long returned)
         {
             string Milliseconds(long ticks) => $"{Stopwatch.GetElapsedTime(start, ticks).TotalMilliseconds:F0}ms";
@@ -170,38 +165,23 @@ public sealed class ProviderUsageTests
                 catch (UnauthorizedAccessException) { }
                 return "unavailable";
             }
-            return $" PowerShell entered at {At("entered")}, initialize received at {At("received")}, final reply ready at {At("ready")}. FetchCodexAsync returned at {Milliseconds(returned)}.";
+            return $" Server entered at {At("entered")}, initialize received at {At("received")}, final reply ready at {At("ready")}. FetchCodexAsync returned at {Milliseconds(returned)}.";
         }
 
-        // Answers initialize, then expects exactly initialized, account/read and account/rateLimits/read.
-        var server = Prologue("success") + """
-            if ($first -notmatch '"method":"initialize"') { exit 3 }
-            [Console]::Out.WriteLine('{"id":0,"result":{"userAgent":"x"}}'); [Console]::Out.Flush()
-            $methods = 1..3 | ForEach-Object { ([Console]::In.ReadLine() | ConvertFrom-Json).method }
-            if (($methods -join ',') -ne 'initialized,account/read,account/rateLimits/read') { exit 4 }
-            [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"note","params":{}}')
-            [Console]::Out.WriteLine('{"id":1,"result":{"account":{"type":"chatgpt","email":"person@example.com"}}}')
-            [IO.File]::WriteAllText("$trace.ready", "$([Diagnostics.Stopwatch]::GetTimestamp())")
-            [Console]::Out.WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1785171600},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1785664800}}}}')
-            [Console]::Out.Flush()
-            Start-Sleep -Seconds 30
-            """;
+        // The success server answers initialize, then expects exactly initialized, account/read and
+        // account/rateLimits/read, answers both and stays up for 30 seconds.
         var start = Stopwatch.GetTimestamp();
         var clock = Stopwatch.StartNew();
-        var result = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", server], TimeSpan.FromSeconds(20), default);
+        var result = await ProviderUsage.FetchCodexAsync(server, ["success", TracePath("success")], TimeSpan.FromSeconds(20), default);
         var returned = Stopwatch.GetTimestamp();
         Assert.AreEqual("available", result.State, $"{result.Error}{Timing("success", start, returned)}");
         CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
 
-        var refusal = Prologue("refusal") + """
-            [IO.File]::WriteAllText("$trace.ready", "$([Diagnostics.Stopwatch]::GetTimestamp())")
-            [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush()
-            Start-Sleep -Seconds 30
-            """;
+        // The refusal server answers initialize with an error and stays up for 30 seconds.
         start = Stopwatch.GetTimestamp();
         clock.Restart();
-        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", refusal], TimeSpan.FromSeconds(20), default);
+        var refused = await ProviderUsage.FetchCodexAsync(server, ["refusal", TracePath("refusal")], TimeSpan.FromSeconds(20), default);
         returned = Stopwatch.GetTimestamp();
         Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error), $"{Timing("refusal", start, returned)}");
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
