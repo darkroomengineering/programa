@@ -320,11 +320,6 @@ enum ModelMeshLoader {
         }
     }
 
-    @inline(__always)
-    private static func readFloat32LE(_ data: Data, at offset: Int) -> Float {
-        Float(bitPattern: readUInt32LE(data, at: offset))
-    }
-
     // MARK: - 1. STL Loader (Binary & ASCII)
 
     private static func isBinarySTL(_ data: Data) -> Bool {
@@ -664,7 +659,7 @@ enum ModelMeshLoader {
         let cdOffset = Int(readUInt32LE(data, at: eocd + 16))
         guard cdOffset >= 0, cdOffset < data.count else {
             throw ModelMeshLoaderError.invalidFormat(
-                String(localized: "model.error.invalid3MF", defaultValue: "Corrupt 3MF central directory.")
+                String(localized: "model.error.invalid3MFDirectory", defaultValue: "Corrupt 3MF central directory.")
             )
         }
 
@@ -712,7 +707,7 @@ enum ModelMeshLoader {
         let lh = entry.localHeaderOffset
         guard lh >= 0, lh + 30 <= data.count, readUInt32LE(data, at: lh) == 0x0403_4b50 else {
             throw ModelMeshLoaderError.invalidFormat(
-                String(localized: "model.error.invalid3MF", defaultValue: "Invalid 3MF local file header.")
+                String(localized: "model.error.invalid3MFLocalHeader", defaultValue: "Invalid 3MF local file header.")
             )
         }
 
@@ -722,7 +717,7 @@ enum ModelMeshLoader {
         let payloadEnd = payloadStart + entry.compressedSize
         guard payloadStart >= 0, payloadEnd <= data.count else {
             throw ModelMeshLoaderError.invalidFormat(
-                String(localized: "model.error.invalid3MF", defaultValue: "Truncated 3MF model entry.")
+                String(localized: "model.error.invalid3MFTruncated", defaultValue: "Truncated 3MF model entry.")
             )
         }
 

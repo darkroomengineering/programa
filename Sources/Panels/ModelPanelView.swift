@@ -23,6 +23,7 @@ struct ModelPanelView: View {
     @State private var includeSnapshot: Bool = true
     @State private var sendErrorMessage: String? = nil
     @State private var isSendingNote: Bool = false
+    @State private var isWarningsPopoverPresented: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,6 +80,10 @@ struct ModelPanelView: View {
                 metricsPill(metrics)
             }
 
+            if let warnings = panel.loadedScene?.warnings, !warnings.isEmpty {
+                warningsButton(warnings)
+            }
+
             Spacer(minLength: 8)
 
             cameraPresetMenu
@@ -116,6 +121,45 @@ struct ModelPanelView: View {
         .padding(.vertical, 2.5)
         .background(Color.primary.opacity(0.05))
         .clipShape(Capsule())
+    }
+
+    /// Lists the parts of the file the viewer skipped, so a partial render is never silent.
+    private func warningsButton(_ warnings: [String]) -> some View {
+        let label = String(
+            localized: "model.warnings.help",
+            defaultValue: "Some parts of this model were not rendered"
+        )
+        return Button {
+            isWarningsPopoverPresented.toggle()
+        } label: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.orange)
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .safeHelp(label)
+        .accessibilityLabel(label)
+        .popover(isPresented: $isWarningsPopoverPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(label)
+                    .font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 240)
+            }
+            .padding(12)
+            .frame(width: 300, alignment: .leading)
+        }
     }
 
     private var cameraPresetMenu: some View {
