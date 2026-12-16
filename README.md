@@ -62,7 +62,7 @@ On macOS, relaunch restores layout, directories, and scrollback.
 Terminal processes survive Programa quitting or crashing, and the app
 reattaches to them live on the next launch.
 
-### Check an Engine mission on macOS
+### Check an Engine mission
 
 Pipe one Engine v1 mission snapshot into `programa mission` to see completed,
 running and ready stages, free slots and the next step. For example, from an
@@ -75,6 +75,7 @@ bun run blueprints mission --state run.json --slots 2 --json | programa mission
 The CLI reads up to 4 KiB of JSON locally. It opens no socket, starts no workers
 and makes no approval decisions. Use `programa --json mission` to validate and
 forward only the snapshot fields.
+The Windows CLI does the same, so the command works in PowerShell too.
 
 ### Windows preview
 

@@ -12,6 +12,7 @@ mod codex;
 mod detection;
 mod hook;
 mod jobs;
+mod mission;
 mod panels;
 mod panes;
 mod permission;
@@ -185,6 +186,7 @@ Commands:
   themes [list] | themes set <THEME> | themes set [--light T] [--dark T] [--font NAME] [--font-size N]
   themes clear                          Terminal theme and font in settings.json
   welcome                               The welcome screen and its shortcuts
+  mission < mission.json                Summarize an Engine mission from standard input
   help                                  Show this help
 
 Global flags:
@@ -726,6 +728,10 @@ impl Request {
 enum Invocation {
     Help,
     Version,
+    Mission {
+        json: bool,
+        help: bool,
+    },
     Call {
         json: bool,
         socket: Option<String>,
@@ -849,6 +855,7 @@ fn run(args: &[String], env: Env) -> i32 {
             emit(&format!("programa {}\n", env!("CARGO_PKG_VERSION")));
             return 0;
         }
+        Invocation::Mission { json, help } => return mission::run(json, help),
         Invocation::Call {
             json,
             socket,
@@ -1455,6 +1462,16 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
                 None => rest.push(arg.clone()),
             },
         }
+    }
+    // Read from stdin and answered locally; it never reaches the pipe.
+    if let Some(("mission", extra)) = rest
+        .split_first()
+        .map(|(name, extra)| (name.as_str(), extra))
+    {
+        if let Some(arg) = extra.first() {
+            return Err(UsageError(format!("mission: unexpected argument '{arg}'")));
+        }
+        return Ok(Invocation::Mission { json, help });
     }
     if help {
         return Ok(Invocation::Help);
@@ -3268,6 +3285,22 @@ mod tests {
 
     fn params(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn mission_is_answered_locally_with_its_own_help() {
+        for (list, json, help) in [
+            (&["mission"][..], false, false),
+            (&["--json", "mission"][..], true, false),
+            (&["mission", "--json"][..], true, false),
+            (&["mission", "--help"][..], false, true),
+        ] {
+            match parse_invocation(&args(list), &no_env) {
+                Ok(Invocation::Mission { json: j, help: h }) => assert_eq!((j, h), (json, help)),
+                other => panic!("expected mission for {list:?}, got {other:?}"),
+            }
+        }
+        assert!(usage_error(&["mission", "unexpected"]).contains("unexpected"));
     }
 
     #[test]
