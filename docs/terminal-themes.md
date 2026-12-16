@@ -1,6 +1,8 @@
 # Terminal themes and appearance
 
-Programa reads the themes installed with its embedded Ghostty, Ghostty's standard user theme directories, and any directories configured through `GHOSTTY_RESOURCES_DIR` or `XDG_DATA_DIRS`. Two Programa-specific themes, **Min Light** and **Min Dark**, ship alongside Ghostty's bundled catalog — minimal, low-saturation palettes in the style of the [Min Theme](https://marketplace.visualstudio.com/items?itemName=miguelsolorio.min-theme) VS Code extension.
+Programa reads the themes installed with its embedded Ghostty, Ghostty's standard user theme directories, and any directories configured through `GHOSTTY_RESOURCES_DIR` or `XDG_DATA_DIRS`.
+
+Mac builds using a prebuilt or cached GhosttyKit framework without generated Ghostty resources include **Min Light**, **Min Dark**, and four Catppuccin palettes (Latte, Frappe, Macchiato and Mocha). Additional bundled themes depend on the resources installed by the Ghostty build. The Min palettes follow the [Min Theme](https://marketplace.visualstudio.com/items?itemName=miguelsolorio.min-theme) style. The [Catppuccin files](../Resources/ghostty/themes/.catppuccin-license) match the `iterm2_themes` archive pinned in `ghostty/build.zig.zon`.
 
 Choose separate light and dark themes and a terminal font in **Settings → Terminal**. Background opacity and blur are set with `programa themes set` or in your Ghostty config. Changes apply to every open terminal without relaunching Programa. Choosing **Use Ghostty Configuration** for a theme removes Programa's managed override for that field and returns it to your Ghostty config.
 
