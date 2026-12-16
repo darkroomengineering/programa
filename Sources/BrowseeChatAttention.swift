@@ -5,15 +5,17 @@ import Foundation
 ///
 /// Rules:
 /// - A chat is identified by Browsee's opaque chat ID, and a waiting request by Browsee's opaque request ID, both
-///   scoped to the source session that reported them. A display title never keys anything.
-/// - A snapshot starts or refreshes a source session and replaces everything known. Updates must carry the live
-///   session and the next sequence number. Anything older than what was applied, or from a session that ended, is
-///   late and dropped, so a delayed snapshot or update cannot restore a cleared item.
-/// - A sequence gap means an update was missed. Every item is cleared and the reader asks for a fresh snapshot, so
-///   no card stays actionable on state Programa did not see.
-/// - Losing the connection, a revoked access grant, or Browsee quitting ends the session and clears every item.
+///   scoped to the reader connection and source session that reported them. A display title never keys anything.
+/// - Programa's reader numbers its connections. Each event carries the number of the connection it arrived on, and
+///   only the current connection counts, so nothing late from an earlier connection can open or restore anything.
+/// - On a connection, a snapshot starts the source session and replaces everything known. After that, updates must
+///   carry the same session and the next sequence number; a later snapshot of the same session must be newer.
+///   Anything older is late and dropped, so a delayed snapshot or update cannot restore a cleared item.
+/// - A sequence gap means an update was missed. Every item is cleared and the reader asks for a fresh snapshot; only
+///   one at or after the update that revealed the gap is accepted.
+/// - Losing the connection, a revoked access grant, or Browsee quitting clears every item until the next connection.
 /// - A new request in the same chat replaces the old item. Opening an item rechecks it against current state, so a
-///   stale or withdrawn request, including one kept from an earlier session, never opens on behalf of another.
+///   stale or withdrawn request, including one kept from an earlier connection or session, never opens.
 nonisolated enum BrowseeChatAttention {
     /// The status of one chat, in the Program Status Protocol's states. Carries no prompt, URL, output or token.
     enum Phase: Equatable, Sendable {
@@ -33,6 +35,7 @@ nonisolated enum BrowseeChatAttention {
 
     /// One waiting request. Opening the chat is allowed only while this exact value is still current.
     struct Request: Hashable, Sendable {
+        let connection: UInt64
         let session: String
         let chatID: UUID
         let requestID: String
@@ -45,49 +48,29 @@ nonisolated enum BrowseeChatAttention {
     }
 
     enum Event: Equatable, Sendable {
-        case snapshot(session: String, sequence: UInt64, chats: [ChatStatus])
-        case update(session: String, sequence: UInt64, chat: ChatStatus)
-        /// Disconnected, access revoked, or Browsee quit. The live session ends; nothing it sent later counts.
-        case unavailable
-    }
-
-    /// What each session seen in this run may still deliver.
-    enum Floor: Equatable, Sendable {
-        /// Only snapshots and updates newer than this sequence.
-        case after(UInt64)
-        /// Nothing: the session ended.
-        case closed
-    }
-
-    struct SessionFloor: Equatable, Sendable {
-        let session: String
-        let floor: Floor
+        /// The reader opened connection `connection`, numbered above every earlier one.
+        case connected(connection: UInt64)
+        case snapshot(connection: UInt64, session: String, sequence: UInt64, chats: [ChatStatus])
+        case update(connection: UInt64, session: String, sequence: UInt64, chat: ChatStatus)
+        /// Disconnected, access revoked, or Browsee quit.
+        case unavailable(connection: UInt64)
     }
 
     struct State: Equatable, Sendable {
-        enum Connection: Equatable, Sendable {
+        enum Phase: Equatable, Sendable {
             case offline
+            /// Connected; the first snapshot sets the session.
+            case awaitingSnapshot
             case live(session: String, sequence: UInt64)
+            /// Updates were missed; only a snapshot of `session` at or after `minimum` is accepted.
+            case resyncing(session: String, minimum: UInt64)
         }
 
-        var connection: Connection = .offline
+        var connection: UInt64 = 0
+        var phase: Phase = .offline
         var items: [UUID: Item] = [:]
-        /// Oldest first, at most `maximumRememberedSessions`.
-        var floors: [SessionFloor] = []
 
         static let offline = State()
-
-        func floor(for session: String) -> Floor? {
-            floors.last { $0.session == session }?.floor
-        }
-
-        mutating func setFloor(_ floor: Floor, for session: String) {
-            floors.removeAll { $0.session == session }
-            floors.append(SessionFloor(session: session, floor: floor))
-            if floors.count > BrowseeChatAttention.maximumRememberedSessions {
-                floors.removeFirst(floors.count - BrowseeChatAttention.maximumRememberedSessions)
-            }
-        }
     }
 
     enum Effect: Equatable, Sendable {
@@ -100,52 +83,50 @@ nonisolated enum BrowseeChatAttention {
 
     static let maximumTitleLength = 120
     static let maximumRequestIDLength = 128
-    static let maximumRememberedSessions = 32
 
     static func reduce(_ state: State, _ event: Event) -> (state: State, effects: [Effect]) {
         var next = state
         switch event {
-        case let .snapshot(session, sequence, chats):
-            guard accepts(session: session, sequence: sequence, in: state) else { return (state, []) }
-            if case let .live(current, _) = state.connection, current != session {
-                next.setFloor(.closed, for: current)
-            }
-            next.setFloor(.after(sequence), for: session)
-            next.connection = .live(session: session, sequence: sequence)
+        case let .connected(connection):
+            guard connection > state.connection else { return (state, []) }
+            next = State(connection: connection, phase: .awaitingSnapshot, items: [:])
+            return (next, clearing(state.items))
+
+        case let .snapshot(connection, session, sequence, chats):
+            guard connection == state.connection,
+                  acceptsSnapshot(session: session, sequence: sequence, in: state.phase) else { return (state, []) }
+            next.phase = .live(session: session, sequence: sequence)
             next.items = [:]
             for chat in chats {
-                if let item = item(for: chat, session: session) { next.items[chat.chatID] = item }
+                if let item = item(for: chat, connection: connection, session: session) { next.items[chat.chatID] = item }
             }
             return (next, diff(from: state.items, to: next.items))
 
-        case let .update(session, sequence, chat):
-            guard case let .live(current, last) = state.connection, current == session, sequence > last else {
-                return (state, [])
-            }
+        case let .update(connection, session, sequence, chat):
+            guard connection == state.connection, case let .live(current, last) = state.phase,
+                  current == session, sequence > last else { return (state, []) }
             guard sequence == last &+ 1 else {
-                // Keep the floor at what was applied: a fresh snapshot of this session at or after the gap is welcome.
-                next.connection = .offline
+                next.phase = .resyncing(session: session, minimum: sequence)
                 next.items = [:]
                 return (next, clearing(state.items) + [.resync])
             }
-            next.connection = .live(session: session, sequence: sequence)
-            next.setFloor(.after(sequence), for: session)
-            next.items[chat.chatID] = item(for: chat, session: session)
+            next.phase = .live(session: session, sequence: sequence)
+            next.items[chat.chatID] = item(for: chat, connection: connection, session: session)
             return (next, diff(from: state.items, to: next.items))
 
-        case .unavailable:
-            if case let .live(current, _) = state.connection {
-                next.setFloor(.closed, for: current)
-            }
-            next.connection = .offline
+        case let .unavailable(connection):
+            guard connection == state.connection else { return (state, []) }
+            next.phase = .offline
             next.items = [:]
             return (next, clearing(state.items))
         }
     }
 
-    /// True while `request` is still the chat's current waiting request on the live session that reported it.
+    /// True while `request` is still the chat's current waiting request on the connection and session that
+    /// reported it.
     static func isCurrent(_ request: Request, in state: State) -> Bool {
-        guard case let .live(session, _) = state.connection, session == request.session else { return false }
+        guard request.connection == state.connection, case let .live(session, _) = state.phase,
+              session == request.session else { return false }
         return state.items[request.chatID]?.request == request
     }
 
@@ -164,23 +145,24 @@ nonisolated enum BrowseeChatAttention {
         return collapsed.count > maximumTitleLength ? String(collapsed.prefix(maximumTitleLength - 1)) + "…" : collapsed
     }
 
-    private static func accepts(session: String, sequence: UInt64, in state: State) -> Bool {
-        switch state.floor(for: session) {
-        case nil: true
-        case .closed: false
-        case let .after(applied): sequence > applied
+    private static func acceptsSnapshot(session: String, sequence: UInt64, in phase: State.Phase) -> Bool {
+        switch phase {
+        case .offline: false
+        case .awaitingSnapshot: true
+        case let .live(current, last): current == session && sequence > last
+        case let .resyncing(current, minimum): current == session && sequence >= minimum
         }
     }
 
-    private static func item(for chat: ChatStatus, session: String) -> Item? {
+    private static func item(for chat: ChatStatus, connection: UInt64, session: String) -> Item? {
         guard case let .blocked(kind, requestID) = chat.phase,
               !requestID.isEmpty, requestID.utf8.count <= maximumRequestIDLength else { return nil }
-        let request = Request(session: session, chatID: chat.chatID, requestID: requestID, kind: kind)
+        let request = Request(connection: connection, session: session, chatID: chat.chatID, requestID: requestID, kind: kind)
         return Item(request: request, title: displayTitle(chat.title))
     }
 
-    /// A chat whose request is unchanged across sessions still gets a fresh item, so a click kept from the earlier
-    /// session can never match it.
+    /// A chat whose request IDs recur on a new connection or session still gets a fresh item, so a click kept from
+    /// before can never match it.
     private static func diff(from previous: [UUID: Item], to next: [UUID: Item]) -> [Effect] {
         let cleared = previous.keys.filter { next[$0] == nil }.sorted { $0.uuidString < $1.uuidString }
         let shown = next.filter { previous[$0.key] != $0.value }.sorted { $0.key.uuidString < $1.key.uuidString }

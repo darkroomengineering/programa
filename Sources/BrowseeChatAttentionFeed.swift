@@ -14,13 +14,14 @@ final class BrowseeChatAttentionFeed {
         var clear: @MainActor (UUID) -> Void
         /// Asks the reader for a fresh snapshot after missed updates.
         var requestSnapshot: @MainActor () -> Void
-        var openChat: @MainActor (UUID) -> Void
+        /// Asks Browsee to open the chat; false when Browsee is missing or cannot be asked.
+        var openChat: @MainActor (UUID) -> Bool
 
         static let live = Environment(
             show: { TerminalNotificationStore.shared.showBrowseeChat($0) },
             clear: { TerminalNotificationStore.shared.clearBrowseeChat(chatID: $0) },
             requestSnapshot: {},
-            openChat: { AppDelegate.shared?.openBrowseeChat(id: $0) }
+            openChat: { AppDelegate.shared?.openBrowseeChat(id: $0) == true }
         )
     }
 
@@ -28,6 +29,8 @@ final class BrowseeChatAttentionFeed {
         case opened
         /// The request was answered, withdrawn or replaced, or Browsee is unavailable. Its item is gone.
         case stale
+        /// The request is current, but Browsee could not be asked to open it. The item stays.
+        case failed
     }
 
     private let environment: Environment
@@ -61,7 +64,6 @@ final class BrowseeChatAttentionFeed {
             }
             return .stale
         }
-        environment.openChat(request.chatID)
-        return .opened
+        return environment.openChat(request.chatID) ? .opened : .failed
     }
 }

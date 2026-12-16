@@ -19,139 +19,216 @@ final class BrowseeChatAttentionTests: XCTestCase {
     }
 
     private func request(
-        _ chat: UUID, _ id: String, kind: ProgramStatusKind = .permission, session: String = "s1"
+        _ chat: UUID, _ id: String, kind: ProgramStatusKind = .permission, connection: UInt64 = 1, session: String = "s1"
     ) -> Attention.Request {
-        Attention.Request(session: session, chatID: chat, requestID: id, kind: kind)
+        Attention.Request(connection: connection, session: session, chatID: chat, requestID: id, kind: kind)
     }
 
-    private func run(_ events: [Attention.Event], from start: Attention.State = .offline)
-        -> (state: Attention.State, effects: [[Attention.Effect]]) {
-        var state = start
-        var all: [[Attention.Effect]] = []
-        for event in events {
+    private func item(_ request: Attention.Request, title: String? = nil) -> Attention.Item {
+        Attention.Item(request: request, title: title)
+    }
+
+    private func snapshot(_ sequence: UInt64, _ chats: [Attention.ChatStatus], connection: UInt64 = 1, session: String = "s1")
+        -> Attention.Event {
+        .snapshot(connection: connection, session: session, sequence: sequence, chats: chats)
+    }
+
+    private func update(_ sequence: UInt64, _ chat: Attention.ChatStatus, connection: UInt64 = 1, session: String = "s1")
+        -> Attention.Event {
+        .update(connection: connection, session: session, sequence: sequence, chat: chat)
+    }
+
+    /// Applies events in order and returns each event's effects.
+    private final class Run {
+        var state = Attention.State.offline
+        func callAsFunction(_ event: Attention.Event) -> [Attention.Effect] {
             let result = Attention.reduce(state, event)
             state = result.state
-            all.append(result.effects)
+            return result.effects
         }
-        return (state, all)
+    }
+
+    private func connected(_ connection: UInt64 = 1) -> Run {
+        let run = Run()
+        _ = run(.connected(connection: connection))
+        return run
     }
 
     // MARK: - One waiting chat
 
     func testSnapshotWithOneWaitingChatShowsOneItem() {
-        let result = run([.snapshot(session: "s1", sequence: 1, chats: [
-            blocked(chatA, "r1", title: "Deploy preview"),
-            Attention.ChatStatus(chatID: chatB, phase: .working),
-        ])])
-
-        XCTAssertEqual(result.effects[0], [.show(Attention.Item(request: request(chatA, "r1"), title: "Deploy preview"))])
-        XCTAssertTrue(Attention.isCurrent(request(chatA, "r1"), in: result.state))
+        let run = connected()
+        let effects = run(snapshot(1, [blocked(chatA, "r1", title: "Deploy preview"), .init(chatID: chatB, phase: .working)]))
+        XCTAssertEqual(effects, [.show(item(request(chatA, "r1"), title: "Deploy preview"))])
+        XCTAssertTrue(Attention.isCurrent(request(chatA, "r1"), in: run.state))
     }
 
     func testUnauthorizedTitleStaysAbsent() {
-        let result = run([.snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")])])
-        XCTAssertEqual(result.effects[0], [.show(Attention.Item(request: request(chatA, "r1"), title: nil))])
+        XCTAssertEqual(connected()(snapshot(1, [blocked(chatA, "r1")])), [.show(item(request(chatA, "r1")))])
+    }
+
+    func testNothingCountsBeforeAConnection() {
+        let run = Run()
+        XCTAssertEqual(run(snapshot(1, [blocked(chatA, "r1")], connection: 0)), [])
+        XCTAssertEqual(run(update(1, blocked(chatA, "r1"), connection: 0)), [])
+        XCTAssertTrue(run.state.items.isEmpty)
     }
 
     // MARK: - Duplicates and late delivery
 
     func testDuplicateUpdateAndRepeatedSnapshotChangeNothing() {
-        let result = run([
-            .snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")]),
-            .update(session: "s1", sequence: 1, chat: blocked(chatA, "r1")),
-            .update(session: "s1", sequence: 2, chat: blocked(chatA, "r1")),
-            .snapshot(session: "s1", sequence: 2, chats: [blocked(chatA, "r1")]),
-        ])
-        XCTAssertEqual(result.effects[1], [])
-        XCTAssertEqual(result.effects[2], [])
-        XCTAssertEqual(result.effects[3], [])
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        XCTAssertEqual(run(update(1, blocked(chatA, "r1"))), [])
+        XCTAssertEqual(run(update(2, blocked(chatA, "r1"))), [])
+        XCTAssertEqual(run(snapshot(2, [blocked(chatA, "r1")])), [])
+        XCTAssertEqual(run(snapshot(3, [blocked(chatA, "r1")])), [])
     }
 
-    func testLateUpdateFromOlderSequenceOrSessionIsDropped() {
-        let result = run([
-            .snapshot(session: "s2", sequence: 5, chats: []),
-            .update(session: "s2", sequence: 4, chat: blocked(chatA, "late")),
-            .update(session: "s1", sequence: 6, chat: blocked(chatA, "old-session")),
-        ])
-        XCTAssertEqual(result.effects[1], [])
-        XCTAssertEqual(result.effects[2], [])
-        XCTAssertFalse(Attention.isCurrent(request(chatA, "late", session: "s2"), in: result.state))
-        XCTAssertTrue(result.state.items.isEmpty)
-    }
-
-    func testUpdateWhileOfflineIsDropped() {
-        let result = run([.update(session: "s1", sequence: 1, chat: blocked(chatA, "r1"))])
-        XCTAssertEqual(result.state.connection, .offline)
-        XCTAssertEqual(result.effects[0], [])
+    func testLateUpdateOrForeignSessionIsDropped() {
+        let run = connected()
+        _ = run(snapshot(5, []))
+        XCTAssertEqual(run(update(4, blocked(chatA, "late"))), [])
+        XCTAssertEqual(run(update(6, blocked(chatA, "other"), session: "s0")), [])
+        XCTAssertEqual(run(snapshot(9, [blocked(chatA, "other")], session: "s0")), [])
+        XCTAssertTrue(run.state.items.isEmpty)
     }
 
     // MARK: - Resolution, replacement, missed updates
 
     func testResolutionElsewhereClearsItem() {
         for phase in [Attention.Phase.working, .idle, .done, .error] {
-            let result = run([
-                .snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")]),
-                .update(session: "s1", sequence: 2, chat: Attention.ChatStatus(chatID: chatA, phase: phase)),
-            ])
-            XCTAssertEqual(result.effects[1], [.clear(chatID: chatA)], "\(phase)")
-            XCTAssertFalse(Attention.isCurrent(request(chatA, "r1"), in: result.state))
+            let run = connected()
+            _ = run(snapshot(1, [blocked(chatA, "r1")]))
+            XCTAssertEqual(run(update(2, .init(chatID: chatA, phase: phase))), [.clear(chatID: chatA)], "\(phase)")
+            XCTAssertFalse(Attention.isCurrent(request(chatA, "r1"), in: run.state))
         }
     }
 
     func testNewRequestReplacesOldAndOldCannotOpen() {
-        let result = run([
-            .snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")]),
-            .update(session: "s1", sequence: 2, chat: blocked(chatA, "r2", kind: .question)),
-        ])
-        XCTAssertEqual(result.effects[1], [.show(Attention.Item(request: request(chatA, "r2", kind: .question), title: nil))])
-        XCTAssertFalse(Attention.isCurrent(request(chatA, "r1"), in: result.state))
-        XCTAssertTrue(Attention.isCurrent(request(chatA, "r2", kind: .question), in: result.state))
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        XCTAssertEqual(run(update(2, blocked(chatA, "r2", kind: .question))),
+                       [.show(item(request(chatA, "r2", kind: .question)))])
+        XCTAssertFalse(Attention.isCurrent(request(chatA, "r1"), in: run.state))
+        XCTAssertTrue(Attention.isCurrent(request(chatA, "r2", kind: .question), in: run.state))
     }
 
     func testSequenceGapClearsEverythingAndAsksForSnapshot() {
-        let result = run([
-            .snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1"), blocked(chatB, "r9")]),
-            .update(session: "s1", sequence: 3, chat: blocked(chatB, "r9")),
-        ])
-        XCTAssertEqual(result.state.connection, .offline)
-        let effects = result.effects[1]
-        XCTAssertEqual(Set(effects.compactMap { if case let .clear(id) = $0 { id } else { nil } }), [chatA, chatB])
-        XCTAssertEqual(effects.last, .resync)
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1"), blocked(chatB, "r9")]))
+        XCTAssertEqual(run(update(3, blocked(chatB, "r9"))), [.clear(chatID: chatA), .clear(chatID: chatB), .resync])
+        XCTAssertFalse(Attention.isCurrent(request(chatB, "r9"), in: run.state))
+    }
+
+    /// Review regression: a snapshot older than the update that revealed the gap cannot restore resolved state.
+    func testSnapshotOlderThanGapIsRefused() {
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        _ = run(update(3, .init(chatID: chatA, phase: .done)))
+        XCTAssertEqual(run(snapshot(2, [blocked(chatA, "r1")])), [])
+        XCTAssertTrue(run.state.items.isEmpty)
+        XCTAssertEqual(run(snapshot(3, [])), [])
+        XCTAssertEqual(run.state.phase, .live(session: "s1", sequence: 3))
+    }
+
+    /// Review regression: revocation while resyncing ends the connection; its snapshots stop counting.
+    func testUnavailableWhileResyncingEndsConnection() {
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        _ = run(update(3, blocked(chatA, "r1")))
+        XCTAssertEqual(run(.unavailable(connection: 1)), [])
+        XCTAssertEqual(run(snapshot(9, [blocked(chatA, "r1")])), [])
+        XCTAssertEqual(run.state.phase, .offline)
     }
 
     // MARK: - Disconnect, restart, revoked access
 
-    func testUnavailableClearsEverythingAndLaterUpdatesAreIgnored() {
+    func testUnavailableClearsEverythingAndLaterEventsFromThatConnectionAreIgnored() {
         // Disconnect, revoked access and Browsee quitting all arrive as `.unavailable`.
-        let result = run([
-            .snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")]),
-            .unavailable,
-            .update(session: "s1", sequence: 2, chat: blocked(chatA, "r1")),
-        ])
-        XCTAssertEqual(result.effects[1], [.clear(chatID: chatA)])
-        XCTAssertEqual(result.effects[2], [])
-        XCTAssertEqual(result.state.connection, .offline)
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        XCTAssertEqual(run(.unavailable(connection: 1)), [.clear(chatID: chatA)])
+        XCTAssertEqual(run(update(2, blocked(chatA, "r1"))), [])
+        XCTAssertEqual(run(snapshot(5, [blocked(chatA, "r1")])), [])
+        XCTAssertTrue(run.state.items.isEmpty)
     }
 
-    func testRestartSnapshotReplacesPreviousSession() {
-        let result = run([
-            .snapshot(session: "s1", sequence: 40, chats: [blocked(chatA, "r1")]),
-            .snapshot(session: "s2", sequence: 1, chats: [blocked(chatB, "r7")]),
-            .update(session: "s2", sequence: 2, chat: blocked(chatA, "r8")),
-        ])
-        XCTAssertEqual(result.effects[1], [
-            .clear(chatID: chatA),
-            .show(Attention.Item(request: request(chatB, "r7", session: "s2"), title: nil)),
-        ])
-        XCTAssertEqual(result.effects[2], [.show(Attention.Item(request: request(chatA, "r8", session: "s2"), title: nil))])
+    /// Review regression: however many reconnects happen, a late snapshot from an old connection is refused.
+    func testLateSnapshotFromAnyEarlierConnectionIsRefused() {
+        let run = Run()
+        for connection in UInt64(1)...40 {
+            _ = run(.connected(connection: connection))
+            _ = run(snapshot(1, [], connection: connection, session: "s\(connection)"))
+            _ = run(.unavailable(connection: connection))
+        }
+        _ = run(.connected(connection: 41))
+        XCTAssertEqual(run(snapshot(99, [blocked(chatA, "r1")], connection: 1, session: "s1")), [])
+        XCTAssertEqual(run(.connected(connection: 2)), [], "connection numbers only move forward")
+        XCTAssertEqual(run.state.connection, 41)
+    }
+
+    func testReconnectReplacesPreviousConnection() {
+        let run = connected()
+        _ = run(snapshot(40, [blocked(chatA, "r1")]))
+        XCTAssertEqual(run(.connected(connection: 2)), [.clear(chatID: chatA)])
+        XCTAssertEqual(run(snapshot(1, [blocked(chatB, "r7")], connection: 2, session: "s2")),
+                       [.show(item(request(chatB, "r7", connection: 2, session: "s2")))])
+        XCTAssertEqual(run(update(2, blocked(chatA, "r8"), connection: 2, session: "s2")),
+                       [.show(item(request(chatA, "r8", connection: 2, session: "s2")))])
+    }
+
+    // MARK: - Shared synthetic acceptance sequence (INC-1367)
+
+    /// Steps 1 to 4 of the consumer checks shared with Mesinyer. Session A starts at snapshot 10 on connection 1;
+    /// session B is a reconnect on connection 2.
+    func testSharedAcceptanceSequence() {
+        let chat = chatA
+        let run = connected(1)
+        let r1 = request(chat, "R1", session: "A")
+        let r2 = request(chat, "R2", session: "A")
+
+        // 1. One waiting chat shows one item; an identical update adds nothing.
+        XCTAssertEqual(run(snapshot(10, [blocked(chat, "R1")], session: "A")), [.show(item(r1))])
+        XCTAssertEqual(run(update(10, blocked(chat, "R1"), session: "A")), [])
+
+        // 2. R2 replaces R1; the earlier item cannot open R2. Resolution clears; late 11 and delayed 10 cannot restore.
+        XCTAssertEqual(run(update(11, blocked(chat, "R2"), session: "A")), [.show(item(r2))])
+        XCTAssertFalse(Attention.isCurrent(r1, in: run.state))
+        XCTAssertEqual(run(update(12, .init(chatID: chat, phase: .working), session: "A")), [.clear(chatID: chat)])
+        XCTAssertEqual(run(update(11, blocked(chat, "R2"), session: "A")), [])
+        XCTAssertEqual(run(snapshot(10, [blocked(chat, "R1")], session: "A")), [])
+        XCTAssertTrue(run.state.items.isEmpty)
+
+        // 3. Skip 13 and deliver 14: nothing is actionable and current state is requested. The delayed snapshot 10
+        //    is still refused, and a fresh empty snapshot leaves no item.
+        XCTAssertEqual(run(update(14, blocked(chat, "R3"), session: "A")), [.resync])
+        XCTAssertFalse(Attention.isCurrent(request(chat, "R3", session: "A"), in: run.state))
+        XCTAssertEqual(run(snapshot(10, [blocked(chat, "R1")], session: "A")), [])
+        XCTAssertEqual(run(snapshot(14, [], session: "A")), [])
+        XCTAssertTrue(run.state.items.isEmpty)
+
+        // 4. Disconnect or revoke with R1 waiting. Nothing late from connection 1 counts. Reconnect as B with C and
+        //    R1 again: a fresh item, and a click kept from A stays invalid.
+        XCTAssertEqual(run(update(15, blocked(chat, "R1"), session: "A")), [.show(item(request(chat, "R1", session: "A")))])
+        let keptFromA = request(chat, "R1", session: "A")
+        XCTAssertEqual(run(.unavailable(connection: 1)), [.clear(chatID: chat)])
+        XCTAssertEqual(run(update(16, blocked(chat, "R1"), session: "A")), [])
+        XCTAssertEqual(run(snapshot(17, [blocked(chat, "R1")], session: "A")), [])
+        XCTAssertFalse(Attention.isCurrent(keptFromA, in: run.state))
+        _ = run(.connected(connection: 2))
+        XCTAssertEqual(run(snapshot(18, [blocked(chat, "R1")], connection: 1, session: "A")), [])
+        let fromB = request(chat, "R1", connection: 2, session: "B")
+        XCTAssertEqual(run(snapshot(1, [blocked(chat, "R1")], connection: 2, session: "B")), [.show(item(fromB))])
+        XCTAssertFalse(Attention.isCurrent(keptFromA, in: run.state), "a click kept from A stays invalid")
+        XCTAssertTrue(Attention.isCurrent(fromB, in: run.state))
     }
 
     // MARK: - Boundary input
 
     func testOversizedOrEmptyRequestIDIsNotShown() {
         let long = String(repeating: "x", count: Attention.maximumRequestIDLength + 1)
-        let result = run([.snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, ""), blocked(chatB, long)])])
-        XCTAssertEqual(result.effects[0], [])
+        XCTAssertEqual(connected()(snapshot(1, [blocked(chatA, ""), blocked(chatB, long)])), [])
     }
 
     func testDisplayTitleIsOneSafeBoundedLine() {
@@ -163,69 +240,6 @@ final class BrowseeChatAttentionTests: XCTestCase {
         XCTAssertEqual(long?.last, "…")
     }
 
-    // MARK: - Shared synthetic acceptance sequence (INC-1367)
-
-    /// Steps 1 to 4 of the consumer checks shared with Mesinyer. Session A starts at snapshot 10; B is a reconnect.
-    func testSharedAcceptanceSequence() {
-        let chat = chatA
-        var state = Attention.State.offline
-        func step(_ event: Attention.Event) -> [Attention.Effect] {
-            let result = Attention.reduce(state, event)
-            state = result.state
-            return result.effects
-        }
-        let r1 = request(chat, "R1", session: "A")
-        let r2 = request(chat, "R2", session: "A")
-
-        // 1. One waiting chat shows one item; an identical update adds nothing.
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 10, chats: [blocked(chat, "R1")])),
-                       [.show(Attention.Item(request: r1, title: nil))])
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 10, chats: [blocked(chat, "R1")])), [])
-
-        // 2. R2 replaces R1; the earlier item cannot open R2. Resolution clears; late 11 and delayed 10 cannot restore.
-        XCTAssertEqual(step(.update(session: "A", sequence: 11, chat: blocked(chat, "R2"))),
-                       [.show(Attention.Item(request: r2, title: nil))])
-        XCTAssertFalse(Attention.isCurrent(r1, in: state))
-        XCTAssertEqual(step(.update(session: "A", sequence: 12, chat: .init(chatID: chat, phase: .working))),
-                       [.clear(chatID: chat)])
-        XCTAssertEqual(step(.update(session: "A", sequence: 11, chat: blocked(chat, "R2"))), [])
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 10, chats: [blocked(chat, "R1")])), [])
-        XCTAssertTrue(state.items.isEmpty)
-
-        // 3. A missed update (here 14 skipped, 15 delivered, after a refresh at 13 so an item is pending) leaves nothing
-        //    actionable and requests a resync. A fresh empty snapshot leaves nothing; the delayed 10 is still refused.
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 13, chats: [blocked(chat, "R3")])),
-                       [.show(Attention.Item(request: request(chat, "R3", session: "A"), title: nil))])
-        XCTAssertEqual(step(.update(session: "A", sequence: 15, chat: blocked(chat, "R3"))),
-                       [.clear(chatID: chat), .resync])
-        XCTAssertFalse(Attention.isCurrent(request(chat, "R3", session: "A"), in: state))
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 10, chats: [blocked(chat, "R1")])), [])
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 15, chats: [])), [])
-        XCTAssertTrue(state.items.isEmpty)
-
-        // 4. Disconnect or revoke with R1 waiting. Nothing late from A counts; reconnect as B with C and R1 again.
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 16, chats: [blocked(chat, "R1")])).count, 1)
-        let keptFromA = request(chat, "R1", session: "A")
-        XCTAssertEqual(step(.unavailable), [.clear(chatID: chat)])
-        XCTAssertEqual(step(.update(session: "A", sequence: 17, chat: blocked(chat, "R1"))), [])
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 18, chats: [blocked(chat, "R1")])), [])
-        XCTAssertFalse(Attention.isCurrent(keptFromA, in: state))
-        let fromB = request(chat, "R1", session: "B")
-        XCTAssertEqual(step(.snapshot(session: "B", sequence: 1, chats: [blocked(chat, "R1")])),
-                       [.show(Attention.Item(request: fromB, title: nil))])
-        XCTAssertFalse(Attention.isCurrent(keptFromA, in: state), "a click kept from A stays invalid")
-        XCTAssertTrue(Attention.isCurrent(fromB, in: state))
-        XCTAssertEqual(step(.snapshot(session: "A", sequence: 99, chats: [])), [], "A cannot clear B's items either")
-    }
-
-    func testRememberedSessionsAreBounded() {
-        var state = Attention.State.offline
-        for index in 0...(Attention.maximumRememberedSessions + 5) {
-            state = Attention.reduce(state, .snapshot(session: "s\(index)", sequence: 1, chats: [])).state
-        }
-        XCTAssertEqual(state.floors.count, Attention.maximumRememberedSessions)
-    }
-
     // MARK: - Feed: recheck before open
 
     @MainActor
@@ -234,33 +248,39 @@ final class BrowseeChatAttentionTests: XCTestCase {
         var cleared: [UUID] = []
         var opened: [UUID] = []
         var resyncs = 0
+        var browseeAvailable = true
         let feed = BrowseeChatAttentionFeed(environment: .init(
             show: { shown.append($0) },
             clear: { cleared.append($0) },
             requestSnapshot: { resyncs += 1 },
-            openChat: { opened.append($0) }
+            openChat: { opened.append($0); return browseeAvailable }
         ))
 
-        feed.ingest(.snapshot(session: "s1", sequence: 1, chats: [blocked(chatA, "r1")]))
+        feed.ingest(.connected(connection: 1))
+        feed.ingest(snapshot(1, [blocked(chatA, "r1")]))
         XCTAssertEqual(feed.open(request(chatA, "r1")), .opened)
         XCTAssertEqual(opened, [chatA])
 
-        feed.ingest(.update(session: "s1", sequence: 2, chat: blocked(chatA, "r2")))
+        browseeAvailable = false
+        XCTAssertEqual(feed.open(request(chatA, "r1")), .failed)
+        browseeAvailable = true
+
+        feed.ingest(update(2, blocked(chatA, "r2")))
         XCTAssertEqual(feed.open(request(chatA, "r1")), .stale)
-        XCTAssertEqual(opened, [chatA], "a replaced request must not open the chat for its replacement")
+        XCTAssertEqual(opened.count, 2, "a replaced request must not open the chat for its replacement")
         XCTAssertEqual(shown.last?.request, request(chatA, "r2"))
 
-        feed.ingest(.unavailable)
+        feed.ingest(.unavailable(connection: 1))
         XCTAssertEqual(feed.open(request(chatA, "r2")), .stale)
         XCTAssertEqual(cleared.last, chatA)
-        XCTAssertEqual(opened, [chatA])
 
-        feed.ingest(.snapshot(session: "s2", sequence: 1, chats: [blocked(chatA, "r2")]))
-        XCTAssertEqual(feed.open(request(chatA, "r2")), .stale, "a click kept from session s1 stays invalid in s2")
-        XCTAssertEqual(feed.open(request(chatA, "r2", session: "s2")), .opened)
-        XCTAssertEqual(opened, [chatA, chatA])
+        feed.ingest(.connected(connection: 2))
+        feed.ingest(snapshot(1, [blocked(chatA, "r2")], connection: 2))
+        XCTAssertEqual(feed.open(request(chatA, "r2")), .stale, "a click kept from connection 1 stays invalid")
+        XCTAssertEqual(feed.open(request(chatA, "r2", connection: 2)), .opened)
+        XCTAssertEqual(opened.count, 3)
 
-        feed.ingest(.update(session: "s2", sequence: 5, chat: blocked(chatA, "r3")))
+        feed.ingest(update(5, blocked(chatA, "r3"), connection: 2))
         XCTAssertEqual(resyncs, 1)
     }
 
@@ -273,8 +293,8 @@ final class BrowseeChatAttentionTests: XCTestCase {
         defer { store.replaceNotificationsForTesting([]) }
         let workspace = UUID()
 
-        store.showBrowseeChat(Attention.Item(request: request(chatA, "r1"), title: "Checkout flow"))
-        store.showBrowseeChat(Attention.Item(request: request(chatA, "r1"), title: "Checkout flow"))
+        store.showBrowseeChat(item(request(chatA, "r1"), title: "Checkout flow"))
+        store.showBrowseeChat(item(request(chatA, "r1"), title: "Checkout flow"))
         XCTAssertEqual(store.notifications.count, 1, "a duplicate does not add a second item")
         let first = store.notifications[0]
         XCTAssertNil(first.tabId)
@@ -282,7 +302,7 @@ final class BrowseeChatAttentionTests: XCTestCase {
         XCTAssertEqual(first.promptKind, .permission)
         XCTAssertEqual(store.unreadCount(forTabId: workspace), 0)
 
-        store.showBrowseeChat(Attention.Item(request: request(chatA, "r2", kind: .auth), title: nil))
+        store.showBrowseeChat(item(request(chatA, "r2", kind: .auth)))
         XCTAssertEqual(store.notifications.count, 1, "a new request replaces the chat's item")
         XCTAssertEqual(store.notifications[0].browseeRequest, request(chatA, "r2", kind: .auth))
         XCTAssertNotEqual(store.notifications[0].id, first.id)

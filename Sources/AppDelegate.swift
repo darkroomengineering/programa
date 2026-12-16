@@ -487,19 +487,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         openBrowseeChat(id: id)
     }
 
-    func openBrowseeChat(id: UUID) {
-        guard let url = URL(string: AppReference.chat.string(for: id)) else { return }
+    /// Asks Browsee to open the chat. False when Browsee is not installed; a later launch failure is reported
+    /// by its own error.
+    @discardableResult
+    func openBrowseeChat(id: UUID) -> Bool {
+        guard let url = URL(string: AppReference.chat.string(for: id)) else { return false }
         guard let browsee = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.darkroom.browsee") else {
             let alert = NSAlert()
             alert.messageText = String(localized: "browseeChatLink.appMissing", defaultValue: "Install Browsee to open this chat.")
             presentReferenceAlert(alert)
-            return
+            return false
         }
         NSWorkspace.shared.open([url], withApplicationAt: browsee, configuration: .init()) { _, error in
             if let error {
                 DispatchQueue.main.async { NSApp.presentError(error) }
             }
         }
+        return true
     }
 
     func openMesinyerConversationFromClipboard() {
