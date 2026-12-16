@@ -1381,10 +1381,12 @@ from, is private, even after that workspace closed or the app restarted. The fil
 task's workspaces by their lasting reference for this. Making a workspace private, or claiming a
 task from a private workspace's terminal, rewrites the file at once; a launch that did not read the
 file filters it in place, and a file it cannot read is deleted. If that write fails the file is
-deleted; the next session save writes it again.
+deleted; the next session save writes it again. Only the file itself is deleted: anything else at
+its path, such as a folder, is left alone and the failure is logged.
 A saved task of a workspace that is private now is not restored. A task that depends on one of
 them keeps the dependency, so after a restart it reports that prerequisite `missing` and a claim
-with `if_ready` refuses it.
+with `if_ready` refuses it. A task id that another task still lists as a prerequisite cannot be
+published again: `agent.task.start` returns `conflict`.
 This is separate from the Darky board (`board.*`), whose leases live on the server.
 
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.

@@ -282,7 +282,9 @@ final class AgentSupervisionRegistry: ObservableObject {
         dependsOn: [UUID]? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
-        guard recordsById[id] == nil else {
+        // An id a board task still names as a prerequisite stays taken: reusing it could close a
+        // cycle, or make a dependent ready through a task that is not its original prerequisite.
+        guard recordsById[id] == nil, !recordsById.values.contains(where: { $0.dependsOn?.contains(id) == true }) else {
             throw AgentSupervisionRegistryError.duplicate(id)
         }
         if let parentId, recordsById[parentId] == nil {
