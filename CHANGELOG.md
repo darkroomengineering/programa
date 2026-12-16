@@ -6,6 +6,25 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+### Added
+- **Images and 3D models open inside Programa on macOS and Windows:** Cmd-click (Ctrl-click on Windows) a png, jpg, heic, heif, gif, webp, tiff or bmp path in the terminal, follow a link to one in a Markdown panel, or run `programa open <file>`, and it opens in an asset panel beside the terminal instead of the system's default app. Images fit the panel by default, with a 1:1 mode, pinch and ⌘-scroll zoom, and panning. Markdown paths open the Markdown panel, and a new General setting sends these files back to the default app. Agents can open files with the `asset_open` MCP tool.
+- **Better glTF and GLB models:** The 3D view now loads textures and PBR materials, lights models with a studio environment and frames them by size. Broken or oversized files fail with a clear error instead of hanging the panel.
+- **Engine mission progress from the CLI:** `programa mission` shows an Engine mission's progress, worker capacity and next step from a local snapshot, and `programa mission-status --workspace <id>` shows it in one chosen workspace's sidebar on macOS and Windows.
+- **Account-checked Engine launches:** Confirming an Engine recommendation now rechecks the selected accounts and the target workspace on macOS and Windows before the director starts.
+- **Every pending review in one place:** Notifications list every review waiting on you and reopen the exact diff it was about.
+- **Waiting Browsee chats in Notifications:** A Browsee chat waiting on your approval, answer or sign-in can show as a single Notifications item that opens the chat.
+- **Shared task board survives restarts:** Agents can claim a task only once everything it depends on has succeeded. After a restart, finished tasks keep their result and in-progress tasks come back unclaimed and marked interrupted.
+
+### Changed
+- **Settings and access review polish:** Clearer settings headings and search results on macOS, stale and expired recommendations told apart, and Windows navigation that fits compact windows.
+
+### Fixed
+- **Catppuccin themes in prebuilt Mac builds:** The four Catppuccin themes stay available when the prebuilt framework lacks Ghostty's generated theme files.
+- **Command palette rows match their commands:** Filtered results no longer show labels from the wrong command.
+- **Structured mission errors on Windows:** `programa mission --json` returns a JSON error when a snapshot can't be read.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added
