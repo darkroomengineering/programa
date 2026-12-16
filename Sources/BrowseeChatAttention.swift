@@ -62,7 +62,8 @@ nonisolated enum BrowseeChatAttention {
             /// Connected; the first snapshot sets the session.
             case awaitingSnapshot
             case live(session: String, sequence: UInt64)
-            /// Updates were missed; only a snapshot of `session` at or after `minimum` is accepted.
+            /// Updates were missed; only a snapshot of `session` at or after `minimum`, the newest update seen since,
+            /// is accepted.
             case resyncing(session: String, minimum: UInt64)
         }
 
@@ -93,8 +94,12 @@ nonisolated enum BrowseeChatAttention {
             return (next, clearing(state.items))
 
         case let .snapshot(connection, session, sequence, chats):
-            guard connection == state.connection,
-                  acceptsSnapshot(session: session, sequence: sequence, in: state.phase) else { return (state, []) }
+            guard connection == state.connection else { return (state, []) }
+            guard acceptsSnapshot(session: session, sequence: sequence, in: state.phase) else {
+                // A snapshot taken before the newest update seen while resyncing is stale: ask again.
+                if case let .resyncing(current, _) = state.phase, current == session { return (state, [.resync]) }
+                return (state, [])
+            }
             next.phase = .live(session: session, sequence: sequence)
             next.items = [:]
             for chat in chats {
@@ -103,8 +108,15 @@ nonisolated enum BrowseeChatAttention {
             return (next, diff(from: state.items, to: next.items))
 
         case let .update(connection, session, sequence, chat):
-            guard connection == state.connection, case let .live(current, last) = state.phase,
-                  current == session, sequence > last else { return (state, []) }
+            guard connection == state.connection else { return (state, []) }
+            if case let .resyncing(current, minimum) = state.phase {
+                // Raise the bar so the awaited snapshot reflects this update too.
+                if current == session, sequence > minimum { next.phase = .resyncing(session: session, minimum: sequence) }
+                return (next, [])
+            }
+            guard case let .live(current, last) = state.phase, current == session, sequence > last else {
+                return (state, [])
+            }
             guard sequence == last &+ 1 else {
                 next.phase = .resyncing(session: session, minimum: sequence)
                 next.items = [:]

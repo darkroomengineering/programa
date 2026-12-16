@@ -458,6 +458,11 @@ final class TerminalNotificationStore: ObservableObject {
         notifications.removeAll { $0.browseeRequest?.chatID == chatID }
     }
 
+    func clearBrowseeRequest(_ request: BrowseeChatAttention.Request) {
+        guard notifications.contains(where: { $0.browseeRequest == request }) else { return }
+        notifications.removeAll { $0.browseeRequest == request }
+    }
+
     private static func browseeTitle(_ item: BrowseeChatAttention.Item) -> String {
         item.title ?? String(localized: "notification.browsee.untitled", defaultValue: "Browsee chat")
     }

@@ -126,10 +126,23 @@ final class BrowseeChatAttentionTests: XCTestCase {
         let run = connected()
         _ = run(snapshot(1, [blocked(chatA, "r1")]))
         _ = run(update(3, .init(chatID: chatA, phase: .done)))
-        XCTAssertEqual(run(snapshot(2, [blocked(chatA, "r1")])), [])
+        XCTAssertEqual(run(snapshot(2, [blocked(chatA, "r1")])), [.resync])
         XCTAssertTrue(run.state.items.isEmpty)
         XCTAssertEqual(run(snapshot(3, [])), [])
         XCTAssertEqual(run.state.phase, .live(session: "s1", sequence: 3))
+    }
+
+    /// Review regression: updates seen while resyncing raise the bar, so an earlier snapshot cannot restore a request
+    /// they resolved, and the reader is asked again.
+    func testUpdatesWhileResyncingRaiseTheSnapshotMinimum() {
+        let run = connected()
+        _ = run(snapshot(1, [blocked(chatA, "r1")]))
+        _ = run(update(3, blocked(chatA, "r1")))
+        XCTAssertEqual(run(update(4, .init(chatID: chatA, phase: .done))), [])
+        XCTAssertEqual(run(snapshot(3, [blocked(chatA, "r1")])), [.resync])
+        XCTAssertTrue(run.state.items.isEmpty)
+        XCTAssertEqual(run(snapshot(4, [])), [])
+        XCTAssertEqual(run.state.phase, .live(session: "s1", sequence: 4))
     }
 
     /// Review regression: revocation while resyncing ends the connection; its snapshots stop counting.
@@ -204,7 +217,7 @@ final class BrowseeChatAttentionTests: XCTestCase {
         //    is still refused, and a fresh empty snapshot leaves no item.
         XCTAssertEqual(run(update(14, blocked(chat, "R3"), session: "A")), [.resync])
         XCTAssertFalse(Attention.isCurrent(request(chat, "R3", session: "A"), in: run.state))
-        XCTAssertEqual(run(snapshot(10, [blocked(chat, "R1")], session: "A")), [])
+        XCTAssertEqual(run(snapshot(10, [blocked(chat, "R1")], session: "A")), [.resync], "a delayed snapshot is refused and current state requested again")
         XCTAssertEqual(run(snapshot(14, [], session: "A")), [])
         XCTAssertTrue(run.state.items.isEmpty)
 
@@ -246,12 +259,14 @@ final class BrowseeChatAttentionTests: XCTestCase {
     func testFeedOpensOnlyCurrentRequest() {
         var shown: [Attention.Item] = []
         var cleared: [UUID] = []
+        var dismissed: [Attention.Request] = []
         var opened: [UUID] = []
         var resyncs = 0
         var browseeAvailable = true
         let feed = BrowseeChatAttentionFeed(environment: .init(
             show: { shown.append($0) },
             clear: { cleared.append($0) },
+            dismiss: { dismissed.append($0) },
             requestSnapshot: { resyncs += 1 },
             openChat: { opened.append($0); return browseeAvailable }
         ))
@@ -268,11 +283,14 @@ final class BrowseeChatAttentionTests: XCTestCase {
         feed.ingest(update(2, blocked(chatA, "r2")))
         XCTAssertEqual(feed.open(request(chatA, "r1")), .stale)
         XCTAssertEqual(opened.count, 2, "a replaced request must not open the chat for its replacement")
-        XCTAssertEqual(shown.last?.request, request(chatA, "r2"))
+        XCTAssertEqual(dismissed, [request(chatA, "r1")], "only the stale row goes")
+        let shownBeforeStaleClick = shown.count
+        XCTAssertEqual(feed.open(request(chatA, "r1")), .stale)
+        XCTAssertEqual(shown.count, shownBeforeStaleClick, "a stale click never brings the replacement back")
 
         feed.ingest(.unavailable(connection: 1))
-        XCTAssertEqual(feed.open(request(chatA, "r2")), .stale)
         XCTAssertEqual(cleared.last, chatA)
+        XCTAssertEqual(feed.open(request(chatA, "r2")), .stale)
 
         feed.ingest(.connected(connection: 2))
         feed.ingest(snapshot(1, [blocked(chatA, "r2")], connection: 2))
@@ -307,6 +325,8 @@ final class BrowseeChatAttentionTests: XCTestCase {
         XCTAssertEqual(store.notifications[0].browseeRequest, request(chatA, "r2", kind: .auth))
         XCTAssertNotEqual(store.notifications[0].id, first.id)
 
+        store.clearBrowseeRequest(request(chatA, "r1"))
+        XCTAssertEqual(store.notifications.count, 1, "clearing a stale request keeps the newer row")
         store.clearBrowseeChat(chatID: chatA)
         XCTAssertTrue(store.notifications.isEmpty)
     }

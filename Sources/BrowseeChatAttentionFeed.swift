@@ -12,6 +12,8 @@ final class BrowseeChatAttentionFeed {
     struct Environment {
         var show: @MainActor (BrowseeChatAttention.Item) -> Void
         var clear: @MainActor (UUID) -> Void
+        /// Removes the row for exactly this request, leaving any newer row for the chat alone.
+        var dismiss: @MainActor (BrowseeChatAttention.Request) -> Void
         /// Asks the reader for a fresh snapshot after missed updates.
         var requestSnapshot: @MainActor () -> Void
         /// Asks Browsee to open the chat; false when Browsee is missing or cannot be asked.
@@ -20,6 +22,7 @@ final class BrowseeChatAttentionFeed {
         static let live = Environment(
             show: { TerminalNotificationStore.shared.showBrowseeChat($0) },
             clear: { TerminalNotificationStore.shared.clearBrowseeChat(chatID: $0) },
+            dismiss: { TerminalNotificationStore.shared.clearBrowseeRequest($0) },
             requestSnapshot: {},
             openChat: { AppDelegate.shared?.openBrowseeChat(id: $0) == true }
         )
@@ -52,16 +55,12 @@ final class BrowseeChatAttentionFeed {
         }
     }
 
-    /// Opens the chat only if `request` is still its current waiting request. Otherwise drops the stale item, so it
-    /// can never act on the request that replaced it.
+    /// Opens the chat only if `request` is still its current waiting request. Otherwise removes that stale row only,
+    /// so it can never act on, or bring back, the request that replaced it.
     @discardableResult
     func open(_ request: BrowseeChatAttention.Request) -> OpenOutcome {
         guard BrowseeChatAttention.isCurrent(request, in: state) else {
-            if let current = state.items[request.chatID] {
-                environment.show(current)
-            } else {
-                environment.clear(request.chatID)
-            }
+            environment.dismiss(request)
             return .stale
         }
         return environment.openChat(request.chatID) ? .opened : .failed
