@@ -16,6 +16,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
 
     /// <summary>app.confirmCloseLastPane: closing a workspace's last tab asks even when nothing runs.</summary>
     internal bool ConfirmCloseLastPane { get; init; } = true;
+    internal bool OpenFilesInPanels { get; init; } = true;
     /// <summary>app.newWorkspacePlacement: top, afterCurrent or end.</summary>
     internal string NewWorkspacePlacement { get; init; } = "afterCurrent";
     /// <summary>app.commandPaletteSearchesAllSurfaces: the switcher lists every workspace's tabs, not only the current one's.</summary>
@@ -124,6 +125,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 root?["sidebarAppearance"]?["showClaudeQuota"] is JsonValue usage && usage.TryGetValue<bool>(out var showUsage) ? showUsage : true)
             {
                 ConfirmCloseLastPane = Flag(app?["confirmCloseLastPane"], true),
+                OpenFilesInPanels = Flag(app?["openFilesInPanels"], true),
                 NewWorkspacePlacement = Text(app?["newWorkspacePlacement"]) is ("top" or "afterCurrent" or "end") and var placement ? placement : "afterCurrent",
                 CommandPaletteSearchesAllSurfaces = Flag(app?["commandPaletteSearchesAllSurfaces"], false),
                 ReviewPanel = ReviewPanelPolicy.Parse(Text(app?["reviewPanel"])) ?? ReviewPanelOpens.OnDemand,

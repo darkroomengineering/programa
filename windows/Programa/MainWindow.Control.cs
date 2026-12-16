@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         "layout.save", "layout.apply", "layout.list",
         "agent.task.start", "agent.task.update", "agent.task.finish", "agent.task.finish_session", "agent.task.list", "agent.ask", "agent.ask.close",
         "surface.resume_agent", "workspace.action", "agent.event", "agent.needs_input", "surface.wait", "agent.prompt", "subscribe", "unsubscribe", "notification.claim_banners", "auth.login", "app.browsers", "routes.list",
-        "markdown.open", "review.open", "review.refresh", "review.comment.add", "review.comment.remove", "review.comment.list", "review.send_comments",
+        "markdown.open", "asset.open", "review.open", "review.refresh", "review.comment.add", "review.comment.remove", "review.comment.list", "review.send_comments",
         "window.list", "window.current", "window.create", "window.focus", "window.close", "workspace.move_to_window", "surface.move",
         .. SidebarMetadata.Methods, "workspace.sidebar_state", "workspace.reset_sidebar",
         .. PaneControl.Methods, .. SurfaceActionControl.Methods,
@@ -104,7 +104,8 @@ public sealed partial class MainWindow
         }),
         "ports.stop" => StopPortFromControl(p),
         "layout.save" or "layout.apply" or "layout.list" => LayoutFromControl(method, p),
-        "markdown.open" => OpenMarkdownFromControl(p),
+        "markdown.open" => OpenFileFromControl(p, asset: false),
+        "asset.open" => OpenFileFromControl(p, asset: true),
         "surface.resume_agent" => ResumeAgentFromControl(p),
         "agent.event" => AgentEventFromControl(p),
         "agent.needs_input" => NeedsInputFromControl(p),
@@ -195,13 +196,13 @@ public sealed partial class MainWindow
         workspace.Panes.SelectMany(pane => pane.Surfaces.Select(surface =>
         {
             var terminal = _terminals.GetValueOrDefault(surface.Id);
-            // A markdown panel shows as its file: the name as title, the path as directory.
+            // A file panel shows as its file: the name as title, the path as directory.
             var panel = _panels.GetValueOrDefault(surface.Id);
-            var markdown = (panel as MarkdownPanel)?.FilePath ?? _restorePanels.GetValueOrDefault(surface.Id);
+            var file = PanelPath(surface.Id);
             return new DescribedSurface(
                 surface.Id, pane.Id, workspace.Id,
-                terminal is not null ? TabTitle(terminal) : surface.Title ?? panel?.Title ?? (markdown is not null ? Path.GetFileName(markdown) : Localizer.Get("Terminal")),
-                terminal?.WorkingDirectory ?? markdown ?? _restore.GetValueOrDefault(surface.Id)?.Cwd,
+                terminal is not null ? TabTitle(terminal) : surface.Title ?? panel?.Title ?? (file is not null ? Path.GetFileName(file) : Localizer.Get("Terminal")),
+                terminal?.WorkingDirectory ?? file ?? _restore.GetValueOrDefault(surface.Id)?.Cwd,
                 workspace.SelectedPaneId == pane.Id && pane.SelectedSurfaceId == surface.Id);
         })).ToList(),
         TrackedJobs.Of(workspace.Id).Select(job => job.Json()).ToList())).ToList();

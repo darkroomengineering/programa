@@ -6,11 +6,13 @@ using Windows.System;
 
 namespace Programa;
 
-/// <summary>Links, as Ghostty opens them with ⌘-click on macOS: Ctrl+click opens a URL in the text or
+/// <summary>Links, as Ghostty opens them with ⌘-click on macOS: Ctrl+click opens a URL, file path or
 /// an OSC 8 hyperlink, and holding Ctrl over one underlines it and shows the hand cursor.</summary>
 public sealed partial class TerminalView
 {
     private static readonly Regex UrlPattern = new(@"\b(?:https?|file)://[^\s<>""'`]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex PathPattern = new(@"""(?<path>[^""]+)""|'(?<path>[^']+)'|(?<path>[^\s<>""'`|]+)");
+    internal event Action<string, Uri>? FileLinkRequested;
     /// <summary>The link Ctrl is hovering: its row, first and last column, and URI.</summary>
     private (int Row, int Start, int End, string Uri)? _hoverLink;
 
@@ -23,15 +25,30 @@ public sealed partial class TerminalView
         return value;
     }
 
-    /// <summary>The URL in <paramref name="text"/> covering <paramref name="column"/>, without the
+    // Hover never probes the filesystem. Resolve relative paths against the shell only on click.
+    private static IEnumerable<(int Index, string Value)> Links(string text)
+    {
+        foreach (Match match in UrlPattern.Matches(text))
+            yield return (match.Index, TrimUrlMatch(match.Value));
+
+        foreach (Match match in PathPattern.Matches(text))
+        {
+            var token = match.Groups["path"];
+            var value = token.Index == match.Index ? TrimUrlMatch(token.Value.TrimStart('(', '[', '{')) : token.Value;
+            if (value.Contains("://") || value.Length == 0) continue;
+            if (!Path.HasExtension(value) && !value.Contains('\\') && !value.Contains('/')) continue;
+            yield return (token.Index + token.Value.IndexOf(value, StringComparison.Ordinal), value);
+        }
+    }
+
+    /// <summary>The URL or path in <paramref name="text"/> covering <paramref name="column"/>, without the
     /// punctuation that usually ends a sentence after it.</summary>
     internal static (int Start, int End, string Uri)? UrlAt(string text, int column)
     {
-        foreach (Match match in UrlPattern.Matches(text))
+        foreach (var (index, value) in Links(text))
         {
-            var value = TrimUrlMatch(match.Value);
-            if (value.Length > 0 && column >= match.Index && column < match.Index + value.Length)
-                return (match.Index, match.Index + value.Length - 1, value);
+            if (column >= index && column < index + value.Length)
+                return (index, index + value.Length - 1, value);
         }
         return null;
     }
@@ -46,12 +63,11 @@ public sealed partial class TerminalView
         int column)
     {
         if (charToStartColumn.Count != text.Length || charToEndColumn.Count != text.Length) return null;
-        foreach (Match match in UrlPattern.Matches(text))
+        foreach (var (index, value) in Links(text))
         {
-            var value = TrimUrlMatch(match.Value);
             if (value.Length == 0) continue;
-            var startColumn = charToStartColumn[match.Index];
-            var endColumn = charToEndColumn[match.Index + value.Length - 1];
+            var startColumn = charToStartColumn[index];
+            var endColumn = charToEndColumn[index + value.Length - 1];
             if (column >= startColumn && column <= endColumn)
                 return (startColumn, endColumn, value);
         }
@@ -125,8 +141,18 @@ public sealed partial class TerminalView
     private bool OpenLinkOnClick(PointerRoutedEventArgs args, nuint column, nuint row)
     {
         if (!args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control) || LinkAt(column, row) is not { } link) return false;
-        if (Uri.TryCreate(link.Uri, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "file" or "mailto")
-            _ = Launcher.LaunchUriAsync(uri);
+        if (!Uri.TryCreate(link.Uri, UriKind.Absolute, out var uri))
+        {
+            // The terminal starts in the user's home when no working directory was supplied.
+            var directory = WorkingDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            try { uri = new Uri(Path.GetFullPath(link.Uri, directory)); }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException or UriFormatException)
+            {
+                return false;
+            }
+        }
+        if (uri.IsFile) FileLinkRequested?.Invoke(SurfaceId, uri);
+        else if (uri.Scheme is "http" or "https" or "mailto") _ = Launcher.LaunchUriAsync(uri);
         args.Handled = true;
         return true;
     }

@@ -26,7 +26,8 @@ internal sealed record SavedSession(
     List<SavedSession>? OtherWindows = null,
     Dictionary<string, SessionSidebar>? Sidebar = null,
     bool? CleanShutdown = null,
-    DateTimeOffset? SavedAt = null);
+    DateTimeOffset? SavedAt = null,
+    Dictionary<string, string>? AssetPanels = null);
 
 /// <summary>A workspace's sidebar log and progress, which macOS also restores.</summary>
 internal sealed record SessionSidebar(List<SessionLogEntry>? Log, SidebarProgress? Progress);
