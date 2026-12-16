@@ -1056,6 +1056,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     private func completeStartupSessionRestore(token: UUID) {
         guard isStartupSessionRestoreCurrent(token) else { return }
         startupSessionState = .complete
+        AgentTaskBoardStore.restore(into: AgentSupervisionRegistry.shared)
         saveSessionSnapshot(includeScrollback: false)
         reconcileOrphanedEscrowedSessions()
         openPendingWorkspaceReference()

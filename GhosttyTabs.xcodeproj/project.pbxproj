@@ -76,6 +76,7 @@
 			7501A0000000000000000007 /* TerminalController+SurfaceWaitProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7501A0000000000000000008 /* TerminalController+SurfaceWaitProgram.swift */; };
 			C7A3000001 /* AgentEventNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A3000002 /* AgentEventNormalizer.swift */; };
 			AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */; };
+			ATBS0001A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */; };
 			AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */; };
 			AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */; };
 			AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */; };
@@ -765,6 +766,7 @@
 			7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyApp+ProgramStatus.swift"; sourceTree = "<group>"; };
 			C7A3000002 /* AgentEventNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentEventNormalizer.swift; sourceTree = "<group>"; };
 			AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervision.swift; sourceTree = "<group>"; };
+			ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTaskBoardStore.swift; sourceTree = "<group>"; };
 			AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentSupervision.swift"; sourceTree = "<group>"; };
 			AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRPCDispatcher.swift; sourceTree = "<group>"; };
 			AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervisionTests.swift; sourceTree = "<group>"; };
@@ -1481,6 +1483,7 @@
 					7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */,
 					C7A3000002 /* AgentEventNormalizer.swift */,
 					AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */,
+					ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */,
 					DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */,
 					DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */,
 					AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */,
@@ -2280,6 +2283,7 @@
 					7501A0000000000000000003 /* GhosttyApp+ProgramStatus.swift in Sources */,
 					C7A3000001 /* AgentEventNormalizer.swift in Sources */,
 					AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */,
+					ATBS0001A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift in Sources */,
 					DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */,
 					DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */,
 					AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */,

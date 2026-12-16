@@ -1364,6 +1364,31 @@ The in-memory board holds 256 tasks. A new task evicts the oldest finished task 
 no retained task, incoming dependency, or pending wait references. If none can be
 evicted, creation returns `capacity_reached`.
 
+Shared board tasks survive a restart. Programa writes them to `task-board-<bundle id>.json`
+next to the session file whenever it saves the session, and reads them back once after the
+session is restored. Only ids, dependencies, states, timestamps, descriptions, host, role and workspace references
+are written; claim tokens, summaries, host sessions and terminal output are not. Finished tasks
+keep their outcome. Unfinished tasks come back `idle` and unclaimed, and nothing starts, so a
+previous claim token no longer works. A task that was claimed when Programa stopped is listed
+with `interrupted: true` and `interrupted_surface_id`, the terminal that held it. While that
+terminal is open again, for example because its session reconnected, only it can claim the
+task; once it is gone, any terminal can. Persistence follows session restore: it is off with
+`PROGRAMA_DISABLE_SESSION_RESTORE=1`. A launch that opens a path before session restore is
+prepared skips the board too: it starts empty and leaves the file unchanged. A file Programa cannot read, such
+as one written by a newer build, is not restored and is not overwritten during that launch. In-process helpers (`shared` false) are not kept.
+A task is never written while any workspace it belonged to, where it was published or claimed
+from, is private, even after that workspace closed or the app restarted. The file records each
+task's workspaces by their lasting reference for this. Making a workspace private, or claiming a
+task from a private workspace's terminal, rewrites the file at once; a launch that did not read the
+file filters it in place, and a file it cannot read is deleted. If that write fails the file is
+deleted; the next session save writes it again. Only the file itself is deleted: anything else at
+its path, such as a folder, is left alone and the failure is logged.
+A saved task of a workspace that is private now is not restored. A task that depends on one of
+them keeps the dependency, so after a restart it reports that prerequisite `missing` and a claim
+with `if_ready` refuses it. A task id that another task still lists as a prerequisite cannot be
+published again: `agent.task.start` returns `conflict`.
+This is separate from the Darky board (`board.*`), whose leases live on the server.
+
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
 Start, claim, update, and finish return `{"agent": {...}}`. Finish session and list
 return `{"agents": [...], "count": N}`.
@@ -1395,6 +1420,17 @@ task to `working` and records your surface and its workspace. Another surface's 
 finished task, returns `conflict`. Save the top-level `claim_token` UUID from the first
 successful claim. Same-surface retries return the task without the token.
 
+Pass `if_ready: true` to claim only when every direct prerequisite reached `completed`. The
+check and the claim happen in one step, so among concurrent claimants exactly one receives the
+token and the rest get `conflict`. Otherwise the request returns `not_ready`, changes nothing,
+and returns no token. `error.data.blocking` lists each prerequisite that is holding the task
+back as `{"id": "...", "reason": "pending" | "failed" | "cancelled" | "missing"}`. `missing`
+means the prerequisite is no longer on the board. A prerequisite must exist when its dependent
+is published, so the board has no cycles. Without `if_ready` the claim behaves as before and
+does not look at prerequisites. Programa does not start any work when a task becomes ready:
+poll with `if_ready`, or wait first and then claim with `if_ready`.
+On Windows, `if_ready` is not available: the Windows app has no local shared board (see `board.*`).
+
 ### `agent.task.update`
 
 Updates a running helper. Params: `agent_id` (required), and any of `workspace_id`,
@@ -1420,7 +1456,7 @@ and `session` (both required), and `state` (`completed`, `failed` or `cancelled`
 
 All filters are optional. Pass `workspace_id`, `parent_id`, `include_finished` (defaults to
 `true`), or `shared` (`true` for board tasks, `false` for helpers). Shared records include
-`shared: true`, `depends_on`, and a `surface_id` that is null until claimed.
+`shared: true`, `depends_on`, `interrupted`, and a `surface_id` that is null until claimed.
 
 ### `agent.task.wait`
 
@@ -1435,7 +1471,8 @@ From a race or worktree terminal, run `programa agent-task list` and claim a tas
 `token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)`. The CLI
 requires redirected claim output to keep the credential out of terminal history.
 If the task has prerequisites, run
-`programa --json agent-task wait <uuid>` before starting work. Report your outcome
+`programa --json agent-task wait <uuid>` before starting work, or claim with
+`programa --json agent-task claim <uuid> --if-ready` to get the token only when they all completed. Report your outcome
 with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`, using the token saved at claim time.
 
 ## `board.*`

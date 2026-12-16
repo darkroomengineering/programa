@@ -97,6 +97,7 @@ enum WorkspaceTools {
                 properties: [
                     "agent_id": ProgramaToolSchema.string("Shared task UUID from agent_task_list or agent_task_start."),
                     "surface_id": ProgramaToolSchema.string("Your terminal's UUID or short ref, usually PROGRAMA_SURFACE_ID."),
+                    "if_ready": ProgramaToolSchema.boolean("Claim only when every prerequisite completed. Otherwise returns not_ready with the blocking task UUIDs and reasons, and no token."),
                 ],
                 required: ["agent_id", "surface_id"]
             )
