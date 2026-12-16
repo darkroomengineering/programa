@@ -44,6 +44,14 @@ struct Recorder {
     store: Arc<Mutex<Store>>,
 }
 
+/// A Unix socket file outlives its listener; a pipe name goes away with its handles.
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 impl Recorder {
     fn start() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
