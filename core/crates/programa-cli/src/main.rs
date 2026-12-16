@@ -187,6 +187,8 @@ Commands:
   themes clear                          Terminal theme and font in settings.json
   welcome                               The welcome screen and its shortcuts
   mission < mission.json                Summarize an Engine mission from standard input
+  mission-status --workspace ID < mission.json
+                                        Show that mission as the workspace's engine.mission status
   help                                  Show this help
 
 Global flags:
@@ -732,6 +734,12 @@ enum Invocation {
         json: bool,
         help: bool,
     },
+    MissionStatus {
+        json: bool,
+        socket: Option<String>,
+        workspace: String,
+        help: bool,
+    },
     Call {
         json: bool,
         socket: Option<String>,
@@ -856,6 +864,15 @@ fn run(args: &[String], env: Env) -> i32 {
             return 0;
         }
         Invocation::Mission { json, help } => return mission::run(json, help),
+        Invocation::MissionStatus {
+            json,
+            socket,
+            workspace,
+            help,
+        } => {
+            let path = resolve_socket_path(socket.as_deref(), env);
+            return mission::run_status(&path, &workspace, json, help);
+        }
         Invocation::Call {
             json,
             socket,
@@ -1472,6 +1489,28 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
             return Err(UsageError(format!("mission: unexpected argument '{arg}'")));
         }
         return Ok(Invocation::Mission { json, help });
+    }
+    // Names its workspace explicitly: no --workspace fallback to the environment or focus.
+    if let Some(("mission-status", extra)) = rest
+        .split_first()
+        .map(|(name, extra)| (name.as_str(), extra))
+    {
+        let workspace = match extra {
+            _ if help => String::new(),
+            [flag, id] if flag == "--workspace" && mission::is_workspace_id(id) => id.clone(),
+            [flag] => flag
+                .strip_prefix("--workspace=")
+                .filter(|id| mission::is_workspace_id(id))
+                .ok_or_else(|| UsageError(mission::STATUS_TARGET_ERROR.into()))?
+                .to_owned(),
+            _ => return Err(UsageError(mission::STATUS_TARGET_ERROR.into())),
+        };
+        return Ok(Invocation::MissionStatus {
+            json,
+            socket,
+            workspace,
+            help,
+        });
     }
     if help {
         return Ok(Invocation::Help);
@@ -3301,6 +3340,42 @@ mod tests {
             }
         }
         assert!(usage_error(&["mission", "unexpected"]).contains("unexpected"));
+    }
+
+    #[test]
+    fn mission_status_needs_one_explicit_workspace_id() {
+        let id = "22222222-2222-2222-2222-222222222222";
+        let focused = |key: &str| (key == "PROGRAMA_WORKSPACE_ID").then(|| id.to_owned());
+        let flag = format!("--workspace={id}");
+        for list in [
+            &["mission-status", "--workspace", id][..],
+            &["--json", "mission-status", flag.as_str()][..],
+        ] {
+            match parse_invocation(&args(list), &no_env) {
+                Ok(Invocation::MissionStatus {
+                    workspace, help, ..
+                }) => assert_eq!((workspace.as_str(), help), (id, false)),
+                other => panic!("expected mission-status for {list:?}, got {other:?}"),
+            }
+        }
+        assert!(matches!(
+            parse_invocation(&args(&["mission-status", "--help"]), &no_env),
+            Ok(Invocation::MissionStatus { help: true, .. })
+        ));
+        for list in [
+            &["mission-status"][..],
+            &["mission-status", "--workspace"][..],
+            &["mission-status", "--workspace", ""][..],
+            &["mission-status", "--workspace", "workspace:1"][..],
+            &["mission-status", "--workspace", "pane:1"][..],
+            &["mission-status", "--workspace=1"][..],
+            &["mission-status", "--workspace", id, "extra"][..],
+        ] {
+            match parse_invocation(&args(list), &focused) {
+                Err(UsageError(message)) => assert_eq!(message, mission::STATUS_TARGET_ERROR),
+                other => panic!("expected a usage error for {list:?}, got {other:?}"),
+            }
+        }
     }
 
     #[test]

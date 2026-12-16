@@ -1,10 +1,13 @@
 //! `programa mission`: summarize one Engine v1 mission snapshot read from stdin, as
 //! CLI/CLI+Mission.swift does on macOS. It opens no pipe, starts no workers and never
-//! echoes the input.
+//! echoes the input. `programa mission-status` sends the same validated snapshot, as one
+//! plain-text line, to the `engine.mission` status of one named workspace.
 
 use std::io::{IsTerminal, Read};
 
 use serde_json::{json, Map, Value};
+
+use crate::transport::{self, TransportError, ENDPOINT_KIND};
 
 const LIMIT: usize = 4096;
 
@@ -14,6 +17,29 @@ Read one Engine mission snapshot from standard input. Show progress,
 available worker slots and the next step without launching any agents.
 Use --json to emit the validated counts and phase.
 ";
+
+pub(crate) const STATUS_USAGE: &str =
+    "Usage: programa mission-status --workspace <ID> < mission.json
+
+Read one Engine mission snapshot from standard input and show its progress
+as the engine.mission status of the named workspace. The workspace is never
+inferred from focus or the environment: pass its id from list-workspaces.
+Nothing is sent when the id or the snapshot is invalid.
+";
+
+pub(crate) const STATUS_TARGET_ERROR: &str =
+    "mission-status: --workspace must be a workspace id from list-workspaces";
+
+/// A workspace id as Windows issues it: a UUID. Windows has no `workspace:N` refs, so a
+/// ref or any other text is rejected before anything is sent.
+pub(crate) fn is_workspace_id(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
@@ -128,6 +154,20 @@ impl Mission {
             Phase::Capacity => "Waiting for a free worker slot.".to_owned(),
         }
     }
+
+    /// The sidebar line, matching `sidebarStatus` in CLI/CLI+Mission.swift.
+    fn sidebar_status(&self) -> String {
+        let status = match self.phase {
+            Phase::Ready => format!("Recommended workers: {}", self.recommended),
+            Phase::Running => format!("{} running", self.running),
+            Phase::Approval => "Approval needed in Engine".to_owned(),
+            Phase::Blocked => "Blocked in Engine".to_owned(),
+            Phase::Completed => "Mission complete".to_owned(),
+            Phase::Retry => "Review retry in Engine".to_owned(),
+            Phase::Capacity => "Waiting for a worker slot".to_owned(),
+        };
+        format!("{}/{} · {status}", self.completed, self.total)
+    }
 }
 
 const INVALID: &str = "Expected an Engine v1 mission snapshot. Use blueprints mission --json.";
@@ -196,6 +236,40 @@ pub(crate) fn run(json: bool, help: bool) -> i32 {
             0
         }
         Err(code) => code,
+    }
+}
+
+/// Sends one `workspace.set_status` for `workspace` after the snapshot validates. The id is
+/// always sent, so the app answers `not_found` for a closed workspace instead of writing to
+/// the selected one.
+pub(crate) fn run_status(path: &str, workspace: &str, json: bool, help: bool) -> i32 {
+    if help {
+        crate::emit(STATUS_USAGE);
+        return 0;
+    }
+    let mission = match read_snapshot(json, "mission-status") {
+        Ok(mission) => mission,
+        Err(code) => return code,
+    };
+    let request = json!({"id": 1, "method": "workspace.set_status", "params": {
+        "workspace_id": workspace, "key": "engine.mission",
+        "value": mission.sidebar_status(), "format": "plain",
+    }});
+    let failure = match transport::round_trip(path, &request.to_string()) {
+        Ok(line) => crate::parse_response(&line).err(),
+        Err(TransportError::NotRunning) => Some(format!(
+            "Programa is not running (no {ENDPOINT_KIND} at {path})"
+        )),
+        Err(TransportError::Io(err)) => {
+            Some(format!("lost connection to Programa at {path}: {err}"))
+        }
+    };
+    match failure {
+        Some(message) => report_error(json, &message),
+        None => {
+            crate::emit(if json { "{\"ok\":true}\n" } else { "OK\n" });
+            0
+        }
     }
 }
 
@@ -305,5 +379,58 @@ mod tests {
         let mut missing = snapshot();
         missing.as_object_mut().map(|object| object.remove("slots"));
         assert_eq!(text(&missing), None);
+    }
+
+    #[test]
+    fn sidebar_status_matches_the_mac_line_for_every_phase() {
+        let idle = json!({"ready": 0, "recommended": 0});
+        for (changes, expected) in [
+            (json!({}), "2/5 · Recommended workers: 2"),
+            (json!({"phase": "running", "running": 1}), "2/5 · 1 running"),
+            (
+                json!({"phase": "approval"}),
+                "2/5 · Approval needed in Engine",
+            ),
+            (json!({"phase": "blocked"}), "2/5 · Blocked in Engine"),
+            (
+                json!({"phase": "completed", "completed": 5}),
+                "5/5 · Mission complete",
+            ),
+            (json!({"phase": "retry"}), "2/5 · Review retry in Engine"),
+            (
+                json!({"phase": "capacity", "ready": 3, "slots": 0}),
+                "2/5 · Waiting for a worker slot",
+            ),
+        ] {
+            let mut record = snapshot();
+            if changes.get("phase").is_some() {
+                record = with(idle.clone());
+            }
+            for (key, value) in changes.as_object().into_iter().flatten() {
+                record[key] = value.clone();
+            }
+            let mission = validate(record.to_string().as_bytes()).expect("valid");
+            assert_eq!(mission.sidebar_status(), expected);
+        }
+    }
+
+    #[test]
+    fn workspace_ids_are_uuids_and_refs_are_rejected() {
+        assert!(is_workspace_id("22222222-2222-2222-2222-222222222222"));
+        assert!(is_workspace_id("A1B2C3D4-0000-4000-8000-00000000000F"));
+        for text in [
+            "",
+            " ",
+            "workspace:1",
+            "pane:1",
+            "1",
+            "22222222222222222222222222222222",
+            "22222222-2222-2222-2222-22222222222",
+            "22222222-2222-2222-2222-2222222222222",
+            "2222222g-2222-2222-2222-222222222222",
+            " 22222222-2222-2222-2222-22222222222",
+        ] {
+            assert!(!is_workspace_id(text), "{text:?}");
+        }
     }
 }
