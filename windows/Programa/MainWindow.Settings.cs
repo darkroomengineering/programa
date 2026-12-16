@@ -25,6 +25,7 @@ public sealed partial class MainWindow
         var placementValues = new[] { "top", "afterCurrent", "end" };
         var placement = new ComboBox { Header = Localizer.Get("NewWorkspacePlacement"), ItemsSource = new[] { Localizer.Get("PlacementTop"), Localizer.Get("PlacementAfterCurrent"), Localizer.Get("PlacementEnd") }, SelectedIndex = Array.IndexOf(placementValues, app.NewWorkspacePlacement), MinWidth = 240 };
         var confirmLastTab = Switch("ConfirmCloseLastPane", app.ConfirmCloseLastPane);
+        var openFilesInPanels = Switch("OpenFilesInPanels", app.OpenFilesInPanels);
         var paletteAll = Switch("CommandPaletteSearchesAllSurfaces", app.CommandPaletteSearchesAllSurfaces);
         var autoResume = Switch("AutoResumeAgents", app.AutoResumeAgents);
         var reapLeftovers = Switch("ReapLeftoverAgentProcesses", app.ReapLeftoverAgentProcesses);
@@ -180,6 +181,7 @@ public sealed partial class MainWindow
             [
                 Row("app.newWorkspacePlacement", placement), Row("app.warnBeforeQuit", warn), Row("app.confirmCloseLastPane", confirmLastTab),
                 Row("app.commandPaletteSearchesAllSurfaces", paletteAll), Row("app.reviewPanel", reviewPanel),
+                Row("app.openFilesInPanels", openFilesInPanels),
                 SubHeading("SettingsSectionConfiguration"), Row("general.settingsFile", settingsFile), Row("general.resetAll", resetAll),
             ],
             [SettingsCategory.Appearance] =
@@ -253,6 +255,7 @@ public sealed partial class MainWindow
             if (reviewPanel.SelectedIndex >= 0 && (ReviewPanelOpens)reviewPanel.SelectedIndex != app.ReviewPanel)
                 changes.Add(("app", "reviewPanel", ((ReviewPanelOpens)reviewPanel.SelectedIndex).Raw()));
             if (confirmLastTab.IsOn != app.ConfirmCloseLastPane) changes.Add(("app", "confirmCloseLastPane", confirmLastTab.IsOn));
+            if (openFilesInPanels.IsOn != app.OpenFilesInPanels) changes.Add(("app", "openFilesInPanels", openFilesInPanels.IsOn));
             if (paletteAll.IsOn != app.CommandPaletteSearchesAllSurfaces) changes.Add(("app", "commandPaletteSearchesAllSurfaces", paletteAll.IsOn));
             if (autoResume.IsOn != app.AutoResumeAgents) changes.Add(("app", "autoResumeAgents", autoResume.IsOn));
             if (reapLeftovers.IsOn != app.ReapLeftoverAgentProcesses) changes.Add(("app", "reapLeftoverAgentProcesses", reapLeftovers.IsOn));
@@ -349,6 +352,7 @@ public sealed partial class MainWindow
     internal static readonly (string Section, string Key)[] ResetKeys =
     [
         ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"), ("app", "reviewPanel"),
+        ("app", "openFilesInPanels"),
         ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "saveScrollbackOnQuit"),
         ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("notifications", "usageWarning"), ("sidebarAppearance", "showClaudeQuota"),
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),

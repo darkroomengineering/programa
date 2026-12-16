@@ -261,6 +261,7 @@ public sealed partial class MainWindow
     private void Wire(TerminalView terminal)
     {
         terminal.CwdChanged += OnTerminalCwdChanged;
+        terminal.FileLinkRequested += OpenLinkedFile;
         terminal.Exited += OnTerminalExited;
         terminal.TitleChanged += OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged += OnTerminalHeaderChanged;
@@ -273,6 +274,7 @@ public sealed partial class MainWindow
     private void Unwire(TerminalView terminal)
     {
         terminal.CwdChanged -= OnTerminalCwdChanged;
+        terminal.FileLinkRequested -= OpenLinkedFile;
         terminal.Exited -= OnTerminalExited;
         terminal.TitleChanged -= OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged -= OnTerminalHeaderChanged;
