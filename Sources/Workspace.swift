@@ -135,11 +135,13 @@ final class Workspace: Identifiable, ObservableObject {
     /// Changed-file count per agent surface whose last turn ended with a non-empty diff; the
     /// sidebar shows it as a "Review" affordance.
     @Published private(set) var panelReviewNudges: [UUID: Int] = [:]
+    /// Full revision/content snapshot per agent surface with a pending review.
+    @Published private(set) var panelPendingReviews: [UUID: ReviewNudgeSnapshot] = [:]
     enum ReviewTurn {
         case capturingBaseline(token: UUID, directory: String)
         case working(baseline: ReviewChangeFingerprint?)
-        case settling(token: UUID, directory: String, baseline: ReviewChangeFingerprint?, nudge: Int?)
-        case settled(baseline: ReviewChangeFingerprint?, nudge: Int?)
+        case settling(token: UUID, directory: String, baseline: ReviewChangeFingerprint?, nudge: ReviewNudgeSnapshot?)
+        case settled(baseline: ReviewChangeFingerprint?, nudge: ReviewNudgeSnapshot?)
 
         var baseline: ReviewChangeFingerprint? {
             switch self {
@@ -149,7 +151,7 @@ final class Workspace: Identifiable, ObservableObject {
             }
         }
 
-        var nudge: Int? {
+        var nudge: ReviewNudgeSnapshot? {
             switch self {
             case .capturingBaseline, .working: return nil
             case .settling(_, _, _, let nudge), .settled(_, let nudge): return nudge
@@ -165,8 +167,14 @@ final class Workspace: Identifiable, ObservableObject {
     }
     var reviewTurns: [UUID: ReviewTurn] = [:] {
         didSet {
-            let nudges = reviewTurns.compactMapValues(\.nudge)
+            let snapshots = reviewTurns.compactMapValues(\.nudge)
+            let nudges = snapshots.mapValues(\.fileCount)
+            let changed = panelPendingReviews != snapshots || panelReviewNudges != nudges
+            if panelPendingReviews != snapshots { panelPendingReviews = snapshots }
             if panelReviewNudges != nudges { panelReviewNudges = nudges }
+            if changed {
+                PendingReviewStore.shared.refreshProjection(fetchMissingReadiness: false)
+            }
         }
     }
     var reviewNudgeBaselines: [UUID: ReviewChangeFingerprint] {
@@ -251,6 +259,7 @@ final class Workspace: Identifiable, ObservableObject {
             sidebarObservationSignal($listeningPorts),
             sidebarObservationSignal($trackedJobs),
             sidebarObservationSignal($panelReviewNudges),
+            sidebarObservationSignal($panelPendingReviews),
         ]
 
         return Publishers.MergeMany(publishers).eraseToAnyPublisher()

@@ -502,7 +502,7 @@ extension Workspace {
         applySplitFocus(to: reviewPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installReviewPanelSubscription(reviewPanel)
-        clearAllReviewNudges()
+        clearReviewNudge(panelId: panelId)
         return reviewPanel
     }
 

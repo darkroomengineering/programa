@@ -1,9 +1,22 @@
 import SwiftUI
 
-enum NotificationPageSelection {
-    static func reconcile(_ selectedId: UUID?, visibleIds: [UUID]) -> UUID? {
+/// Tagged focus identifier across sections of the local attention list so pending reviews,
+/// terminal notifications, and companion items reconcile keyboard focus without ID collisions.
+nonisolated enum AttentionFocusID: Hashable, Sendable {
+    case pendingReview(String)
+    case notification(UUID)
+}
+
+nonisolated enum AttentionPageSelection {
+    static func reconcile<ID: Hashable>(_ selectedId: ID?, visibleIds: [ID]) -> ID? {
         if let selectedId, visibleIds.contains(selectedId) { return selectedId }
         return visibleIds.first
+    }
+}
+
+enum NotificationPageSelection {
+    static func reconcile(_ selectedId: UUID?, visibleIds: [UUID]) -> UUID? {
+        AttentionPageSelection.reconcile(selectedId, visibleIds: visibleIds)
     }
 }
 
@@ -11,8 +24,9 @@ struct NotificationsPage: View {
     @EnvironmentObject var notificationStore: TerminalNotificationStore
     @EnvironmentObject var tabManager: TabManager
     @Binding var selection: SidebarSelection
-    @FocusState private var focusedNotificationId: UUID?
+    @FocusState private var focusedItemId: AttentionFocusID?
     @State private var unreadOnly = false
+    @ObservedObject private var pendingReviewStore = PendingReviewStore.shared
     @ObservedObject private var keyboardShortcutSettingsObserver = KeyboardShortcutSettingsObserver.shared
 
     var body: some View {
@@ -20,11 +34,29 @@ struct NotificationsPage: View {
             header
             Divider()
 
-            if visibleNotifications.isEmpty {
+            if visibleNotifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
                 emptyState
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        PendingReviewSection(
+                            store: pendingReviewStore,
+                            compact: false,
+                            focusedItemId: $focusedItemId,
+                            onReopen: { item, source in
+                                pendingReviewStore.reopen(item: item, source: source) { outcome in
+                                    if outcome.didOpenOrFocus {
+                                        selection = .tabs
+                                    }
+                                }
+                            }
+                        )
+
+                        if !pendingReviewStore.items.isEmpty && !visibleNotifications.isEmpty {
+                            Divider()
+                                .padding(.vertical, 4)
+                        }
+
                         ForEach(visibleNotifications) { notification in
                             NotificationRow(
                                 notification: notification,
@@ -48,7 +80,7 @@ struct NotificationsPage: View {
                                         notificationStore.markRead(id: notification.id)
                                     }
                                 },
-                                focusedNotificationId: $focusedNotificationId
+                                focusedItemId: $focusedItemId
                             )
                         }
                     }
@@ -58,24 +90,37 @@ struct NotificationsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { reconcileFocus(initialize: true) }
-        .onChange(of: visibleNotifications.map(\.id)) {
+        .onAppear {
+            pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
+            reconcileFocus(initialize: true)
+        }
+        .onChange(of: visibleFocusIds) {
             reconcileFocus()
         }
-        .onChange(of: selection) { reconcileFocus(initialize: true) }
+        .onChange(of: selection) {
+            if selection == .notifications {
+                pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
+            }
+            reconcileFocus(initialize: true)
+        }
     }
 
     private var visibleNotifications: [TerminalNotification] {
         notificationStore.notifications.filter { !unreadOnly || !$0.isRead }
     }
 
+    private var visibleFocusIds: [AttentionFocusID] {
+        pendingReviewStore.items.map { .pendingReview($0.id) }
+            + visibleNotifications.map { .notification($0.id) }
+    }
+
     private func reconcileFocus(initialize: Bool = false) {
         guard selection == .notifications else { return }
         // A nil row focus can mean the user is operating a filter or row action.
         // Incoming notifications must not pull focus away from that control.
-        guard initialize || focusedNotificationId != nil else { return }
-        focusedNotificationId = NotificationPageSelection.reconcile(
-            focusedNotificationId, visibleIds: visibleNotifications.map(\.id)
+        guard initialize || focusedItemId != nil else { return }
+        focusedItemId = AttentionPageSelection.reconcile(
+            focusedItemId, visibleIds: visibleFocusIds
         )
     }
 
@@ -199,7 +244,7 @@ private struct NotificationRow: View {
     let onOpen: () -> Void
     let onClear: () -> Void
     let onToggleRead: () -> Void
-    let focusedNotificationId: FocusState<UUID?>.Binding
+    let focusedItemId: FocusState<AttentionFocusID?>.Binding
     @State private var isExpanded = false
 
     var body: some View {
@@ -277,8 +322,8 @@ private struct NotificationRow: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("NotificationRow.\(notification.id.uuidString)")
             .focusable()
-            .focused(focusedNotificationId, equals: notification.id)
-            .modifier(DefaultActionModifier(isActive: focusedNotificationId.wrappedValue == notification.id))
+            .focused(focusedItemId, equals: .notification(notification.id))
+            .modifier(DefaultActionModifier(isActive: focusedItemId.wrappedValue == .notification(notification.id)))
 
             VStack(alignment: .trailing, spacing: 4) {
                 Button(action: onClear) {

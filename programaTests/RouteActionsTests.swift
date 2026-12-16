@@ -117,7 +117,7 @@ final class RouteActionsTests: XCTestCase {
         return RouteActions(environment: RouteActionEnvironment(
             notify: { log.notifications.append($0) },
             postAppNotification: { log.appNotifications.append(($0, $1)) },
-            hasReviewPanel: { _ in log.reviewPanelOpen },
+            hasReviewPanel: { _, _ in log.reviewPanelOpen },
             agentTarget: { [weak self] _, _ in
                 if let workspaceTarget = self?.workspaceTarget { return workspaceTarget }
                 return self?.target
@@ -223,18 +223,23 @@ final class RouteActionsTests: XCTestCase {
         XCTAssertNil(route?.lastError)
     }
 
-    func testReviewBeingOpenedClaimsItsWorkspace() throws {
+    func testReviewBeingOpenedClaimsItsSourceAndAllowsDistinctSurfaces() throws {
         log.deferredWork = []
         try install(#"{ "name": "r", "on": "agent/#", "review": {} }"#)
-        engine.ingest(state("idle", surface: UUID()))
-        engine.ingest(state("idle", surface: UUID()))
+        let surfaceA = UUID()
+        let surfaceB = UUID()
+        engine.ingest(state("idle", surface: surfaceA))
+        engine.ingest(state("idle", surface: surfaceA))
         XCTAssertEqual(route?.counters.fired, 2)
-        XCTAssertEqual(log.deferredWork?.count, 1, "two surfaces going idle together open one panel")
+        XCTAssertEqual(log.deferredWork?.count, 1, "repeated events for the same source share one in-flight open")
+
+        engine.ingest(state("idle", surface: surfaceB))
+        XCTAssertEqual(log.deferredWork?.count, 2, "a distinct surface in the same workspace opens its own review")
 
         log.deferredWork?.forEach { $0() }
         log.deferredWork = nil
-        engine.ingest(state("idle", surface: UUID()))
-        XCTAssertEqual(log.reviews.count, 2, "the claim ends once the open finishes")
+        engine.ingest(state("idle", surface: surfaceA))
+        XCTAssertEqual(log.reviews.count, 3, "the claim ends once the open finishes")
     }
 
     func testReviewErrorBecomesTheLastError() throws {
