@@ -30,6 +30,7 @@ public sealed class FileRouterTests
         var (hugeWidth, hugeHeight) = Size("""<svg xmlns="http://www.w3.org/2000/svg" width="1e9" height="5e8"/>""");
         Assert.AreEqual(65536, hugeWidth, 1e-6);
         Assert.AreEqual(32768, hugeHeight, 1e-6);
+        Assert.ThrowsExactly<System.Xml.XmlException>(() => Size("""<svg xmlns="http://www.w3.org/2000/svg" width="1e300" viewBox="0 0 1e-300 1"/>"""));
         Assert.ThrowsExactly<System.Xml.XmlException>(() => Size("<html/>"));
         Assert.ThrowsExactly<System.Xml.XmlException>(() => Size("not svg <svg"));
     }

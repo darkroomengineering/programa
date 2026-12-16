@@ -614,12 +614,18 @@ final class AssetPanel: Panel, ObservableObject {
     /// Rasterizes an SVG through `NSImage`, which reads SVG with CoreSVG. The size readout keeps the
     /// SVG's own width and height; the bitmap is drawn at up to 4x that (at least 2048 px on the long
     /// side, at most `maxDecodedPixelSide`) so zooming in stays sharp.
+    nonisolated static let maxSVGSide: CGFloat = 65536
+
     nonisolated static func decodeSVG(data: Data) -> LoadedAssetImage? {
         // SHORTCUT: one raster per load. ceiling: blurs past ~4x zoom on small SVGs.
         // upgrade: re-render at the visible zoom when users inspect fine SVG detail.
         guard let image = NSImage(data: data) else { return nil }
-        let size = image.size
-        guard size.width.isFinite, size.height.isFinite, size.width >= 1, size.height >= 1 else { return nil }
+        guard image.size.width.isFinite, image.size.height.isFinite,
+              image.size.width > 0, image.size.height > 0 else { return nil }
+        // Scale absurd declared sizes down to 65536 on the long side so the layout size stays bounded.
+        let fit = min(1, maxSVGSide / max(image.size.width, image.size.height))
+        let size = NSSize(width: image.size.width * fit, height: image.size.height * fit)
+        guard size.width >= 1, size.height >= 1 else { return nil }
         let longSide = max(size.width, size.height)
         let scale = min(CGFloat(maxDecodedPixelSide) / longSide, max(4, 2048 / longSide))
         let width = max(1, Int((size.width * scale).rounded()))

@@ -173,6 +173,9 @@ public sealed partial class AssetPanel : Grid, IPanel
                     : height is { } onlyHeight ? (onlyHeight * vw / vh, onlyHeight)
                     : (vw, vh)
                 : (width ?? 300, height ?? 150);
+        // Inferring one side from the viewBox can overflow or underflow on absurd values.
+        if (!double.IsFinite(size.Item1) || !double.IsFinite(size.Item2) || size.Item1 <= 0 || size.Item2 <= 0)
+            throw new XmlException("The SVG size is out of range.");
         // Keep the layout size bounded for SVGs that declare absurd sizes.
         var fit = Math.Min(1, MaxSvgSide / Math.Max(size.Item1, size.Item2));
         return (size.Item1 * fit, size.Item2 * fit);
