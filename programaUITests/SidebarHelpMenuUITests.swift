@@ -415,12 +415,22 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         XCTAssertTrue(waitForSocketPong(timeout: 12.0), "Expected control socket at \(socketPath). client=\(ControlSocketClient.lastFailure) diagnostics=\(loadDiagnostics(at: diagnosticsPath) ?? [:])")
 
         let mainWindowId = try XCTUnwrap(currentWindowId(), "Expected window.current to return a window id")
-        let secondaryWorkspaceId = try XCTUnwrap(createWorkspaceId(), "Expected workspace.create to return a workspace ID")
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(launchTag, isDirectory: true)
+        let hiddenDirectory = fixture.appendingPathComponent(hiddenSurfaceToken, isDirectory: true)
+        let visibleDirectory = fixture.appendingPathComponent(visibleSurfaceToken, isDirectory: true)
+        try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        try FileManager.default.createDirectory(at: hiddenDirectory, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: visibleDirectory, withIntermediateDirectories: false)
+        let secondaryWorkspaceId = try XCTUnwrap(
+            createWorkspaceId(workingDirectory: visibleDirectory.path),
+            "Expected workspace.create to return a workspace ID"
+        )
         // v2 workspace.create only selects the new workspace when focus mutations are allowed; select explicitly.
         assertSocketOK("workspace.select", params: ["workspace_id": secondaryWorkspaceId])
         let initialSurfaceId = try XCTUnwrap(waitForSurfaceIDs(minimumCount: 1, timeout: 5.0).first)
         let hiddenSurfaceId = try XCTUnwrap(
-            socketResult("surface.create", params: ["type": "terminal"])?["surface_id"] as? String,
+            socketResult("surface.create", params: ["workspace_id": secondaryWorkspaceId, "type": "terminal"])?["surface_id"] as? String,
             "Expected surface.create to return a surface ID"
         )
 
@@ -429,7 +439,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             params: [
                 "workspace_id": secondaryWorkspaceId,
                 "surface_id": hiddenSurfaceId,
-                "path": "/tmp/\(hiddenSurfaceToken)",
+                "path": hiddenDirectory.path,
             ]
         )
         assertSocketOK("surface.focus", params: ["surface_id": initialSurfaceId])
@@ -438,13 +448,24 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             params: [
                 "workspace_id": secondaryWorkspaceId,
                 "surface_id": initialSurfaceId,
-                "path": "/tmp/\(visibleSurfaceToken)",
+                "path": visibleDirectory.path,
             ]
         )
         assertFirstWorkspaceSelected()
         assertSocketOK("window.focus", params: ["window_id": mainWindowId])
 
-        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        // report_pwd acknowledges before the directory change reaches the model.
+        func hasHiddenDirectory() -> Bool {
+            guard let rows = socketResult("debug.terminals")?["terminals"] as? [[String: Any]] else { return false }
+            return rows.contains { row in
+                (row["surface_id"] as? String) == hiddenSurfaceId &&
+                    (row["workspace_id"] as? String) == secondaryWorkspaceId &&
+                    (row["workspace_selected"] as? Bool) == false &&
+                    (row["current_directory"] as? String) == hiddenDirectory.path
+            }
+        }
+        XCTAssertTrue(sidebarHelpPollUntil(timeout: 5.0, condition: hasHiddenDirectory),
+                      "Expected the hidden terminal's reported directory in the background workspace")
 
         openCommandPalette(app: app, query: hiddenSurfaceToken)
         let disabledSnapshot = try XCTUnwrap(
@@ -469,13 +490,14 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
 
         assertSocketOK("window.focus", params: ["window_id": mainWindowId])
 
+        XCTAssertTrue(hasHiddenDirectory(), "The hidden terminal's directory changed before the enabled search")
         openCommandPalette(app: app, query: hiddenSurfaceToken)
         let enabledSnapshot = try XCTUnwrap(
             waitForCommandPaletteSnapshot(windowId: mainWindowId, query: hiddenSurfaceToken, timeout: 5.0) { snapshot in
                 self.commandPaletteResultRows(from: snapshot).contains { row in
                     let commandId = row["command_id"] as? String ?? ""
                     let trailingLabel = row["trailing_label"] as? String ?? ""
-                    return commandId.hasPrefix("switcher.surface.") && trailingLabel == "Terminal"
+                    return commandId == "switcher.surface.\(hiddenSurfaceId.lowercased())" && trailingLabel == "Terminal"
                 }
             },
             "Expected a hidden terminal row. snapshot=\(String(describing: commandPaletteSnapshot(windowId: mainWindowId)))"
@@ -657,11 +679,9 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
 
         let enableSnapshot = try XCTUnwrap(
             waitForCommandPaletteSnapshot(windowId: mainWindowId, mode: "commands", query: "minimal", timeout: 5.0) { snapshot in
-                self.commandPaletteResultRows(from: snapshot).contains { row in
-                    (row["command_id"] as? String) == "palette.enableMinimalMode"
-                }
+                self.selectedCommandId(in: snapshot) == "palette.enableMinimalMode"
             },
-            "Expected the command palette to show Enable Minimal Mode while standard mode is active"
+            "Expected the command palette to select Enable Minimal Mode while standard mode is active"
         )
         XCTAssertFalse(
             commandPaletteResultRows(from: enableSnapshot).contains { row in
@@ -670,8 +690,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             "Expected Disable Minimal Mode to stay hidden while standard mode is active. snapshot=\(enableSnapshot)"
         )
 
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
-
+        submitPaletteAndWaitForDismissal(app: app, windowId: mainWindowId)
         focusSettingsWindow(app: app)
         XCTAssertTrue(
             sidebarHelpPollUntil(timeout: 3.0) {
@@ -687,11 +706,9 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
 
         let disableSnapshot = try XCTUnwrap(
             waitForCommandPaletteSnapshot(windowId: mainWindowId, mode: "commands", query: "minimal", timeout: 5.0) { snapshot in
-                self.commandPaletteResultRows(from: snapshot).contains { row in
-                    (row["command_id"] as? String) == "palette.disableMinimalMode"
-                }
+                self.selectedCommandId(in: snapshot) == "palette.disableMinimalMode"
             },
-            "Expected the command palette to show Disable Minimal Mode while minimal mode is active"
+            "Expected the command palette to select Disable Minimal Mode while minimal mode is active"
         )
         XCTAssertFalse(
             commandPaletteResultRows(from: disableSnapshot).contains { row in
@@ -700,8 +717,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             "Expected Enable Minimal Mode to stay hidden while minimal mode is active. snapshot=\(disableSnapshot)"
         )
 
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
-
+        submitPaletteAndWaitForDismissal(app: app, windowId: mainWindowId)
         focusSettingsWindow(app: app)
         XCTAssertTrue(
             sidebarHelpPollUntil(timeout: 3.0) {
@@ -714,6 +730,8 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
     func testSwitcherEmptyStateDoesNotBlinkWhileRefiningNoMatchQuery() throws {
         let app = XCUIApplication()
         configureSocketControlledLaunch(app)
+        // The copy under test is the workspace-only label, regardless of previous searches.
+        app.launchArguments += ["-commandPalette.switcherSearchAllSurfaces", "NO"]
         launchAndActivate(app)
 
         XCTAssertTrue(
@@ -944,8 +962,9 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         socketResult("window.current")?["window_id"] as? String
     }
 
-    private func createWorkspaceId() -> String? {
-        guard let id = socketResult("workspace.create")?["workspace_id"] as? String,
+    private func createWorkspaceId(workingDirectory: String? = nil) -> String? {
+        let params = workingDirectory.map { ["working_directory": $0] } ?? [:]
+        guard let id = socketResult("workspace.create", params: params)?["workspace_id"] as? String,
               UUID(uuidString: id) != nil else { return nil }
         return id
     }
@@ -1046,6 +1065,20 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
 
     private func commandPaletteResultRows(from snapshot: [String: Any]) -> [[String: Any]] {
         snapshot["results"] as? [[String: Any]] ?? []
+    }
+
+    private func selectedCommandId(in snapshot: [String: Any]) -> String? {
+        let rows = commandPaletteResultRows(from: snapshot)
+        guard let index = snapshot["selected_index"] as? Int, rows.indices.contains(index) else { return nil }
+        return rows[index]["command_id"] as? String
+    }
+
+    private func submitPaletteAndWaitForDismissal(app: XCUIApplication, windowId: String) {
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        XCTAssertTrue(sidebarHelpPollUntil(timeout: 3.0) {
+            (self.commandPaletteSnapshot(windowId: windowId)?["visible"] as? Bool) == false &&
+                !app.textFields["CommandPaletteSearchField"].exists
+        }, "Expected Return to dismiss the command palette before opening Settings")
     }
 
     private func waitForCommandPaletteSnapshot(
