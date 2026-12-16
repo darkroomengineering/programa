@@ -1485,12 +1485,12 @@ struct TabItemView: View, Equatable {
 
     private func hasUnreadNotifications(in targetIds: [UUID]) -> Bool {
         let targetSet = Set(targetIds)
-        return notificationStore.notifications.contains { targetSet.contains($0.tabId) && !$0.isRead }
+        return notificationStore.notifications.contains { $0.tabId.map(targetSet.contains) == true && !$0.isRead }
     }
 
     private func hasReadNotifications(in targetIds: [UUID]) -> Bool {
         let targetSet = Set(targetIds)
-        return notificationStore.notifications.contains { targetSet.contains($0.tabId) && $0.isRead }
+        return notificationStore.notifications.contains { $0.tabId.map(targetSet.contains) == true && $0.isRead }
     }
 
     private func hasLatestNotifications(in targetIds: [UUID]) -> Bool {

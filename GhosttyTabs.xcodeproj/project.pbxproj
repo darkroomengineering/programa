@@ -16,6 +16,7 @@
 			2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000002 /* CompanionTaskAccess.swift */; };
 			2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000004 /* CompanionWorkspaceService.swift */; };
 			2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */; };
+		2723BA000000000000000003 /* BrowseeChatAttentionFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */; };
 		2723BA000000000000000001 /* BrowseeChatAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000002 /* BrowseeChatAttention.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
@@ -706,6 +707,7 @@
 			2652CA000000000000000002 /* CompanionTaskAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTaskAccess.swift; sourceTree = "<group>"; };
 			2652CA000000000000000004 /* CompanionWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceService.swift; sourceTree = "<group>"; };
 			2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTrigger.swift; sourceTree = "<group>"; };
+		2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionFeed.swift; sourceTree = "<group>"; };
 		2723BA000000000000000002 /* BrowseeChatAttention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttention.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
@@ -1415,6 +1417,7 @@
 					2652CA000000000000000002 /* CompanionTaskAccess.swift */,
 					2652CA000000000000000004 /* CompanionWorkspaceService.swift */,
 					2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */,
+					2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */,
 					2723BA000000000000000002 /* BrowseeChatAttention.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
@@ -2212,6 +2215,7 @@
 					2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */,
 					2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */,
 					2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */,
+					2723BA000000000000000003 /* BrowseeChatAttentionFeed.swift in Sources */,
 					2723BA000000000000000001 /* BrowseeChatAttention.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,

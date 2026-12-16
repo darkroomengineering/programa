@@ -128,10 +128,13 @@ extension TerminalController {
 
     nonisolated func v2NotificationList() -> [String: Any] {
         let items: [[String: Any]] = v2MainSync {
-            TerminalNotificationStore.shared.notifications.map { n in
+            // Browsee authorizes its chat titles for Programa's own list, not for every socket client (agents in
+            // Programa terminals can call this), so only terminal notifications are listed.
+            TerminalNotificationStore.shared.notifications.compactMap { n -> [String: Any]? in
+                guard let tabId = n.tabId else { return nil }
                 return [
                     "id": n.id.uuidString,
-                    "workspace_id": n.tabId.uuidString,
+                    "workspace_id": tabId.uuidString,
                     "surface_id": v2OrNull(n.surfaceId?.uuidString),
                     "is_read": n.isRead,
                     "title": n.title,

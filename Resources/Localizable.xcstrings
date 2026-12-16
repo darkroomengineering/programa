@@ -18025,6 +18025,74 @@
         }
       }
     },
+    "notification.browsee.auth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for sign-in"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · サインイン待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for approval"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · 承認待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for an answer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · 回答待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.untitled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee チャット"
+          }
+        }
+      }
+    },
     "notification.longCommand.failed": {
       "extractionState": "manual",
       "localizations": {
