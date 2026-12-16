@@ -130,25 +130,42 @@ impl Mission {
     }
 }
 
-/// The output for one snapshot, or `None` when it is not a valid Engine v1 snapshot.
-fn summarize(input: &[u8], json: bool) -> Option<String> {
+const INVALID: &str = "Expected an Engine v1 mission snapshot. Use blueprints mission --json.";
+
+/// One snapshot, or `None` when it is not a valid Engine v1 snapshot.
+fn validate(input: &[u8]) -> Option<Mission> {
     if input.len() > LIMIT {
         return None;
     }
     let value: Value = serde_json::from_slice(input).ok()?;
-    let mission = parse(value.as_object()?)?;
-    if !mission.is_consistent() {
-        return None;
+    parse(value.as_object()?).filter(Mission::is_consistent)
+}
+
+/// Reads one snapshot from piped standard input. On failure the error is already reported
+/// and the exit code is returned.
+fn read_snapshot(json: bool, command: &str) -> Result<Mission, i32> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        let message = format!("Pipe an Engine mission snapshot into programa {command}.");
+        return Err(report_error(json, &message));
     }
+    let mut input = Vec::new();
+    let read = stdin.lock().take(LIMIT as u64 + 1).read_to_end(&mut input);
+    read.ok()
+        .and_then(|_| validate(&input))
+        .ok_or_else(|| report_error(json, INVALID))
+}
+
+fn render(mission: &Mission, json: bool) -> String {
     if json {
         let output = json!({
             "version": mission.version, "phase": mission.phase.name(), "total": mission.total,
             "completed": mission.completed, "running": mission.running, "ready": mission.ready,
             "slots": mission.slots, "recommended": mission.recommended,
         });
-        return Some(format!("{output}\n"));
+        return format!("{output}\n");
     }
-    Some(format!(
+    format!(
         "{}/{} complete · {} running · {} ready · {} free slots\n{}\n",
         mission.completed,
         mission.total,
@@ -156,10 +173,10 @@ fn summarize(input: &[u8], json: bool) -> Option<String> {
         mission.ready,
         mission.slots,
         mission.next_step()
-    ))
+    )
 }
 
-fn report_error(json: bool, message: &'static str) -> i32 {
+fn report_error(json: bool, message: &str) -> i32 {
     if json {
         let failure = json!({"ok": false, "error": message});
         crate::emit(&format!("{failure}\n"));
@@ -173,30 +190,22 @@ pub(crate) fn run(json: bool, help: bool) -> i32 {
         crate::emit(USAGE);
         return 0;
     }
-    let stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        return report_error(
-            json,
-            "Pipe an Engine mission snapshot into programa mission.",
-        );
-    }
-    let mut input = Vec::new();
-    let read = stdin.lock().take(LIMIT as u64 + 1).read_to_end(&mut input);
-    match read.ok().and_then(|_| summarize(&input, json)) {
-        Some(output) => {
-            crate::emit(&output);
+    match read_snapshot(json, "mission") {
+        Ok(mission) => {
+            crate::emit(&render(&mission, json));
             0
         }
-        None => report_error(
-            json,
-            "Expected an Engine v1 mission snapshot. Use blueprints mission --json.",
-        ),
+        Err(code) => code,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summarize(input: &[u8], json: bool) -> Option<String> {
+        validate(input).map(|mission| render(&mission, json))
+    }
 
     fn snapshot() -> Value {
         json!({"version": 1, "phase": "ready", "total": 5, "completed": 2, "running": 0,
