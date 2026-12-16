@@ -1373,8 +1373,9 @@ previous claim token no longer works. A task that was claimed when Programa stop
 with `interrupted: true` and `interrupted_surface_id`, the terminal that held it. While that
 terminal is open again, for example because its session reconnected, only it can claim the
 task; once it is gone, any terminal can. Persistence follows session restore: it is off with
-`PROGRAMA_DISABLE_SESSION_RESTORE=1`, and a launch that skips session restore (an explicit open)
-neither reads nor replaces the file. In-process helpers (`shared` false) are not kept.
+`PROGRAMA_DISABLE_SESSION_RESTORE=1`. A launch that opens a path before session restore is
+prepared skips the board too: it starts empty and leaves the file unchanged. A file Programa cannot read, such
+as one written by a newer build, is not restored and is not overwritten during that launch. In-process helpers (`shared` false) are not kept.
 This is separate from the Darky board (`board.*`), whose leases live on the server.
 
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.

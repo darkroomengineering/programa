@@ -950,7 +950,8 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         }
 
         XCTAssertEqual(AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled), [])
-        XCTAssertEqual(next.restoreBoard(try XCTUnwrap(AgentTaskBoardStore.load(fileURL: boardURL))), [])
+        guard case .loaded(let again) = AgentTaskBoardStore.read(fileURL: boardURL) else { return XCTFail("Expected the saved board") }
+        XCTAssertEqual(next.restoreBoard(again), [])
         XCTAssertEqual(next.records(shared: true).count, 4)
     }
 
@@ -1012,7 +1013,7 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
 
         let next = AgentSupervisionRegistry()
         XCTAssertEqual(AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: disabled), [])
-        XCTAssertFalse(next.hasRestoredBoard)
+        XCTAssertEqual(next.boardRestore, .pending)
         _ = try next.start(host: "codex", placement: .runsWithParent, workspaceId: UUID(), dependsOn: [])
         XCTAssertFalse(AgentTaskBoardStore.save(next, fileURL: boardURL, environment: disabled))
         // Persistence on, but this launch never read the file: the file is not replaced.
@@ -1022,10 +1023,16 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
     }
 
     func testMalformedOlderOrDamagedStateRestoresOnlyWhatIsConsistent() throws {
-        try Data("{not json".utf8).write(to: boardURL)
+        try FileManager.default.createDirectory(at: boardURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let unreadable = Data("{not json".utf8)
+        try unreadable.write(to: boardURL)
         let garbled = AgentSupervisionRegistry()
         XCTAssertEqual(AgentTaskBoardStore.restore(into: garbled, fileURL: boardURL, environment: enabled), [])
-        XCTAssertTrue(garbled.hasRestoredBoard)
+        XCTAssertEqual(garbled.boardRestore, .keptUnreadable)
+        // A file this launch could not read, such as one from a newer build, is never replaced.
+        _ = try garbled.start(host: "codex", placement: .runsWithParent, workspaceId: UUID(), dependsOn: [])
+        XCTAssertFalse(AgentTaskBoardStore.save(garbled, fileURL: boardURL, environment: enabled))
+        XCTAssertEqual(try Data(contentsOf: boardURL), unreadable)
 
         let now = Date(timeIntervalSince1970: 1_000)
         func task(_ id: UUID, _ dependsOn: [UUID] = [], state: AgentTaskState = .idle) -> AgentTaskBoardSnapshot.Task {
@@ -1037,22 +1044,38 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         var older = AgentTaskBoardSnapshot(tasks: [task(UUID())])
         older.version = 0
         XCTAssertTrue(AgentTaskBoardStore.save(older, fileURL: boardURL))
-        XCTAssertNil(AgentTaskBoardStore.load(fileURL: boardURL))
+        XCTAssertEqual(AgentTaskBoardStore.read(fileURL: boardURL), .unreadable)
         let unknownState = try String(contentsOf: boardURL, encoding: .utf8)
             .replacingOccurrences(of: "\"version\":0", with: "\"version\":1")
             .replacingOccurrences(of: "\"idle\"", with: "\"paused\"")
         try Data(unknownState.utf8).write(to: boardURL)
-        XCTAssertNil(AgentTaskBoardStore.load(fileURL: boardURL))
+        XCTAssertEqual(AgentTaskBoardStore.read(fileURL: boardURL), .unreadable)
+        XCTAssertEqual(AgentTaskBoardStore.read(fileURL: profile.appendingPathComponent("absent.json")), .missing)
+        // A path that cannot be examined is not proof that no board was saved.
+        let locked = profile.appendingPathComponent("locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: locked.appendingPathComponent("board.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        XCTAssertEqual(AgentTaskBoardStore.read(fileURL: locked.appendingPathComponent("board.json")), .unreadable)
 
         let (a, b, selfLoop, orphan, base, dependent) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
         let damaged = AgentTaskBoardSnapshot(tasks: [
             task(a, [b]), task(b, [a]), task(selfLoop, [selfLoop]), task(orphan, [UUID()]),
             task(dependent, [base]), task(base, state: .completed), task(base, state: .failed),
         ])
-        let registry = AgentSupervisionRegistry(capacity: 2)
-        XCTAssertEqual(Set(registry.restoreBoard(damaged).map(\.id)), [base, dependent])
+        let registry = AgentSupervisionRegistry(capacity: 3)
+        XCTAssertEqual(Set(registry.restoreBoard(damaged).map(\.id)), [orphan, base, dependent])
         XCTAssertEqual(registry.record(id: base)?.state, .completed)
         XCTAssertEqual(try registry.dependencies(for: dependent).map(\.id), [base])
+        // A prerequisite that had already left the board stays reported, as before the restart.
+        let missing = try XCTUnwrap(registry.record(id: orphan)?.dependsOn?.first)
+        XCTAssertThrowsError(try registry.claimIfReady(id: orphan, workspaceId: UUID(), surfaceId: UUID())) { error in
+            XCTAssertEqual(
+                error as? AgentSupervisionRegistryError,
+                .notReady(orphan, blocking: [AgentTaskBlocker(id: missing, reason: .missing)])
+            )
+        }
     }
 
     func testFailedSaveReportsFalseAndKeepsTheLastGoodFile() throws {

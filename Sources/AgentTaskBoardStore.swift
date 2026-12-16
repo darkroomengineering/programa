@@ -27,10 +27,28 @@ struct AgentTaskBoardSnapshot: Codable, Equatable, Sendable {
     var tasks: [Task]
 }
 
+/// Whether this launch read the saved board, and so may write it.
+enum AgentTaskBoardRestore: Equatable, Sendable {
+    /// Not read yet: a save now would replace the previous launch's board unread.
+    case pending
+    /// Read, or there was none: saves keep the file current.
+    case restored
+    /// A saved board exists but could not be read, for example one written by a newer build.
+    /// It is left untouched until a launch can read it.
+    case keptUnreadable
+}
+
+/// What is on disk at the board's path.
+enum AgentTaskBoardFile: Equatable, Sendable {
+    case missing
+    case loaded(AgentTaskBoardSnapshot)
+    case unreadable
+}
+
 /// Saves the board next to the session snapshot and restores it once at the next launch.
 /// It follows the session snapshot's rules: an atomic write, an unchanged file is not
-/// rewritten, a failed write is reported and leaves the last good file, and a file of another
-/// version or shape is ignored.
+/// rewritten, and a failed write is reported and leaves the last good file. A file of another
+/// version or shape is not restored and is never overwritten by the same launch.
 @MainActor
 enum AgentTaskBoardStore {
     /// 256 tasks with the longest allowed descriptions stay well under this.
@@ -54,13 +72,20 @@ enum AgentTaskBoardStore {
         return sessionURL.deletingLastPathComponent().appendingPathComponent(name, isDirectory: false)
     }
 
-    nonisolated static func load(fileURL: URL) -> AgentTaskBoardSnapshot? {
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int,
+    nonisolated static func read(fileURL: URL) -> AgentTaskBoardFile {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        } catch {
+            // Only a confirmed absence lets this launch start a new file.
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile ? .missing : .unreadable
+        }
+        guard let size = attributes[.size] as? Int,
               size <= maxFileBytes,
               let data = try? Data(contentsOf: fileURL),
               let snapshot = try? JSONDecoder().decode(AgentTaskBoardSnapshot.self, from: data),
-              snapshot.version == AgentTaskBoardSnapshot.currentVersion else { return nil }
-        return snapshot
+              snapshot.version == AgentTaskBoardSnapshot.currentVersion else { return .unreadable }
+        return .loaded(snapshot)
     }
 
     @discardableResult
@@ -89,20 +114,27 @@ enum AgentTaskBoardStore {
         fileURL: URL? = defaultFileURL(),
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [AgentTaskRecord] {
-        guard isEnabled(environment: environment), !registry.hasRestoredBoard else { return [] }
-        let snapshot = fileURL.flatMap(load(fileURL:)) ?? AgentTaskBoardSnapshot(tasks: [])
-        return registry.restoreBoard(snapshot)
+        guard isEnabled(environment: environment), registry.boardRestore == .pending else { return [] }
+        switch fileURL.map(read(fileURL:)) ?? .missing {
+        case .missing:
+            return registry.restoreBoard(AgentTaskBoardSnapshot(tasks: []))
+        case .loaded(let snapshot):
+            return registry.restoreBoard(snapshot)
+        case .unreadable:
+            dilog("agent", "task board file unreadable; keeping it and not saving this launch")
+            return registry.restoreBoard(nil)
+        }
     }
 
-    /// Saves the board only after this launch restored it, so an empty board never replaces
-    /// the previous launch's file before that file was read.
+    /// Saves the board only after this launch read the file, so an empty board never replaces a
+    /// board that was not read yet or could not be read.
     @discardableResult
     static func save(
         _ registry: AgentSupervisionRegistry,
         fileURL: URL? = defaultFileURL(),
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
-        guard isEnabled(environment: environment), registry.hasRestoredBoard, let fileURL else { return false }
+        guard isEnabled(environment: environment), registry.boardRestore == .restored, let fileURL else { return false }
         return save(registry.boardSnapshot(), fileURL: fileURL)
     }
 }

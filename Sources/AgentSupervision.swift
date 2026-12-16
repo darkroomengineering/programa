@@ -175,7 +175,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     /// reattached to its still-running session after a restart. Nil treats every surface as gone.
     private let isSurfaceLive: (@MainActor (UUID) -> Bool)?
     /// The previous launch's board is restored at most once per registry.
-    private(set) var hasRestoredBoard = false
+    private(set) var boardRestore: AgentTaskBoardRestore = .pending
     /// Unfinished `runs_with_parent` helpers per workspace, shown on the sidebar row.
     /// Both counts publish together, once, and only when one changes: `updateActiveSurface`
     /// runs on every agent state report, and finishing a helper moves it between the two
@@ -565,15 +565,22 @@ final class AgentSupervisionRegistry: ObservableObject {
         })
     }
 
-    /// Adds the previous launch's board, once per registry. Finished tasks keep their outcome.
-    /// Unfinished tasks come back `idle` and unclaimed; one that had an owner is marked
-    /// interrupted. Nothing starts, no claim token comes back and no waiter wakes. A task enters
-    /// only after all of its prerequisites, so a duplicate, a dangling edge or a cycle in a damaged
-    /// file is dropped. Returns the restored tasks.
+    /// Adds the previous launch's board, once per registry; nil records that a saved board exists
+    /// but could not be read. Finished tasks keep their outcome. Unfinished tasks come back `idle`
+    /// and unclaimed; one that had an owner is marked interrupted. Nothing starts, no claim token
+    /// comes back and no waiter wakes. A task enters after every prerequisite listed in the
+    /// snapshot, so a duplicate id, a self-edge or a cycle in a damaged file is dropped. An edge to a
+    /// task absent from the snapshot is kept and reports `missing`, as on the live board.
+    /// Returns the restored tasks.
     @discardableResult
-    func restoreBoard(_ snapshot: AgentTaskBoardSnapshot) -> [AgentTaskRecord] {
-        guard !hasRestoredBoard else { return [] }
-        hasRestoredBoard = true
+    func restoreBoard(_ snapshot: AgentTaskBoardSnapshot?) -> [AgentTaskRecord] {
+        guard boardRestore == .pending else { return [] }
+        guard let snapshot else {
+            boardRestore = .keptUnreadable
+            return []
+        }
+        boardRestore = .restored
+        let listed = Set(snapshot.tasks.map(\.id))
         var next = recordsById
         var restored: [AgentTaskRecord] = []
         // Oldest first; file order breaks ties, so the first copy of a duplicate id wins.
@@ -585,7 +592,7 @@ final class AgentSupervisionRegistry: ObservableObject {
             admitted = false
             pending.removeAll { task in
                 guard next[task.id] == nil, next.count < capacity else { return true }
-                guard task.dependsOn.allSatisfy({ next[$0]?.isShared == true }) else { return false }
+                guard task.dependsOn.allSatisfy({ next[$0]?.isShared == true || !listed.contains($0) }) else { return false }
                 let finished = task.state.isFinished
                 let record = AgentTaskRecord(
                     id: task.id,
