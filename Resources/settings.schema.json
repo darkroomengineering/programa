@@ -143,7 +143,7 @@
         "openFilesInPanels": {
           "type": "boolean",
           "default": true,
-          "description": "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown (.md, .markdown), images (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .tiff, .tif, .bmp) and 3D models (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a Programa panel. false opens them in their default app; Markdown links to Markdown files still open in a panel."
+          "description": "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown (.md, .markdown), images (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .avif, .jxl, .tiff, .tif, .bmp, .ico, .svg) and 3D models (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a Programa panel. false opens them in their default app; Markdown links to Markdown files still open in a panel."
         }
       }
     },

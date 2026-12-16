@@ -9,9 +9,9 @@ enum PanelFileKind: Equatable, Sendable {
     case model
 
     static let markdownExtensions: Set<String> = ["md", "markdown"]
-    /// Raster formats ImageIO decodes. Vector formats (SVG, PDF) are not images here.
+    /// Raster formats ImageIO decodes, plus SVG, which `AssetPanel` rasterizes. PDF is not an image here.
     static let imageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp",
+        "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "avif", "jxl", "tiff", "tif", "bmp", "ico", "svg",
     ]
     static let modelExtensions: Set<String> = ["glb", "gltf", "stl", "obj", "3mf", "usdz"]
 

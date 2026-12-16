@@ -12,7 +12,7 @@ final class PanelFileRouterTests: XCTestCase {
     func testClassifiesMarkdownImageAndModelExtensionsCaseInsensitively() {
         XCTAssertEqual(PanelFileKind(path: "/tmp/README.md"), .markdown)
         XCTAssertEqual(PanelFileKind(path: "/tmp/notes.MARKDOWN"), .markdown)
-        for ext in ["png", "JPG", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp"] {
+        for ext in ["png", "JPG", "jpeg", "heic", "heif", "gif", "webp", "AVIF", "jxl", "tiff", "tif", "bmp", "ico", "svg"] {
             XCTAssertEqual(PanelFileKind(path: "/tmp/shot.\(ext)"), .image, ext)
         }
         for ext in ["glb", "gltf", "STL", "obj", "3mf", "usdz"] {
@@ -21,7 +21,7 @@ final class PanelFileRouterTests: XCTestCase {
     }
 
     func testLeavesOtherFilesToOtherApps() {
-        for path in ["/tmp/logo.svg", "/tmp/spec.pdf", "/tmp/main.swift", "/tmp/archive.png.zip", "/tmp/Makefile", "/tmp/png"] {
+        for path in ["/tmp/logo.ai", "/tmp/spec.pdf", "/tmp/main.swift", "/tmp/archive.png.zip", "/tmp/Makefile", "/tmp/png"] {
             XCTAssertNil(PanelFileKind(path: path), path)
         }
     }

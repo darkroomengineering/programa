@@ -179,7 +179,7 @@ enum ToolCatalog {
             ProgramaTool(
                 name: "asset_open",
                 socketMethod: V2MethodNames.assetOpen,
-                description: "Open an image (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .tiff, .tif, .bmp) or a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native preview panel: images with zoom and pixel dimensions, models in the Metal viewer with mm dimensions.",
+                description: "Open an image (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .avif, .jxl, .tiff, .tif, .bmp, .ico, .svg) or a 3D model (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a live-reloading native preview panel: images with zoom and pixel dimensions, models in the Metal viewer with mm dimensions.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([

@@ -884,7 +884,7 @@
     "asset.open": {
       "auth_required": true,
       "debug_only": false,
-      "description": "Image or 3D model preview panel, picked by extension (images: .png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .tiff, .tif, .bmp; models: .glb, .gltf, .stl, .obj, .3mf, .usdz). (open).",
+      "description": "Image or 3D model preview panel, picked by extension (images: .png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .avif, .jxl, .tiff, .tif, .bmp, .ico, .svg; models: .glb, .gltf, .stl, .obj, .3mf, .usdz). (open).",
       "errors": [
         "internal_error",
         "invalid_params",

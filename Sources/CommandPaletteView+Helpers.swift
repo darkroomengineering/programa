@@ -561,7 +561,7 @@ extension CommandPaletteView {
             if case .model = (panel as? AssetPanel)?.format {
                 return ["model", "3d", "glb", "gltf", "stl", "3mf", "obj", "usdz", "print", "cad", "asset"]
             }
-            return ["image", "picture", "photo", "png", "jpg", "jpeg", "heic", "gif", "webp", "tiff", "bmp", "asset"]
+            return ["image", "picture", "photo", "png", "jpg", "jpeg", "heic", "gif", "webp", "avif", "jxl", "tiff", "bmp", "ico", "svg", "asset"]
         case .race:
             return ["race", "compare", "worktree", "agent"]
         }
