@@ -190,7 +190,7 @@ public sealed class ProviderUsageTests
         var clock = Stopwatch.StartNew();
         var result = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", server], TimeSpan.FromSeconds(20), default);
         var returned = Stopwatch.GetTimestamp();
-        Assert.AreEqual("available", result.State, result.Error);
+        Assert.AreEqual("available", result.State, $"{result.Error}{Timing("success", start, returned)}");
         CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
 
@@ -203,7 +203,7 @@ public sealed class ProviderUsageTests
         clock.Restart();
         var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", refusal], TimeSpan.FromSeconds(20), default);
         returned = Stopwatch.GetTimestamp();
-        Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error));
+        Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error), $"{Timing("refusal", start, returned)}");
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
     }
 
