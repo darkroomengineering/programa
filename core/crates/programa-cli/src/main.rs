@@ -1633,8 +1633,8 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
 fn panel_command(command: Command, path: &str) -> Result<Command, UsageError> {
     const MARKDOWN: &[&str] = &["md", "markdown"];
     const ASSETS: &[&str] = &[
-        "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "glb", "gltf",
-        "stl", "obj", "3mf", "usdz",
+        "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "avif", "jxl",
+        "ico", "svg", "glb", "gltf", "stl", "obj", "3mf", "usdz",
     ];
     let ext = std::path::Path::new(path)
         .extension()
@@ -4171,8 +4171,8 @@ mod tests {
             assert_eq!(request(&["open", &path]).command.method(), "markdown.open");
         }
         for ext in [
-            "PNG", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "GlB",
-            "gltf", "stl", "obj", "3mf", "usdz",
+            "PNG", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "AVIF",
+            "jxl", "ico", "svg", "GlB", "gltf", "stl", "obj", "3mf", "usdz",
         ] {
             let path = format!("part.md.{ext}");
             let opened = request(&["open", "--direction", "down", &path]);
@@ -4185,8 +4185,8 @@ mod tests {
     #[test]
     fn open_rejects_unsupported_and_missing_paths_before_dispatch() {
         assert_eq!(
-            usage_error(&["open", "drawing.svg"]),
-            "open: unsupported file format '.svg'. Supported extensions: .md, .markdown, .png, .jpg, .jpeg, .gif, .bmp, .tiff, .tif, .webp, .heic, .heif, .glb, .gltf, .stl, .obj, .3mf, .usdz"
+            usage_error(&["open", "drawing.pdf"]),
+            "open: unsupported file format '.pdf'. Supported extensions: .md, .markdown, .png, .jpg, .jpeg, .gif, .bmp, .tiff, .tif, .webp, .heic, .heif, .avif, .jxl, .ico, .svg, .glb, .gltf, .stl, .obj, .3mf, .usdz"
         );
         assert!(usage_error(&["open", "README"]).contains("(none)"));
         assert!(usage_error(&["asset", "a.md"]).contains("unsupported file format"));
