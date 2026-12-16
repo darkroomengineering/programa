@@ -882,7 +882,14 @@ extension Workspace {
         reviewTurns.removeValue(forKey: panelId)
     }
 
-    /// Opening any review panel covers the workspace's diff, so every nudge in it goes.
+    func replacePendingReviewNudge(panelId: UUID, snapshot: ReviewNudgeSnapshot) {
+        guard panels[panelId] != nil else {
+            reviewTurns.removeValue(forKey: panelId)
+            return
+        }
+        reviewTurns[panelId] = .settled(baseline: reviewTurns[panelId]?.baseline, nudge: snapshot)
+    }
+
     func clearAllReviewNudges() {
         reviewTurns.removeAll()
     }
@@ -895,8 +902,8 @@ extension Workspace {
     }
 
     private func runReviewNudgeProbe(panelId: UUID, kind: ReviewNudgeProbeKind) {
-        // An open review panel already refreshes itself on these same edges.
-        guard !panels.values.contains(where: { $0 is ReviewPanel }),
+        // Only skip when a review panel is already open for this exact source surface.
+        guard !panels.values.contains(where: { ($0 as? ReviewPanel)?.sourceSurfaceId == panelId }),
               let directory = sidebarResolvedDirectory(for: panelId) else {
             return
         }
@@ -910,13 +917,14 @@ extension Workspace {
             )
         }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let fingerprint = ReviewDiffProber.uncommittedChangeFingerprint(directory: directory)
+            let probe = ReviewDiffProber.pendingReviewProbe(directory: directory)
+            let probedAt = Date()
             DispatchQueue.main.async {
                 guard let self,
                       self.reviewTurns[panelId]?.probeToken == token,
                       self.panels[panelId] != nil,
                       self.sidebarResolvedDirectory(for: panelId) == directory else { return }
-                guard let fingerprint else {
+                guard let probe else {
                     switch kind {
                     case .baseline: self.reviewTurns[panelId] = .working(baseline: nil)
                     case .turnEnd(let baseline):
@@ -924,6 +932,7 @@ extension Workspace {
                     }
                     return
                 }
+                let fingerprint = probe.fingerprint
                 switch kind {
                 case .baseline:
                     self.reviewTurns[panelId] = .working(baseline: fingerprint)
@@ -931,11 +940,24 @@ extension Workspace {
                     self.reviewNudgeTurnEndsSettled &+= 1
                     let changed = baseline.map { fingerprint.differs(from: $0) } ?? true
                     let count = changed ? fingerprint.paths.count : 0
-                    self.reviewTurns[panelId] = .settled(baseline: baseline, nudge: count > 0 ? count : nil)
+                    let snapshot: ReviewNudgeSnapshot? = count > 0
+                        ? ReviewNudgeSnapshot(
+                            panelId: panelId,
+                            fileCount: count,
+                            directory: directory,
+                            repositoryRoot: probe.repositoryRoot,
+                            gitCommonDir: probe.gitCommonDir,
+                            headRevision: probe.headRevision,
+                            contentDigest: PendingReviewContentDigest.from(fingerprint: fingerprint, sourceId: panelId),
+                            updatedAt: probedAt
+                        )
+                        : nil
+                    self.reviewTurns[panelId] = .settled(baseline: baseline, nudge: snapshot)
 #if DEBUG
                     dlog(
                         "review.nudge workspace=\(self.id.uuidString.prefix(5)) " +
                         "panel=\(panelId.uuidString.prefix(5)) files=\(fingerprint.paths.count) " +
+                        "head=\(probe.headRevision.shortLabel) " +
                         "baseline=\(baseline.map { String($0.paths.count) } ?? "none") nudge=\(count)"
                     )
 #endif
@@ -944,8 +966,59 @@ extension Workspace {
         }
     }
 
-    /// The surface the sidebar's review affordance targets: the largest diff, ties broken by id
-    /// so the row does not flip between equal surfaces.
+    /// Projected pending reviews for this workspace: shows every distinct diff and collapses
+    /// identical mirrors within the same authorized project and revision while preserving every source.
+    var pendingReviewItems: [PendingReviewItem] {
+        guard ReviewPanelSettings.current().allowsUserOpen else { return [] }
+        let isPrivate = GlobalWorkspaceAccess.shared.isPrivate(workspaceID: id)
+        let candidates: [PendingReviewCandidate] = panelPendingReviews.compactMap { panelId, nudge in
+            guard panels[panelId] != nil else { return nil }
+            let matchingReviewPanel = panels.values.compactMap { $0 as? ReviewPanel }.first {
+                $0.sourceSurfaceId == panelId && $0.mode == .uncommitted
+            }
+            let pr = panelPullRequests[panelId] ?? (panels.count == 1 ? pullRequest : nil)
+            let source = PendingReviewSource(
+                workspaceId: id,
+                surfaceId: panelId,
+                workspaceTitle: title,
+                surfaceTitle: panelTitles[panelId],
+                directory: nudge.directory,
+                repositoryRoot: nudge.repositoryRoot,
+                mode: .uncommitted,
+                baseBranch: "origin/main",
+                existingReviewPanelId: matchingReviewPanel?.id
+            )
+            let scope = PendingReviewProjectScope.make(
+                repositoryRoot: nudge.repositoryRoot,
+                gitCommonDir: nudge.gitCommonDir,
+                isPrivateWorkspace: isPrivate,
+                workspaceId: id
+            )
+            let revision = PendingReviewRevision(
+                head: nudge.headRevision,
+                mode: .uncommitted,
+                baseBranch: "origin/main",
+                fileCount: nudge.fileCount,
+                contentDigest: nudge.contentDigest
+            )
+            let evidence = PendingReviewEvidence.resolve(
+                pullRequest: pr,
+                readinessState: matchingReviewPanel?.mergeReadiness,
+                localHead: nudge.headRevision
+            )
+            return PendingReviewCandidate(
+                source: source,
+                projectScope: scope,
+                revision: revision,
+                evidence: evidence,
+                updatedAt: nudge.updatedAt
+            )
+        }
+        return PendingReviewProjector.project(candidates: candidates)
+    }
+
+    /// Largest pending review target (retained for compatibility); sidebar and attention list
+    /// project all pending reviews via `pendingReviewItems` and `PendingReviewStore`.
     var reviewNudgeTarget: (panelId: UUID, fileCount: Int)? {
         guard ReviewPanelSettings.current().allowsUserOpen else { return nil }
         return panelReviewNudges
@@ -955,15 +1028,23 @@ extension Workspace {
             .map { (panelId: $0.key, fileCount: $0.value) }
     }
 
-    /// User-initiated (sidebar click): opens and focuses a review split beside the agent surface.
+    /// User-initiated: focuses an existing review split for `panelId` or opens a new one beside it.
+    /// Never falls back to an unrelated focused panel when `panelId` has closed.
     @discardableResult
     func openReviewFromNudge(panelId: UUID) -> ReviewPanel? {
-        let sourcePanelId = panels[panelId] != nil ? panelId : focusedPanelId
-        guard let sourcePanelId else {
-            clearAllReviewNudges()
+        guard panels[panelId] != nil else {
+            clearReviewNudge(panelId: panelId)
             return nil
         }
-        return newReviewSplit(from: sourcePanelId, orientation: .horizontal, focus: true)
+        if let existing = panels.values.compactMap({ $0 as? ReviewPanel }).first(where: {
+            $0.sourceSurfaceId == panelId && $0.mode == .uncommitted
+        }) {
+            focusPanel(existing.id)
+            existing.refresh()
+            clearReviewNudge(panelId: panelId)
+            return existing
+        }
+        return newReviewSplit(from: panelId, orientation: .horizontal, focus: true)
     }
 
     func resetSidebarContext(

@@ -11,12 +11,16 @@ struct ReviewMergeReadiness: Equatable, Sendable {
     }
 
     let state: PullRequestState
+    /// False when GitHub omitted `statusCheckRollup` (unknown CI evidence, not zero checks).
+    let hasCheckRollup: Bool
     /// Names of failing checks, in GitHub's order, without duplicates.
     let failingCheckNames: [String]
     let pendingCheckCount: Int
     let passingCheckCount: Int
     /// nil when the review-thread query failed.
     let unresolvedThreadCount: Int?
+    /// True when GraphQL reported additional pages beyond the queried window.
+    let hasMoreReviewThreads: Bool
     /// `gh`'s `mergeable`; `.unknown` while GitHub is still computing it, or for an unrecognized value.
     let mergeable: Mergeable
     /// `gh`'s `reviewDecision`; `.none` when the repository requires no review.
@@ -58,9 +62,11 @@ struct ReviewMergeReadiness: Equatable, Sendable {
 
     var isReadyToMerge: Bool {
         state == .open
+            && hasCheckRollup
             && failingCheckNames.isEmpty
             && pendingCheckCount == 0
             && unresolvedThreadCount == 0
+            && !hasMoreReviewThreads
             && mergeable == .mergeable
             && (reviewDecision == .approved || reviewDecision == .none)
     }
@@ -89,14 +95,16 @@ enum ReviewMergeReadinessProber {
     private static let timeout: TimeInterval = 10
     private static let stdoutLimit = 4 * 1024 * 1024
     private static let stderrLimit = 64 * 1024
+    static let maxReviewThreadPages = 10
 
-    // SHORTCUT: counts the first 100 review threads. ceiling: a PR with more than 100 threads
-    // undercounts. upgrade: paginate on pageInfo.endCursor once a PR that large shows up.
     private static let reviewThreadsQuery = """
-    query($owner: String!, $name: String!, $number: Int!) {
+    query($owner: String!, $name: String!, $number: Int!, $after: String) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
-          reviewThreads(first: 100) { nodes { isResolved } }
+          reviewThreads(first: 100, after: $after) {
+            nodes { isResolved }
+            pageInfo { hasNextPage endCursor }
+          }
         }
       }
     }
@@ -118,7 +126,7 @@ enum ReviewMergeReadinessProber {
         return PullRequestCoordinates(owner: components[0], name: components[1], number: number)
     }
 
-    /// Runs `gh` twice (PR view, then the review-thread GraphQL query). Blocks; call off-main.
+    /// Runs `gh` (PR view, then paginated review-thread GraphQL queries). Blocks; call off-main.
     nonisolated static func fetch(pullRequestURL: URL, directory: String) -> ReviewMergeReadinessResult {
         guard let coordinates = coordinates(from: pullRequestURL),
               let pullRequestJSON = runGitHubCLI(
@@ -130,20 +138,44 @@ enum ReviewMergeReadinessProber {
               ) else {
             return .unavailable
         }
-        let reviewThreadsJSON = runGitHubCLI(
-            [
+        let threadPages = fetchReviewThreadPages(coordinates: coordinates, directory: directory)
+        guard let readiness = parse(pullRequestJSON: pullRequestJSON, reviewThreadPagesJSON: threadPages) else {
+            return .unavailable
+        }
+        return .loaded(readiness)
+    }
+
+    private nonisolated static func fetchReviewThreadPages(
+        coordinates: PullRequestCoordinates,
+        directory: String
+    ) -> [String]? {
+        var pages: [String] = []
+        var cursor: String?
+        for _ in 0..<maxReviewThreadPages {
+            var arguments = [
                 "api", "graphql",
                 "-f", "query=\(reviewThreadsQuery)",
                 "-f", "owner=\(coordinates.owner)",
                 "-f", "name=\(coordinates.name)",
                 "-F", "number=\(coordinates.number)",
-            ],
-            directory: directory
-        )
-        guard let readiness = parse(pullRequestJSON: pullRequestJSON, reviewThreadsJSON: reviewThreadsJSON) else {
-            return .unavailable
+            ]
+            if let cursor {
+                arguments.append(contentsOf: ["-f", "after=\(cursor)"])
+            }
+            guard let json = runGitHubCLI(arguments, directory: directory),
+                  let page = decodeReviewThreadsPage(from: json) else {
+                return nil
+            }
+            pages.append(json)
+            if !page.hasNextPage {
+                return pages
+            }
+            guard let nextCursor = page.endCursor, !nextCursor.isEmpty else {
+                return pages
+            }
+            cursor = nextCursor
         }
-        return .loaded(readiness)
+        return pages
     }
 
     private nonisolated static func runGitHubCLI(_ arguments: [String], directory: String) -> String? {
@@ -184,7 +216,14 @@ enum ReviewMergeReadinessProber {
         struct DataPayload: Decodable { let repository: RepositoryPayload? }
         struct RepositoryPayload: Decodable { let pullRequest: PullRequestThreadsPayload? }
         struct PullRequestThreadsPayload: Decodable { let reviewThreads: ThreadConnection }
-        struct ThreadConnection: Decodable { let nodes: [ThreadNode?] }
+        struct PageInfo: Decodable {
+            let hasNextPage: Bool?
+            let endCursor: String?
+        }
+        struct ThreadConnection: Decodable {
+            let nodes: [ThreadNode?]
+            let pageInfo: PageInfo?
+        }
         struct ThreadNode: Decodable { let isResolved: Bool }
 
         let data: DataPayload?
@@ -200,6 +239,11 @@ enum ReviewMergeReadinessProber {
     /// response. nil when the PR JSON is unusable; a missing or unusable thread response leaves
     /// `unresolvedThreadCount` nil.
     nonisolated static func parse(pullRequestJSON: String, reviewThreadsJSON: String?) -> ReviewMergeReadiness? {
+        parse(pullRequestJSON: pullRequestJSON, reviewThreadPagesJSON: reviewThreadsJSON.map { [$0] })
+    }
+
+    /// Parses `gh pr view` JSON together with one or more paginated review-thread GraphQL pages.
+    nonisolated static func parse(pullRequestJSON: String, reviewThreadPagesJSON: [String]?) -> ReviewMergeReadiness? {
         guard let payload = decode(PullRequestPayload.self, from: pullRequestJSON) else { return nil }
 
         let state: ReviewMergeReadiness.PullRequestState
@@ -232,12 +276,15 @@ enum ReviewMergeReadinessProber {
             }
         }
 
+        let threadSummary = reviewThreadPagesJSON.flatMap(reviewThreadsSummary(fromPages:))
         return ReviewMergeReadiness(
             state: state,
+            hasCheckRollup: payload.statusCheckRollup != nil,
             failingCheckNames: failingCheckNames,
             pendingCheckCount: pendingCheckCount,
             passingCheckCount: passingCheckCount,
-            unresolvedThreadCount: reviewThreadsJSON.flatMap(unresolvedThreadCount(from:)),
+            unresolvedThreadCount: threadSummary?.unresolvedCount,
+            hasMoreReviewThreads: threadSummary?.hasNextPage ?? false,
             mergeable: mergeable(from: payload.mergeable),
             reviewDecision: reviewDecision(from: payload.reviewDecision)
         )
@@ -269,11 +316,28 @@ enum ReviewMergeReadinessProber {
         }
     }
 
-    private nonisolated static func unresolvedThreadCount(from json: String) -> Int? {
+    private nonisolated static func decodeReviewThreadsPage(
+        from json: String
+    ) -> (unresolvedCount: Int, hasNextPage: Bool, endCursor: String?)? {
         guard let threads = decode(ReviewThreadsPayload.self, from: json)?.data?.repository?.pullRequest?.reviewThreads else {
             return nil
         }
-        return threads.nodes.compactMap { $0 }.filter { !$0.isResolved }.count
+        let unresolvedCount = threads.nodes.compactMap { $0 }.filter { !$0.isResolved }.count
+        return (unresolvedCount, threads.pageInfo?.hasNextPage ?? false, threads.pageInfo?.endCursor)
+    }
+
+    private nonisolated static func reviewThreadsSummary(fromPages pages: [String]) -> (unresolvedCount: Int, hasNextPage: Bool)? {
+        guard !pages.isEmpty else { return nil }
+        var totalUnresolved = 0
+        var lastHasNextPage = false
+        for pageJSON in pages {
+            guard let page = decodeReviewThreadsPage(from: pageJSON) else {
+                return nil
+            }
+            totalUnresolved += page.unresolvedCount
+            lastHasNextPage = page.hasNextPage
+        }
+        return (totalUnresolved, lastHasNextPage)
     }
 
     /// Fails closed: a completed check is passing only for a known passing value, so STALE or

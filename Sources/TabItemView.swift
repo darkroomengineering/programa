@@ -833,29 +833,92 @@ struct TabItemView: View, Equatable {
                     }
                 }
 
-                // Review nudge: the last agent turn left uncommitted changes. Click-only, never opens itself.
-                if let reviewNudge = tab.reviewNudgeTarget {
-                    Button(action: {
-                        openReviewFromNudge(panelId: reviewNudge.panelId)
-                    }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.forwardslash.minus")
-                                .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                .accessibilityHidden(true)
-                            Text(reviewNudgeFileCountLabel(reviewNudge.fileCount))
-                                .lineLimit(1)
-                            Text(verbatim: "·")
-                                .accessibilityHidden(true)
-                            Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
-                                .underline()
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
+                // Pending reviews: every distinct diff for this workspace; identical mirrors collapse
+                // within the same authorized project and revision while preserving all source choices.
+                // Click-only, rechecked before opening, never sends, approves, or merges automatically.
+                let pendingReviews = tab.pendingReviewItems
+                if !pendingReviews.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(pendingReviews) { item in
+                            if item.isCollapsedMirror {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "plus.forwardslash.minus")
+                                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                            .accessibilityHidden(true)
+                                        Text(reviewNudgeFileCountLabel(item.revision.fileCount))
+                                            .lineLimit(1)
+                                        Text(verbatim: "·")
+                                            .accessibilityHidden(true)
+                                        Text(PendingReviewAccessibilityFormatter.mirrorCountLabel(item.sources.count))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                    .foregroundColor(pullRequestForegroundColor)
+
+                                    ForEach(item.sources) { source in
+                                        Button(action: {
+                                            openPendingReview(item: item, source: source)
+                                        }) {
+                                            HStack(spacing: 4) {
+                                                Text(source.surfaceTitle ?? source.workspaceTitle)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.tail)
+                                                Text(verbatim: "·")
+                                                    .accessibilityHidden(true)
+                                                Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
+                                                    .underline()
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 0)
+                                            }
+                                            .font(.system(size: ChromeScale.captionFontSize, weight: .medium))
+                                            .foregroundColor(pullRequestForegroundColor)
+                                            .padding(.leading, 12)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
+                                        .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
+                                        .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
+                                    }
+                                }
+                            } else {
+                                let source = item.primarySource
+                                Button(action: {
+                                    openPendingReview(item: item, source: source)
+                                }) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "plus.forwardslash.minus")
+                                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                            .accessibilityHidden(true)
+                                        Text(reviewNudgeFileCountLabel(item.revision.fileCount))
+                                            .lineLimit(1)
+                                        if pendingReviews.count > 1,
+                                           let surfaceTitle = source.surfaceTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                           !surfaceTitle.isEmpty {
+                                            Text(verbatim: "·")
+                                                .accessibilityHidden(true)
+                                            Text(surfaceTitle)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                        }
+                                        Text(verbatim: "·")
+                                            .accessibilityHidden(true)
+                                        Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
+                                            .underline()
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                    .foregroundColor(pullRequestForegroundColor)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
+                                .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
+                                .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
+                            }
                         }
-                        .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                        .foregroundColor(pullRequestForegroundColor)
                     }
-                    .buttonStyle(.plain)
-                    .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
                 }
 
                 trackedJobsAndPorts
@@ -1625,9 +1688,9 @@ struct TabItemView: View, Equatable {
         ExternalOpenPolicy.open(url)
     }
 
-    private func openReviewFromNudge(panelId: UUID) {
+    private func openPendingReview(item: PendingReviewItem, source: PendingReviewSource) {
         updateSelection()
-        tab.openReviewFromNudge(panelId: panelId)
+        PendingReviewStore.shared.reopen(item: item, source: source)
     }
 
     private func reviewNudgeFileCountLabel(_ count: Int) -> String {

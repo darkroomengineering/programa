@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Which base the review panel diffs the worktree against.
@@ -48,6 +49,14 @@ struct ReviewChangeFingerprint: Equatable, Sendable {
         guard let contentHashes, let baselineHashes = baseline.contentHashes else { return false }
         return contentHashes != baselineHashes
     }
+}
+
+/// Result of probing a directory's current git identity and uncommitted change fingerprint.
+nonisolated struct ReviewPendingProbeResult: Equatable, Sendable {
+    let repositoryRoot: String
+    let gitCommonDir: String?
+    let headRevision: PendingReviewHeadRevision
+    let fingerprint: ReviewChangeFingerprint
 }
 
 /// Stateless git-subprocess probing for the diff review panel.
@@ -109,31 +118,107 @@ struct ReviewDiffProber {
     /// already-dirty file reads as a change. `nil` under the same conditions as
     /// `uncommittedChangedPaths`.
     nonisolated static func uncommittedChangeFingerprint(directory: String) -> ReviewChangeFingerprint? {
+        pendingReviewProbe(directory: directory)?.fingerprint
+    }
+
+    /// Probes repository identity (`repoRoot`, `--git-common-dir`), current `HEAD` revision, and
+    /// uncommitted change fingerprint off-main in one pass.
+    nonisolated static func pendingReviewProbe(directory: String) -> ReviewPendingProbeResult? {
         guard let repoRoot = repositoryRoot(directory: directory),
-              let paths = changedPaths(repoRoot: repoRoot) else { return nil }
+              let headRevision = headRevision(repoRoot: repoRoot),
+              let paths = changedPaths(repoRoot: repoRoot, headRevision: headRevision) else {
+            return nil
+        }
+        let commonDir = commonGitDirectory(repoRoot: repoRoot)
         // SHORTCUT: no content hashes past `fingerprintHashPathLimit` paths, so the paths fit one
         // `git hash-object` argv (CanonicalSubprocessRunner has no stdin for `--stdin-paths`).
         // ceiling: in a diff of 500+ files, re-editing an already-dirty file shows no nudge.
         // upgrade: feed `--stdin-paths` once the runner can write stdin, or when large-diff
         // workspaces report missed nudges.
-        guard paths.count <= fingerprintHashPathLimit else {
-            return ReviewChangeFingerprint(paths: paths, contentHashes: nil)
+        let fingerprint: ReviewChangeFingerprint
+        if paths.count > fingerprintHashPathLimit {
+            fingerprint = ReviewChangeFingerprint(paths: paths, contentHashes: nil)
+        } else {
+            fingerprint = ReviewChangeFingerprint(paths: paths, contentHashes: contentHashes(repoRoot: repoRoot, paths: paths))
         }
-        return ReviewChangeFingerprint(paths: paths, contentHashes: contentHashes(repoRoot: repoRoot, paths: paths))
+        return ReviewPendingProbeResult(
+            repositoryRoot: repoRoot,
+            gitCommonDir: commonDir,
+            headRevision: headRevision,
+            fingerprint: fingerprint
+        )
     }
 
-    /// Worktree blob id per path; deleted paths, directories (submodules) and dangling links map
-    /// to "" since `hash-object` cannot read them. `nil` if hashing failed.
+    nonisolated static func headRevision(repoRoot: String) -> PendingReviewHeadRevision? {
+        let verify = CanonicalSubprocessRunner.runAutomaticGit(
+            arguments: diffGitOptions + ["rev-parse", "--verify", "--quiet", "HEAD"],
+            currentDirectory: repoRoot,
+            timeout: defaultTimeout,
+            stdoutLimit: commandStdoutLimit,
+            stderrLimit: commandStderrLimit
+        )
+        if verify.outcome == .exited, verify.exitStatus == 0,
+           let sha = verify.stdout?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !sha.isEmpty {
+            return .commit(sha)
+        }
+        // Distinguish an unborn branch (HEAD points to an unborn ref) from a broken git invocation.
+        let symbolic = CanonicalSubprocessRunner.runAutomaticGit(
+            arguments: diffGitOptions + ["symbolic-ref", "--quiet", "HEAD"],
+            currentDirectory: repoRoot,
+            timeout: defaultTimeout,
+            stdoutLimit: commandStdoutLimit,
+            stderrLimit: commandStderrLimit
+        )
+        if symbolic.outcome == .exited, symbolic.exitStatus == 0 {
+            return .unborn
+        }
+        return nil
+    }
+
+    nonisolated static func commonGitDirectory(repoRoot: String) -> String? {
+        guard let output = runCommand(
+            directory: repoRoot,
+            executable: "git",
+            arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ) else {
+            return nil
+        }
+        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("/") ? trimmed : nil
+    }
+
+    /// Worktree mode + content identity per path: regular files include git file mode (`100644`
+    /// or `100755`) plus `git hash-object` blob id; symlinks include `120000` plus their link
+    /// target; deleted files record `deleted`. Directories/submodules (gitlinks) or unreadable
+    /// entries return `nil` so callers treat the content digest as `.unverified` and never
+    /// collapse them as identical mirrors.
     private nonisolated static func contentHashes(repoRoot: String, paths: Set<String>) -> [String: String]? {
         var hashes: [String: String] = [:]
-        var hashable: [String] = []
+        var hashable: [(path: String, mode: String)] = []
         for path in paths.sorted() {
-            var isDirectory: ObjCBool = false
             let fullPath = (repoRoot as NSString).appendingPathComponent(path)
-            if FileManager.default.fileExists(atPath: fullPath, isDirectory: &isDirectory), !isDirectory.boolValue {
-                hashable.append(path)
-            } else {
-                hashes[path] = ""
+            var st = stat()
+            if lstat(fullPath, &st) != 0 {
+                if errno == ENOENT {
+                    hashes[path] = "deleted"
+                    continue
+                }
+                return nil
+            }
+            let fileType = st.st_mode & S_IFMT
+            switch fileType {
+            case S_IFREG:
+                let gitMode = (st.st_mode & 0o111) != 0 ? "100755" : "100644"
+                hashable.append((path: path, mode: gitMode))
+            case S_IFLNK:
+                guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: fullPath) else {
+                    return nil
+                }
+                hashes[path] = "120000:\(target)"
+            default:
+                // Submodule/gitlink directory or special file: mark digest unverified.
+                return nil
             }
         }
         guard !hashable.isEmpty else { return hashes }
@@ -141,20 +226,28 @@ struct ReviewDiffProber {
         guard case .success(let output) = runCommandResult(
             directory: repoRoot,
             executable: "git",
-            arguments: ["hash-object", "--no-filters", "--"] + hashable
+            arguments: ["hash-object", "--no-filters", "--"] + hashable.map(\.path)
         ) else {
             return nil
         }
         let ids = output.split(separator: "\n").map(String.init)
         guard ids.count == hashable.count else { return nil }
-        for (path, id) in zip(hashable, ids) {
-            hashes[path] = id
+        for (entry, id) in zip(hashable, ids) {
+            hashes[entry.path] = "\(entry.mode):\(id)"
         }
         return hashes
     }
 
-    private nonisolated static func changedPaths(repoRoot: String) -> Set<String>? {
-        let diffRangeArgs = headDiffRangeArgs(repoRoot: repoRoot)
+    private nonisolated static func changedPaths(repoRoot: String, headRevision: PendingReviewHeadRevision? = nil) -> Set<String>? {
+        let diffRangeArgs: [String]
+        switch headRevision {
+        case .commit:
+            diffRangeArgs = ["HEAD"]
+        case .unborn:
+            diffRangeArgs = emptyTreeRangeArgs(repoRoot: repoRoot)
+        case nil:
+            diffRangeArgs = headDiffRangeArgs(repoRoot: repoRoot)
+        }
         guard case .success(let tracked) = runCommandResult(
             directory: repoRoot,
             executable: "git",
@@ -211,6 +304,14 @@ struct ReviewDiffProber {
         return ReviewDiffSnapshot(repositoryRoot: repoRoot, resolvedBaseBranch: nil, error: .unknownBaseBranch(baseBranch))
     }
 
+    private nonisolated static func emptyTreeRangeArgs(repoRoot: String) -> [String] {
+        guard let emptyTreeOutput = runCommand(directory: repoRoot, executable: "git", arguments: ["hash-object", "-t", "tree", "/dev/null"]) else {
+            return ["HEAD"]
+        }
+        let emptyTree = emptyTreeOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        return emptyTree.isEmpty ? ["HEAD"] : [emptyTree]
+    }
+
     /// `["HEAD"]` normally. On an unborn branch (`git rev-parse --verify --quiet HEAD` fails --
     /// no commits yet) returns `[<empty-tree-id>]` instead, so a diff against it still enumerates
     /// staged files. Falls back to `["HEAD"]` if the empty-tree id can't be obtained, matching
@@ -226,11 +327,7 @@ struct ReviewDiffProber {
         if verify.exitStatus == 0, verify.outcome == .exited {
             return ["HEAD"]
         }
-        guard let emptyTreeOutput = runCommand(directory: repoRoot, executable: "git", arguments: ["hash-object", "-t", "tree", "/dev/null"]) else {
-            return ["HEAD"]
-        }
-        let emptyTree = emptyTreeOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        return emptyTree.isEmpty ? ["HEAD"] : [emptyTree]
+        return emptyTreeRangeArgs(repoRoot: repoRoot)
     }
 
     /// Fallback chain for the "branch" mode base ref: the caller's requested base first, then
