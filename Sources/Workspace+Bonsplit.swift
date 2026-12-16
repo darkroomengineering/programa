@@ -752,6 +752,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         if isDetaching {
             panelAgentPresence.removeValue(forKey: panelId)
         } else {
+            PendingReviewStore.shared.panelClosed(workspaceId: id, panelId: panelId)
             SeatScopeRegistry.shared.reap(panelId: panelId, reason: "panel.closed")
             SeatScopeRegistry.shared.reap(seatId: panelId.uuidString, reason: "panel.closed")
             AppDelegate.shared?.notificationStore?.clearNotifications(forTabId: id, surfaceId: panelId)

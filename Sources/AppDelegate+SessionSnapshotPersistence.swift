@@ -26,6 +26,8 @@ extension AppDelegate {
             completion?(false)
             return false
         }
+        // The local task board rides on every session save, autosave and quit included.
+        AgentTaskBoardStore.save(AgentSupervisionRegistry.shared)
 
         let writeSynchronously = SessionAutosaveCoordinator.shouldWriteSessionSnapshotSynchronously(
             isTerminatingApp: isTerminatingApp,

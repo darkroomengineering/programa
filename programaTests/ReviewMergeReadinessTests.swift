@@ -151,6 +151,37 @@ final class ReviewMergeReadinessTests: XCTestCase {
         XCTAssertNil(errored.unresolvedThreadCount)
     }
 
+    func testMissingCheckRollupAndTruncatedThreadsBlockReadiness() throws {
+        let noRollup = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED"}"#,
+            reviewThreadsJSON: noThreads
+        ))
+        XCTAssertFalse(noRollup.hasCheckRollup)
+        XCTAssertFalse(noRollup.isReadyToMerge)
+
+        let truncatedThreads = """
+        {"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":true}],"pageInfo":{"hasNextPage":true,"endCursor":"cursor-1"}}}}}}
+        """
+        let partial = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[]}"#,
+            reviewThreadsJSON: truncatedThreads
+        ))
+        XCTAssertTrue(partial.hasCheckRollup)
+        XCTAssertTrue(partial.hasMoreReviewThreads)
+        XCTAssertFalse(partial.isReadyToMerge)
+
+        let secondPageResolved = """
+        {"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":true}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}
+        """
+        let paginatedReady = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[]}"#,
+            reviewThreadPagesJSON: [truncatedThreads, secondPageResolved]
+        ))
+        XCTAssertFalse(paginatedReady.hasMoreReviewThreads)
+        XCTAssertEqual(paginatedReady.unresolvedThreadCount, 0)
+        XCTAssertTrue(paginatedReady.isReadyToMerge)
+    }
+
     func testUnusablePullRequestJSONReturnsNil() {
         XCTAssertNil(ReviewMergeReadinessProber.parse(pullRequestJSON: "", reviewThreadsJSON: noThreads))
         XCTAssertNil(ReviewMergeReadinessProber.parse(pullRequestJSON: "not json", reviewThreadsJSON: noThreads))

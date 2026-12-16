@@ -157,6 +157,7 @@ struct CLICommandDispatcher {
         )
         return
     case "themes": return try cli.runThemes(commandArgs: commandArgs, jsonOutput: jsonOutput)
+    case "mission": return try cli.runMission(jsonOutput: jsonOutput)
     case "config":
         cli.runConfigCheck(commandArgs: commandArgs)
     case "claude-teams":

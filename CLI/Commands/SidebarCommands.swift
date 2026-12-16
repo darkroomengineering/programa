@@ -4,6 +4,24 @@ extension ProgramaCLI {
     func sidebarMetadataDescriptors() -> [CommandDescriptor] {
         [
             CommandDescriptor(
+                names: ["mission-status"],
+                helpLines: ["mission-status --workspace <id|ref>  (show an Engine snapshot in the sidebar)"],
+                detailedUsage: """
+                Usage: programa mission-status --workspace <id|ref> < mission.json
+
+                Update the named workspace's engine.mission status from one Engine v1
+                snapshot. Run again to refresh it. This never approves or starts work.
+                Use programa mission for an offline preview.
+
+                Example:
+                  programa mission-status --workspace workspace:2 < mission.json
+                  programa clear-status engine.mission --workspace workspace:2
+                """,
+                grammar: CLIArgumentGrammar(valueOptions: ["workspace"], requiredOptions: ["workspace"]),
+                execute: self.runMissionStatus
+            ),
+
+            CommandDescriptor(
                 names: ["set-status"],
                 helpLines: ["set-status <key> <value> [--icon <name>] [--color <#hex>] [--url <url>] [--priority <n>] [--format <plain|markdown>] [--workspace <id|ref>]"],
                 detailedUsage: """
