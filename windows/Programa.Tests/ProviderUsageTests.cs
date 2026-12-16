@@ -146,36 +146,42 @@ public sealed class ProviderUsageTests
     [TestMethod]
     public async Task TheAppServerIsAskedForUsageOnlyAfterItInitializes()
     {
-        // Windows Stopwatch uses the same performance counter across processes. Save the
-        // checkpoints before the final reply, since the reader immediately kills the server.
+        // Windows Stopwatch uses the same performance counter across processes. Persist
+        // each phase separately because the reader can kill the server at any point.
         string TracePath(string name) => Path.Combine(_root, name + ".ticks");
-        string Prologue(string name) => $"$entered = [Diagnostics.Stopwatch]::GetTimestamp()\n$trace = '{TracePath(name).Replace("'", "''")}'\n";
+        string Prologue(string name) => $"""
+            $entered = [Diagnostics.Stopwatch]::GetTimestamp()
+            $trace = '{TracePath(name).Replace("'", "''")}'
+            [IO.File]::WriteAllText("$trace.entered", "$entered")
+            $first = [Console]::In.ReadLine()
+            [IO.File]::WriteAllText("$trace.received", "$([Diagnostics.Stopwatch]::GetTimestamp())")
+            """ + "\n";
         string Timing(string name, long start, long returned)
         {
             string Milliseconds(long ticks) => $"{Stopwatch.GetElapsedTime(start, ticks).TotalMilliseconds:F0}ms";
-            var total = $"FetchCodexAsync returned at {Milliseconds(returned)}.";
-            try
+            string At(string phase)
             {
-                var ticks = File.ReadAllText(TracePath(name)).Split(' ');
-                if (ticks.Length == 3 && long.TryParse(ticks[0], out var entered) &&
-                    long.TryParse(ticks[1], out var received) && long.TryParse(ticks[2], out var ready))
-                    return $" PowerShell entered at {Milliseconds(entered)}, initialize received at {Milliseconds(received)}, final reply ready at {Milliseconds(ready)}. {total}";
+                try
+                {
+                    if (long.TryParse(File.ReadAllText($"{TracePath(name)}.{phase}"), out var ticks) &&
+                        ticks >= start && ticks <= returned) return Milliseconds(ticks);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return "unavailable";
             }
-            catch (IOException) { }
-            return $" Fixture checkpoints unavailable. {total}";
+            return $" PowerShell entered at {At("entered")}, initialize received at {At("received")}, final reply ready at {At("ready")}. FetchCodexAsync returned at {Milliseconds(returned)}.";
         }
 
         // Answers initialize, then expects exactly initialized, account/read and account/rateLimits/read.
         var server = Prologue("success") + """
-            $first = [Console]::In.ReadLine()
-            $received = [Diagnostics.Stopwatch]::GetTimestamp()
             if ($first -notmatch '"method":"initialize"') { exit 3 }
             [Console]::Out.WriteLine('{"id":0,"result":{"userAgent":"x"}}'); [Console]::Out.Flush()
             $methods = 1..3 | ForEach-Object { ([Console]::In.ReadLine() | ConvertFrom-Json).method }
             if (($methods -join ',') -ne 'initialized,account/read,account/rateLimits/read') { exit 4 }
             [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"note","params":{}}')
             [Console]::Out.WriteLine('{"id":1,"result":{"account":{"type":"chatgpt","email":"person@example.com"}}}')
-            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
+            [IO.File]::WriteAllText("$trace.ready", "$([Diagnostics.Stopwatch]::GetTimestamp())")
             [Console]::Out.WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1785171600},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1785664800}}}}')
             [Console]::Out.Flush()
             Start-Sleep -Seconds 30
@@ -189,9 +195,7 @@ public sealed class ProviderUsageTests
         Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
 
         var refusal = Prologue("refusal") + """
-            $null = [Console]::In.ReadLine()
-            $received = [Diagnostics.Stopwatch]::GetTimestamp()
-            [IO.File]::WriteAllText($trace, "$entered $received $([Diagnostics.Stopwatch]::GetTimestamp())")
+            [IO.File]::WriteAllText("$trace.ready", "$([Diagnostics.Stopwatch]::GetTimestamp())")
             [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush()
             Start-Sleep -Seconds 30
             """;
