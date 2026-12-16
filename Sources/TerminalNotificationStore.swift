@@ -78,9 +78,15 @@ enum NotificationAuthorizationState: Equatable {
 }
 
 struct TerminalNotification: Identifiable, Hashable {
+    /// Where the notification came from, and so what opening it does.
+    enum Source: Hashable {
+        case terminal(tabId: UUID, surfaceId: UUID?)
+        /// A Browsee chat waiting on the owner. It has no workspace; opening it rechecks the request first.
+        case browseeChat(BrowseeChatAttention.Request)
+    }
+
     let id: UUID
-    let tabId: UUID
-    let surfaceId: UUID?
+    let source: Source
     let title: String
     let subtitle: String
     let body: String
@@ -89,6 +95,47 @@ struct TerminalNotification: Identifiable, Hashable {
     /// Set when the agent is blocked on this prompt; the notification leaves once the prompt is answered.
     var promptKind: ProgramStatusKind? = nil
     var request: ApprovalRequest? = nil
+
+    init(
+        id: UUID, source: Source, title: String, subtitle: String, body: String, createdAt: Date, isRead: Bool,
+        promptKind: ProgramStatusKind? = nil, request: ApprovalRequest? = nil
+    ) {
+        self.id = id
+        self.source = source
+        self.title = title
+        self.subtitle = subtitle
+        self.body = body
+        self.createdAt = createdAt
+        self.isRead = isRead
+        self.promptKind = promptKind
+        self.request = request
+    }
+
+    init(
+        id: UUID, tabId: UUID, surfaceId: UUID?, title: String, subtitle: String, body: String, createdAt: Date,
+        isRead: Bool, promptKind: ProgramStatusKind? = nil, request: ApprovalRequest? = nil
+    ) {
+        self.init(
+            id: id, source: .terminal(tabId: tabId, surfaceId: surfaceId), title: title, subtitle: subtitle, body: body,
+            createdAt: createdAt, isRead: isRead, promptKind: promptKind, request: request
+        )
+    }
+
+    /// The workspace this notification belongs to; nil for a source outside the terminal.
+    var tabId: UUID? {
+        guard case let .terminal(tabId, _) = source else { return nil }
+        return tabId
+    }
+
+    var surfaceId: UUID? {
+        guard case let .terminal(_, surfaceId) = source else { return nil }
+        return surfaceId
+    }
+
+    var browseeRequest: BrowseeChatAttention.Request? {
+        guard case let .browseeChat(request) = source else { return nil }
+        return request
+    }
 }
 
 @MainActor
@@ -386,6 +433,51 @@ final class TerminalNotificationStore: ObservableObject {
         }
     }
 
+    /// Shows a waiting Browsee chat, replacing any earlier item for the same chat. List only: Browsee asks on the
+    /// Mac itself and Mesinyer owns away alerts, so no banner goes out from here.
+    func showBrowseeChat(_ item: BrowseeChatAttention.Item, now: Date = Date()) {
+        var updated = notifications
+        let replaced = updated.filter { $0.browseeRequest?.chatID == item.request.chatID }
+        if replaced.count == 1, replaced[0].browseeRequest == item.request, replaced[0].title == Self.browseeTitle(item) {
+            return
+        }
+        updated.removeAll { $0.browseeRequest?.chatID == item.request.chatID }
+        updated.insert(
+            TerminalNotification(
+                id: UUID(), source: .browseeChat(item.request), title: Self.browseeTitle(item),
+                subtitle: Self.browseeSubtitle(item.request.kind), body: "", createdAt: now, isRead: false,
+                promptKind: item.request.kind
+            ),
+            at: 0
+        )
+        notifications = updated
+    }
+
+    func clearBrowseeChat(chatID: UUID) {
+        guard notifications.contains(where: { $0.browseeRequest?.chatID == chatID }) else { return }
+        notifications.removeAll { $0.browseeRequest?.chatID == chatID }
+    }
+
+    func clearBrowseeRequest(_ request: BrowseeChatAttention.Request) {
+        guard notifications.contains(where: { $0.browseeRequest == request }) else { return }
+        notifications.removeAll { $0.browseeRequest == request }
+    }
+
+    private static func browseeTitle(_ item: BrowseeChatAttention.Item) -> String {
+        item.title ?? String(localized: "notification.browsee.untitled", defaultValue: "Browsee chat")
+    }
+
+    private static func browseeSubtitle(_ kind: ProgramStatusKind) -> String {
+        switch kind {
+        case .permission:
+            String(localized: "notification.browsee.permission", defaultValue: "Browsee · Waiting for approval")
+        case .question:
+            String(localized: "notification.browsee.question", defaultValue: "Browsee · Waiting for an answer")
+        case .auth:
+            String(localized: "notification.browsee.auth", defaultValue: "Browsee · Waiting for sign-in")
+        }
+    }
+
     func markRead(id: UUID) {
         var updated = notifications
         guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
@@ -511,8 +603,8 @@ final class TerminalNotificationStore: ObservableObject {
         updated.removeAll { $0.id == id }
         guard updated.count != originalCount else { return }
         notifications = updated
-        if let removed {
-            clearFocusedReadIndicator(forTabId: removed.tabId, surfaceId: removed.surfaceId)
+        if let removed, let tabId = removed.tabId {
+            clearFocusedReadIndicator(forTabId: tabId, surfaceId: removed.surfaceId)
         }
         center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
@@ -635,6 +727,7 @@ final class TerminalNotificationStore: ObservableObject {
             guard let self, authorized else { return }
             // An approval answered while authorization was pending is already cleared; do not show it late.
             if notification.promptKind != nil, !self.notifications.contains(where: { $0.id == notification.id }) { return }
+            guard let tabId = notification.tabId else { return }
 
             let content = UNMutableNotificationContent()
             content.title = self.resolvedNotificationTitle(for: notification)
@@ -643,7 +736,7 @@ final class TerminalNotificationStore: ObservableObject {
             content.sound = NotificationSoundSettings.sound()
             content.categoryIdentifier = Self.categoryIdentifier
             content.userInfo = [
-                "tabId": notification.tabId.uuidString,
+                "tabId": tabId.uuidString,
                 "notificationId": notification.id.uuidString,
             ]
             if let surfaceId = notification.surfaceId {
@@ -860,17 +953,16 @@ final class TerminalNotificationStore: ObservableObject {
     private static func buildIndexes(for notifications: [TerminalNotification]) -> NotificationIndexes {
         var indexes = NotificationIndexes()
         for notification in notifications {
-            if indexes.latestByTabId[notification.tabId] == nil {
-                indexes.latestByTabId[notification.tabId] = notification
+            if !notification.isRead { indexes.unreadCount += 1 }
+            guard let tabId = notification.tabId else { continue }
+            if indexes.latestByTabId[tabId] == nil {
+                indexes.latestByTabId[tabId] = notification
             }
             guard !notification.isRead else { continue }
-            indexes.unreadCount += 1
-            indexes.unreadCountByTabId[notification.tabId, default: 0] += 1
-            indexes.unreadByTabSurface.insert(
-                TabSurfaceKey(tabId: notification.tabId, surfaceId: notification.surfaceId)
-            )
-            if indexes.latestUnreadByTabId[notification.tabId] == nil {
-                indexes.latestUnreadByTabId[notification.tabId] = notification
+            indexes.unreadCountByTabId[tabId, default: 0] += 1
+            indexes.unreadByTabSurface.insert(TabSurfaceKey(tabId: tabId, surfaceId: notification.surfaceId))
+            if indexes.latestUnreadByTabId[tabId] == nil {
+                indexes.latestUnreadByTabId[tabId] = notification
             }
         }
         return indexes

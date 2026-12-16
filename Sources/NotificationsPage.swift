@@ -33,12 +33,9 @@ struct NotificationsPage: View {
                                     // SwiftUI action closures are not guaranteed to run on the main actor.
                                     // Ensure window focus + tab selection happens on the main thread.
                                     DispatchQueue.main.async {
-                                        _ = AppDelegate.shared?.openNotification(
-                                            tabId: notification.tabId,
-                                            surfaceId: notification.surfaceId,
-                                            notificationId: notification.id
-                                        )
-                                        selection = .tabs
+                                        AppDelegate.shared?.openNotification(notification)
+                                        // A Browsee chat opens in Browsee; the list stays put.
+                                        if notification.tabId != nil { selection = .tabs }
                                     }
                                 },
                                 onClear: {
@@ -158,8 +155,9 @@ struct NotificationsPage: View {
         return KeyboardShortcutSettings.shortcut(for: .jumpToUnread)
     }
 
-    private func tabTitle(for tabId: UUID) -> String? {
-        AppDelegate.shared?.tabTitle(for: tabId) ?? tabManager.tabs.first(where: { $0.id == tabId })?.title
+    private func tabTitle(for tabId: UUID?) -> String? {
+        guard let tabId else { return nil }
+        return AppDelegate.shared?.tabTitle(for: tabId) ?? tabManager.tabs.first(where: { $0.id == tabId })?.title
     }
 
     private var hasUnreadNotifications: Bool {

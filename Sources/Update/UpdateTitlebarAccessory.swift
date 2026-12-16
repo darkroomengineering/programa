@@ -161,8 +161,8 @@ private struct NotificationsPopoverView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func tabTitle(for tabId: UUID) -> String? {
-        AppDelegate.shared?.tabTitle(for: tabId)
+    private func tabTitle(for tabId: UUID?) -> String? {
+        tabId.flatMap { AppDelegate.shared?.tabTitle(for: $0) }
     }
 
     private var jumpToUnreadShortcut: StoredShortcut {
@@ -180,11 +180,7 @@ private struct NotificationsPopoverView: View {
     }
 
     private func open(_ notification: TerminalNotification) {
-        _ = AppDelegate.shared?.openNotification(
-            tabId: notification.tabId,
-            surfaceId: notification.surfaceId,
-            notificationId: notification.id
-        )
+        AppDelegate.shared?.openNotification(notification)
         onDismiss()
     }
 }

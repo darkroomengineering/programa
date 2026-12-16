@@ -478,23 +478,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     func openBrowseeChatFromClipboard() {
         let text = NSPasteboard.general.string(forType: .string) ?? ""
-        guard let url = AppReference.chatURL(fromClipboard: text) else {
+        guard let url = AppReference.chatURL(fromClipboard: text), let id = AppReference.chat.id(from: url.absoluteString) else {
             let alert = NSAlert()
             alert.messageText = String(localized: "browseeChatLink.invalid", defaultValue: "Copy a chat link or chat ID from Browsee first.")
             presentReferenceAlert(alert)
             return
         }
+        openBrowseeChat(id: id)
+    }
+
+    /// Asks Browsee to open the chat. False when Browsee is not installed; a later launch failure is reported
+    /// by its own error.
+    @discardableResult
+    func openBrowseeChat(id: UUID) -> Bool {
+        guard let url = URL(string: AppReference.chat.string(for: id)) else { return false }
         guard let browsee = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.darkroom.browsee") else {
             let alert = NSAlert()
             alert.messageText = String(localized: "browseeChatLink.appMissing", defaultValue: "Install Browsee to open this chat.")
             presentReferenceAlert(alert)
-            return
+            return false
         }
         NSWorkspace.shared.open([url], withApplicationAt: browsee, configuration: .init()) { _, error in
             if let error {
                 DispatchQueue.main.async { NSApp.presentError(error) }
             }
         }
+        return true
     }
 
     func openMesinyerConversationFromClipboard() {
@@ -3909,11 +3918,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 self?.showNotificationsPopoverFromMenuBar()
             },
             onOpenNotification: { [weak self] notification in
-                _ = self?.openNotification(
-                    tabId: notification.tabId,
-                    surfaceId: notification.surfaceId,
-                    notificationId: notification.id
-                )
+                self?.openNotification(notification)
             },
             onJumpToLatestUnread: { [weak self] in
                 self?.jumpToLatestUnread()
@@ -4217,9 +4222,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         // the window-context registry can lag behind model initialization, so fall back to whatever
         // tab manager currently owns the tab.
         for notification in notificationStore.notifications where !notification.isRead {
-            if openNotification(tabId: notification.tabId, surfaceId: notification.surfaceId, notificationId: notification.id) {
+            if openNotification(notification) {
                 return
             }
+        }
+    }
+
+    /// Opens what a Notifications list item points at: its terminal, or its Browsee chat after a recheck.
+    @discardableResult
+    func openNotification(_ notification: TerminalNotification) -> Bool {
+        switch notification.source {
+        case let .terminal(tabId, surfaceId):
+            return openNotification(tabId: tabId, surfaceId: surfaceId, notificationId: notification.id)
+        case let .browseeChat(request):
+            return BrowseeChatAttentionFeed.shared.open(request) == .opened
         }
     }
 
