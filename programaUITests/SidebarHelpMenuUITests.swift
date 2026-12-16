@@ -647,7 +647,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
     func testCommandPaletteCanEnableAndDisableMinimalMode() throws {
         let app = XCUIApplication()
         configureSocketControlledLaunch(app, showSettingsWindow: true)
-        app.launchArguments += ["-workspacePresentationMode", "standard"]
+        // An argument-domain override would mask both writes made by the palette.
         launchAndActivate(app)
 
         XCTAssertTrue(
