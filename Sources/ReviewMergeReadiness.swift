@@ -11,6 +11,8 @@ struct ReviewMergeReadiness: Equatable, Sendable {
     }
 
     let state: PullRequestState
+    /// Commit SHA returned by GitHub (`headRefOid`), when present.
+    let headRefOid: String?
     /// False when GitHub omitted `statusCheckRollup` (unknown CI evidence, not zero checks).
     let hasCheckRollup: Bool
     /// Names of failing checks, in GitHub's order, without duplicates.
@@ -132,7 +134,7 @@ enum ReviewMergeReadinessProber {
               let pullRequestJSON = runGitHubCLI(
                   [
                       "pr", "view", pullRequestURL.absoluteString,
-                      "--json", "state,isDraft,statusCheckRollup,mergeable,reviewDecision",
+                      "--json", "state,isDraft,statusCheckRollup,mergeable,reviewDecision,headRefOid",
                   ],
                   directory: directory
               ) else {
@@ -197,6 +199,7 @@ enum ReviewMergeReadinessProber {
     private struct PullRequestPayload: Decodable {
         let state: String
         let isDraft: Bool?
+        let headRefOid: String?
         let statusCheckRollup: [CheckPayload]?
         let mergeable: String?
         let reviewDecision: String?
@@ -279,6 +282,7 @@ enum ReviewMergeReadinessProber {
         let threadSummary = reviewThreadPagesJSON.flatMap(reviewThreadsSummary(fromPages:))
         return ReviewMergeReadiness(
             state: state,
+            headRefOid: normalized(payload.headRefOid),
             hasCheckRollup: payload.statusCheckRollup != nil,
             failingCheckNames: failingCheckNames,
             pendingCheckCount: pendingCheckCount,

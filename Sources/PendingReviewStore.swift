@@ -5,6 +5,17 @@ import Foundation
 nonisolated struct PendingReviewRecheckResult: Equatable, Sendable {
     let probe: ReviewPendingProbeResult?
     let snapshot: ReviewDiffSnapshot
+    let driftedDuringSnapshot: Bool
+
+    init(
+        probe: ReviewPendingProbeResult?,
+        snapshot: ReviewDiffSnapshot,
+        driftedDuringSnapshot: Bool = false
+    ) {
+        self.probe = probe
+        self.snapshot = snapshot
+        self.driftedDuringSnapshot = driftedDuringSnapshot
+    }
 }
 
 nonisolated enum PendingReviewActivationResult: Equatable, Sendable {
@@ -269,7 +280,13 @@ final class PendingReviewStore: ObservableObject {
             fingerprint: probe.fingerprint,
             sourceId: source.surfaceId
         )
-        if case .verified = expectedRevision.contentDigest, actualDigest != expectedRevision.contentDigest {
+        let digestDrifted: Bool
+        if case .verified = expectedRevision.contentDigest {
+            digestDrifted = actualDigest != expectedRevision.contentDigest
+        } else {
+            digestDrifted = false
+        }
+        if recheck.driftedDuringSnapshot || digestDrifted {
             let replacement = Self.replacementSnapshot(for: source, probe: probe, now: environment.now())
             environment.retireSource(source, replacement)
             refreshProjection(fetchMissingReadiness: false)
@@ -442,13 +459,19 @@ extension PendingReviewStore.Environment {
                 return located.workspace.sidebarResolvedDirectory(for: source.surfaceId)
             },
             recheckSource: { source in
-                let probe = ReviewDiffProber.pendingReviewProbe(directory: source.directory)
+                let probeBefore = ReviewDiffProber.pendingReviewProbe(directory: source.directory)
                 let snapshot = ReviewDiffProber.diffSnapshot(
                     directory: source.directory,
                     mode: source.mode,
                     baseBranch: source.baseBranch
                 )
-                return PendingReviewRecheckResult(probe: probe, snapshot: snapshot)
+                let probeAfter = ReviewDiffProber.pendingReviewProbe(directory: source.directory)
+                let drifted = probeBefore != probeAfter
+                return PendingReviewRecheckResult(
+                    probe: probeAfter,
+                    snapshot: snapshot,
+                    driftedDuringSnapshot: drifted
+                )
             },
             retireSource: { source, replacement in
                 guard let located = AppDelegate.shared?.workspaceContainingPanel(

@@ -329,9 +329,9 @@ final class PendingReviewAttentionTests: XCTestCase {
             source: .probe(repoSlug: "oss-org/widget-a", directory: "/tmp/oss-org/widget-a")
         )
 
-        // Known failing CI + 2 unresolved threads
+        // Known failing CI + 2 unresolved threads (headRefOid bound to local SHA1)
         let failingJSON = """
-        {"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[
+        {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA1)","mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[
           {"__typename":"CheckRun","conclusion":"FAILURE","name":"unit-tests","status":"COMPLETED"},
           {"__typename":"CheckRun","conclusion":"","name":"lint","status":"IN_PROGRESS"}
         ]}
@@ -348,9 +348,24 @@ final class PendingReviewAttentionTests: XCTestCase {
         XCTAssertEqual(knownEvidence.ci, .failing(names: ["unit-tests"], pendingCount: 1, passingCount: 0))
         XCTAssertEqual(knownEvidence.threads, .known(unresolved: 2))
 
+        // Missing headRefOid when local commit SHA is known -> explicit unknown, never passing
+        let missingOIDReadiness = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"ci","status":"COMPLETED"}]}"#,
+            reviewThreadsJSON: #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}"#
+        ))
+        let missingOIDEvidence = PendingReviewEvidence.resolve(
+            pullRequest: pr,
+            readinessState: ReviewMergeReadinessState(number: 42, url: prURL, result: .loaded(missingOIDReadiness)),
+            localHead: .commit(syntheticSHA1)
+        )
+        XCTAssertEqual(missingOIDEvidence.ci, .unknown(.unavailable))
+        XCTAssertEqual(missingOIDEvidence.threads, .unknown(.unavailable))
+
         // Unknown CI (missing statusCheckRollup) + unknown threads (GraphQL failure) -> explicit unknown, never passing/0
         let missingRollup = try XCTUnwrap(ReviewMergeReadinessProber.parse(
-            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED"}"#,
+            pullRequestJSON: """
+            {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA1)","mergeable":"MERGEABLE","reviewDecision":"APPROVED"}
+            """,
             reviewThreadsJSON: nil
         ))
         let unknownEvidence = PendingReviewEvidence.resolve(
@@ -740,15 +755,47 @@ final class PendingReviewAttentionTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1)
     }
 
+    private final class LockedReadinessFixture: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private var nextResult: ReviewMergeReadinessResult = .unavailable
+
+        var fetchCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return count
+        }
+
+        func setNextResult(_ result: ReviewMergeReadinessResult) {
+            lock.lock()
+            defer { lock.unlock() }
+            nextResult = result
+        }
+
+        func fetch() -> ReviewMergeReadinessResult {
+            lock.lock()
+            defer { lock.unlock() }
+            count += 1
+            return nextResult
+        }
+    }
+
     func testReadinessCacheBindsToHeadAndExpiresTransientFailures() throws {
         let prURL = try XCTUnwrap(URL(string: "https://github.com/oss-org/widget-a/pull/99"))
         var currentHead = PendingReviewHeadRevision.commit(syntheticSHA1)
         var now = Date(timeIntervalSince1970: 1_700_000_000)
-        var fetchCount = 0
-        var nextFetchResult: ReviewMergeReadinessResult = .unavailable
+        let fixture = LockedReadinessFixture()
 
         let greenReadiness = try XCTUnwrap(ReviewMergeReadinessProber.parse(
-            pullRequestJSON: #"{"isDraft":false,"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"ci","status":"COMPLETED"}]}"#,
+            pullRequestJSON: """
+            {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA1)","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"ci","status":"COMPLETED"}]}
+            """,
+            reviewThreadsJSON: #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}"#
+        ))
+        let mismatchedHeadReadiness = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: """
+            {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA2)","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"ci","status":"COMPLETED"}]}
+            """,
             reviewThreadsJSON: #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}"#
         ))
 
@@ -779,13 +826,10 @@ final class PendingReviewAttentionTests: XCTestCase {
                 )]
             },
             resolveSourceDirectory: { $0.directory },
-            recheckSource: { PendingReviewRecheckResult(probe: nil, snapshot: ReviewDiffSnapshot()) },
+            recheckSource: { _ in PendingReviewRecheckResult(probe: nil, snapshot: ReviewDiffSnapshot()) },
             retireSource: { _, _ in },
             activateAndOpen: { _, _ in .opened(UUID()) },
-            fetchReadiness: { _, _ in
-                fetchCount += 1
-                return nextFetchResult
-            },
+            fetchReadiness: { _, _ in fixture.fetch() },
             offMain: { $0() },
             onMain: { body in MainActor.assumeIsolated { body() } },
             now: { now }
@@ -793,20 +837,69 @@ final class PendingReviewAttentionTests: XCTestCase {
 
         // First fetch fails transiently -> cached briefly as unavailable.
         store.refreshProjection(fetchMissingReadiness: true)
-        XCTAssertEqual(fetchCount, 1)
+        XCTAssertEqual(fixture.fetchCount, 1)
         XCTAssertEqual(store.items.first?.evidence.ci, .unknown(.unavailable))
 
-        // After unavailable TTL expires, retries and loads green readiness for SHA1.
+        // If GitHub returns readiness for a different headRefOid than local HEAD, surface explicit staleHead unknown.
         now = now.addingTimeInterval(PendingReviewStore.unavailableReadinessTTL + 1)
-        nextFetchResult = .loaded(greenReadiness)
+        fixture.setNextResult(.loaded(mismatchedHeadReadiness))
         store.refreshProjection(fetchMissingReadiness: true)
-        XCTAssertEqual(fetchCount, 2)
+        XCTAssertEqual(fixture.fetchCount, 2)
+        XCTAssertEqual(store.items.first?.evidence.ci, .unknown(.stalePullRequestHead(expected: syntheticSHA1, actual: syntheticSHA2)))
+
+        // After loaded TTL expires, matching headRefOid surfaces green readiness for SHA1.
+        now = now.addingTimeInterval(PendingReviewStore.loadedReadinessTTL + 1)
+        fixture.setNextResult(.loaded(greenReadiness))
+        store.refreshProjection(fetchMissingReadiness: true)
+        XCTAssertEqual(fixture.fetchCount, 3)
         XCTAssertEqual(store.items.first?.evidence.ci, .passing(count: 1))
 
         // New commit on the same PR (HEAD advances to SHA2) must NOT inherit SHA1's green cache.
         currentHead = .commit(syntheticSHA2)
         store.refreshProjection(fetchMissingReadiness: false)
         XCTAssertEqual(store.items.first?.evidence.ci, .unknown(.notLoaded))
+    }
+
+    func testCollapsedMirrorsWithDistinctPRsDoNotMixEvidence() throws {
+        let prA = try XCTUnwrap(URL(string: "https://github.com/oss-org/widget-a/pull/10"))
+        let prB = try XCTUnwrap(URL(string: "https://github.com/oss-org/widget-a/pull/11"))
+        let readinessA = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: """
+            {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA1)","mergeable":"MERGEABLE","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"ci","status":"COMPLETED"}]}
+            """,
+            reviewThreadsJSON: #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}"#
+        ))
+        let readinessB = try XCTUnwrap(ReviewMergeReadinessProber.parse(
+            pullRequestJSON: """
+            {"isDraft":false,"state":"OPEN","headRefOid":"\(syntheticSHA1)","mergeable":"MERGEABLE","reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"FAILURE","name":"lint","status":"COMPLETED"}]}
+            """,
+            reviewThreadsJSON: #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}"#
+        ))
+        let evA = PendingReviewEvidence.resolve(
+            pullRequest: SidebarPullRequestState(number: 10, label: "PR", url: prA, status: .open, headSHA: syntheticSHA1),
+            readinessState: ReviewMergeReadinessState(number: 10, url: prA, result: .loaded(readinessA)),
+            localHead: .commit(syntheticSHA1)
+        )
+        let evB = PendingReviewEvidence.resolve(
+            pullRequest: SidebarPullRequestState(number: 11, label: "PR", url: prB, status: .open, headSHA: syntheticSHA1),
+            readinessState: ReviewMergeReadinessState(number: 11, url: prB, result: .loaded(readinessB)),
+            localHead: .commit(syntheticSHA1)
+        )
+
+        let s1 = UUID()
+        let s2 = UUID()
+        let s3 = UUID()
+        let item = try XCTUnwrap(PendingReviewProjector.project(candidates: [
+            makeCandidate(surfaceId: s1, workspaceTitle: "oss-org/widget-a", surfaceTitle: "branch-a", fileCount: 1, digest: .verified("shared"), evidence: evA),
+            makeCandidate(surfaceId: s2, workspaceTitle: "oss-org/widget-a", surfaceTitle: "branch-b1", fileCount: 1, digest: .verified("shared"), evidence: evB),
+            makeCandidate(surfaceId: s3, workspaceTitle: "oss-org/widget-a", surfaceTitle: "branch-b2", fileCount: 1, digest: .verified("shared"), evidence: evB),
+        ]).first)
+
+        XCTAssertNil(item.evidence.pullRequestNumber, "Item header must not attribute PR B checks to PR A even with 3 mirrors (A, B, B)")
+        XCTAssertEqual(item.evidence.ci, .unknown(.unavailable))
+        XCTAssertEqual(item.evidence(for: try XCTUnwrap(item.sources.first { $0.surfaceId == s1 })).ci, .passing(count: 1))
+        XCTAssertEqual(item.evidence(for: try XCTUnwrap(item.sources.first { $0.surfaceId == s2 })).ci, .failing(names: ["lint"], pendingCount: 0, passingCount: 0))
+        XCTAssertEqual(item.evidence(for: try XCTUnwrap(item.sources.first { $0.surfaceId == s3 })).ci, .failing(names: ["lint"], pendingCount: 0, passingCount: 0))
     }
 
     func testExecutableModeChangeProducesDistinctContentDigest() throws {

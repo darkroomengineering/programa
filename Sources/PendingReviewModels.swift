@@ -195,6 +195,31 @@ nonisolated struct PendingReviewEvidence: Equatable, Sendable {
         if let readinessState, readinessState.url == pullRequest.url {
             switch readinessState.result {
             case .loaded(let readiness):
+                if let localSHA = localHead.commitSHA {
+                    guard let fetchedHead = readiness.headRefOid else {
+                        return PendingReviewEvidence(
+                            pullRequestNumber: pullRequest.number,
+                            pullRequestURL: pullRequest.url,
+                            pullRequestLabel: pullRequest.label,
+                            ci: .unknown(.unavailable),
+                            threads: .unknown(.unavailable),
+                            mergeable: nil,
+                            reviewDecision: nil
+                        )
+                    }
+                    if fetchedHead.caseInsensitiveCompare(localSHA) != .orderedSame {
+                        let reason = UnknownReason.stalePullRequestHead(expected: localSHA, actual: fetchedHead)
+                        return PendingReviewEvidence(
+                            pullRequestNumber: pullRequest.number,
+                            pullRequestURL: pullRequest.url,
+                            pullRequestLabel: pullRequest.label,
+                            ci: .unknown(reason),
+                            threads: .unknown(reason),
+                            mergeable: nil,
+                            reviewDecision: nil
+                        )
+                    }
+                }
                 let ci: CIStatus
                 if !readiness.hasCheckRollup {
                     ci = .unknown(.unavailable)
@@ -280,9 +305,27 @@ nonisolated struct PendingReviewEvidence: Equatable, Sendable {
         }
     }
 
-    /// Combines evidence from collapsed identical mirrors conservatively so known failures
-    /// or unresolved threads are never hidden behind an unknown mirror.
+    /// Combines evidence from collapsed identical mirrors ONLY when they refer to the same PR
+    /// identity (or when one side has no PR). Distinct PRs are never mixed so PR B's CI/threads
+    /// are never attributed to PR A.
     static func merged(_ lhs: PendingReviewEvidence, _ rhs: PendingReviewEvidence) -> PendingReviewEvidence {
+        if let lhsURL = lhs.pullRequestURL, let rhsURL = rhs.pullRequestURL, lhsURL != rhsURL {
+            return PendingReviewEvidence(
+                pullRequestNumber: nil,
+                pullRequestURL: nil,
+                pullRequestLabel: nil,
+                ci: .unknown(.unavailable),
+                threads: .unknown(.unavailable),
+                mergeable: nil,
+                reviewDecision: nil
+            )
+        }
+        if lhs.pullRequestURL == nil, rhs.pullRequestURL != nil {
+            return rhs
+        }
+        if lhs.pullRequestURL != nil, rhs.pullRequestURL == nil {
+            return lhs
+        }
         let preferredCI = rhs.ci.priorityRank > lhs.ci.priorityRank ? rhs.ci : lhs.ci
         let preferredThreads = rhs.threads.priorityRank > lhs.threads.priorityRank ? rhs.threads : lhs.threads
         return PendingReviewEvidence(
@@ -351,7 +394,30 @@ nonisolated struct PendingReviewItem: Equatable, Sendable, Identifiable {
     let revision: PendingReviewRevision
     let sources: [PendingReviewSource]
     let evidence: PendingReviewEvidence
+    let evidenceBySourceId: [String: PendingReviewEvidence]
     let updatedAt: Date
+
+    init(
+        id: String,
+        projectScope: PendingReviewProjectScope,
+        revision: PendingReviewRevision,
+        sources: [PendingReviewSource],
+        evidence: PendingReviewEvidence,
+        evidenceBySourceId: [String: PendingReviewEvidence] = [:],
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.projectScope = projectScope
+        self.revision = revision
+        self.sources = sources
+        self.evidence = evidence
+        self.evidenceBySourceId = evidenceBySourceId
+        self.updatedAt = updatedAt
+    }
+
+    func evidence(for source: PendingReviewSource) -> PendingReviewEvidence {
+        evidenceBySourceId[source.id] ?? evidence
+    }
 
     var primarySource: PendingReviewSource {
         sources[0]
@@ -400,8 +466,26 @@ nonisolated enum PendingReviewProjector {
                 uniqueSources.append(source)
             }
 
-            let mergedEvidence = group.dropFirst().reduce(group[0].evidence) { partial, next in
-                PendingReviewEvidence.merged(partial, next.evidence)
+            let evidenceBySourceId = Dictionary(
+                group.map { ($0.source.id, $0.evidence) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let distinctPRURLs = Set(group.compactMap(\.evidence.pullRequestURL))
+            let mergedEvidence: PendingReviewEvidence
+            if distinctPRURLs.count > 1 {
+                mergedEvidence = PendingReviewEvidence(
+                    pullRequestNumber: nil,
+                    pullRequestURL: nil,
+                    pullRequestLabel: nil,
+                    ci: .unknown(.unavailable),
+                    threads: .unknown(.unavailable),
+                    mergeable: nil,
+                    reviewDecision: nil
+                )
+            } else {
+                mergedEvidence = group.dropFirst().reduce(group[0].evidence) { partial, next in
+                    PendingReviewEvidence.merged(partial, next.evidence)
+                }
             }
             let latestUpdate = group.map(\.updatedAt).max() ?? group[0].updatedAt
             return PendingReviewItem(
@@ -410,6 +494,7 @@ nonisolated enum PendingReviewProjector {
                 revision: group[0].revision,
                 sources: uniqueSources,
                 evidence: mergedEvidence,
+                evidenceBySourceId: evidenceBySourceId,
                 updatedAt: latestUpdate
             )
         }
@@ -550,12 +635,13 @@ nonisolated enum PendingReviewAccessibilityFormatter {
 
     static func rowLabel(for item: PendingReviewItem, source: PendingReviewSource? = nil) -> String {
         let target = source ?? item.primarySource
+        let targetEvidence = source.map { item.evidence(for: $0) } ?? item.evidence
         var parts = [
             target.displayLabel,
             fileCountLabel(item.revision.fileCount),
             String(localized: "pendingReview.revision.label", defaultValue: "HEAD \(item.revision.head.shortLabel)"),
-            ciSummary(item.evidence.ci),
-            threadsSummary(item.evidence.threads),
+            ciSummary(targetEvidence.ci),
+            threadsSummary(targetEvidence.threads),
         ]
         if item.isCollapsedMirror, source == nil {
             parts.append(mirrorCountLabel(item.sources.count))
