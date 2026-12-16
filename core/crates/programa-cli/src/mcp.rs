@@ -443,6 +443,7 @@ mod tests {
         let methods = [
             "surface.read_text",
             "surface.send_text",
+            "asset.open",
             "surface.close",
             "window.focus",
         ]
@@ -456,9 +457,9 @@ mod tests {
         assert_eq!(names(Tier::Observe), ["surface_read_text"]);
         assert_eq!(
             names(Tier::Collaborate),
-            ["surface_read_text", "surface_send_text"]
+            ["surface_read_text", "surface_send_text", "asset_open"]
         );
-        assert_eq!(names(Tier::Full).len(), 4);
+        assert_eq!(names(Tier::Full).len(), 5);
 
         let called = std::cell::RefCell::new(Vec::new());
         let call = |method: &str, _: Value| -> Result<Value, String> {
