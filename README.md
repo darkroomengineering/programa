@@ -77,6 +77,12 @@ and makes no approval decisions. Use `programa --json mission` to validate and
 forward only the snapshot fields.
 The Windows CLI does the same, so the command works in PowerShell too.
 
+To show the mission in one workspace's sidebar, pipe the same snapshot into
+`programa mission-status --workspace <id>`. It writes one plain-text line to that
+workspace's `engine.mission` status and nothing else. The workspace is never taken
+from focus or the environment, and an invalid id or snapshot sends nothing. macOS
+also accepts a `workspace:N` ref; on Windows, pass the id from `programa list-workspaces`.
+
 ### Windows preview
 
 The Windows frontend uses WinUI 3 controls, and its workspace, tab, split, and
