@@ -159,6 +159,15 @@ fn summarize(input: &[u8], json: bool) -> Option<String> {
     ))
 }
 
+fn report_error(json: bool, message: &'static str) -> i32 {
+    if json {
+        let failure = json!({"ok": false, "error": message});
+        crate::emit(&format!("{failure}\n"));
+    }
+    eprintln!("Error: {message}");
+    1
+}
+
 pub(crate) fn run(json: bool, help: bool) -> i32 {
     if help {
         crate::emit(USAGE);
@@ -166,8 +175,10 @@ pub(crate) fn run(json: bool, help: bool) -> i32 {
     }
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        eprintln!("Error: Pipe an Engine mission snapshot into programa mission.");
-        return 1;
+        return report_error(
+            json,
+            "Pipe an Engine mission snapshot into programa mission.",
+        );
     }
     let mut input = Vec::new();
     let read = stdin.lock().take(LIMIT as u64 + 1).read_to_end(&mut input);
@@ -176,12 +187,10 @@ pub(crate) fn run(json: bool, help: bool) -> i32 {
             crate::emit(&output);
             0
         }
-        None => {
-            eprintln!(
-                "Error: Expected an Engine v1 mission snapshot. Use blueprints mission --json."
-            );
-            1
-        }
+        None => report_error(
+            json,
+            "Expected an Engine v1 mission snapshot. Use blueprints mission --json.",
+        ),
     }
 }
 
