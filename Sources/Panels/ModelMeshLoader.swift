@@ -15,6 +15,9 @@ struct LoadedModelScene: @unchecked Sendable {
     let metrics: ModelMetrics
     let boundingRadius: CGFloat
     let centerY: CGFloat
+    /// Localized, non-fatal notes about parts of the file the viewer skipped (unsupported textures,
+    /// point/line primitives). Empty for a fully rendered model.
+    let warnings: [String]
 }
 
 // MARK: - ModelMeshLoaderError
@@ -24,6 +27,12 @@ enum ModelMeshLoaderError: LocalizedError {
     case invalidFormat(String)
     case unsupportedCompression
     case externalResourceMissing(String)
+    case unsafeExternalResource(String)
+    case externalResourceTooLarge(String)
+    case externalResourcesOverBudget
+    case unsupportedRequiredExtension(String)
+    case geometryOverBudget
+    case onlyUnsupportedPrimitives
 
     var errorDescription: String? {
         switch self {
@@ -44,6 +53,36 @@ enum ModelMeshLoaderError: LocalizedError {
                 localized: "model.error.externalResourceMissing",
                 defaultValue: "Missing external resource: \(name)"
             )
+        case .unsafeExternalResource(let name):
+            return String(
+                localized: "model.error.unsafeExternalResource",
+                defaultValue: "The model references a file outside its folder: \(name)"
+            )
+        case .externalResourceTooLarge(let name):
+            return String(
+                localized: "model.error.externalResourceTooLarge",
+                defaultValue: "The external resource \(name) exceeds the 50 MB size limit."
+            )
+        case .externalResourcesOverBudget:
+            return String(
+                localized: "model.error.externalResourcesOverBudget",
+                defaultValue: "The model's external files exceed the 200 MB total size limit."
+            )
+        case .unsupportedRequiredExtension(let names):
+            return String(
+                localized: "model.error.unsupportedRequiredExtension",
+                defaultValue: "This model requires the glTF extension \(names), which the viewer can't read. Re-export it without mesh or texture compression."
+            )
+        case .geometryOverBudget:
+            return String(
+                localized: "model.error.geometryOverBudget",
+                defaultValue: "This model has more than 20 million vertices, which is more than the viewer can display."
+            )
+        case .onlyUnsupportedPrimitives:
+            return String(
+                localized: "model.error.onlyUnsupportedPrimitives",
+                defaultValue: "This model contains only points or lines, which the viewer can't display."
+            )
         }
     }
 }
@@ -52,7 +91,7 @@ enum ModelMeshLoaderError: LocalizedError {
 
 /// Pure-Swift, native-framework 3D mesh loader for `.stl`, `.obj`, `.3mf`, `.glb`, `.gltf`, and `.usdz`.
 enum ModelMeshLoader {
-    private struct PackedVec3 {
+    struct PackedVec3 {
         var x: Float
         var y: Float
         var z: Float
@@ -64,7 +103,7 @@ enum ModelMeshLoader {
         }
     }
 
-    private struct Bounds3 {
+    struct Bounds3 {
         var min = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var max = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
 
@@ -92,9 +131,9 @@ enum ModelMeshLoader {
         case .threemf:
             return try load3MF(data: data)
         case .glb:
-            return try loadGLTF(data: data, fileURL: fileURL, isBinary: true)
+            return try GLTFSceneBuilder.load(data: data, fileURL: fileURL, isBinary: true)
         case .gltf:
-            return try loadGLTF(data: data, fileURL: fileURL, isBinary: false)
+            return try GLTFSceneBuilder.load(data: data, fileURL: fileURL, isBinary: false)
         case .usdz:
             return try loadUSDZ(data: data, fileURL: fileURL)
         }
@@ -102,7 +141,7 @@ enum ModelMeshLoader {
 
     // MARK: - Shared Material & Geometry Helpers
 
-    private static func makeFilamentMaterial() -> SCNMaterial {
+    static func makeFilamentMaterial() -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
         material.diffuse.contents = NSColor(srgbRed: 0.86, green: 0.89, blue: 0.93, alpha: 1.0)
@@ -165,7 +204,7 @@ enum ModelMeshLoader {
         return geometry
     }
 
-    private static func computeFlatNormal(_ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>) -> SIMD3<Float> {
+    static func computeFlatNormal(_ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>) -> SIMD3<Float> {
         let n = simd_cross(v1 - v0, v2 - v0)
         let lenSq = simd_length_squared(n)
         guard lenSq > 1e-12 else { return SIMD3<Float>(0, 1, 0) }
@@ -185,7 +224,7 @@ enum ModelMeshLoader {
         return simd_dot(p0, simd_cross(p1, p2))
     }
 
-    private static func finalizeCenteredScene(
+    static func finalizeCenteredScene(
         contentNode: SCNNode,
         sceneBounds: Bounds3,
         format: String,
@@ -195,7 +234,8 @@ enum ModelMeshLoader {
         unit: String,
         triangles: Int,
         volumeCm3: Double?,
-        fileSizeBytes: Int64
+        fileSizeBytes: Int64,
+        warnings: [String] = []
     ) throws -> LoadedModelScene {
         guard !sceneBounds.isEmpty, triangles > 0 else {
             throw ModelMeshLoaderError.emptyModel
@@ -239,7 +279,8 @@ enum ModelMeshLoader {
             rootNode: rootNode,
             metrics: metrics,
             boundingRadius: CGFloat(radius),
-            centerY: CGFloat(halfY)
+            centerY: CGFloat(halfY),
+            warnings: warnings
         )
     }
 
@@ -877,533 +918,6 @@ enum ModelMeshLoader {
             unit: "mm",
             triangles: triCount,
             volumeCm3: volumeCm3,
-            fileSizeBytes: Int64(data.count)
-        )
-    }
-
-    // MARK: - 4. glTF 2.0 / GLB Loader (Pure Swift)
-
-    private struct GLTFBufferView {
-        let bufferIndex: Int
-        let byteOffset: Int
-        let byteLength: Int
-        let byteStride: Int?
-    }
-
-    private struct GLTFAccessor {
-        let bufferViewIndex: Int?
-        let byteOffset: Int
-        let componentType: Int
-        let count: Int
-        let type: String
-    }
-
-    private struct ParsedGLTFMesh {
-        let geometries: [SCNGeometry]
-        let localBounds: Bounds3
-        let triangleCount: Int
-    }
-
-    private static func loadGLTF(data: Data, fileURL: URL, isBinary: Bool) throws -> LoadedModelScene {
-        let jsonData: Data
-        var binChunkData: Data?
-
-        if isBinary {
-            guard data.count >= 12 else {
-                throw ModelMeshLoaderError.invalidFormat(
-                    String(localized: "model.error.invalidGLB", defaultValue: "Invalid GLB header.")
-                )
-            }
-            let magic = readUInt32LE(data, at: 0)
-            let version = readUInt32LE(data, at: 4)
-            guard magic == 0x4654_6C67, version == 2 else {
-                throw ModelMeshLoaderError.invalidFormat(
-                    String(localized: "model.error.invalidGLB", defaultValue: "Unsupported or invalid GLB file.")
-                )
-            }
-
-            var extractedJSON: Data?
-            var offset = 12
-            while offset + 8 <= data.count {
-                let chunkLength = Int(readUInt32LE(data, at: offset))
-                let chunkType = readUInt32LE(data, at: offset + 4)
-                let chunkStart = offset + 8
-                let chunkEnd = chunkStart + chunkLength
-                guard chunkEnd <= data.count else { break }
-
-                if chunkType == 0x4E4F_534A { // "JSON"
-                    extractedJSON = Data(data[chunkStart..<chunkEnd])
-                } else if chunkType == 0x004E_4942 { // "BIN\0"
-                    binChunkData = Data(data[chunkStart..<chunkEnd])
-                }
-                offset = chunkEnd
-            }
-
-            guard let extractedJSON else {
-                throw ModelMeshLoaderError.invalidFormat(
-                    String(localized: "model.error.invalidGLB", defaultValue: "GLB file is missing its JSON chunk.")
-                )
-            }
-            jsonData = extractedJSON
-        } else {
-            jsonData = data
-        }
-
-        guard let root = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
-            throw ModelMeshLoaderError.invalidFormat(
-                String(localized: "model.error.invalidGLTF", defaultValue: "Could not parse glTF JSON.")
-            )
-        }
-
-        // Resolve buffers
-        let rawBuffers = root["buffers"] as? [[String: Any]] ?? []
-        var buffers: [Data] = []
-        buffers.reserveCapacity(rawBuffers.count)
-        let baseDir = fileURL.deletingLastPathComponent()
-
-        for (index, bufDict) in rawBuffers.enumerated() {
-            if let uri = bufDict["uri"] as? String {
-                if uri.hasPrefix("data:") {
-                    guard let comma = uri.firstIndex(of: ",") else {
-                        throw ModelMeshLoaderError.invalidFormat(
-                            String(localized: "model.error.invalidGLTF", defaultValue: "Invalid embedded buffer URI in glTF.")
-                        )
-                    }
-                    let encoded = String(uri[uri.index(after: comma)...])
-                    guard let decoded = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) else {
-                        throw ModelMeshLoaderError.invalidFormat(
-                            String(localized: "model.error.invalidGLTF", defaultValue: "Could not decode base64 buffer in glTF.")
-                        )
-                    }
-                    buffers.append(decoded)
-                } else {
-                    let decodedPath = uri.removingPercentEncoding ?? uri
-                    let siblingURL = baseDir.appendingPathComponent(decodedPath).standardizedFileURL
-                    guard let siblingData = try? Data(contentsOf: siblingURL) else {
-                        throw ModelMeshLoaderError.externalResourceMissing(decodedPath)
-                    }
-                    buffers.append(siblingData)
-                }
-            } else if index == 0, let binChunkData {
-                buffers.append(binChunkData)
-            } else {
-                buffers.append(Data())
-            }
-        }
-
-        // Parse bufferViews
-        let rawBufferViews = root["bufferViews"] as? [[String: Any]] ?? []
-        let bufferViews: [GLTFBufferView] = rawBufferViews.map { bv in
-            GLTFBufferView(
-                bufferIndex: (bv["buffer"] as? NSNumber)?.intValue ?? 0,
-                byteOffset: (bv["byteOffset"] as? NSNumber)?.intValue ?? 0,
-                byteLength: (bv["byteLength"] as? NSNumber)?.intValue ?? 0,
-                byteStride: (bv["byteStride"] as? NSNumber)?.intValue
-            )
-        }
-
-        // Parse accessors
-        let rawAccessors = root["accessors"] as? [[String: Any]] ?? []
-        let accessors: [GLTFAccessor] = rawAccessors.map { acc in
-            GLTFAccessor(
-                bufferViewIndex: (acc["bufferView"] as? NSNumber)?.intValue,
-                byteOffset: (acc["byteOffset"] as? NSNumber)?.intValue ?? 0,
-                componentType: (acc["componentType"] as? NSNumber)?.intValue ?? 0,
-                count: (acc["count"] as? NSNumber)?.intValue ?? 0,
-                type: (acc["type"] as? String) ?? ""
-            )
-        }
-
-        // Parse materials
-        let rawMaterials = root["materials"] as? [[String: Any]] ?? []
-        let materials: [SCNMaterial] = rawMaterials.map { matDict in
-            let mat = SCNMaterial()
-            mat.lightingModel = .physicallyBased
-            if let pbr = matDict["pbrMetallicRoughness"] as? [String: Any] {
-                if let factor = pbr["baseColorFactor"] as? [NSNumber], factor.count >= 4 {
-                    mat.diffuse.contents = NSColor(
-                        srgbRed: CGFloat(factor[0].doubleValue),
-                        green: CGFloat(factor[1].doubleValue),
-                        blue: CGFloat(factor[2].doubleValue),
-                        alpha: CGFloat(factor[3].doubleValue)
-                    )
-                } else {
-                    mat.diffuse.contents = NSColor(srgbRed: 0.86, green: 0.89, blue: 0.93, alpha: 1.0)
-                }
-                let metallic = (pbr["metallicFactor"] as? NSNumber)?.doubleValue ?? 1.0
-                let roughness = (pbr["roughnessFactor"] as? NSNumber)?.doubleValue ?? 1.0
-                mat.metalness.contents = metallic
-                mat.roughness.contents = roughness
-            } else {
-                mat.diffuse.contents = NSColor(srgbRed: 0.86, green: 0.89, blue: 0.93, alpha: 1.0)
-                mat.metalness.contents = 0.06
-                mat.roughness.contents = 0.48
-            }
-            mat.isDoubleSided = (matDict["doubleSided"] as? Bool) ?? false
-            return mat
-        }
-
-        func readVec3Float(accessorIndex: Int) -> [SIMD3<Float>]? {
-            guard accessorIndex >= 0, accessorIndex < accessors.count else { return nil }
-            let acc = accessors[accessorIndex]
-            guard acc.componentType == 5126, acc.type == "VEC3",
-                  let bvIdx = acc.bufferViewIndex, bvIdx >= 0, bvIdx < bufferViews.count else {
-                return nil
-            }
-            let bv = bufferViews[bvIdx]
-            guard bv.bufferIndex >= 0, bv.bufferIndex < buffers.count else { return nil }
-            let buf = buffers[bv.bufferIndex]
-            let stride = max(bv.byteStride ?? 12, 12)
-            let base = bv.byteOffset + acc.byteOffset
-            guard acc.count > 0, base >= 0, base + (acc.count - 1) * stride + 12 <= buf.count else {
-                return nil
-            }
-
-            var out: [SIMD3<Float>] = []
-            out.reserveCapacity(acc.count)
-            buf.withUnsafeBytes { raw in
-                guard let ptr = raw.baseAddress else { return }
-                for i in 0..<acc.count {
-                    let off = base + i * stride
-                    var bx: UInt32 = 0, by: UInt32 = 0, bz: UInt32 = 0
-                    memcpy(&bx, ptr.advanced(by: off), 4)
-                    memcpy(&by, ptr.advanced(by: off + 4), 4)
-                    memcpy(&bz, ptr.advanced(by: off + 8), 4)
-                    out.append(SIMD3<Float>(
-                        Float(bitPattern: UInt32(littleEndian: bx)),
-                        Float(bitPattern: UInt32(littleEndian: by)),
-                        Float(bitPattern: UInt32(littleEndian: bz))
-                    ))
-                }
-            }
-            return out
-        }
-
-        func readIndices(accessorIndex: Int) -> [UInt32]? {
-            guard accessorIndex >= 0, accessorIndex < accessors.count else { return nil }
-            let acc = accessors[accessorIndex]
-            guard let bvIdx = acc.bufferViewIndex, bvIdx >= 0, bvIdx < bufferViews.count else {
-                return nil
-            }
-            let bv = bufferViews[bvIdx]
-            guard bv.bufferIndex >= 0, bv.bufferIndex < buffers.count else { return nil }
-            let buf = buffers[bv.bufferIndex]
-            let elemSize: Int
-            switch acc.componentType {
-            case 5121: elemSize = 1 // UNSIGNED_BYTE
-            case 5123: elemSize = 2 // UNSIGNED_SHORT
-            case 5125: elemSize = 4 // UNSIGNED_INT
-            default: return nil
-            }
-            let stride = max(bv.byteStride ?? elemSize, elemSize)
-            let base = bv.byteOffset + acc.byteOffset
-            guard acc.count > 0, base >= 0, base + (acc.count - 1) * stride + elemSize <= buf.count else {
-                return nil
-            }
-
-            var out: [UInt32] = []
-            out.reserveCapacity(acc.count)
-            buf.withUnsafeBytes { raw in
-                guard let ptr = raw.baseAddress else { return }
-                for i in 0..<acc.count {
-                    let off = base + i * stride
-                    switch acc.componentType {
-                    case 5121:
-                        out.append(UInt32(ptr.load(fromByteOffset: off, as: UInt8.self)))
-                    case 5123:
-                        var v: UInt16 = 0
-                        memcpy(&v, ptr.advanced(by: off), 2)
-                        out.append(UInt32(UInt16(littleEndian: v)))
-                    case 5125:
-                        var v: UInt32 = 0
-                        memcpy(&v, ptr.advanced(by: off), 4)
-                        out.append(UInt32(littleEndian: v))
-                    default:
-                        break
-                    }
-                }
-            }
-            return out
-        }
-
-        // Parse meshes
-        let rawMeshes = root["meshes"] as? [[String: Any]] ?? []
-        var parsedMeshes: [ParsedGLTFMesh] = []
-        parsedMeshes.reserveCapacity(rawMeshes.count)
-
-        for meshDict in rawMeshes {
-            let primitives = meshDict["primitives"] as? [[String: Any]] ?? []
-            var geometries: [SCNGeometry] = []
-            var meshBounds = Bounds3()
-            var meshTriangles = 0
-
-            for prim in primitives {
-                let mode = (prim["mode"] as? NSNumber)?.intValue ?? 4
-                guard mode == 4 else { continue } // TRIANGLES only
-
-                guard let attrs = prim["attributes"] as? [String: Any],
-                      let posIdx = (attrs["POSITION"] as? NSNumber)?.intValue,
-                      let positions = readVec3Float(accessorIndex: posIdx),
-                      !positions.isEmpty else {
-                    continue
-                }
-
-                for p in positions {
-                    meshBounds.expand(p)
-                }
-
-                let material: SCNMaterial
-                if let matIdx = (prim["material"] as? NSNumber)?.intValue,
-                   matIdx >= 0, matIdx < materials.count {
-                    material = materials[matIdx]
-                } else {
-                    material = makeFilamentMaterial()
-                }
-
-                let indices: [UInt32]?
-                if let idxAccessor = (prim["indices"] as? NSNumber)?.intValue {
-                    indices = readIndices(accessorIndex: idxAccessor)
-                } else {
-                    indices = nil
-                }
-
-                let normals: [SIMD3<Float>]?
-                if let normAccessor = (attrs["NORMAL"] as? NSNumber)?.intValue,
-                   let parsedNormals = readVec3Float(accessorIndex: normAccessor),
-                   parsedNormals.count == positions.count {
-                    normals = parsedNormals
-                } else {
-                    normals = nil
-                }
-
-                if let normals {
-                    let packedPos = positions.map(PackedVec3.init)
-                    let packedNorm = normals.map(PackedVec3.init)
-                    let posData = packedPos.withUnsafeBytes { Data($0) }
-                    let normData = packedNorm.withUnsafeBytes { Data($0) }
-
-                    let vertexSource = SCNGeometrySource(
-                        data: posData,
-                        semantic: .vertex,
-                        vectorCount: packedPos.count,
-                        usesFloatComponents: true,
-                        componentsPerVector: 3,
-                        bytesPerComponent: MemoryLayout<Float>.size,
-                        dataOffset: 0,
-                        dataStride: MemoryLayout<PackedVec3>.stride
-                    )
-                    let normalSource = SCNGeometrySource(
-                        data: normData,
-                        semantic: .normal,
-                        vectorCount: packedNorm.count,
-                        usesFloatComponents: true,
-                        componentsPerVector: 3,
-                        bytesPerComponent: MemoryLayout<Float>.size,
-                        dataOffset: 0,
-                        dataStride: MemoryLayout<PackedVec3>.stride
-                    )
-
-                    let triIndices: [UInt32]
-                    if let indices {
-                        triIndices = indices
-                    } else {
-                        triIndices = (0..<UInt32(positions.count)).map { $0 }
-                    }
-                    let triCount = triIndices.count / 3
-                    guard triCount > 0 else { continue }
-                    let indexData = triIndices.prefix(triCount * 3).withUnsafeBytes { Data($0) }
-                    let element = SCNGeometryElement(
-                        data: indexData,
-                        primitiveType: .triangles,
-                        primitiveCount: triCount,
-                        bytesPerIndex: MemoryLayout<UInt32>.size
-                    )
-                    let geom = SCNGeometry(sources: [vertexSource, normalSource], elements: [element])
-                    geom.materials = [material]
-                    geometries.append(geom)
-                    meshTriangles += triCount
-                } else {
-                    // No normals provided: expand triangles and compute crisp flat normals.
-                    let triIndices: [UInt32] = indices ?? (0..<UInt32(positions.count)).map { $0 }
-                    let triCount = triIndices.count / 3
-                    guard triCount > 0 else { continue }
-
-                    var expandedPos: [PackedVec3] = []
-                    var expandedNorm: [PackedVec3] = []
-                    expandedPos.reserveCapacity(triCount * 3)
-                    expandedNorm.reserveCapacity(triCount * 3)
-
-                    for t in 0..<triCount {
-                        let i0 = Int(triIndices[t * 3])
-                        let i1 = Int(triIndices[t * 3 + 1])
-                        let i2 = Int(triIndices[t * 3 + 2])
-                        guard i0 < positions.count, i1 < positions.count, i2 < positions.count else { continue }
-                        let v0 = positions[i0]
-                        let v1 = positions[i1]
-                        let v2 = positions[i2]
-                        let n = PackedVec3(computeFlatNormal(v0, v1, v2))
-                        expandedPos.append(PackedVec3(v0))
-                        expandedPos.append(PackedVec3(v1))
-                        expandedPos.append(PackedVec3(v2))
-                        expandedNorm.append(n)
-                        expandedNorm.append(n)
-                        expandedNorm.append(n)
-                    }
-
-                    if !expandedPos.isEmpty,
-                       let geom = try? makeTriangleSoupGeometry(
-                           positions: expandedPos,
-                           normals: expandedNorm,
-                           material: material
-                       ) {
-                        geometries.append(geom)
-                        meshTriangles += expandedPos.count / 3
-                    }
-                }
-            }
-
-            parsedMeshes.append(
-                ParsedGLTFMesh(geometries: geometries, localBounds: meshBounds, triangleCount: meshTriangles)
-            )
-        }
-
-        // Build scene graph respecting node transforms
-        let containerNode = SCNNode()
-        var worldBounds = Bounds3()
-        var totalTriangles = 0
-
-        let rawNodes = root["nodes"] as? [[String: Any]] ?? []
-        let rawScenes = root["scenes"] as? [[String: Any]] ?? []
-        let defaultSceneIdx = (root["scene"] as? NSNumber)?.intValue ?? 0
-
-        func nodeLocalTransform(_ nodeDict: [String: Any]) -> simd_float4x4 {
-            if let mat = nodeDict["matrix"] as? [NSNumber], mat.count == 16 {
-                let m = mat.map { $0.floatValue }
-                return simd_float4x4(columns: (
-                    SIMD4<Float>(m[0], m[1], m[2], m[3]),
-                    SIMD4<Float>(m[4], m[5], m[6], m[7]),
-                    SIMD4<Float>(m[8], m[9], m[10], m[11]),
-                    SIMD4<Float>(m[12], m[13], m[14], m[15])
-                ))
-            }
-
-            var t = matrix_identity_float4x4
-            if let trans = nodeDict["translation"] as? [NSNumber], trans.count == 3 {
-                t.columns.3 = SIMD4<Float>(trans[0].floatValue, trans[1].floatValue, trans[2].floatValue, 1)
-            }
-
-            var r = matrix_identity_float4x4
-            if let rot = nodeDict["rotation"] as? [NSNumber], rot.count == 4 {
-                let q = simd_quatf(ix: rot[0].floatValue, iy: rot[1].floatValue, iz: rot[2].floatValue, r: rot[3].floatValue)
-                r = simd_float4x4(q)
-            }
-
-            var s = matrix_identity_float4x4
-            if let scale = nodeDict["scale"] as? [NSNumber], scale.count == 3 {
-                s.columns.0.x = scale[0].floatValue
-                s.columns.1.y = scale[1].floatValue
-                s.columns.2.z = scale[2].floatValue
-            }
-
-            return simd_mul(t, simd_mul(r, s))
-        }
-
-        func expandBounds(_ local: Bounds3, by transform: simd_float4x4) {
-            guard !local.isEmpty else { return }
-            let xs = [local.min.x, local.max.x]
-            let ys = [local.min.y, local.max.y]
-            let zs = [local.min.z, local.max.z]
-            for x in xs {
-                for y in ys {
-                    for z in zs {
-                        let p = simd_mul(transform, SIMD4<Float>(x, y, z, 1))
-                        worldBounds.expand(SIMD3<Float>(p.x, p.y, p.z))
-                    }
-                }
-            }
-        }
-
-        func buildNode(index: Int, parentTransform: simd_float4x4, visited: Set<Int>) -> SCNNode? {
-            guard index >= 0, index < rawNodes.count, !visited.contains(index) else { return nil }
-            var nextVisited = visited
-            nextVisited.insert(index)
-
-            let nodeDict = rawNodes[index]
-            let localTransform = nodeLocalTransform(nodeDict)
-            let worldTransform = simd_mul(parentTransform, localTransform)
-
-            let scnNode = SCNNode()
-            scnNode.simdTransform = localTransform
-
-            if let meshIdx = (nodeDict["mesh"] as? NSNumber)?.intValue,
-               meshIdx >= 0, meshIdx < parsedMeshes.count {
-                let mesh = parsedMeshes[meshIdx]
-                for geom in mesh.geometries {
-                    scnNode.addChildNode(SCNNode(geometry: geom))
-                }
-                expandBounds(mesh.localBounds, by: worldTransform)
-                totalTriangles += mesh.triangleCount
-            }
-
-            if let children = nodeDict["children"] as? [NSNumber] {
-                for childNum in children {
-                    if let childNode = buildNode(
-                        index: childNum.intValue,
-                        parentTransform: worldTransform,
-                        visited: nextVisited
-                    ) {
-                        scnNode.addChildNode(childNode)
-                    }
-                }
-            }
-
-            return scnNode
-        }
-
-        if !rawNodes.isEmpty {
-            let rootNodeIndices: [Int]
-            if defaultSceneIdx >= 0, defaultSceneIdx < rawScenes.count,
-               let sceneNodes = rawScenes[defaultSceneIdx]["nodes"] as? [NSNumber],
-               !sceneNodes.isEmpty {
-                rootNodeIndices = sceneNodes.map(\.intValue)
-            } else {
-                var childSet = Set<Int>()
-                for nodeDict in rawNodes {
-                    if let children = nodeDict["children"] as? [NSNumber] {
-                        for c in children { childSet.insert(c.intValue) }
-                    }
-                }
-                rootNodeIndices = (0..<rawNodes.count).filter { !childSet.contains($0) }
-            }
-
-            for idx in rootNodeIndices {
-                if let node = buildNode(index: idx, parentTransform: matrix_identity_float4x4, visited: []) {
-                    containerNode.addChildNode(node)
-                }
-            }
-        } else {
-            for mesh in parsedMeshes {
-                for geom in mesh.geometries {
-                    containerNode.addChildNode(SCNNode(geometry: geom))
-                }
-                expandBounds(mesh.localBounds, by: matrix_identity_float4x4)
-                totalTriangles += mesh.triangleCount
-            }
-        }
-
-        let dims = worldBounds.size
-        let formatName = isBinary ? ModelFileFormat.glb.rawValue : ModelFileFormat.gltf.rawValue
-
-        return try finalizeCenteredScene(
-            contentNode: containerNode,
-            sceneBounds: worldBounds,
-            format: formatName,
-            sizeX: Double(dims.x),
-            sizeY: Double(dims.y),
-            sizeZ: Double(dims.z),
-            unit: "m",
-            triangles: totalTriangles,
-            volumeCm3: nil,
             fileSizeBytes: Int64(data.count)
         )
     }

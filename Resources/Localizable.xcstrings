@@ -18025,6 +18025,261 @@
         }
       }
     },
+    "model.error.externalResourceTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The external resource %@ exceeds the 50 MB size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部リソース %@ が 50 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.externalResourcesOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model's external files exceed the 200 MB total size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルの外部ファイルが合計 200 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.geometryOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model has more than 20 million vertices, which is more than the viewer can display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルは頂点数が 2,000 万を超えているため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.glbInvalidHeader": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported or invalid GLB file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サポートされていないか無効な GLB ファイルです。"
+          }
+        }
+      }
+    },
+    "model.error.gltfDataOutOfBounds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The glTF file references data outside its buffers. It may be truncated or corrupt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF ファイルがバッファ外のデータを参照しています。ファイルが途中で切れているか、破損している可能性があります。"
+          }
+        }
+      }
+    },
+    "model.error.gltfInvalidDataURI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid embedded data URI in glTF."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF に埋め込まれたデータ URI が無効です。"
+          }
+        }
+      }
+    },
+    "model.error.gltfInvalidJSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse glTF JSON."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF の JSON を解析できませんでした。"
+          }
+        }
+      }
+    },
+    "model.error.gltfUnsupportedVersion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only glTF 2.0 files are supported."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF 2.0 ファイルのみサポートされています。"
+          }
+        }
+      }
+    },
+    "model.error.onlyUnsupportedPrimitives": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model contains only points or lines, which the viewer can't display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルには点または線しか含まれていないため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.unsafeExternalResource": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model references a file outside its folder: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルがフォルダ外のファイルを参照しています: %@"
+          }
+        }
+      }
+    },
+    "model.error.unsupportedRequiredExtension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model requires the glTF extension %@, which the viewer can't read. Re-export it without mesh or texture compression."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルには、ビューアで読み込めない glTF 拡張機能 %@ が必要です。メッシュやテクスチャの圧縮を無効にして書き出し直してください。"
+          }
+        }
+      }
+    },
+    "model.warning.compressedTexturesSkipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some textures use KTX2/Basis compression, which the viewer can't decode. They are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のテクスチャは KTX2/Basis で圧縮されているため、ビューアでデコードできません。テクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.textureBudgetExceeded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model's textures exceed the viewer's memory budget. Some are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのテクスチャがビューアのメモリ上限を超えています。一部はテクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.texturesUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some textures could not be loaded and are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のテクスチャを読み込めなかったため、テクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.unsupportedPrimitivesSkipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld point or line primitives are not shown."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点または線のプリミティブ %lld 個は表示されません。"
+          }
+        }
+      }
+    },
     "notification.browsee.auth": {
       "extractionState": "manual",
       "localizations": {

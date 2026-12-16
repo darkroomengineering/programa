@@ -294,6 +294,9 @@
 		ULTR000043 /* RacePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000044 /* RacePanelView.swift */; };
 		MODL000003 /* ModelPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000004 /* ModelPanelView.swift */; };
 		MODL000009 /* ModelMeshLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000010 /* ModelMeshLoader.swift */; };
+		GLTF00000001 /* GLTFDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000002 /* GLTFDocument.swift */; };
+		GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000004 /* GLTFMaterialBuilder.swift */; };
+		GLTF00000005 /* GLTFSceneBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000006 /* GLTFSceneBuilder.swift */; };
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
@@ -989,6 +992,9 @@
 		ULTR000044 /* RacePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/RacePanelView.swift; sourceTree = "<group>"; };
 		MODL000004 /* ModelPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanelView.swift; sourceTree = "<group>"; };
 		MODL000010 /* ModelMeshLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelMeshLoader.swift; sourceTree = "<group>"; };
+		GLTF00000002 /* GLTFDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFDocument.swift; sourceTree = "<group>"; };
+		GLTF00000004 /* GLTFMaterialBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFMaterialBuilder.swift; sourceTree = "<group>"; };
+		GLTF00000006 /* GLTFSceneBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFSceneBuilder.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000001 /* ReviewComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewComment.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000003 /* ReviewCommentSerializer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCommentSerializer.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000005 /* ReviewDiffParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffParser.swift; sourceTree = "<group>"; };
@@ -1717,6 +1723,9 @@
 				ULTR000044 /* RacePanelView.swift */,
 				MODL000004 /* ModelPanelView.swift */,
 				MODL000010 /* ModelMeshLoader.swift */,
+				GLTF00000002 /* GLTFDocument.swift */,
+				GLTF00000004 /* GLTFMaterialBuilder.swift */,
+				GLTF00000006 /* GLTFSceneBuilder.swift */,
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
@@ -2522,6 +2531,9 @@
 				ULTR000043 /* RacePanelView.swift in Sources */,
 				MODL000003 /* ModelPanelView.swift in Sources */,
 				MODL000009 /* ModelMeshLoader.swift in Sources */,
+				GLTF00000001 /* GLTFDocument.swift in Sources */,
+				GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */,
+				GLTF00000005 /* GLTFSceneBuilder.swift in Sources */,
 				RVPN00000000000000000002 /* ReviewComment.swift in Sources */,
 				RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */,
 				RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */,
