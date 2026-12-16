@@ -42,12 +42,10 @@ private struct MissionSnapshot: Codable {
         case .capacity: return "Waiting for a free worker slot."
         }
     }
-}
 
-extension ProgramaCLI {
-    func runMission(jsonOutput: Bool) throws {
+    static func read(command: String) throws -> MissionSnapshot {
         guard isatty(STDIN_FILENO) == 0 else {
-            throw CLIError(message: "Pipe an Engine mission snapshot into programa mission.")
+            throw CLIError(message: "Pipe an Engine mission snapshot into programa \(command).")
         }
         let limit = 4096
         var data = Data()
@@ -64,6 +62,13 @@ extension ProgramaCLI {
               mission.isConsistent else {
             throw CLIError(message: "Expected an Engine v1 mission snapshot. Use blueprints mission --json.")
         }
+        return mission
+    }
+}
+
+extension ProgramaCLI {
+    func runMission(jsonOutput: Bool) throws {
+        let mission = try MissionSnapshot.read(command: "mission")
         if jsonOutput {
             print(String(decoding: try JSONEncoder().encode(mission), as: UTF8.self))
         } else {
