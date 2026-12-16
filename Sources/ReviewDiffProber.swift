@@ -190,9 +190,9 @@ struct ReviewDiffProber {
 
     /// Worktree mode + content identity per path: regular files include git file mode (`100644`
     /// or `100755`) plus `git hash-object` blob id; symlinks include `120000` plus their link
-    /// target; deleted files record `deleted`. Directories/submodules (gitlinks) or unreadable
-    /// entries return `nil` so callers treat the content digest as `.unverified` and never
-    /// collapse them as identical mirrors.
+    /// target; deleted files map to `""` (preserving the `ReviewChangeFingerprint` contract).
+    /// Directories/submodules (gitlinks) or unreadable entries return `nil` so callers treat
+    /// the content digest as `.unverified` and never collapse them as identical mirrors.
     private nonisolated static func contentHashes(repoRoot: String, paths: Set<String>) -> [String: String]? {
         var hashes: [String: String] = [:]
         var hashable: [(path: String, mode: String)] = []
@@ -201,7 +201,7 @@ struct ReviewDiffProber {
             var st = stat()
             if lstat(fullPath, &st) != 0 {
                 if errno == ENOENT {
-                    hashes[path] = "deleted"
+                    hashes[path] = ""
                     continue
                 }
                 return nil
