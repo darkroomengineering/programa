@@ -1,0 +1,25 @@
+# Lists failed tests, then tests that started without a result (the test a
+# timed-out pass was stuck in). Prints only identifiers that match a safe
+# pattern: assertion output may include fixture data.
+BEGIN { FS = "'" }
+function safe(id) { return id ~ /^[a-zA-Z0-9_ .:()\/\[\]-]+$/ }
+/^Test [Cc]ase / && safe($2) {
+    if ($3 ~ /^ started/) { if (!($2 in done) && !($2 in open)) { open[$2] = 1; order[++opened] = $2 } }
+    else if ($3 ~ /^ (passed|failed|skipped)/) {
+        done[$2] = 1
+        delete open[$2]
+        if ($3 ~ /^ failed/ && !failed_seen[$2]++) failed_ids[++failed] = $2
+    }
+}
+END {
+    for (i = 1; i <= failed && i <= 50; i++) {
+        if (i == 1) print "### Failed tests (first 50)\n"
+        print "    " failed_ids[i]
+    }
+    shown = 0
+    for (i = 1; i <= opened && shown < 50; i++) {
+        if (!(order[i] in open)) continue
+        if (!shown++) printf "%s### Tests started without a result (first 50)\n\n", failed ? "\n" : ""
+        print "    " order[i]
+    }
+}
