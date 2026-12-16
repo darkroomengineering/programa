@@ -299,6 +299,9 @@
 		ULTR000043 /* RacePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000044 /* RacePanelView.swift */; };
 		MODL000003 /* ModelPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000004 /* ModelPanelView.swift */; };
 		MODL000009 /* ModelMeshLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000010 /* ModelMeshLoader.swift */; };
+		GLTF00000001 /* GLTFDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000002 /* GLTFDocument.swift */; };
+		GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000004 /* GLTFMaterialBuilder.swift */; };
+		GLTF00000005 /* GLTFSceneBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000006 /* GLTFSceneBuilder.swift */; };
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
@@ -545,6 +548,7 @@
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */; };
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */; };
 					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000006 /* MermaidDiagramParserTests.swift */; };
+					GLTF00000007 /* GLTFLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000008 /* GLTFLoaderTests.swift */; };
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */; };
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */; };
 			5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */; };
@@ -998,6 +1002,9 @@
 		ULTR000044 /* RacePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/RacePanelView.swift; sourceTree = "<group>"; };
 		MODL000004 /* ModelPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanelView.swift; sourceTree = "<group>"; };
 		MODL000010 /* ModelMeshLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelMeshLoader.swift; sourceTree = "<group>"; };
+		GLTF00000002 /* GLTFDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFDocument.swift; sourceTree = "<group>"; };
+		GLTF00000004 /* GLTFMaterialBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFMaterialBuilder.swift; sourceTree = "<group>"; };
+		GLTF00000006 /* GLTFSceneBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFSceneBuilder.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000001 /* ReviewComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewComment.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000003 /* ReviewCommentSerializer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCommentSerializer.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000005 /* ReviewDiffParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffParser.swift; sourceTree = "<group>"; };
@@ -1231,6 +1238,7 @@
 				BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarOrderingTests.swift; sourceTree = "<group>"; };
 				D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMarkdownRendererTests.swift; sourceTree = "<group>"; };
 				MRMD000006 /* MermaidDiagramParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MermaidDiagramParserTests.swift; sourceTree = "<group>"; };
+				GLTF00000008 /* GLTFLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GLTFLoaderTests.swift; sourceTree = "<group>"; };
 				B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OmnibarAndToolsTests.swift; sourceTree = "<group>"; };
 				D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAndMenuBarTests.swift; sourceTree = "<group>"; };
 		5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterServiceTests.swift; sourceTree = "<group>"; };
@@ -1729,6 +1737,9 @@
 				ULTR000044 /* RacePanelView.swift */,
 				MODL000004 /* ModelPanelView.swift */,
 				MODL000010 /* ModelMeshLoader.swift */,
+				GLTF00000002 /* GLTFDocument.swift */,
+				GLTF00000004 /* GLTFMaterialBuilder.swift */,
+				GLTF00000006 /* GLTFSceneBuilder.swift */,
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
@@ -1990,6 +2001,7 @@
 					BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */,
 					D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */,
 					MRMD000006 /* MermaidDiagramParserTests.swift */,
+					GLTF00000008 /* GLTFLoaderTests.swift */,
 					AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */,
 					DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */,
 					LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */,
@@ -2538,6 +2550,9 @@
 				ULTR000043 /* RacePanelView.swift in Sources */,
 				MODL000003 /* ModelPanelView.swift in Sources */,
 				MODL000009 /* ModelMeshLoader.swift in Sources */,
+				GLTF00000001 /* GLTFDocument.swift in Sources */,
+				GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */,
+				GLTF00000005 /* GLTFSceneBuilder.swift in Sources */,
 				RVPN00000000000000000002 /* ReviewComment.swift in Sources */,
 				RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */,
 				RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */,
@@ -2657,6 +2672,7 @@
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */,
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,
 					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */,
+					GLTF00000007 /* GLTFLoaderTests.swift in Sources */,
 					AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */,
 					DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */,
 					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
