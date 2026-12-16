@@ -13,7 +13,11 @@
     <PackageReference Include="MSTest.TestAdapter" Version="4.4.0" />
     <PackageReference Include="MSTest.TestFramework" Version="4.4.0" />
   </ItemGroup>
-  <ItemGroup><ProjectReference Include="..\Programa\Programa.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Programa\Programa.csproj" />
+    <!-- Built and copied beside the tests, which start it as a synthetic Codex app server. -->
+    <ProjectReference Include="..\Programa.Tests.CodexServer\Programa.Tests.CodexServer.csproj" />
+  </ItemGroup>
   <ItemGroup Condition="'$(ProgramaNativeDirectory)' != ''">
     <Content Include="$(ProgramaNativeDirectory)\programa_core.dll" Link="programa_core.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(ProgramaNativeDirectory)\programa_terminal.dll" Link="programa_terminal.dll" CopyToOutputDirectory="PreserveNewest" />
