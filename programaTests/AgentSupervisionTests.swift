@@ -1229,24 +1229,103 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         XCTAssertFalse(try boardText().contains("hidden"))
     }
 
-    func testAFailedRewriteAfterAWorkspaceTurnsPrivateRemovesTheFile() throws {
+    func testARestoredMissingPrerequisiteCannotBeRepublished() throws {
+        let workspace = UUID(), hidden = UUID()
+        let writer = AgentSupervisionRegistry()
+        AgentTaskBoardStore.restore(into: writer, fileURL: boardURL, environment: enabled)
+        let prerequisite = try writer.start(host: "codex", task: "private step", placement: .runsWithParent, workspaceId: hidden, dependsOn: [])
+        let dependent = try writer.start(host: "codex", task: "public step", placement: .runsWithParent, workspaceId: workspace, dependsOn: [prerequisite.id])
+        XCTAssertTrue(AgentTaskBoardStore.save(writer, fileURL: boardURL, environment: enabled))
+
+        let reader = AgentSupervisionRegistry(isReferencePrivate: { $0 == hidden })
+        AgentTaskBoardStore.restore(into: reader, fileURL: boardURL, environment: enabled)
+        XCTAssertNil(reader.record(id: prerequisite.id))
+        // Reusing the dropped id would close a cycle or make the dependent ready through a stand-in.
+        XCTAssertThrowsError(try reader.start(
+            id: prerequisite.id, host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: [dependent.id]
+        )) { XCTAssertEqual($0 as? AgentSupervisionRegistryError, .duplicate(prerequisite.id)) }
+        XCTAssertThrowsError(try reader.start(
+            id: prerequisite.id, host: "codex", placement: .runsWithParent, workspaceId: workspace, dependsOn: []
+        ))
+    }
+
+    func testAFailedPurgeOfARegularBoardFileNeverRestoresTheNewlyPrivateTasks() throws {
+        var privateNow: Set<UUID> = []
+        let open = UUID(), hidden = UUID()
+        let registry = AgentSupervisionRegistry(isReferencePrivate: { privateNow.contains($0) })
+        AgentTaskBoardStore.restore(into: registry, fileURL: boardURL, environment: enabled)
+        let secret = try registry.start(host: "codex", task: "hidden plan text", placement: .runsWithParent, workspaceId: hidden, dependsOn: [])
+        let visible = try registry.start(host: "codex", task: "Draft notes", placement: .runsWithParent, workspaceId: open, dependsOn: [secret.id])
+        XCTAssertTrue(AgentTaskBoardStore.save(registry, fileURL: boardURL, environment: enabled))
+        // A read-only folder: the rewrite cannot create its temporary file and the file cannot be
+        // unlinked, so both cleanup steps fail every time. tearDown makes it writable again.
+        let folder = boardURL.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+
+        privateNow = [hidden]
+        XCTAssertFalse(AgentTaskBoardStore.purgePrivate(
+            registry, fileURL: boardURL, environment: enabled, isReferencePrivate: { privateNow.contains($0) }
+        ))
+        // The stale file is still there, still a regular file, and still names the task.
+        let attributes = try FileManager.default.attributesOfItem(atPath: boardURL.path)
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeRegular)
+        XCTAssertTrue(try boardText().contains("hidden plan text"))
+
+        // The next launch reads that file and still keeps the private task out of the board.
+        let next = AgentSupervisionRegistry(isReferencePrivate: { privateNow.contains($0) })
+        let restored = AgentTaskBoardStore.restore(into: next, fileURL: boardURL, environment: enabled)
+        XCTAssertEqual(restored.map(\.id), [visible.id])
+        XCTAssertNil(next.record(id: secret.id))
+        XCTAssertFalse(next.records(shared: true).contains { $0.task?.contains("hidden") == true })
+        // Its dependent is not newly eligible: the prerequisite reads as missing.
+        XCTAssertThrowsError(try next.claimIfReady(id: visible.id, workspaceId: open, surfaceId: UUID())) { error in
+            XCTAssertEqual(error as? AgentSupervisionRegistryError, .notReady(visible.id, blocking: [
+                AgentTaskBlocker(id: secret.id, reason: .missing),
+            ]))
+        }
+    }
+
+    func testAPurgeThroughALinkedBoardPathLeavesTheLinkTargetUnchanged() throws {
         var privateNow: Set<UUID> = []
         let hidden = UUID()
         let registry = AgentSupervisionRegistry(isReferencePrivate: { privateNow.contains($0) })
         AgentTaskBoardStore.restore(into: registry, fileURL: boardURL, environment: enabled)
         _ = try registry.start(host: "codex", task: "hidden plan text", placement: .runsWithParent, workspaceId: hidden, dependsOn: [])
-        // A path the write cannot replace: a directory now holds the old contents.
-        try FileManager.default.createDirectory(at: boardURL, withIntermediateDirectories: true)
-        try Data("hidden plan text".utf8).write(to: boardURL.appendingPathComponent("old"))
+        XCTAssertTrue(AgentTaskBoardStore.save(registry, fileURL: boardURL, environment: enabled))
+        // The board path is a link to a file the board does not own.
+        let target = profile.appendingPathComponent("linked-target.json")
+        let targetBytes = Data("unrelated content".utf8)
+        try targetBytes.write(to: target)
+        try FileManager.default.removeItem(at: boardURL)
+        try FileManager.default.createSymbolicLink(at: boardURL, withDestinationURL: target)
 
         privateNow = [hidden]
         XCTAssertTrue(AgentTaskBoardStore.purgePrivate(
             registry, fileURL: boardURL, environment: enabled, isReferencePrivate: { privateNow.contains($0) }
         ))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: boardURL.path))
-        // The next session save writes the board again, without the private task.
-        XCTAssertTrue(AgentTaskBoardStore.save(registry, fileURL: boardURL, environment: enabled))
+        XCTAssertEqual(try Data(contentsOf: target), targetBytes)
+        // The rewrite replaced the link itself with a board file that has no private task.
+        let attributes = try FileManager.default.attributesOfItem(atPath: boardURL.path)
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeRegular)
         XCTAssertFalse(try boardText().contains("hidden"))
+    }
+
+    func testAPurgeNeverDeletesAFolderAtTheBoardPath() throws {
+        var privateNow: Set<UUID> = []
+        let hidden = UUID()
+        let registry = AgentSupervisionRegistry(isReferencePrivate: { privateNow.contains($0) })
+        AgentTaskBoardStore.restore(into: registry, fileURL: boardURL, environment: enabled)
+        _ = try registry.start(host: "codex", task: "hidden plan text", placement: .runsWithParent, workspaceId: hidden, dependsOn: [])
+        // A path the write cannot replace: a folder holding unrelated content.
+        try FileManager.default.createDirectory(at: boardURL, withIntermediateDirectories: true)
+        try Data("hidden plan text".utf8).write(to: boardURL.appendingPathComponent("old"))
+
+        privateNow = [hidden]
+        // The folder is not the board file: the purge reports failure and deletes nothing in it.
+        XCTAssertFalse(AgentTaskBoardStore.purgePrivate(
+            registry, fileURL: boardURL, environment: enabled, isReferencePrivate: { privateNow.contains($0) }
+        ))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: boardURL.appendingPathComponent("old").path))
     }
 
     func testClaimingASavedTaskIntoAPrivateWorkspaceTakesItOffDiskAtOnce() throws {
