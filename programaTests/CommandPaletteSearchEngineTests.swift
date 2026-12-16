@@ -474,6 +474,28 @@ final class CommandPaletteSearchEngineTests: XCTestCase {
         )
     }
 
+    func testEmptySwitcherRefinementRanksTheCompleteSmallCorpus() {
+        let entries = makeFinderCommandEntries()
+        XCTAssertTrue(optimizedResults(entries: entries, query: "fxn").isEmpty)
+        XCTAssertTrue(CommandPaletteView.commandPaletteShouldResolveEmptyRefinement(
+            resolvedQuery: "fxn", query: "fxnd", corpusCount: entries.count
+        ))
+        // Single-edit matching starts at four characters. A preview based on the
+        // previous (empty) candidate list would miss this match.
+        XCTAssertTrue(optimizedResults(entries: entries, query: "fxnd").contains { $0.id == "command.finder" })
+
+        let limit = CommandPaletteView.commandPaletteVisiblePreviewCandidateLimit
+        XCTAssertTrue(CommandPaletteView.commandPaletteShouldResolveEmptyRefinement(
+            resolvedQuery: "zzzzzzzz", query: "zzzzzzzzz", corpusCount: limit
+        ))
+        XCTAssertFalse(CommandPaletteView.commandPaletteShouldResolveEmptyRefinement(
+            resolvedQuery: "zzzzzzzz", query: "zzzzzzzzz", corpusCount: limit + 1
+        ))
+        XCTAssertFalse(CommandPaletteView.commandPaletteShouldResolveEmptyRefinement(
+            resolvedQuery: "zzzzzzzz", query: "other", corpusCount: entries.count
+        ))
+    }
+
     func testPendingEmptyStateIsNotPreservedWhileSearchIsStillPending() {
         XCTAssertFalse(
             CommandPaletteView.commandPaletteShouldPreserveEmptyStateWhileSearchPending(

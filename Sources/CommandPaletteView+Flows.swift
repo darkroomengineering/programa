@@ -350,9 +350,18 @@ extension CommandPaletteView {
         let historyTimestamp = Date().timeIntervalSince1970
         commandPaletteController.commandPalettePendingActivation = nil
         cancelCommandPaletteSearch()
+        let resolveEmptyRefinement = scope == .switcher &&
+            commandPaletteController.commandPaletteResolvedSearchScope == scope &&
+            commandPaletteController.commandPaletteResolvedSearchFingerprint == fingerprint &&
+            commandPaletteController.cachedCommandPaletteResults.isEmpty &&
+            Self.commandPaletteShouldResolveEmptyRefinement(
+                resolvedQuery: commandPaletteController.commandPaletteResolvedMatchingQuery,
+                query: matchingQuery,
+                corpusCount: searchCorpus.count
+            )
         if Self.commandPaletteShouldSynchronouslySeedResults(
             hasVisibleResultsForScope: commandPaletteController.commandPaletteVisibleResultsScope == scope
-        ) {
+        ) || resolveEmptyRefinement {
             let matches = Self.commandPaletteResolvedSearchMatches(
                 searchCorpus: searchCorpus,
                 query: matchingQuery,
