@@ -415,7 +415,8 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         XCTAssertTrue(waitForSocketPong(timeout: 12.0), "Expected control socket at \(socketPath). client=\(ControlSocketClient.lastFailure) diagnostics=\(loadDiagnostics(at: diagnosticsPath) ?? [:])")
 
         let mainWindowId = try XCTUnwrap(currentWindowId(), "Expected window.current to return a window id")
-        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(launchTag, isDirectory: true)
+        let fixture = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(launchTag, isDirectory: true)
         let hiddenDirectory = fixture.appendingPathComponent(hiddenSurfaceToken, isDirectory: true)
         let visibleDirectory = fixture.appendingPathComponent(visibleSurfaceToken, isDirectory: true)
         try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: false)
@@ -434,12 +435,14 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             "Expected surface.create to return a surface ID"
         )
 
+        // Change the shell's directory so its startup reports cannot overwrite the fixture.
+        let quotedPath = hiddenDirectory.path.replacingOccurrences(of: "'", with: "'\\''")
         assertSocketOK(
-            "surface.report_pwd",
+            "surface.send_text",
             params: [
                 "workspace_id": secondaryWorkspaceId,
                 "surface_id": hiddenSurfaceId,
-                "path": hiddenDirectory.path,
+                "text": "cd -- '\(quotedPath)'\n",
             ]
         )
         assertSocketOK("surface.focus", params: ["surface_id": initialSurfaceId])
@@ -454,7 +457,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
         assertFirstWorkspaceSelected()
         assertSocketOK("window.focus", params: ["window_id": mainWindowId])
 
-        // report_pwd acknowledges before the directory change reaches the model.
+        // The shell reports its working directory asynchronously.
         func hasHiddenDirectory() -> Bool {
             guard let rows = socketResult("debug.terminals")?["terminals"] as? [[String: Any]] else { return false }
             return rows.contains { row in
@@ -502,6 +505,7 @@ final class CommandPaletteAllSurfacesUITests: XCTestCase {
             },
             "Expected a hidden terminal row. snapshot=\(String(describing: commandPaletteSnapshot(windowId: mainWindowId)))"
         )
+        XCTAssertTrue(hasHiddenDirectory(), "The hidden terminal's directory changed during the enabled search")
 
         XCTAssertTrue(
             commandPaletteResultRows(from: enabledSnapshot).contains { row in
