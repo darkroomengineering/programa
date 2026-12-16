@@ -109,7 +109,9 @@ extension TerminalController {
         return result
     }
 
-    func v2ModelOpen(params: [String: Any]) -> V2CallResult {
+    /// `asset.open` and its alias `model.open`: an image or 3D model in an asset panel split
+    /// beside the source surface.
+    func v2AssetOpen(params: [String: Any]) -> V2CallResult {
         guard let tabManager = v2ResolveTabManager(params: params) else {
             return .err(code: "unavailable", message: "TabManager not available", data: nil)
         }
@@ -123,10 +125,11 @@ extension TerminalController {
         guard filePath.hasPrefix("/") else {
             return .err(code: "invalid_params", message: "Path must be absolute: \(filePath)", data: ["path": filePath])
         }
-        guard ModelFileFormat(filePath: filePath) != nil else {
+        guard AssetFileFormat(filePath: filePath) != nil else {
+            let supported = PanelFileKind.dottedList(PanelFileKind.imageExtensions.union(PanelFileKind.modelExtensions))
             return .err(
                 code: "invalid_params",
-                message: "Unsupported 3D model format (use .glb, .gltf, .stl, .obj, .3mf, or .usdz): \(filePath)",
+                message: "Unsupported asset format (use \(supported)): \(filePath)",
                 data: ["path": filePath]
             )
         }
@@ -146,7 +149,7 @@ extension TerminalController {
             return .err(code: "permission_denied", message: "File not readable: \(filePath)", data: ["path": filePath])
         }
 
-        var result: V2CallResult = .err(code: "internal_error", message: "Failed to create 3D model panel", data: nil)
+        var result: V2CallResult = .err(code: "internal_error", message: "Failed to create asset panel", data: nil)
         v2MainSync {
             guard let ws = v2ResolveWorkspace(params: params, tabManager: tabManager) else {
                 result = .err(code: "not_found", message: "Workspace not found", data: nil)
@@ -179,7 +182,7 @@ extension TerminalController {
             let orientation: SplitOrientation = direction.isHorizontal ? .horizontal : .vertical
             let insertFirst = (direction == .left || direction == .up)
 
-            let createdPanel = ws.newModelSplit(
+            let createdPanel = ws.newAssetSplit(
                 from: sourceSurfaceId,
                 orientation: orientation,
                 insertFirst: insertFirst,
@@ -187,12 +190,12 @@ extension TerminalController {
                 focus: v2FocusAllowed()
             )
 
-            guard let modelPanelId = createdPanel?.id else {
-                result = .err(code: "internal_error", message: "Failed to create 3D model panel", data: nil)
+            guard let assetPanelId = createdPanel?.id else {
+                result = .err(code: "internal_error", message: "Failed to create asset panel", data: nil)
                 return
             }
 
-            let targetPaneUUID = ws.paneId(forPanelId: modelPanelId)?.id
+            let targetPaneUUID = ws.paneId(forPanelId: assetPanelId)?.id
             let windowId = v2ResolveWindowId(tabManager: tabManager)
             result = .ok([
                 "window_id": v2OrNull(windowId?.uuidString),
@@ -201,8 +204,8 @@ extension TerminalController {
                 "workspace_ref": v2Ref(kind: .workspace, uuid: ws.id),
                 "pane_id": v2OrNull(targetPaneUUID?.uuidString),
                 "pane_ref": v2Ref(kind: .pane, uuid: targetPaneUUID),
-                "surface_id": modelPanelId.uuidString,
-                "surface_ref": v2Ref(kind: .surface, uuid: modelPanelId),
+                "surface_id": assetPanelId.uuidString,
+                "surface_ref": v2Ref(kind: .surface, uuid: assetPanelId),
                 "source_surface_id": sourceSurfaceId.uuidString,
                 "source_surface_ref": v2Ref(kind: .surface, uuid: sourceSurfaceId),
                 "source_pane_id": v2OrNull(sourcePaneUUID?.uuidString),

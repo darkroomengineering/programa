@@ -5,10 +5,10 @@ import SwiftUI
 
 // MARK: - ModelPanelView
 
-/// SwiftUI view that presents a `ModelPanel` with a compact toolbar, live geometry metrics,
+/// SwiftUI view that presents a 3D model `AssetPanel` with a compact toolbar, live geometry metrics,
 /// a native Metal SceneKit 3D viewport, and a "Send to Agent" note popover.
 struct ModelPanelView: View {
-    @ObservedObject var panel: ModelPanel
+    @ObservedObject var panel: AssetPanel
     let isFocused: Bool
     let isVisibleInUI: Bool
     let portalPriority: Int
@@ -425,7 +425,7 @@ private final class ModelViewportSnapshotter: ObservableObject {
 // MARK: - ModelSceneKitView
 
 private struct ModelSceneKitView: NSViewRepresentable {
-    @ObservedObject var panel: ModelPanel
+    @ObservedObject var panel: AssetPanel
     let isVisibleInUI: Bool
     let colorScheme: ColorScheme
     let reduceMotion: Bool

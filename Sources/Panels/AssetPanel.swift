@@ -1,6 +1,8 @@
 import Foundation
 import Bonsplit
 import Combine
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: - ModelFileFormat
 
@@ -12,12 +14,8 @@ enum ModelFileFormat: String, Codable, Sendable, CaseIterable {
     case threemf = "3mf"
     case usdz
 
-    static let supportedExtensions: Set<String> = ["glb", "gltf", "stl", "obj", "3mf", "usdz"]
-
     init?(filePath: String) {
-        let ext = (filePath as NSString).pathExtension.lowercased()
-        guard Self.supportedExtensions.contains(ext) else { return nil }
-        self.init(rawValue: ext)
+        self.init(rawValue: (filePath as NSString).pathExtension.lowercased())
     }
 
     var mimeType: String {
@@ -72,21 +70,86 @@ struct ModelMetrics: Equatable, Sendable {
     }
 }
 
-// MARK: - ModelPanel
+// MARK: - AssetFileFormat
 
-/// A panel that previews a 3D model file (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`, `.usdz`)
-/// with live file-watching. When the file changes on disk, the model reloads in place
-/// without resetting the viewport camera.
+/// What an asset panel shows, picked from the file extension.
+enum AssetFileFormat: Equatable, Sendable {
+    /// A raster image; carries the lowercased file extension.
+    case image(String)
+    case model(ModelFileFormat)
+
+    init?(filePath: String) {
+        switch PanelFileKind(path: filePath) {
+        case .image:
+            self = .image((filePath as NSString).pathExtension.lowercased())
+        case .model:
+            guard let format = ModelFileFormat(filePath: filePath) else { return nil }
+            self = .model(format)
+        case .markdown, nil:
+            return nil
+        }
+    }
+
+    var badgeLabel: String {
+        switch self {
+        case .image(let fileExtension): return fileExtension.uppercased()
+        case .model(let format): return format.badgeLabel
+        }
+    }
+}
+
+// MARK: - Loaded content
+
+/// A decoded raster image. `CGImage` is immutable, so handing one across threads is safe.
+struct LoadedAssetImage: @unchecked Sendable {
+    let cgImage: CGImage
+    /// Upright pixel size of the file's image. `cgImage` is smaller when the decode was capped.
+    let pixelWidth: Int
+    let pixelHeight: Int
+    /// Container format reported by ImageIO, e.g. `PNG` or `HEIC`.
+    let typeName: String
+    /// Frames in the file; animated GIF and WebP have more than one.
+    let frameCount: Int
+
+    var isDownsampled: Bool { cgImage.width < pixelWidth || cgImage.height < pixelHeight }
+}
+
+enum AssetContent: Sendable {
+    case image(LoadedAssetImage)
+    case model(LoadedModelScene)
+}
+
+struct LoadedAsset: Sendable {
+    let content: AssetContent
+    let fileSizeBytes: Int64
+    /// Grows with every successful load, so viewers swap content in place when it changes.
+    let revision: Int
+}
+
+/// The file's lifecycle in an asset panel. A failed reload keeps the last good content on screen
+/// with the error beside it; a missing, oversized or unreadable file clears it.
+enum AssetLoadState {
+    case loading
+    case loaded(LoadedAsset)
+    case failed(String)
+    case reloadFailed(LoadedAsset, String)
+}
+
+// MARK: - AssetPanel
+
+/// A panel that previews an image (`.png`, `.jpg`, `.heic`, `.gif`, `.webp`, `.tiff`, `.bmp`) or a
+/// 3D model (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`, `.usdz`) with live file watching. When the
+/// file changes on disk it reloads in place, keeping the image zoom or the model camera.
 @MainActor
-final class ModelPanel: Panel, ObservableObject {
+final class AssetPanel: Panel, ObservableObject {
     let id: UUID
-    let panelType: PanelType = .model
+    let panelType: PanelType = .asset
 
-    /// Absolute path to the 3D model file being previewed.
+    /// Absolute path to the file being previewed.
     let filePath: String
 
-    /// Parsed model format derived from `filePath`'s extension, if supported.
-    let format: ModelFileFormat?
+    /// Format derived from `filePath`'s extension; nil when the extension is not supported.
+    let format: AssetFileFormat?
 
     private(set) var workspaceId: UUID
 
@@ -94,27 +157,14 @@ final class ModelPanel: Panel, ObservableObject {
     @Published private(set) var displayTitle: String = ""
 
     /// SF Symbol icon for the tab bar.
-    var displayIcon: String? { "cube.transparent" }
+    var displayIcon: String? {
+        if case .image = format { return "photo" }
+        return "cube.transparent"
+    }
 
     var isDirty: Bool { false }
 
-    /// Parsed native SceneKit model loaded off the main thread.
-    @Published private(set) var loadedScene: LoadedModelScene?
-
-    /// Incremented whenever a fresh parsed model lands so the viewport swaps geometry in place.
-    @Published private(set) var reloadRevision: Int = 0
-
-    /// Error message shown when the file cannot be read, exceeds the size cap, or fails to parse.
-    @Published private(set) var loadError: String?
-
-    /// Live geometry metrics computed during mesh loading.
-    @Published private(set) var metrics: ModelMetrics?
-
-    /// Modification timestamp of the last successfully read file on disk.
-    @Published private(set) var lastModifiedAt: Date?
-
-    /// Byte size of the last successfully read file on disk.
-    @Published private(set) var fileSizeBytes: Int64 = 0
+    @Published private(set) var loadState: AssetLoadState = .loading
 
     /// Whether the build-plate grid is visible in the 3D viewport.
     @Published var showGrid: Bool = true
@@ -132,8 +182,46 @@ final class ModelPanel: Panel, ObservableObject {
     /// Falls back to looking up the workspace's active `TerminalPanel` via `AppDelegate.shared`.
     var onSendToWorkspaceTerminal: ((UUID, String) -> Bool)?
 
-    /// Maximum model file size read into memory (50 MB).
+    /// Maximum file size read into memory (50 MB).
     nonisolated static let maxFileBytes = 50 * 1024 * 1024
+
+    /// Longest side of a decoded image. Larger images are downsampled to this size, which bounds
+    /// a decode at 256 MB of pixels.
+    nonisolated static let maxDecodedPixelSide = 8192
+
+    // MARK: - Derived state
+
+    /// The content on screen: the latest successful load, kept while a reload fails.
+    var loadedAsset: LoadedAsset? {
+        switch loadState {
+        case .loaded(let asset), .reloadFailed(let asset, _): return asset
+        case .loading, .failed: return nil
+        }
+    }
+
+    /// Error message shown when the file cannot be read, exceeds the size cap, or fails to decode.
+    var loadError: String? {
+        switch loadState {
+        case .failed(let message), .reloadFailed(_, let message): return message
+        case .loading, .loaded: return nil
+        }
+    }
+
+    var loadedScene: LoadedModelScene? {
+        if case .model(let scene)? = loadedAsset?.content { return scene }
+        return nil
+    }
+
+    var loadedImage: LoadedAssetImage? {
+        if case .image(let image)? = loadedAsset?.content { return image }
+        return nil
+    }
+
+    /// Geometry metrics of the loaded model.
+    var metrics: ModelMetrics? { loadedScene?.metrics }
+
+    /// Revision of the content on screen; 0 when nothing is loaded.
+    var reloadRevision: Int { loadedAsset?.revision ?? 0 }
 
     // MARK: - File watching
 
@@ -176,7 +264,7 @@ final class ModelPanel: Panel, ObservableObject {
         if case .closed = watchState { return true }
         return false
     }
-    private let watchQueue = DispatchQueue(label: "com.darkroom.programa.model-file-watch", qos: .utility)
+    private let watchQueue = DispatchQueue(label: "com.darkroom.programa.asset-file-watch", qos: .utility)
 
     /// Maximum number of reattach attempts after a file delete/rename event (atomic saves).
     private static let maxReattachAttempts = 6
@@ -185,8 +273,17 @@ final class ModelPanel: Panel, ObservableObject {
     /// Content-change events inside this window collapse into one reload.
     private nonisolated static let reloadCoalesceDelay: TimeInterval = 0.15
 
-    /// Bumped by every load request; a read that finishes after a newer request is dropped.
-    private var loadGeneration: Int = 0
+    /// Reads run one at a time, so a burst of saves never holds several decoded copies of a
+    /// large file in memory. A request made while one runs is queued as a single follow-up read.
+    private enum LoadWork {
+        case idle
+        case reading
+        case readingThenReload
+    }
+
+    private var loadWork: LoadWork = .idle
+    /// Source of `LoadedAsset.revision`.
+    private var contentRevision: Int = 0
 
     // MARK: - Init
 
@@ -194,13 +291,13 @@ final class ModelPanel: Panel, ObservableObject {
         self.id = UUID()
         self.workspaceId = workspaceId
         self.filePath = filePath
-        self.format = ModelFileFormat(filePath: filePath)
+        self.format = AssetFileFormat(filePath: filePath)
         self.displayTitle = (filePath as NSString).lastPathComponent
 
         loadFileContent()
         startFileWatcher()
         if watchState.resource == nil {
-            // Session restore or an in-flight CAD export can create the panel before the file
+            // Session restore or an in-flight export can create the panel before the file
             // is recreated; retry briefly so atomic-rename saves reconnect automatically.
             scheduleReattach(attempt: 1)
         }
@@ -214,7 +311,7 @@ final class ModelPanel: Panel, ObservableObject {
     // MARK: - Panel protocol
 
     func focus() {
-        // Model preview panel is non-text-editing; no first responder to manage.
+        // Asset preview panel is non-text-editing; no first responder to manage.
     }
 
     func unfocus() {
@@ -233,7 +330,7 @@ final class ModelPanel: Panel, ObservableObject {
 
     // MARK: - Public actions
 
-    /// Manually re-reads the model file from disk and reattaches the watcher if needed.
+    /// Manually re-reads the file from disk and reattaches the watcher if needed.
     func reloadNow() {
         guard !isClosed else { return }
         loadFileContent()
@@ -242,24 +339,8 @@ final class ModelPanel: Panel, ObservableObject {
         }
     }
 
-    /// Updates live geometry metrics reported by the embedded 3D viewer.
-    func updateMetrics(_ metrics: ModelMetrics) {
-        guard !isClosed else { return }
-        self.metrics = metrics
-        self.loadError = nil
-    }
-
-    /// Records a viewer-side parse or rendering error.
-    func reportViewerError(_ message: String) {
-        guard !isClosed else { return }
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.loadError = trimmed.isEmpty
-            ? String(localized: "model.error.viewerGeneric", defaultValue: "Could not render this 3D model.")
-            : trimmed
-    }
-
-    /// Sends a structured tweak note (with optional viewport snapshot PNG) to the active
-    /// terminal panel in this workspace.
+    /// Sends a structured note (with an optional viewport snapshot PNG) to the active terminal
+    /// panel in this workspace.
     @discardableResult
     func sendNoteToAgent(note: String, snapshotPNG: Data?) -> Bool {
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -269,7 +350,7 @@ final class ModelPanel: Panel, ObservableObject {
         let message = Self.composeAgentMessage(
             filename: displayTitle,
             filePath: filePath,
-            metrics: metrics,
+            content: loadedAsset?.content,
             snapshotPath: snapshotPath,
             note: trimmedNote
         )
@@ -314,21 +395,29 @@ final class ModelPanel: Panel, ObservableObject {
     private static func composeAgentMessage(
         filename: String,
         filePath: String,
-        metrics: ModelMetrics?,
+        content: AssetContent?,
         snapshotPath: String?,
         note: String
     ) -> String {
-        var lines: [String] = [
-            "3D Model Note — \(filename)",
-            "File: \(filePath)",
-        ]
-        if let metrics {
+        var lines: [String] = []
+        switch content {
+        case .image(let image):
+            lines.append("Image Note — \(filename)")
+            lines.append("File: \(filePath)")
+            lines.append("Image: \(image.pixelWidth) × \(image.pixelHeight) px \(image.typeName)")
+        case .model(let scene):
+            lines.append("3D Model Note — \(filename)")
+            lines.append("File: \(filePath)")
+            let metrics = scene.metrics
             var summary = "Geometry: \(metrics.formattedDimensions) (\(metrics.triangles) triangles"
             if let volume = metrics.formattedVolume {
                 summary += ", \(volume)"
             }
             summary += ")"
             lines.append(summary)
+        case nil:
+            lines.append("Note — \(filename)")
+            lines.append("File: \(filePath)")
         }
         if let snapshotPath {
             lines.append("Snapshot: \(snapshotPath)")
@@ -340,73 +429,97 @@ final class ModelPanel: Panel, ObservableObject {
     // MARK: - File I/O
 
     private enum LoadedFileResult: Sendable {
-        case loaded(scene: LoadedModelScene, fileSizeBytes: Int64, modifiedAt: Date)
-        case parseFailed(String)
-        case tooLarge(Int64)
+        case loaded(AssetContent, fileSizeBytes: Int64)
+        case decodeFailed(String)
+        case tooLarge
         case unavailable
     }
 
-    /// Reads and parses the model file off the main thread and publishes the result when it lands.
-    /// Only the newest request applies, so an older slow parse never overwrites newer geometry.
+    /// Reads and decodes the file off the main thread and publishes the result when it lands.
+    /// While a read runs, further requests collapse into one read after it, so the last
+    /// result on screen always comes from a read that started after the latest change.
     private func loadFileContent() {
         guard !isClosed else { return }
         guard let format else {
-            loadedScene = nil
-            metrics = nil
-            loadError = String(
-                localized: "model.error.unsupportedFormat",
-                defaultValue: "Unsupported 3D model format."
-            )
+            loadState = .failed(String(
+                localized: "asset.error.unsupportedFormat",
+                defaultValue: "Programa cannot preview this file format."
+            ))
             return
         }
 
-        loadGeneration &+= 1
-        let generation = loadGeneration
+        switch loadWork {
+        case .reading, .readingThenReload:
+            loadWork = .readingThenReload
+            return
+        case .idle:
+            loadWork = .reading
+        }
         let path = filePath
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Self.readAndParseModelFile(atPath: path, format: format, maxBytes: Self.maxFileBytes)
+            let result = Self.readAndDecodeFile(atPath: path, format: format, maxBytes: Self.maxFileBytes)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.applyLoadedFile(result, generation: generation)
+                    self?.finishRead(result)
                 }
             }
         }
     }
 
-    private func applyLoadedFile(_ result: LoadedFileResult, generation: Int) {
-        guard !isClosed, generation == loadGeneration else { return }
-        switch result {
-        case .loaded(let scene, let sizeBytes, let modifiedAt):
-            loadedScene = scene
-            metrics = scene.metrics
-            fileSizeBytes = sizeBytes
-            lastModifiedAt = modifiedAt
-            loadError = nil
-            reloadRevision += 1
-        case .parseFailed(let message):
-            loadError = message
-        case .tooLarge:
-            loadedScene = nil
-            metrics = nil
-            loadError = String(
-                localized: "model.error.fileTooLarge",
-                defaultValue: "This 3D model exceeds the 50 MB size limit."
-            )
-        case .unavailable:
-            loadedScene = nil
-            metrics = nil
-            loadError = String(
-                localized: "model.error.fileUnavailable",
-                defaultValue: "The model file could not be read. It may have been moved or deleted."
-            )
+    private func finishRead(_ result: LoadedFileResult) {
+        guard !isClosed else { return }
+        let reloadAgain: Bool
+        if case .readingThenReload = loadWork { reloadAgain = true } else { reloadAgain = false }
+        loadWork = .idle
+        applyLoadedFile(result)
+        if reloadAgain {
+            loadFileContent()
         }
     }
 
-    /// Reads up to `maxBytes` from a regular file (symlinks followed) and parses it into a
-    /// `LoadedModelScene` off-main. Returns `.unavailable` for missing, unreadable, or non-regular files.
-    private nonisolated static func readAndParseModelFile(
+    private func applyLoadedFile(_ result: LoadedFileResult) {
+        switch result {
+        case .loaded(let content, let sizeBytes):
+            contentRevision += 1
+            loadState = .loaded(LoadedAsset(content: content, fileSizeBytes: sizeBytes, revision: contentRevision))
+        case .decodeFailed(let message):
+            if let current = loadedAsset {
+                loadState = .reloadFailed(current, message)
+            } else {
+                loadState = .failed(message)
+            }
+        case .tooLarge:
+            loadState = .failed(tooLargeMessage)
+        case .unavailable:
+            loadState = .failed(unavailableMessage)
+        }
+    }
+
+    private var tooLargeMessage: String {
+        if case .image = format {
+            return String(localized: "asset.image.error.fileTooLarge", defaultValue: "This image exceeds the 50 MB size limit.")
+        }
+        return String(localized: "model.error.fileTooLarge", defaultValue: "This 3D model exceeds the 50 MB size limit.")
+    }
+
+    private var unavailableMessage: String {
+        if case .image = format {
+            return String(
+                localized: "asset.image.error.fileUnavailable",
+                defaultValue: "The image file could not be read. It may have been moved or deleted."
+            )
+        }
+        return String(
+            localized: "model.error.fileUnavailable",
+            defaultValue: "The model file could not be read. It may have been moved or deleted."
+        )
+    }
+
+    /// Reads up to `maxBytes` from a regular file (symlinks followed) and decodes it off-main.
+    /// Returns `.unavailable` for missing, unreadable, or non-regular files.
+    private nonisolated static func readAndDecodeFile(
         atPath path: String,
-        format: ModelFileFormat,
+        format: AssetFileFormat,
         maxBytes: Int
     ) -> LoadedFileResult {
         var info = stat()
@@ -414,7 +527,7 @@ final class ModelPanel: Panel, ObservableObject {
             return .unavailable
         }
         if info.st_size > Int64(maxBytes) {
-            return .tooLarge(Int64(info.st_size))
+            return .tooLarge
         }
         guard let handle = FileHandle(forReadingAtPath: path) else {
             return .unavailable
@@ -424,23 +537,74 @@ final class ModelPanel: Panel, ObservableObject {
             return .unavailable
         }
         if data.count > maxBytes {
-            return .tooLarge(Int64(data.count))
+            return .tooLarge
         }
-        let modifiedAt = Date(
-            timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
-                + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000.0
-        )
+        let sizeBytes = Int64(data.count)
 
-        do {
-            let fileURL = URL(fileURLWithPath: path)
-            let scene = try ModelMeshLoader.load(data: data, fileURL: fileURL, format: format)
-            return .loaded(scene: scene, fileSizeBytes: Int64(data.count), modifiedAt: modifiedAt)
-        } catch {
+        switch format {
+        case .image(let fileExtension):
+            guard let image = decodeImage(data: data, fileExtension: fileExtension) else {
 #if DEBUG
-            dlog("model.loader.failed path=\(path) error=\(error.localizedDescription)")
+                dlog("asset.image.decodeFailed path=\(path)")
 #endif
-            return .parseFailed(error.localizedDescription)
+                return .decodeFailed(String(
+                    localized: "asset.image.error.undecodable",
+                    defaultValue: "This file could not be decoded as an image. It may be damaged or use a variant macOS cannot read."
+                ))
+            }
+            return .loaded(.image(image), fileSizeBytes: sizeBytes)
+        case .model(let modelFormat):
+            do {
+                let fileURL = URL(fileURLWithPath: path)
+                let scene = try ModelMeshLoader.load(data: data, fileURL: fileURL, format: modelFormat)
+                return .loaded(.model(scene), fileSizeBytes: sizeBytes)
+            } catch {
+#if DEBUG
+                dlog("model.loader.failed path=\(path) error=\(error.localizedDescription)")
+#endif
+                return .decodeFailed(error.localizedDescription)
+            }
         }
+    }
+
+    /// Decodes the first frame upright (EXIF orientation applied), capped at `maxDecodedPixelSide`.
+    /// `ShouldCacheImmediately` decodes the pixels here, off-main, instead of at first draw.
+    nonisolated static func decodeImage(data: Data, fileExtension: String) -> LoadedAssetImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let rawWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let rawHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              rawWidth > 0, rawHeight > 0 else {
+            return nil
+        }
+        // Orientations 5-8 rotate by 90 degrees, so the upright image swaps width and height.
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let swapsAxes = (5...8).contains(orientation)
+        let width = swapsAxes ? rawHeight : rawWidth
+        let height = swapsAxes ? rawWidth : rawHeight
+
+        // SHORTCUT: animated GIF and WebP show their first frame. ceiling: no playback.
+        // upgrade: drive frames with CGAnimateImageDataWithBlock when animation previews are wanted.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), maxDecodedPixelSide),
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let typeName = (CGImageSourceGetType(source) as String?)
+            .flatMap { UTType($0)?.preferredFilenameExtension }?
+            .uppercased() ?? fileExtension.uppercased()
+        return LoadedAssetImage(
+            cgImage: cgImage,
+            pixelWidth: width,
+            pixelHeight: height,
+            typeName: typeName,
+            frameCount: CGImageSourceGetCount(source)
+        )
     }
 
     // MARK: - File watcher via DispatchSource
@@ -499,7 +663,7 @@ final class ModelPanel: Panel, ObservableObject {
     }
 
     /// Retry reattaching the file watcher up to `maxReattachAttempts` times.
-    /// Handles atomic-rename saves from OpenSCAD, CadQuery, and Blender.
+    /// Handles atomic-rename saves from image editors, OpenSCAD, CadQuery, and Blender.
     private func scheduleReattach(attempt: Int) {
         guard !isClosed, attempt <= Self.maxReattachAttempts else { return }
         let generation = UUID()

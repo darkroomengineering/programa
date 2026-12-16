@@ -2098,7 +2098,7 @@ class TerminalController {
         case "markdown.open":
             return v2Result(id: id, self.v2MarkdownOpen(params: params))
         case "model.open":
-            return v2Result(id: id, self.v2ModelOpen(params: params))
+            return v2Result(id: id, self.v2AssetOpen(params: params))
 
         // Race comparison panel
         case "race.open":
@@ -2616,7 +2616,7 @@ class TerminalController {
 
     nonisolated func v2PanelType(_ params: [String: Any], _ key: String) -> PanelType? {
         guard let s = v2String(params, key) else { return nil }
-        return PanelType(rawValue: s.lowercased())
+        return PanelType(compatibleRawValue: s.lowercased())
     }
 
     // MARK: - V2 Context Resolution

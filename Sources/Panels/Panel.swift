@@ -7,8 +7,26 @@ public enum PanelType: String, Codable, Sendable {
     case terminal
     case markdown
     case review
-    case model
+    case asset
     case race
+
+    /// Accepts `model`, the name session snapshots and socket callers use for asset panels that
+    /// show a 3D model, as well as every current raw value.
+    public init?(compatibleRawValue rawValue: String) {
+        self.init(rawValue: rawValue == "model" ? PanelType.asset.rawValue : rawValue)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let rawValue = try container.decode(String.self)
+        guard let value = PanelType(compatibleRawValue: rawValue) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown panel type '\(rawValue)'"
+            )
+        }
+        self = value
+    }
 }
 
 public enum TerminalPanelFocusIntent: Equatable {
