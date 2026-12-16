@@ -138,6 +138,10 @@ Commands:
   layout apply <NAME> [--workspace ID] [--cwd DIR]
   layout list
   markdown [open] <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+  asset [open] <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+                                        Preview an image or 3D model
+  open <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+                                        Choose Markdown, image or 3D model by extension
   review open [--surface ID] [--mode worktree|branch] [--base-branch REF] [--direction D] [--focus]
   review refresh [--surface REVIEW]
   review comment add <FILE> <START>[-<END>] <TEXT> [--surface REVIEW]
@@ -245,6 +249,8 @@ enum Command {
     LayoutApply,
     LayoutList,
     MarkdownOpen,
+    AssetOpen,
+    Open,
     ReviewOpen,
     ReviewRefresh,
     ReviewCommentAdd,
@@ -338,7 +344,7 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 118] = [
+    const ALL: [Command; 120] = [
         Command::Ping,
         Command::Identify,
         Command::Tree,
@@ -367,6 +373,8 @@ impl Command {
         Command::LayoutApply,
         Command::LayoutList,
         Command::MarkdownOpen,
+        Command::AssetOpen,
+        Command::Open,
         Command::ReviewOpen,
         Command::ReviewRefresh,
         Command::ReviewCommentAdd,
@@ -493,6 +501,8 @@ impl Command {
             Command::LayoutApply => "layout apply",
             Command::LayoutList => "layout list",
             Command::MarkdownOpen => "markdown open",
+            Command::AssetOpen => "asset open",
+            Command::Open => "open",
             Command::ReviewOpen => "review open",
             Command::ReviewRefresh => "review refresh",
             Command::ReviewCommentAdd => "review comment add",
@@ -616,6 +626,8 @@ impl Command {
             Command::LayoutApply => "layout.apply",
             Command::LayoutList => "layout.list",
             Command::MarkdownOpen => "markdown.open",
+            Command::AssetOpen => "asset.open",
+            Command::Open => unreachable!("open resolves to a panel before dispatch"),
             Command::ReviewOpen => "review.open",
             Command::ReviewRefresh => "review.refresh",
             Command::ReviewCommentAdd => "review.comment.add",
@@ -1547,9 +1559,10 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
                 "review: missing subcommand (open, refresh, comment or send)".into(),
             ))
         }
-        // `markdown <path>` is short for `markdown open <path>`, as on macOS.
-        ("markdown", Some((sub, rest))) if sub == "open" => ("markdown open".to_owned(), rest),
-        ("markdown", _) => ("markdown open".to_owned(), command_args),
+        ("markdown" | "asset", Some((sub, rest))) if sub == "open" => {
+            (format!("{name} open"), rest)
+        }
+        ("markdown" | "asset", _) => (format!("{name} open"), command_args),
         ("worktree", _) => {
             return Err(UsageError(
                 "worktree: missing subcommand (create, open, remove or list)".into(),
@@ -1604,11 +1617,51 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
         None => return Err(UsageError(format!("unknown command '{name}'"))),
     };
     let params = build_params(command, command_args, env)?;
+    let command = match command {
+        Command::Open | Command::AssetOpen => {
+            panel_command(command, text_param(&params, "path").unwrap_or_default())?
+        }
+        _ => command,
+    };
     Ok(Invocation::Call {
         json,
         socket,
         request: Request { command, params },
     })
+}
+
+fn panel_command(command: Command, path: &str) -> Result<Command, UsageError> {
+    const MARKDOWN: &[&str] = &["md", "markdown"];
+    const ASSETS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "glb", "gltf",
+        "stl", "obj", "3mf", "usdz",
+    ];
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ASSETS.contains(&ext.as_str()) {
+        return Ok(Command::AssetOpen);
+    }
+    if command == Command::Open && MARKDOWN.contains(&ext.as_str()) {
+        return Ok(Command::MarkdownOpen);
+    }
+    let supported = if command == Command::Open {
+        [MARKDOWN, ASSETS].concat()
+    } else {
+        ASSETS.to_vec()
+    };
+    Err(UsageError(format!(
+        "{}: unsupported file format '{}'. Supported extensions: .{}",
+        command.name(),
+        if ext.is_empty() {
+            "(none)".into()
+        } else {
+            format!(".{ext}")
+        },
+        supported.join(", .")
+    )))
 }
 
 #[derive(Debug, Default)]
@@ -2504,7 +2557,7 @@ fn build_params(
                 }
             }
         }
-        Command::MarkdownOpen => {
+        Command::MarkdownOpen | Command::AssetOpen | Command::Open => {
             let opts = parse_opts(
                 command,
                 args,
@@ -2684,7 +2737,7 @@ fn render(command: Command, result: &Value) -> String {
             .collect(),
         Command::LayoutSave => format!("OK {}\n", field(result, "path")),
         Command::LayoutApply => format!("OK {}\n", field(result, "workspace_id")),
-        Command::MarkdownOpen => format!(
+        Command::MarkdownOpen | Command::AssetOpen | Command::Open => format!(
             "OK surface={} pane={} path={}\n",
             field(result, "surface_id"),
             field(result, "pane_id"),
@@ -4082,6 +4135,65 @@ mod tests {
                 &json!({"surface_id": "s1", "pane_id": "p1", "path": "C:\\a.md"})
             ),
             "OK surface=s1 pane=p1 path=C:\\a.md\n"
+        );
+    }
+
+    #[test]
+    fn asset_open_and_shorthand_share_panel_options() {
+        let flags = [
+            "--surface",
+            "s1",
+            "--workspace",
+            "w1",
+            "--window",
+            "win1",
+            "--direction",
+            "down",
+            "--focus",
+        ];
+        let mut args = vec!["asset", "open", "part.stl"];
+        args.extend(flags);
+        let explicit = request(&args);
+        assert_eq!(explicit.command.method(), "asset.open");
+        assert_eq!(explicit.params["path"], absolute("part.stl".into()));
+        args.remove(1);
+        let shorthand = request(&args);
+        assert_eq!(shorthand.command, explicit.command);
+        assert_eq!(shorthand.params, explicit.params);
+        args[0] = "markdown";
+        assert_eq!(request(&args).params, explicit.params);
+    }
+
+    #[test]
+    fn open_routes_by_extension_without_changing_the_path() {
+        for ext in ["md", "MARKDOWN"] {
+            let path = format!("notes.{ext}");
+            assert_eq!(request(&["open", &path]).command.method(), "markdown.open");
+        }
+        for ext in [
+            "PNG", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "GlB",
+            "gltf", "stl", "obj", "3mf", "usdz",
+        ] {
+            let path = format!("part.md.{ext}");
+            let opened = request(&["open", "--direction", "down", &path]);
+            assert_eq!(opened.command.method(), "asset.open");
+            assert_eq!(opened.params["path"], absolute(path));
+            assert_eq!(opened.params["direction"], "down");
+        }
+    }
+
+    #[test]
+    fn open_rejects_unsupported_and_missing_paths_before_dispatch() {
+        assert_eq!(
+            usage_error(&["open", "drawing.svg"]),
+            "open: unsupported file format '.svg'. Supported extensions: .md, .markdown, .png, .jpg, .jpeg, .gif, .bmp, .tiff, .tif, .webp, .heic, .heif, .glb, .gltf, .stl, .obj, .3mf, .usdz"
+        );
+        assert!(usage_error(&["open", "README"]).contains("(none)"));
+        assert!(usage_error(&["asset", "a.md"]).contains("unsupported file format"));
+        assert_eq!(usage_error(&["open"]), "open: missing file path");
+        assert_eq!(
+            usage_error(&["asset", "open"]),
+            "asset open: missing file path"
         );
     }
 
