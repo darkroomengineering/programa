@@ -257,6 +257,9 @@
   <data name="PlacementAfterCurrent" xml:space="preserve"><value>After current</value></data>
   <data name="PlacementEnd" xml:space="preserve"><value>End</value></data>
   <data name="ConfirmCloseLastPane" xml:space="preserve"><value>Confirm Closing Last Tab</value></data>
+  <data name="OpenFilesInPanels" xml:space="preserve"><value>Open Files in Programa Panels</value></data>
+  <data name="OpenFilesInPanelsOn" xml:space="preserve"><value>Open Markdown, images and 3D models in Programa from terminal Ctrl+clicks and Markdown links.</value></data>
+  <data name="OpenFilesInPanelsOff" xml:space="preserve"><value>Ask to open linked files in the default app.</value></data>
   <data name="ConfirmCloseLastPaneOn" xml:space="preserve"><value>Ask before closing the last tab closes its workspace or window.</value></data>
   <data name="ConfirmCloseLastPaneOff" xml:space="preserve"><value>Closing the last tab closes its workspace without asking, unless something is running.</value></data>
   <data name="CommandPaletteSearchesAllSurfaces" xml:space="preserve"><value>Command Palette Searches All Surfaces</value></data>
@@ -553,4 +556,13 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CI checks</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>Workspace trigger</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} CI failed</value></data>
+  <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
+  <data name="AssetFit" xml:space="preserve"><value>Fit to panel</value></data>
+  <data name="AssetOpenExternal" xml:space="preserve"><value>Open in default app</value></data>
+  <data name="AssetModelUnavailable" xml:space="preserve"><value>3D preview is not available on Windows yet.</value></data>
+  <data name="AssetTooLarge" xml:space="preserve"><value>Image exceeds the 50 MB preview limit.</value></data>
+  <data name="AssetTooManyPixels" xml:space="preserve"><value>Image dimensions are too large to preview.</value></data>
+  <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} bytes</value></data>
+  <data name="AssetDecodeError" xml:space="preserve"><value>Windows could not decode this image.</value></data>
+  <data name="AssetHeifError" xml:space="preserve"><value>Windows could not decode this image. Try installing HEIF Image Extensions from the Microsoft Store.</value></data>
 </root>

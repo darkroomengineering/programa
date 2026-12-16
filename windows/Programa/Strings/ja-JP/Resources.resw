@@ -257,6 +257,9 @@
   <data name="PlacementAfterCurrent" xml:space="preserve"><value>現在の後</value></data>
   <data name="PlacementEnd" xml:space="preserve"><value>末尾</value></data>
   <data name="ConfirmCloseLastPane" xml:space="preserve"><value>最後のタブを閉じる前に確認</value></data>
+  <data name="OpenFilesInPanels" xml:space="preserve"><value>Programa のパネルでファイルを開く</value></data>
+  <data name="OpenFilesInPanelsOn" xml:space="preserve"><value>ターミナルでの Ctrl+クリックや Markdown リンクから、Markdown ファイル、画像、3D モデルを Programa で開きます。</value></data>
+  <data name="OpenFilesInPanelsOff" xml:space="preserve"><value>リンク先のファイルを既定のアプリで開く前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOn" xml:space="preserve"><value>最後のタブを閉じてワークスペースやウインドウが閉じる前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOff" xml:space="preserve"><value>実行中のものがなければ、最後のタブを閉じると確認なしでワークスペースが閉じます。</value></data>
   <data name="CommandPaletteSearchesAllSurfaces" xml:space="preserve"><value>コマンドパレットですべてのサーフェスを検索</value></data>
@@ -553,4 +556,13 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CIチェック</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>ワークスペーストリガー</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} のCIが失敗しました</value></data>
+  <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
+  <data name="AssetFit" xml:space="preserve"><value>パネルに合わせる</value></data>
+  <data name="AssetOpenExternal" xml:space="preserve"><value>既定のアプリで開く</value></data>
+  <data name="AssetModelUnavailable" xml:space="preserve"><value>Windows ではまだ 3D プレビューを利用できません。</value></data>
+  <data name="AssetTooLarge" xml:space="preserve"><value>画像がプレビューの上限（50 MB）を超えています。</value></data>
+  <data name="AssetTooManyPixels" xml:space="preserve"><value>画像のピクセル数が多すぎるためプレビューできません。</value></data>
+  <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} バイト</value></data>
+  <data name="AssetDecodeError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。</value></data>
+  <data name="AssetHeifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から HEIF 画像拡張機能をインストールしてみてください。</value></data>
 </root>
