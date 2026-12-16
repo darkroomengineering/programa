@@ -271,6 +271,112 @@ final class GLTFLoaderTests: XCTestCase {
         }
     }
 
+    func testNonFinitePositionIsRejected() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, .nan, 0, 0, 0, 1, 0])
+        let json = Self.singleAccessorJSON(view: positions.view, count: 3)
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.nonFiniteGeometry = error else {
+                return XCTFail("expected nonFiniteGeometry, got \(error)")
+            }
+        }
+    }
+
+    func testNodeTransformOverflowingToInfinityIsRejected() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, 10, 0, 0, 0, 10, 0])
+        var json = Self.singleAccessorJSON(view: positions.view, count: 3)
+        // 10 * 1e38 overflows Float to infinity once the node scale is applied.
+        json["nodes"] = [["mesh": 0, "scale": [1e38, 1e38, 1e38]]]
+        json["scenes"] = [["nodes": [0]]]
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.nonFiniteGeometry = error else {
+                return XCTFail("expected nonFiniteGeometry, got \(error)")
+            }
+        }
+    }
+
+    func testFiniteCoordinatesWithOverflowingExtentAreRejected() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [-3e38, 0, 0, 3e38, 0, 0, 0, 1, 0])
+        let json = Self.singleAccessorJSON(view: positions.view, count: 3)
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.nonFiniteGeometry = error else {
+                return XCTFail("expected nonFiniteGeometry, got \(error)")
+            }
+        }
+    }
+
+    func testInstancedPlacementsAreCapped() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, 1, 0, 0, 0, 1, 0])
+        var json = Self.singleAccessorJSON(view: positions.view, count: 3)
+        // One cached triangle placed by one node more than the 100k placement cap.
+        let nodeCount = 100_001
+        json["nodes"] = Array(repeating: ["mesh": 0], count: nodeCount)
+        json["scenes"] = [["nodes": Array(0..<nodeCount)]]
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.sceneOverBudget = error else {
+                return XCTFail("expected sceneOverBudget, got \(error)")
+            }
+        }
+    }
+
+    func testTriangleStripExpansionIsChargedToIndexBudget() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, 1, 0, 0, 0, 1, 0])
+        // 25M strip indices (zero-filled, no buffer view) expand to about 75M list indices, past
+        // the 60M index ceiling, even though the source accessor is under it.
+        let json: [String: Any] = [
+            "asset": ["version": "2.0"],
+            "buffers": [["byteLength": bin.data.count]],
+            "bufferViews": [positions.view],
+            "accessors": [
+                ["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"],
+                ["componentType": 5125, "count": 25_000_000, "type": "SCALAR"],
+            ],
+            "meshes": [["primitives": [["attributes": ["POSITION": 0], "indices": 1, "mode": 5]]]],
+        ]
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.geometryOverBudget = error else {
+                return XCTFail("expected geometryOverBudget, got \(error)")
+            }
+        }
+    }
+
+    // MARK: - Scenes
+
+    func testDeclaredSceneWithoutNodesIsEmpty() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, 1, 0, 0, 0, 1, 0])
+        var json = Self.singleAccessorJSON(view: positions.view, count: 3)
+        json["nodes"] = [["mesh": 0]]
+        json["scenes"] = [["nodes": [Int]()]]
+        json["scene"] = 0
+
+        XCTAssertThrowsError(try loadGLB(json: json, bin: bin.data)) { error in
+            guard case ModelMeshLoaderError.emptyModel = error else {
+                return XCTFail("expected emptyModel, got \(error)")
+            }
+        }
+    }
+
+    func testRootsAreInferredWhenDocumentHasNoScenes() throws {
+        var bin = GLBBuilder()
+        let positions = bin.append(floats: [0, 0, 0, 1, 0, 0, 0, 1, 0])
+        var json = Self.singleAccessorJSON(view: positions.view, count: 3)
+        json["nodes"] = [["children": [1]], ["mesh": 0]]
+
+        let scene = try loadGLB(json: json, bin: bin.data)
+
+        XCTAssertEqual(scene.metrics.triangles, 1)
+    }
+
     // MARK: - Helpers
 
     private func loadGLB(json: [String: Any], bin: Data) throws -> LoadedModelScene {
@@ -292,6 +398,17 @@ final class GLTFLoaderTests: XCTestCase {
         let url = directory.appendingPathComponent("model.gltf")
         try data.write(to: url)
         return try ModelMeshLoader.load(data: data, fileURL: url, format: .gltf)
+    }
+
+    /// One mesh with one primitive whose POSITION is a float VEC3 accessor over `view`.
+    private static func singleAccessorJSON(view: [String: Any], count: Int) -> [String: Any] {
+        [
+            "asset": ["version": "2.0"],
+            "buffers": [["byteLength": (view["byteOffset"] as? Int ?? 0) + (view["byteLength"] as? Int ?? 0)]],
+            "bufferViews": [view],
+            "accessors": [["bufferView": 0, "componentType": 5126, "count": count, "type": "VEC3"]],
+            "meshes": [["primitives": [["attributes": ["POSITION": 0]]]]],
+        ]
     }
 
     private static func geometries(in scene: LoadedModelScene) -> [SCNGeometry] {
