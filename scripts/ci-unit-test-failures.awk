@@ -1,6 +1,7 @@
 # Lists failed tests, then tests that started without a result (the test a
 # timed-out pass was stuck in). Prints only identifiers that match a safe
 # pattern: assertion output may include fixture data.
+# Pass -v failed_only=1 to skip the unfinished list.
 BEGIN { FS = "'" }
 function safe(id) { return id ~ /^[a-zA-Z0-9_ .:()\/\[\]-]+$/ }
 /^Test [Cc]ase / && safe($2) {
@@ -15,6 +16,7 @@ END {
         if (i == 1) print "### Failed tests (first 50)\n"
         print "    " failed_ids[i]
     }
+    if (failed_only) exit
     shown = 0
     for (i = 1; i <= opened && shown < 50; i++) {
         if (!(order[i] in open) || listed[order[i]]++) continue

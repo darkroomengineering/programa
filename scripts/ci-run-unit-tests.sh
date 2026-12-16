@@ -298,7 +298,7 @@ run_suite() {
   if [[ "$exit_code" -ne 0 ]]; then
     echo "${label} failed with exit code $exit_code"
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$OUTPUT_FILE" ]]; then
-      LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" "$OUTPUT_FILE" \
+      LC_ALL=C awk -v failed_only=1 -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" "$OUTPUT_FILE" \
         | tee -a "$GITHUB_STEP_SUMMARY" | sed -n 's/^    /::error::/p' \
         || echo "Could not summarize failed tests" >&2
     fi
