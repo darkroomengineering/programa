@@ -220,7 +220,7 @@ final class MenuBarExtraController: NSObject, NSMenuDelegate {
         guard insertionIndex >= 0 else { return }
 
         for (offset, notification) in recentNotifications.enumerated() {
-            let tabTitle = AppDelegate.shared?.tabTitle(for: notification.tabId)
+            let tabTitle = notification.tabId.flatMap { AppDelegate.shared?.tabTitle(for: $0) }
             let item = makeNotificationItem(notification: notification, tabTitle: tabTitle)
             menu.insertItem(item, at: insertionIndex + offset)
             notificationItems.append(item)
