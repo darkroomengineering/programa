@@ -16,21 +16,33 @@ final class BrowseeChatAttentionFeed {
         var dismiss: @MainActor (BrowseeChatAttention.Request) -> Void
         /// Asks the reader for a fresh snapshot after missed updates.
         var requestSnapshot: @MainActor () -> Void
-        /// Asks Browsee to open the chat; false when Browsee is missing or cannot be asked.
-        var openChat: @MainActor (UUID) -> Bool
+        /// Ask the producer to check and focus this exact request in one operation.
+        var focusChat: @MainActor (BrowseeChatAttention.Request) -> FocusResult
 
         static let live = Environment(
             show: { TerminalNotificationStore.shared.showBrowseeChat($0) },
             clear: { TerminalNotificationStore.shared.clearBrowseeChat(chatID: $0) },
             dismiss: { TerminalNotificationStore.shared.clearBrowseeRequest($0) },
             requestSnapshot: {},
-            openChat: { AppDelegate.shared?.openBrowseeChat(id: $0) == true }
+            focusChat: { _ in .unavailable }
         )
+    }
+
+    /// The producer's answer to a focus check.
+    enum FocusResult: Equatable {
+        /// The producer confirmed this exact request is current and focused its chat.
+        case focused
+        /// The producer says this request is no longer current (answered, withdrawn or replaced).
+        case stale
+        /// The producer refused to focus the chat.
+        case denied
+        /// No producer, or it is disconnected.
+        case unavailable
     }
 
     enum OpenOutcome: Equatable {
         case opened
-        /// The request was answered, withdrawn or replaced, or Browsee is unavailable. Its item is gone.
+        /// The request was answered, withdrawn or replaced. Its item is gone.
         case stale
         /// The request is current, but Browsee could not be asked to open it. The item stays.
         case failed
@@ -55,14 +67,28 @@ final class BrowseeChatAttentionFeed {
         }
     }
 
-    /// Opens the chat only if `request` is still its current waiting request. Otherwise removes that stale row only,
-    /// so it can never act on, or bring back, the request that replaced it.
+    /// Opens the chat only if `request` is still its current waiting request locally and the producer confirms the
+    /// same full request in one focus check. A locally stale request removes that row only, without asking the
+    /// producer, so it can never act on, or bring back, the request that replaced it. A denied or unavailable
+    /// producer leaves the item and opens nothing.
     @discardableResult
     func open(_ request: BrowseeChatAttention.Request) -> OpenOutcome {
         guard BrowseeChatAttention.isCurrent(request, in: state) else {
             environment.dismiss(request)
             return .stale
         }
-        return environment.openChat(request.chatID) ? .opened : .failed
+        switch environment.focusChat(request) {
+        case .focused:
+            return .opened
+        case .stale:
+            // The producer callback can deliver a replacement before it returns.
+            if BrowseeChatAttention.isCurrent(request, in: state) {
+                state.items.removeValue(forKey: request.chatID)
+            }
+            environment.dismiss(request)
+            return .stale
+        case .denied, .unavailable:
+            return .failed
+        }
     }
 }
