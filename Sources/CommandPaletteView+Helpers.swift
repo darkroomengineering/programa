@@ -204,6 +204,16 @@ extension CommandPaletteView {
     ) -> Bool {
         !hasVisibleResultsForScope
     }
+    static func commandPaletteShouldResolveEmptyRefinement(
+        resolvedQuery: String,
+        query: String,
+        corpusCount: Int
+    ) -> Bool {
+        // A longer fuzzy query can gain a match. Rank the whole small corpus before
+        // drawing instead of replacing an empty label with a pending placeholder.
+        corpusCount <= commandPaletteVisiblePreviewCandidateLimit &&
+            !resolvedQuery.isEmpty && query.count > resolvedQuery.count && query.hasPrefix(resolvedQuery)
+    }
     static func commandPaletteShouldPreserveEmptyStateWhileSearchPending(
         isSearchPending: Bool,
         visibleResultsScopeMatches: Bool,
