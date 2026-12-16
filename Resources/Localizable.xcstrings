@@ -2109,6 +2109,23 @@
         }
       }
     },
+    "model.warnings.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some parts of this model were not rendered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルの一部は表示されていません"
+          }
+        }
+      }
+    },
     "model.wireframe.help": {
       "extractionState": "manual",
       "localizations": {
