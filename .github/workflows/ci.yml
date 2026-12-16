@@ -706,8 +706,9 @@ jobs:
       - name: Report the last unit test pass before collecting crash files
         if: failure() && steps.unit-run.outcome == 'failure'
         run: |
-          mkdir -p /tmp/programa-unit-report
-          report=/tmp/programa-unit-report/last-pass.txt
+          report="$RUNNER_TEMP/programa-unit-report/last-pass.txt"
+          rm -rf "${report%/*}"
+          mkdir -p "${report%/*}"
           if [[ -f "$PROGRAMA_TEST_OUTPUT_FILE" && ! -L "$PROGRAMA_TEST_OUTPUT_FILE" ]]; then
             {
               LC_ALL=C awk -f scripts/ci-unit-test-counts.awk "$PROGRAMA_TEST_OUTPUT_FILE"
@@ -726,7 +727,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-report-shard${{ matrix.shard }}-${{ github.run_attempt }}
-          path: /tmp/programa-unit-report/
+          path: ${{ runner.temp }}/programa-unit-report/last-pass.txt
           if-no-files-found: ignore
           retention-days: 7
 
