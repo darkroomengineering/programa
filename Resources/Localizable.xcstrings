@@ -1650,6 +1650,40 @@
         }
       }
     },
+    "settings.app.openFilesInPanels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Images, Models and Markdown in Programa Panels"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像・モデル・Markdown を Programa のパネルで開く"
+          }
+        }
+      }
+    },
+    "settings.app.openFilesInPanels.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown, image and 3D model files in a Programa panel. Off opens them in their default app, except that Markdown links to Markdown files still open in a panel."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルのパスを Cmd クリックするか、Markdown パネルのリンクをクリックすると、Markdown・画像・3D モデルのファイルを Programa のパネルで開きます。オフにすると既定のアプリで開きます。ただし、Markdown ファイルへの Markdown リンクは引き続きパネルで開きます。"
+          }
+        }
+      }
+    },
     "Settings/About Titlebar Debug": {
       "extractionState": "manual",
       "localizations": {

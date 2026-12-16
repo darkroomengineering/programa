@@ -2745,7 +2745,12 @@ class GhosttyApp {
                 return false
             }
             return performOnMain {
-                ExternalOpenPolicy.open(target.url)
+                PanelFileRouter.open(
+                    target.url,
+                    origin: .terminal,
+                    workspaceId: callbackTabId,
+                    sourcePanelId: callbackSurfaceId
+                ) || ExternalOpenPolicy.open(target.url)
             }
         default:
             return false

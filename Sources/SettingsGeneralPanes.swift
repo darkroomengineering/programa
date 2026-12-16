@@ -15,6 +15,8 @@ struct SettingsGeneralPane: View {
     private var commandPaletteSearchAllSurfaces = CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces
     @AppStorage(ReviewPanelSettings.key)
     private var reviewPanel = ReviewPanelSettings.defaultOpens.rawValue
+    @AppStorage(FilePanelRoutingSettings.key)
+    private var openFilesInPanels = FilePanelRoutingSettings.defaultEnabled
     @State private var isConfirmingReset = false
     @State private var resetFailure: String?
 
@@ -71,6 +73,9 @@ struct SettingsGeneralPane: View {
                     SettingsItem.reviewPanel.label
                 }
                 .settingsRow(.reviewPanel)
+
+                Toggle(isOn: $openFilesInPanels) { SettingsItem.openFilesInPanels.label }
+                    .settingsRow(.openFilesInPanels)
             } header: {
                 Text(String(localized: "settings.section.windowsAndReview", defaultValue: "Windows & Review"))
             }
@@ -143,6 +148,7 @@ enum SettingsReset {
             KeepAwakeSettings.keepAwakeKey: KeepAwakeSettings.defaultKeepAwake,
             CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey: CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,
             ReviewPanelSettings.key: ReviewPanelSettings.defaultOpens.rawValue,
+            FilePanelRoutingSettings.key: FilePanelRoutingSettings.defaultEnabled,
             ShortcutHintDebugSettings.alwaysShowHintsKey: ShortcutHintDebugSettings.defaultAlwaysShowHints,
             WorkspacePlacementSettings.placementKey: WorkspacePlacementSettings.defaultPlacement.rawValue,
             WorkspacePresentationModeSettings.modeKey: WorkspacePresentationModeSettings.defaultMode.rawValue,

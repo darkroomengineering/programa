@@ -139,6 +139,11 @@
           "enum": ["onDemand", "never", "agentsToo"],
           "default": "onDemand",
           "description": "Who may open the Review panel. onDemand: only you, with the pane header button, the sidebar link, the command palette or the shortcut; the review.open socket method, routes and the phone refuse. never: nothing opens it. agentsToo: agents, routes and the phone can open it too, but not when the diff is empty."
+        },
+        "openFilesInPanels": {
+          "type": "boolean",
+          "default": true,
+          "description": "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown (.md, .markdown), images (.png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .tiff, .tif, .bmp) and 3D models (.glb, .gltf, .stl, .obj, .3mf, .usdz) in a Programa panel. false opens them in their default app; Markdown links to Markdown files still open in a panel."
         }
       }
     },

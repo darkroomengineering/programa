@@ -2151,18 +2151,14 @@ private struct NativeMarkdownBlocksView: View {
 
 // MARK: - Link routing
 
-/// Links in rendered Markdown: web and mail links open as usual, Markdown files open in a
-/// Markdown panel, and every other target goes through `ExternalOpenPolicy`'s prompt, so a
-/// README cannot launch `x.command` with one click.
+/// Links in rendered Markdown: web and mail links open as usual, Markdown, image and 3D model
+/// files open in a Programa panel (`PanelFileRouter`), and every other target goes through
+/// `ExternalOpenPolicy`'s prompt, so a README cannot launch `x.command` with one click.
 @MainActor
 enum MarkdownLinkRouter {
     static func open(_ url: URL) -> OpenURLAction.Result {
         if ExternalOpenPolicy.opensWithoutPrompt(url) { return .systemAction }
-        if url.isFileURL,
-           ["md", "markdown"].contains(url.pathExtension.lowercased()),
-           let workspace = AppDelegate.shared?.tabManager?.selectedWorkspace,
-           let paneId = workspace.bonsplitController.focusedPaneId ?? workspace.bonsplitController.allPaneIds.first,
-           workspace.newMarkdownSurface(inPane: paneId, filePath: url.path, focus: true) != nil {
+        if PanelFileRouter.open(url, origin: .markdownLink) {
             return .handled
         }
         ExternalOpenPolicy.confirmAndOpen(url)

@@ -267,6 +267,19 @@ enum AgentScreenDetectionSettings {
     }
 }
 
+/// `app.openFilesInPanels`: cmd-click on a terminal path and links in Markdown panels open
+/// Markdown, image and 3D model files in a Programa panel (`PanelFileRouter`). Off hands them to
+/// the system default app, except Markdown links to Markdown files, which always open in a panel.
+enum FilePanelRoutingSettings {
+    static let key = "openFilesInProgramaPanels"
+    static let defaultEnabled = true
+    private static let flag = UserDefaultsFlag(key: key, defaultValue: defaultEnabled)
+
+    static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+        flag.isEnabled(defaults: defaults)
+    }
+}
+
 enum WelcomeSettings {
     static let shownKey = "programaWelcomeShown"
 }

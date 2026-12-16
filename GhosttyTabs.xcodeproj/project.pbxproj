@@ -288,6 +288,7 @@
 		ASST000001 /* AssetImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000002 /* AssetImageView.swift */; };
 		ASST000003 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
 		ASST000004 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000006 /* PanelFileRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000007 /* PanelFileRouter.swift */; };
 		ULTR000031 /* AgentReclamation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000032 /* AgentReclamation.swift */; };
 		ULTR000033 /* UltronMemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000034 /* UltronMemoryStore.swift */; };
 		ULTR000035 /* UltronArtifactStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000036 /* UltronArtifactStore.swift */; };
@@ -985,6 +986,7 @@
 		MODL000002 /* AssetPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetPanel.swift; sourceTree = "<group>"; };
 		ASST000002 /* AssetImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetImageView.swift; sourceTree = "<group>"; };
 		ASST000005 /* PanelFileKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileKind.swift; sourceTree = "<group>"; };
+		ASST000007 /* PanelFileRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileRouter.swift; sourceTree = "<group>"; };
 		ULTR000032 /* AgentReclamation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReclamation.swift; sourceTree = "<group>"; };
 		ULTR000034 /* UltronMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronMemoryStore.swift; sourceTree = "<group>"; };
 		ULTR000036 /* UltronArtifactStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronArtifactStore.swift; sourceTree = "<group>"; };
@@ -1476,6 +1478,7 @@
 				THTM0001 /* TerminalThemeStore.swift */,
 				A1D000000000000000000003 /* PaneHandoffFormatter.swift */,
 				ASST000005 /* PanelFileKind.swift */,
+				ASST000007 /* PanelFileRouter.swift */,
 				TPEV00000000000000000001 /* TerminalPathEnvironment.swift */,
 					REND0001A1B2C3D4E5F60719 /* RendererRealization.swift */,
 					A5FF0017 /* SettingDefinition.swift */,
@@ -2522,6 +2525,7 @@
 				MODL000001 /* AssetPanel.swift in Sources */,
 				ASST000001 /* AssetImageView.swift in Sources */,
 				ASST000003 /* PanelFileKind.swift in Sources */,
+				ASST000006 /* PanelFileRouter.swift in Sources */,
 				ULTR000031 /* AgentReclamation.swift in Sources */,
 				ULTR000033 /* UltronMemoryStore.swift in Sources */,
 				ULTR000035 /* UltronArtifactStore.swift in Sources */,
