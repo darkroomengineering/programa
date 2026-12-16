@@ -132,7 +132,8 @@ public sealed partial class MainWindow
 
     private void OpenLinkedFile(string surfaceId, Uri target)
     {
-        var route = target.IsFile ? FileRouter.Classify(target.LocalPath, AppSettings.Load().OpenFilesInPanels) : FileRoute.SystemApp;
+        // A UNC path would reach out to a remote share (and may send credentials), so it always asks first.
+        var route = target.IsFile && !target.IsUnc ? FileRouter.Classify(target.LocalPath, AppSettings.Load().OpenFilesInPanels) : FileRoute.SystemApp;
         var owner = _snapshot.Workspaces.SelectMany(workspace => workspace.Panes.Select(pane => (Workspace: workspace, Pane: pane)))
             .FirstOrDefault(item => item.Pane.Surfaces.Any(surface => surface.Id == surfaceId));
         if (route != FileRoute.SystemApp && owner.Pane is not null)

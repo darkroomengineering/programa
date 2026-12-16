@@ -45,7 +45,11 @@ public sealed partial class AssetPanel : Grid, IPanel
         Children.Add(_viewer);
 
         var open = new Button { Content = Localizer.Get("AssetOpenExternal") };
-        open.Click += async (_, _) => await openExternal(new Uri(FilePath));
+        open.Click += async (_, _) =>
+        {
+            try { await openExternal(new Uri(FilePath)); }
+            catch (Exception error) { LaunchLog.Write($"asset open external: {error.Message}"); }
+        };
         _notice.Children.Add(_message);
         _notice.Children.Add(open);
         Children.Add(_notice);
@@ -143,10 +147,14 @@ public sealed partial class AssetPanel : Grid, IPanel
 
             var source = new SoftwareBitmapSource();
             await source.SetBitmapAsync(bitmap);
-            if (_generation != generation) return;
+            if (_generation != generation)
+            {
+                source.Dispose();
+                return;
+            }
             _image.Width = bitmap.PixelWidth;
             _image.Height = bitmap.PixelHeight;
-            _image.Source = source;
+            ReplaceSource(source);
             _notice.Visibility = Visibility.Collapsed;
             _toggle.Visibility = _viewer.Visibility = Visibility.Visible;
             _info.Text = $"{bitmap.PixelWidth} × {bitmap.PixelHeight} px · {details}";
@@ -161,9 +169,17 @@ public sealed partial class AssetPanel : Grid, IPanel
         }
     }
 
+    /// <summary>SoftwareBitmapSource holds a native surface, so the replaced one is disposed now rather than at finalization.</summary>
+    private void ReplaceSource(SoftwareBitmapSource? source)
+    {
+        var previous = _image.Source as IDisposable;
+        _image.Source = source;
+        previous?.Dispose();
+    }
+
     private void ShowNotice(string key, string details)
     {
-        _image.Source = null;
+        ReplaceSource(null);
         _viewer.Visibility = _toggle.Visibility = Visibility.Collapsed;
         _info.Text = details;
         _message.Text = $"{Title}\n{Localizer.Get(key)}";
@@ -175,6 +191,6 @@ public sealed partial class AssetPanel : Grid, IPanel
         _generation = -1;
         _debounce.Stop();
         _watcher?.Dispose();
-        _image.Source = null;
+        ReplaceSource(null);
     }
 }
