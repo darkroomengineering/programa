@@ -260,25 +260,25 @@ final class BrowseeChatAttentionTests: XCTestCase {
         var shown: [Attention.Item] = []
         var cleared: [UUID] = []
         var dismissed: [Attention.Request] = []
-        var opened: [UUID] = []
+        var opened: [Attention.Request] = []
         var resyncs = 0
-        var browseeAvailable = true
+        var answer = BrowseeChatAttentionFeed.FocusResult.focused
         let feed = BrowseeChatAttentionFeed(environment: .init(
             show: { shown.append($0) },
             clear: { cleared.append($0) },
             dismiss: { dismissed.append($0) },
             requestSnapshot: { resyncs += 1 },
-            openChat: { opened.append($0); return browseeAvailable }
+            focusChat: { opened.append($0); return answer }
         ))
 
         feed.ingest(.connected(connection: 1))
         feed.ingest(snapshot(1, [blocked(chatA, "r1")]))
         XCTAssertEqual(feed.open(request(chatA, "r1")), .opened)
-        XCTAssertEqual(opened, [chatA])
+        XCTAssertEqual(opened, [request(chatA, "r1")])
 
-        browseeAvailable = false
+        answer = .unavailable
         XCTAssertEqual(feed.open(request(chatA, "r1")), .failed)
-        browseeAvailable = true
+        answer = .focused
 
         feed.ingest(update(2, blocked(chatA, "r2")))
         XCTAssertEqual(feed.open(request(chatA, "r1")), .stale)
@@ -300,6 +300,104 @@ final class BrowseeChatAttentionTests: XCTestCase {
 
         feed.ingest(update(5, blocked(chatA, "r3"), connection: 2))
         XCTAssertEqual(resyncs, 1)
+    }
+
+    // MARK: - Feed: producer-side focus check
+
+    /// A feed with one current request (connection 1, session s1, chat A, r1, permission) and a scripted producer.
+    @MainActor
+    private final class FocusHarness {
+        var asked: [Attention.Request] = []
+        var dismissed: [Attention.Request] = []
+        var answer = BrowseeChatAttentionFeed.FocusResult.focused
+        lazy var feed: BrowseeChatAttentionFeed = BrowseeChatAttentionFeed(environment: .init(
+            show: { _ in },
+            clear: { _ in },
+            dismiss: { [unowned self] in dismissed.append($0) },
+            requestSnapshot: {},
+            focusChat: { [unowned self] in
+                asked.append($0)
+                if let eventDuringFocus { feed.ingest(eventDuringFocus) }
+                return answer
+            }
+        ))
+        var eventDuringFocus: Attention.Event?
+    }
+
+    @MainActor
+    private func focusHarness(_ chats: [Attention.ChatStatus]) -> FocusHarness {
+        let harness = FocusHarness()
+        harness.feed.ingest(.connected(connection: 1))
+        harness.feed.ingest(snapshot(1, chats))
+        return harness
+    }
+
+    @MainActor
+    func testFocusCheckCarriesTheCompleteRequestIdentity() {
+        let harness = focusHarness([blocked(chatA, "r1", kind: .question)])
+        let exact = request(chatA, "r1", kind: .question)
+        XCTAssertEqual(harness.feed.open(exact), .opened)
+        XCTAssertEqual(harness.asked.count, 1, "exactly one producer check")
+        XCTAssertEqual(harness.asked.first, exact)
+        XCTAssertTrue(harness.dismissed.isEmpty)
+    }
+
+    @MainActor
+    func testReplacedOrMismatchedRequestNeverReachesTheProducer() {
+        let harness = focusHarness([blocked(chatA, "r1")])
+        harness.feed.ingest(update(2, blocked(chatA, "r2")))
+        // Replaced request, and the right ID with the wrong kind or session, are all stale locally.
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .stale)
+        XCTAssertEqual(harness.feed.open(request(chatA, "r2", kind: .question)), .stale)
+        XCTAssertEqual(harness.feed.open(request(chatA, "r2", session: "s0")), .stale)
+        XCTAssertTrue(harness.asked.isEmpty, "a stale request must not be sent to the producer")
+        XCTAssertEqual(harness.dismissed.count, 3)
+        XCTAssertEqual(harness.feed.open(request(chatA, "r2")), .opened)
+        XCTAssertEqual(harness.asked, [request(chatA, "r2")])
+    }
+
+    @MainActor
+    func testProducerSayingStaleDismissesOnlyThatRequest() {
+        let harness = focusHarness([blocked(chatA, "r1")])
+        harness.answer = .stale
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .stale)
+        XCTAssertEqual(harness.dismissed, [request(chatA, "r1")])
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .stale)
+        XCTAssertEqual(harness.asked, [request(chatA, "r1")])
+    }
+
+    @MainActor
+    func testProducerStaleResponsePreservesReplacementDuringFocus() {
+        let harness = focusHarness([blocked(chatA, "r1")])
+        harness.answer = .stale
+        harness.eventDuringFocus = update(2, blocked(chatA, "r2"))
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .stale)
+        XCTAssertEqual(harness.dismissed, [request(chatA, "r1")])
+        XCTAssertEqual(harness.feed.state.items[chatA]?.request, request(chatA, "r2"))
+    }
+
+    @MainActor
+    func testDeniedOrDisconnectedProducerFailsClosedAndKeepsTheItem() {
+        let harness = focusHarness([blocked(chatA, "r1")])
+        for answer in [BrowseeChatAttentionFeed.FocusResult.denied, .unavailable] {
+            harness.answer = answer
+            XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .failed, "\(answer)")
+        }
+        XCTAssertTrue(harness.dismissed.isEmpty, "a refusal is not staleness: the row stays")
+        harness.answer = .focused
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .opened, "the request is still current")
+
+        harness.feed.ingest(.unavailable(connection: 1))
+        harness.asked.removeAll()
+        XCTAssertEqual(harness.feed.open(request(chatA, "r1")), .stale)
+        XCTAssertTrue(harness.asked.isEmpty, "a disconnected feed never reaches the producer")
+    }
+
+    /// With no live producer wired, the real environment must refuse everything and touch nothing.
+    @MainActor
+    func testLiveEnvironmentFailsClosedWithoutAProducer() {
+        let live = BrowseeChatAttentionFeed.Environment.live
+        XCTAssertEqual(live.focusChat(request(chatA, "r1")), .unavailable)
     }
 
     // MARK: - Notifications list
