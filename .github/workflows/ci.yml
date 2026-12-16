@@ -701,12 +701,35 @@ jobs:
           printf 'PROGRAMA_TEST_OUTPUT_FILE=%s\n' "$PROGRAMA_TEST_OUTPUT_FILE" >> "$GITHUB_ENV"
           ./scripts/ci-run-unit-tests.sh
 
+      # A step timeout kills the runner script before it can name failing tests,
+      # so name them here, including the test the pass was stuck in.
       - name: Report the last unit test pass before collecting crash files
         if: failure() && steps.unit-run.outcome == 'failure'
         run: |
+          report="$RUNNER_TEMP/programa-unit-report/last-pass.txt"
+          rm -rf "${report%/*}"
+          mkdir -p "${report%/*}"
           if [[ -f "$PROGRAMA_TEST_OUTPUT_FILE" && ! -L "$PROGRAMA_TEST_OUTPUT_FILE" ]]; then
-            LC_ALL=C awk -f scripts/ci-unit-test-counts.awk "$PROGRAMA_TEST_OUTPUT_FILE" | tee -a "$GITHUB_STEP_SUMMARY"
+            {
+              LC_ALL=C awk -f scripts/ci-unit-test-counts.awk "$PROGRAMA_TEST_OUTPUT_FILE"
+              LC_ALL=C awk -f scripts/ci-unit-test-failures.awk "$PROGRAMA_TEST_OUTPUT_FILE"
+            } > "$report"
+          else
+            echo "No unit test output file" > "$report"
           fi
+          tee -a "$GITHUB_STEP_SUMMARY" < "$report" | sed -n 's/^    /::error::/p'
+
+      # Small and first: the result bundles below can outlast the job's 45 minutes,
+      # and a cancelled job keeps neither its log nor later uploads.
+      - name: Upload the last unit test pass report
+        if: failure() && steps.unit-run.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-test-report-shard${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/programa-unit-report/last-pass.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Collect ghostty crash reports on failure
         if: failure()
@@ -716,7 +739,8 @@ jobs:
 
       - name: Upload unit-test result bundles on failure
         if: failure()
-        timeout-minutes: 10
+        # Setup (~6 min) + tests (30) + reports (~3) + 5 still ends inside the 45-minute job.
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-xcresults-shard${{ matrix.shard }}-${{ github.run_attempt }}
