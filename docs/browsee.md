@@ -68,7 +68,7 @@ alerts while you are away.
 Choosing the item rechecks that the same request is still waiting in the same Browsee session before it opens the
 chat in Browsee. A request that was answered, withdrawn or replaced, or one kept from before a reconnect, opens
 nothing and leaves the list. The item clears when the chat moves on. Losing the connection to Browsee, a revoked
-grant, or Browsee quitting clears every Browsee item until Browsee sends a fresh snapshot. Updates that arrive late
+grant, or Browsee quitting clears every Browsee item until Programa reconnects and Browsee sends a fresh snapshot. Updates that arrive late
 or out of order cannot bring an item back. A missed update clears every item and asks Browsee for current state.
 
 Browsee chat items stay out of `notification.list` on the socket, since agents in Programa terminals can read it.
