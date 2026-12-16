@@ -22,6 +22,14 @@ enum GLTFLimits {
     static let maxTotalTexturePixels = 128 * 1024 * 1024
     /// Node hierarchies deeper than this are cut off, keeping recursion off the stack limit.
     static let maxNodeDepth = 256
+    // SHORTCUT: instancing caps. Cached meshes share geometry memory, but every node that places a
+    // mesh adds one SceneKit node and one draw per primitive, and renders all its vertices again.
+    // ceiling: 100k placed primitives and 60M drawn vertices / 180M drawn indices per model.
+    // upgrade: merge static instances or use SCNNode cloning with flattening when large instanced
+    // scenes (forests, CAD assemblies) need more.
+    static let maxInstancedPrimitives = 100_000
+    static let maxDrawnVertices = 60_000_000
+    static let maxDrawnIndices = 180_000_000
 }
 
 // MARK: - GLTFGeometryBudget
@@ -40,6 +48,31 @@ struct GLTFGeometryBudget {
               nextIndices <= GLTFLimits.maxIndices else {
             throw ModelMeshLoaderError.geometryOverBudget
         }
+        vertices = nextVertices
+        indices = nextIndices
+    }
+}
+
+// MARK: - GLTFInstanceBudget
+
+/// Running totals for what the scene draws once meshes are placed by nodes, checked against the
+/// instancing caps in `GLTFLimits` before each placement.
+struct GLTFInstanceBudget {
+    private(set) var primitives = 0
+    private(set) var vertices = 0
+    private(set) var indices = 0
+
+    mutating func place(primitives addedPrimitives: Int, vertices addedVertices: Int, indices addedIndices: Int) throws {
+        let (nextPrimitives, primitiveOverflow) = primitives.addingReportingOverflow(addedPrimitives)
+        let (nextVertices, vertexOverflow) = vertices.addingReportingOverflow(addedVertices)
+        let (nextIndices, indexOverflow) = indices.addingReportingOverflow(addedIndices)
+        guard !primitiveOverflow, !vertexOverflow, !indexOverflow,
+              nextPrimitives <= GLTFLimits.maxInstancedPrimitives,
+              nextVertices <= GLTFLimits.maxDrawnVertices,
+              nextIndices <= GLTFLimits.maxDrawnIndices else {
+            throw ModelMeshLoaderError.sceneOverBudget
+        }
+        primitives = nextPrimitives
         vertices = nextVertices
         indices = nextIndices
     }

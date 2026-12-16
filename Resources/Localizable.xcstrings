@@ -18161,6 +18161,23 @@
         }
       }
     },
+    "model.error.nonFiniteGeometry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model contains invalid coordinates (infinite, NaN, or too large to display)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルに無効な座標（無限大、NaN、または表示できないほど大きな値）が含まれています。"
+          }
+        }
+      }
+    },
     "model.error.onlyUnsupportedPrimitives": {
       "extractionState": "manual",
       "localizations": {
@@ -18174,6 +18191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "このモデルには点または線しか含まれていないため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.sceneOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model places its meshes too many times for the viewer to display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはメッシュの配置数が多すぎるため、ビューアで表示できません。"
           }
         }
       }

@@ -32,6 +32,8 @@ enum ModelMeshLoaderError: LocalizedError {
     case externalResourcesOverBudget
     case unsupportedRequiredExtension(String)
     case geometryOverBudget
+    case sceneOverBudget
+    case nonFiniteGeometry
     case onlyUnsupportedPrimitives
 
     var errorDescription: String? {
@@ -77,6 +79,16 @@ enum ModelMeshLoaderError: LocalizedError {
             return String(
                 localized: "model.error.geometryOverBudget",
                 defaultValue: "This model has more than 20 million vertices, which is more than the viewer can display."
+            )
+        case .sceneOverBudget:
+            return String(
+                localized: "model.error.sceneOverBudget",
+                defaultValue: "This model places its meshes too many times for the viewer to display."
+            )
+        case .nonFiniteGeometry:
+            return String(
+                localized: "model.error.nonFiniteGeometry",
+                defaultValue: "The model contains invalid coordinates (infinite, NaN, or too large to display)."
             )
         case .onlyUnsupportedPrimitives:
             return String(

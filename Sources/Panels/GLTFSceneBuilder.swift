@@ -46,12 +46,17 @@ private final class GLTFSceneAssembler {
         let geometries: [SCNGeometry]
         let bounds: Bounds3
         let triangles: Int
+        /// Vertices and indices one placement of this mesh draws, charged per instance.
+        let vertices: Int
+        let indices: Int
     }
 
     private struct ParsedPrimitive {
         let geometry: SCNGeometry
         let bounds: Bounds3
         let triangles: Int
+        let vertices: Int
+        let indices: Int
     }
 
     private enum PrimitiveMode {
@@ -75,6 +80,7 @@ private final class GLTFSceneAssembler {
     private let rawMeshes: [[String: Any]]
     private let rawNodes: [[String: Any]]
     private var budget = GLTFGeometryBudget()
+    private var instances = GLTFInstanceBudget()
     private var meshCache: [Int: ParsedMesh] = [:]
     private var visitedNodes = Set<Int>()
     private var skippedPrimitives = 0
@@ -93,12 +99,7 @@ private final class GLTFSceneAssembler {
 
         if rawNodes.isEmpty {
             for meshIndex in rawMeshes.indices {
-                let mesh = try mesh(at: meshIndex)
-                for geometry in mesh.geometries {
-                    container.addChildNode(SCNNode(geometry: geometry))
-                }
-                expandWorldBounds(mesh.bounds, by: matrix_identity_float4x4)
-                totalTriangles += mesh.triangles
+                try place(mesh(at: meshIndex), in: container, worldTransform: matrix_identity_float4x4)
             }
         } else {
             for index in rootNodeIndices() {
@@ -113,6 +114,11 @@ private final class GLTFSceneAssembler {
                 ? ModelMeshLoaderError.onlyUnsupportedPrimitives
                 : ModelMeshLoaderError.emptyModel
         }
+        // Finite but extreme coordinates can still overflow the extent or the framing radius.
+        let size = worldBounds.size
+        guard size.x.isFinite, size.y.isFinite, size.z.isFinite, simd_length(size * 0.5).isFinite else {
+            throw ModelMeshLoaderError.nonFiniteGeometry
+        }
         if skippedPrimitives > 0 {
             materials.note(.unsupportedPrimitivesSkipped(skippedPrimitives))
         }
@@ -121,13 +127,14 @@ private final class GLTFSceneAssembler {
 
     // MARK: Nodes
 
+    /// Roots of the default scene (`scene`, else the first). A declared scene with no nodes is empty;
+    /// roots are inferred from parentless nodes only when the document declares no scenes at all.
     private func rootNodeIndices() -> [Int] {
         let scenes = GLTFJSON.objects(document.json["scenes"])
-        let sceneIndex = GLTFJSON.index(document.json["scene"]) ?? 0
-        if sceneIndex < scenes.count,
-           let sceneNodes = (scenes[sceneIndex]["nodes"] as? [Any])?.compactMap(GLTFJSON.index),
-           !sceneNodes.isEmpty {
-            return sceneNodes
+        if !scenes.isEmpty {
+            let requested = GLTFJSON.index(document.json["scene"]) ?? 0
+            let scene = requested < scenes.count ? scenes[requested] : scenes[0]
+            return (scene["nodes"] as? [Any])?.compactMap(GLTFJSON.index) ?? []
         }
         var children = Set<Int>()
         for node in rawNodes {
@@ -153,12 +160,7 @@ private final class GLTFSceneAssembler {
         node.simdTransform = local
 
         if let meshIndex = GLTFJSON.index(dict["mesh"]), meshIndex < rawMeshes.count {
-            let mesh = try mesh(at: meshIndex)
-            for geometry in mesh.geometries {
-                node.addChildNode(SCNNode(geometry: geometry))
-            }
-            expandWorldBounds(mesh.bounds, by: world)
-            totalTriangles += mesh.triangles
+            try place(mesh(at: meshIndex), in: node, worldTransform: world)
         }
 
         for child in (dict["children"] as? [Any])?.compactMap(GLTFJSON.index) ?? [] {
@@ -202,12 +204,27 @@ private final class GLTFSceneAssembler {
         return simd_mul(translation, simd_mul(rotation, scale))
     }
 
-    private func expandWorldBounds(_ local: Bounds3, by transform: simd_float4x4) {
+    /// Adds one placement of `mesh` under `parent`, charging its draws to the instance budget.
+    private func place(_ mesh: ParsedMesh, in parent: SCNNode, worldTransform: simd_float4x4) throws {
+        guard !mesh.geometries.isEmpty else { return }
+        try instances.place(primitives: mesh.geometries.count, vertices: mesh.vertices, indices: mesh.indices)
+        try expandWorldBounds(mesh.bounds, by: worldTransform)
+        for geometry in mesh.geometries {
+            parent.addChildNode(SCNNode(geometry: geometry))
+        }
+        totalTriangles += mesh.triangles
+    }
+
+    /// Rejects transforms that turn finite mesh bounds into infinite or NaN world coordinates.
+    private func expandWorldBounds(_ local: Bounds3, by transform: simd_float4x4) throws {
         guard !local.isEmpty else { return }
         for x in [local.min.x, local.max.x] {
             for y in [local.min.y, local.max.y] {
                 for z in [local.min.z, local.max.z] {
                     let p = simd_mul(transform, SIMD4<Float>(x, y, z, 1))
+                    guard p.x.isFinite, p.y.isFinite, p.z.isFinite else {
+                        throw ModelMeshLoaderError.nonFiniteGeometry
+                    }
                     worldBounds.expand(SIMD3<Float>(p.x, p.y, p.z))
                 }
             }
@@ -223,6 +240,8 @@ private final class GLTFSceneAssembler {
         var geometries: [SCNGeometry] = []
         var bounds = Bounds3()
         var triangles = 0
+        var vertices = 0
+        var indices = 0
         for primitive in GLTFJSON.objects(rawMeshes[index]["primitives"]) {
             guard let parsed = try buildPrimitive(primitive) else { continue }
             geometries.append(parsed.geometry)
@@ -231,8 +250,16 @@ private final class GLTFSceneAssembler {
                 bounds.expand(parsed.bounds.max)
             }
             triangles += parsed.triangles
+            vertices += parsed.vertices
+            indices += parsed.indices
         }
-        let mesh = ParsedMesh(geometries: geometries, bounds: bounds, triangles: triangles)
+        let mesh = ParsedMesh(
+            geometries: geometries,
+            bounds: bounds,
+            triangles: triangles,
+            vertices: vertices,
+            indices: indices
+        )
         meshCache[index] = mesh
         return mesh
     }
@@ -257,8 +284,13 @@ private final class GLTFSceneAssembler {
         let vertexCount = positionAccessor.count
         guard vertexCount > 0 else { return nil }
         let indicesIndex = GLTFJSON.index(primitive["indices"])
-        let indexCount = try indicesIndex.map { try document.accessor($0).count } ?? vertexCount
-        try budget.reserve(vertices: vertexCount, indices: indexCount)
+        let sourceIndexCount = try indicesIndex.map { try document.accessor($0).count } ?? vertexCount
+        // Charge the triangle list this primitive keeps: strips and fans expand to up to 3x their
+        // source indices.
+        try budget.reserve(
+            vertices: vertexCount,
+            indices: Self.triangleListLength(sourceIndexCount: sourceIndexCount, mode: mode)
+        )
 
         var positions = try document.readFloats(positionIndex, allowed: [.vec3])
         let sourceIndices = try indicesIndex.map { try document.readIndices($0) } ?? Array(0..<UInt32(vertexCount))
@@ -268,7 +300,8 @@ private final class GLTFSceneAssembler {
         let materialIndex = GLTFJSON.index(primitive["material"])
         var normals = try optionalAttribute(attributes["NORMAL"], allowed: [.vec3], vertexCount: vertexCount)
         var colors = try optionalAttribute(attributes["COLOR_0"], allowed: [.vec3, .vec4], vertexCount: vertexCount)
-        if let rgba = colors, rgba.components == 4, materials.alphaMode(ofMaterial: materialIndex) != .blend {
+        // COLOR_0 alpha feeds MASK cutoffs and BLEND transparency; opaque materials ignore it.
+        if let rgba = colors, rgba.components == 4, materials.alphaMode(ofMaterial: materialIndex) == .opaque {
             colors = Self.dropAlpha(rgba)
         }
         var texcoords: [GLTFFloatAttribute] = []
@@ -290,10 +323,16 @@ private final class GLTFSceneAssembler {
         }
 
         var bounds = Bounds3()
-        positions.values.withUnsafeBufferPointer { values in
+        let allFinite = positions.values.withUnsafeBufferPointer { values -> Bool in
             for i in 0..<positions.count {
-                bounds.expand(SIMD3<Float>(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]))
+                let p = SIMD3<Float>(values[i * 3], values[i * 3 + 1], values[i * 3 + 2])
+                guard p.x.isFinite, p.y.isFinite, p.z.isFinite else { return false }
+                bounds.expand(p)
             }
+            return true
+        }
+        guard allFinite else {
+            throw ModelMeshLoaderError.nonFiniteGeometry
         }
 
         var sources = [Self.source(positions, semantic: .vertex)]
@@ -309,7 +348,13 @@ private final class GLTFSceneAssembler {
 
         let geometry = SCNGeometry(sources: sources, elements: [Self.element(triangles, vertexCount: positions.count)])
         geometry.materials = [materials.material(at: materialIndex)]
-        return ParsedPrimitive(geometry: geometry, bounds: bounds, triangles: triangles.count / 3)
+        return ParsedPrimitive(
+            geometry: geometry,
+            bounds: bounds,
+            triangles: triangles.count / 3,
+            vertices: positions.count,
+            indices: triangles.count
+        )
     }
 
     /// Reads an optional per-vertex attribute; one whose count disagrees with POSITION is ignored.
@@ -321,6 +366,18 @@ private final class GLTFSceneAssembler {
     }
 
     // MARK: Geometry helpers
+
+    /// Upper bound on the triangle-list length `triangulate` produces for `sourceIndexCount` indices.
+    private static func triangleListLength(sourceIndexCount: Int, mode: PrimitiveMode) -> Int {
+        switch mode {
+        case .triangles:
+            return sourceIndexCount - sourceIndexCount % 3
+        case .triangleStrip, .triangleFan:
+            return sourceIndexCount >= 3 ? (sourceIndexCount - 2) * 3 : 0
+        case .pointsOrLines:
+            return 0
+        }
+    }
 
     /// Converts indices of any triangle mode to a triangle list, dropping triangles that reference
     /// vertices past `vertexCount` and degenerate strip/fan joins.

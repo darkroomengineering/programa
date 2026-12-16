@@ -696,11 +696,12 @@ private struct ModelSceneKitView: NSViewRepresentable {
             let target = radius * (isMillimetres ? 1.4 : 1.8)
             let step = niceStep(target / 10)
             let majorSpan = step * 5
-            return BuildPlateGridSpec(
-                halfExtent: (target / majorSpan).rounded(.up) * majorSpan,
-                minorStep: step,
-                majorEvery: 5
-            )
+            let halfExtent = (target / majorSpan).rounded(.up) * majorSpan
+            // Loaders reject non-finite bounds; this keeps the grid safe for any other caller.
+            guard target.isFinite, step.isFinite, step > 0, halfExtent.isFinite, halfExtent > 0 else {
+                return .printBed
+            }
+            return BuildPlateGridSpec(halfExtent: halfExtent, minorStep: step, majorEvery: 5)
         }
 
         /// Smallest 1, 2 or 5 times a power of ten that is at least `raw`.
@@ -721,7 +722,9 @@ private struct ModelSceneKitView: NSViewRepresentable {
 
         // Minor lines every step and major lines every `majorEvery` steps strictly inside the
         // border, plus the outer border as major lines.
-        let lineCount = max(0, Int(((halfExtent / spec.minorStep) - 1e-3).rounded(.down)))
+        // Validate the ratio before converting: Int(_:) traps on NaN, infinity or out-of-range values.
+        let ratio = (halfExtent / spec.minorStep) - 1e-3
+        let lineCount = ratio.isFinite && ratio >= 0 && ratio <= 1_000 ? Int(ratio.rounded(.down)) : 0
         for k in -lineCount...lineCount {
             if k == 0 { continue } // Axis markers draw x = 0 and z = 0
             let coord = Float(k) * spec.minorStep
