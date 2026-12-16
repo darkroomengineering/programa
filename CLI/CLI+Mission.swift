@@ -42,12 +42,24 @@ private struct MissionSnapshot: Codable {
         case .capacity: return "Waiting for a free worker slot."
         }
     }
-}
 
-extension ProgramaCLI {
-    func runMission(jsonOutput: Bool) throws {
+    var sidebarStatus: String {
+        let status: String
+        switch phase {
+        case .ready: status = "Recommended workers: \(recommended)"
+        case .running: status = "\(running) running"
+        case .approval: status = "Approval needed in Engine"
+        case .blocked: status = "Blocked in Engine"
+        case .completed: status = "Mission complete"
+        case .retry: status = "Review retry in Engine"
+        case .capacity: status = "Waiting for a worker slot"
+        }
+        return "\(completed)/\(total) · \(status)"
+    }
+
+    static func read(command: String) throws -> MissionSnapshot {
         guard isatty(STDIN_FILENO) == 0 else {
-            throw CLIError(message: "Pipe an Engine mission snapshot into programa mission.")
+            throw CLIError(message: "Pipe an Engine mission snapshot into programa \(command).")
         }
         let limit = 4096
         var data = Data()
@@ -64,6 +76,28 @@ extension ProgramaCLI {
               mission.isConsistent else {
             throw CLIError(message: "Expected an Engine v1 mission snapshot. Use blueprints mission --json.")
         }
+        return mission
+    }
+}
+
+extension ProgramaCLI {
+    func runMissionStatus(_ ctx: CommandContext) throws {
+        let options = parseFlagArgs(ctx.commandArgs).options
+        // The general sidebar resolver can fall back to the focused workspace.
+        guard let target = normalizedFlagValue(options["workspace"]),
+              isUUID(target) || (target.hasPrefix("workspace:") && isHandleRef(target)) else {
+            throw CLIError(message: "mission-status: --workspace must be a workspace UUID or ref")
+        }
+        let mission = try MissionSnapshot.read(command: ctx.command)
+        let workspace = try resolveWorkspaceId(target, client: ctx.client)
+        _ = try ctx.client.sendV2(method: V2MethodNames.workspaceSetStatus, params: [
+            "workspace_id": workspace, "key": "engine.mission", "value": mission.sidebarStatus, "format": "plain",
+        ])
+        print("OK")
+    }
+
+    func runMission(jsonOutput: Bool) throws {
+        let mission = try MissionSnapshot.read(command: "mission")
         if jsonOutput {
             print(String(decoding: try JSONEncoder().encode(mission), as: UTF8.self))
         } else {

@@ -366,6 +366,47 @@ def main() -> int:
                 check(result.returncode != 0 and json.loads(result.stdout).get("ok") is False
                       and "private-text" not in merged_output(result), "mission accepted or echoed invalid input")
         check(recorder.accept_count == 0, "mission contacted the socket")
+    expect_without_connection("mission status help", ["mission-status", "--help"],
+                              expected_status=0, output_contains="engine.mission")
+    ambient = {"PROGRAMA_WORKSPACE_ID": CHILD_WORKSPACE_ID}
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        with SocketRecorder(directory) as recorder:
+            for args in [[], ["--workspace", " "], ["--workspace", "invalid"],
+                         ["--workspace", "pane:1"], ["--workspace", "1"]]:
+                result = run_cli(recorder.path, ["mission-status", *args],
+                                 env_overrides=ambient, input_text=json.dumps(snapshot))
+                check(result.returncode != 0, "mission-status accepted an implicit or invalid workspace")
+            for invalid in ["", "private-text", json.dumps(snapshot | {"prompt": "private-text"}),
+                            json.dumps(snapshot | {"recommended": 3}), json.dumps(snapshot) + " " * 4096]:
+                result = run_cli(recorder.path, ["mission-status", "--workspace", "workspace:1"],
+                                 env_overrides=ambient, input_text=invalid)
+                check(result.returncode != 0 and "private-text" not in merged_output(result),
+                      "mission-status accepted or echoed invalid input")
+        check(not recorder.errors and not recorder.frames, "mission-status sent a request for invalid input or target")
+
+    no_ready_stages = dict(ready=0, recommended=0)
+    for target, changes, expected in [
+        (WORKSPACE_ID, {}, "2/5 · Recommended workers: 2"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="running", running=1), "2/5 · 1 running"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="blocked"), "2/5 · Blocked in Engine"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="retry"), "2/5 · Review retry in Engine"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="completed", completed=5), "5/5 · Mission complete"),
+        ("workspace:1", dict(phase="capacity", slots=0, recommended=0), "2/5 · Waiting for a worker slot"),
+        ("workspace:1", dict(no_ready_stages, phase="approval"), "2/5 · Approval needed in Engine"),
+    ]:
+        with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+            with SocketRecorder(directory) as recorder:
+                result = run_cli(recorder.path, ["mission-status", "--workspace", target],
+                                 env_overrides=ambient, input_text=json.dumps(snapshot | changes))
+            check(not recorder.errors and result.returncode == 0 and result.stdout.strip() == "OK",
+                  f"mission-status failed for {expected}: {merged_output(result)}")
+            methods = [frame.get("method") for frame in recorder.frames]
+            lookups = ["window.list", "workspace.list"] if target == "workspace:1" else []
+            check(methods == [*lookups, "workspace.set_status"], f"unexpected mission-status calls: {methods}")
+            check(recorder.frames and recorder.frames[-1].get("params") == {
+                "workspace_id": WORKSPACE_ID, "key": "engine.mission", "format": "plain", "value": expected,
+            }, "mission-status must only update the named workspace's plain Engine entry")
+
     expect_without_connection("codex help", ["codex", "--help"], expected_status=0, output_contains="Usage: programa codex")
     expect_without_connection(
         "claude provider rejects unknown action",
