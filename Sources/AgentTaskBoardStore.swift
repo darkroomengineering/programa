@@ -87,7 +87,9 @@ enum AgentTaskBoardStore {
               size <= maxFileBytes,
               let data = try? Data(contentsOf: fileURL),
               let snapshot = try? JSONDecoder().decode(AgentTaskBoardSnapshot.self, from: data),
-              snapshot.version == AgentTaskBoardSnapshot.currentVersion else { return .unreadable }
+              snapshot.version == AgentTaskBoardSnapshot.currentVersion,
+              // A task's privacy cannot be checked without the workspace it was published in.
+              !snapshot.tasks.contains(where: \.workspaceReferences.isEmpty) else { return .unreadable }
         return .loaded(snapshot)
     }
 
@@ -162,7 +164,8 @@ enum AgentTaskBoardStore {
             return true
         case .loaded(let snapshot):
             var kept = snapshot
-            kept.tasks.removeAll { $0.workspaceReferences.contains(where: isReferencePrivate) }
+            // This launch may have claimed a saved task into a private workspace.
+            kept.tasks.removeAll { registry.isPrivateTask($0.id) || $0.workspaceReferences.contains(where: isReferencePrivate) }
             return kept == snapshot || save(kept, fileURL: fileURL) || remove(fileURL)
         case .unreadable:
             // It may hold the workspace's tasks and cannot be filtered.

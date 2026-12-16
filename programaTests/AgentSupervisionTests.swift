@@ -1038,7 +1038,7 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         func task(_ id: UUID, _ dependsOn: [UUID] = [], state: AgentTaskState = .idle) -> AgentTaskBoardSnapshot.Task {
             AgentTaskBoardSnapshot.Task(
                 id: id, workspaceId: UUID(), host: "codex", task: nil, role: nil, state: state,
-                placement: .runsWithParent, dependsOn: dependsOn, workspaceReferences: [],
+                placement: .runsWithParent, dependsOn: dependsOn, workspaceReferences: [UUID()],
                 startedAt: now, updatedAt: now, endedAt: nil, owner: nil
             )
         }
@@ -1052,11 +1052,14 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         try Data(unknownState.utf8).write(to: boardURL)
         XCTAssertEqual(AgentTaskBoardStore.read(fileURL: boardURL), .unreadable)
         // Without workspace references a task's privacy cannot be checked, so the file is not restored.
-        XCTAssertTrue(AgentTaskBoardStore.save(AgentTaskBoardSnapshot(tasks: [task(UUID())]), fileURL: boardURL))
-        let unreferenced = try String(contentsOf: boardURL, encoding: .utf8)
+        var unreferenced = task(UUID())
+        unreferenced.workspaceReferences = []
+        XCTAssertTrue(AgentTaskBoardStore.save(AgentTaskBoardSnapshot(tasks: [unreferenced]), fileURL: boardURL))
+        XCTAssertEqual(AgentTaskBoardStore.read(fileURL: boardURL), .unreadable)
+        let omitted = try String(contentsOf: boardURL, encoding: .utf8)
             .replacingOccurrences(of: ",\"workspaceReferences\":[]", with: "")
-        XCTAssertFalse(unreferenced.contains("workspaceReferences"))
-        try Data(unreferenced.utf8).write(to: boardURL)
+        XCTAssertFalse(omitted.contains("workspaceReferences"))
+        try Data(omitted.utf8).write(to: boardURL)
         XCTAssertEqual(AgentTaskBoardStore.read(fileURL: boardURL), .unreadable)
         XCTAssertEqual(AgentTaskBoardStore.read(fileURL: profile.appendingPathComponent("absent.json")), .missing)
         // A path that cannot be examined is not proof that no board was saved.
@@ -1271,7 +1274,7 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         XCTAssertTrue(AgentTaskBoardStore.save(writer, fileURL: boardURL, environment: enabled))
 
         // Restore never ran in this launch, as when a path opens before session restore.
-        let unread = AgentSupervisionRegistry()
+        let unread = AgentSupervisionRegistry(isReferencePrivate: { $0 == hidden })
         XCTAssertEqual(unread.boardRestore, .pending)
         XCTAssertTrue(AgentTaskBoardStore.purgePrivate(
             unread, fileURL: boardURL, environment: enabled, isReferencePrivate: { $0 == hidden }
@@ -1279,6 +1282,16 @@ final class AgentTaskBoardRestoreTests: XCTestCase {
         XCTAssertFalse(try boardText().contains("hidden"))
         guard case .loaded(let saved) = AgentTaskBoardStore.read(fileURL: boardURL) else { return XCTFail("Expected the saved board") }
         XCTAssertEqual(saved.tasks.map(\.id), [kept])
+
+        // A saved task this launch republished and claimed into a private workspace leaves too.
+        let republished = try unread.start(
+            id: kept, host: "codex", task: "Prepare fixtures", placement: .runsWithParent, workspaceId: open, dependsOn: []
+        ).id
+        _ = try unread.claim(id: republished, workspaceId: hidden, surfaceId: UUID())
+        XCTAssertTrue(AgentTaskBoardStore.purgePrivate(
+            unread, fileURL: boardURL, environment: enabled, isReferencePrivate: { $0 == hidden }
+        ))
+        XCTAssertFalse(try boardText().contains(kept.uuidString))
 
         // A file it cannot read may hold the workspace's tasks: it is removed.
         try Data("{hidden plan text".utf8).write(to: boardURL)

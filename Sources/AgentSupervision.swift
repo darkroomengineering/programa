@@ -238,7 +238,7 @@ final class AgentSupervisionRegistry: ObservableObject {
     }
 
     /// Whether the board task belonged to a workspace that is private now.
-    private func isPrivateTask(_ id: UUID) -> Bool {
+    func isPrivateTask(_ id: UUID) -> Bool {
         guard let isReferencePrivate else { return false }
         return workspaceReferences[id, default: []].contains { isReferencePrivate($0) }
     }
