@@ -320,11 +320,6 @@ enum ModelMeshLoader {
         }
     }
 
-    @inline(__always)
-    private static func readFloat32LE(_ data: Data, at offset: Int) -> Float {
-        Float(bitPattern: readUInt32LE(data, at: offset))
-    }
-
     // MARK: - 1. STL Loader (Binary & ASCII)
 
     private static func isBinarySTL(_ data: Data) -> Bool {
