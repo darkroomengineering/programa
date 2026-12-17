@@ -600,6 +600,8 @@ mod tests {
         );
         assert_eq!(render(Command::AgentEvent, &json!({})), "cleared\n");
         let screen = welcome(&[("new_tab".into(), "Ctrl+T".into())], true);
+        assert!(screen.contains("Type your agent’s command. Press Enter to run it."));
+        assert!(screen.contains(r"With programa send, \n and \r also press Enter."));
         assert!(screen.contains("\x1b[1mCtrl+T\x1b[0m\x1b[2m              New tab"));
         assert!(screen.contains("Ctrl+Shift+N"));
         assert!(screen.contains("\x1b[38;2;255;107;82mp"));

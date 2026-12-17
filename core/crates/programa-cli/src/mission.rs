@@ -308,7 +308,7 @@ mod tests {
                 "Recommended workers: 2",
             ),
             ("running", json!({"running": 2}), "2 running"),
-            ("approval", json!({}), "Human approval"),
+            ("approval", json!({}), "Decide in Engine whether to approve"),
             ("retry", json!({}), "before retrying"),
             (
                 "capacity",
