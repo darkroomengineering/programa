@@ -3704,17 +3704,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }()
         let shouldTemporarilyDisallowFullScreenTiling =
             sessionWindowSnapshot == nil && sourceWindowIsNativeFullScreen
-        let liveMinSize = NSSize(
-            width: SessionPersistencePolicy.liveMinimumWindowWidth,
-            height: SessionPersistencePolicy.liveMinimumWindowHeight
-        )
         let initialRect: NSRect
         if sessionWindowSnapshot == nil, let existingFrame {
             // Convert frame rect to content rect so the new window matches the
             // source window's actual size (frame includes titlebar insets).
             initialRect = NSWindow.contentRect(forFrameRect: existingFrame, styleMask: styleMask)
         } else {
-            initialRect = NSRect(origin: .zero, size: liveMinSize)
+            initialRect = NSRect(x: 0, y: 0, width: 460, height: 360)
         }
 
         let window = NSWindow(
@@ -3723,7 +3719,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             backing: .buffered,
             defer: false
         )
-        window.contentMinSize = liveMinSize
         // When creating a new window from an existing native fullscreen window,
         // temporarily opt out of fullscreen tiling so AppKit doesn't place the
         // new window into the active fullscreen Space.
@@ -3753,13 +3748,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 lastCascadePoint = window.cascadeTopLeft(from: NSPoint(x: window.frame.minX, y: window.frame.maxY))
             }
         }
-        let rootHost = MainWindowHostingView(rootView: root)
-        // Window min bounds are enforced via `window.contentMinSize` above; disabling
-        // NSHostingView sizingOptions prevents `updateWindowContentSizeExtremaIfNecessary`
-        // from re-entering `_setFrameCommon:` and recursively laying out deep split trees
-        // inside `updateConstraints()` during `orderFront`.
-        rootHost.sizingOptions = []
-        window.contentView = rootHost
+        window.contentView = MainWindowHostingView(rootView: root)
 
         // Keep a strong reference so the window isn't deallocated.
         let controller = MainWindowController(window: window)
