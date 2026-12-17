@@ -503,6 +503,37 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CI checks</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>Workspace trigger</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} CI failed</value></data>
+  <data name="ReviewHistoryTitle" xml:space="preserve"><value>Review history</value></data>
+  <data name="ReviewHistoryIntro" xml:space="preserve"><value>Choose who wrote these changes to read this repository’s local Engine history.</value></data>
+  <data name="ReviewHistoryNone" xml:space="preserve"><value>No findings recorded for this project.</value></data>
+  <data name="ReviewHistoryUnavailable" xml:space="preserve"><value>History unavailable. Check that Engine is installed and the repository allows local review history.</value></data>
+  <data name="ReviewHistoryStale" xml:space="preserve"><value>This review changed or the evidence is unavailable. Reload the history.</value></data>
+  <data name="ReviewHistoryHistorical" xml:space="preserve"><value>Earlier revision</value></data>
+  <data name="ReviewHistoryBlocker" xml:space="preserve"><value>Blocks review</value></data>
+  <data name="ReviewHistoryVerify" xml:space="preserve"><value>An independent reviewer must check the fix.</value></data>
+  <data name="ReviewHistoryMore" xml:space="preserve"><value>Some older records are omitted.</value></data>
+  <data name="ReviewHistoryOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="ReviewHistoryConfirmed" xml:space="preserve"><value>Confirmed</value></data>
+  <data name="ReviewHistoryDisputed" xml:space="preserve"><value>Disputed</value></data>
+  <data name="ReviewHistoryConflicted" xml:space="preserve"><value>Reviewers disagree</value></data>
+  <data name="ReviewHistoryClaimed" xml:space="preserve"><value>Fix awaiting verification</value></data>
+  <data name="ReviewHistoryRefuted" xml:space="preserve"><value>Refuted</value></data>
+  <data name="ReviewHistorySuperseded" xml:space="preserve"><value>Replaced by another finding</value></data>
+  <data name="ReviewHistoryVerified" xml:space="preserve"><value>Fix independently verified</value></data>
+  <data name="ReviewHistoryExpired" xml:space="preserve"><value>Previous decision is stale</value></data>
+  <data name="ReviewHistoryRegression" xml:space="preserve"><value>Reopened</value></data>
+  <data name="ReviewHistoryObserved" xml:space="preserve"><value>Reported</value></data>
+  <data name="ReviewHistorySource" xml:space="preserve"><value>Committed source</value></data>
+  <data name="ReviewHistoryInaccessible" xml:space="preserve"><value>Committed source unavailable. Local edits may differ from this revision.</value></data>
+  <data name="ReviewHistoryLoaded" xml:space="preserve"><value>Review snapshot</value></data>
+  <data name="ReviewHistoryLoading" xml:space="preserve"><value>Reading history…</value></data>
+  <data name="ReviewHistoryClaude" xml:space="preserve"><value>Claude</value></data>
+  <data name="ReviewHistoryCodex" xml:space="preserve"><value>Codex</value></data>
+  <data name="ReviewHistoryGemini" xml:space="preserve"><value>Gemini</value></data>
+  <data name="ReviewHistoryLine" xml:space="preserve"><value>Line</value></data>
+  <data name="ReviewHistoryEvidence" xml:space="preserve"><value>Evidence</value></data>
+  <data name="ReviewHistoryMoved" xml:space="preserve"><value>Moved</value></data>
+  <data name="ReviewHistoryOlder" xml:space="preserve"><value>Saved decisions apply only to the reviewed changes.</value></data>
   <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
   <data name="AssetFit" xml:space="preserve"><value>Fit to panel</value></data>
   <data name="AssetOpenExternal" xml:space="preserve"><value>Open in default app</value></data>

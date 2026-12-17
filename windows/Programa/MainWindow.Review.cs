@@ -48,11 +48,11 @@ public sealed partial class MainWindow
             var other => throw new ControlException("invalid_params", $"mode '{other}' is not uncommitted or branch."),
         };
         var baseBranch = mode == "branch" ? Text(p, "base_branch") ?? "origin/main" : null;
-        var (source, directory) = ((string, string?))(await OnUiThread(() =>
+        var (source, directory, sourceWorkspace) = ((string, string?, string?))(await OnUiThread(() =>
         {
             var (_, _, surface) = SurfaceTarget(p);
             if (IsPanel(surface)) throw new ControlException("invalid_params", $"{surface} is a panel, not a terminal.");
-            return (surface, SourceDirectory(surface));
+            return (surface, SourceDirectory(surface), _terminals.GetValueOrDefault(surface)?.WorkspaceId);
         }))!;
         ReviewSnapshot snapshot;
         try { snapshot = ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), mode, baseBranch); }
@@ -62,6 +62,8 @@ public sealed partial class MainWindow
             return new { opened = false, reason = "empty", source_surface_id = source, mode, base_branch = baseBranch, file_count = 0, diffable_file_count = 0 };
         return await OnUiThread(() =>
         {
+            if (directory != SourceDirectory(source) || sourceWorkspace != _terminals.GetValueOrDefault(source)?.WorkspaceId)
+                throw new ControlException("unavailable", Localizer.Get("ReviewHistoryStale"));
             var (surfaceId, paneId, workspaceId) = SplitPanel(p, CreateReviewPanel(source, mode, baseBranch, snapshot), Flag(p, "focus"));
             ClearReviewNudges(workspaceId);
             return new

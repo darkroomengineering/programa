@@ -74,12 +74,14 @@ public sealed partial class MainWindow
         private readonly Dictionary<Guid, Lease> _leases = [];
         /// <summary>Workspaces the chat leaves alone: the ones its Sign In opened.</summary>
         private readonly HashSet<string> _private = new(StringComparer.Ordinal);
+        internal event Action? PrivacyChanged;
 
         /// <summary>Leaves the workspace out of the chat from now on. What the chat already holds about it (asks, Ship cards,
         /// usage-limit resumes) is dropped from memory and from the file that keeps them across restarts.</summary>
         internal void MarkPrivate(string workspaceId)
         {
             _private.Add(workspaceId);
+            PrivacyChanged?.Invoke();
             var id = GlobalIds.For(workspaceId);
             if (_globalChat is { } chat) chat.PurgePrivateWorkspace(id);
             else

@@ -503,6 +503,37 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CIチェック</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>ワークスペーストリガー</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} のCIが失敗しました</value></data>
+  <data name="ReviewHistoryTitle" xml:space="preserve"><value>レビュー履歴</value></data>
+  <data name="ReviewHistoryIntro" xml:space="preserve"><value>変更の作成者を選び、このリポジトリのローカルの Engine 履歴を表示します。</value></data>
+  <data name="ReviewHistoryNone" xml:space="preserve"><value>このプロジェクトの指摘はありません。</value></data>
+  <data name="ReviewHistoryUnavailable" xml:space="preserve"><value>履歴を表示できません。Engine のインストールとリポジトリのローカルレビュー履歴の許可を確認してください。</value></data>
+  <data name="ReviewHistoryStale" xml:space="preserve"><value>レビューが変更されたか、証拠を表示できません。履歴を再読み込みしてください。</value></data>
+  <data name="ReviewHistoryHistorical" xml:space="preserve"><value>以前のリビジョン</value></data>
+  <data name="ReviewHistoryBlocker" xml:space="preserve"><value>レビューをブロック</value></data>
+  <data name="ReviewHistoryVerify" xml:space="preserve"><value>修正の確認には独立したレビュー担当者が必要です。</value></data>
+  <data name="ReviewHistoryMore" xml:space="preserve"><value>一部の過去の記録は省略されています。</value></data>
+  <data name="ReviewHistoryOpen" xml:space="preserve"><value>未対応</value></data>
+  <data name="ReviewHistoryConfirmed" xml:space="preserve"><value>確認済み</value></data>
+  <data name="ReviewHistoryDisputed" xml:space="preserve"><value>異議あり</value></data>
+  <data name="ReviewHistoryConflicted" xml:space="preserve"><value>評価が不一致</value></data>
+  <data name="ReviewHistoryClaimed" xml:space="preserve"><value>修正の検証待ち</value></data>
+  <data name="ReviewHistoryRefuted" xml:space="preserve"><value>反証済み</value></data>
+  <data name="ReviewHistorySuperseded" xml:space="preserve"><value>別の指摘に置き換え済み</value></data>
+  <data name="ReviewHistoryVerified" xml:space="preserve"><value>独立した検証で修正を確認済み</value></data>
+  <data name="ReviewHistoryExpired" xml:space="preserve"><value>以前の判定は無効</value></data>
+  <data name="ReviewHistoryRegression" xml:space="preserve"><value>再発</value></data>
+  <data name="ReviewHistoryObserved" xml:space="preserve"><value>報告済み</value></data>
+  <data name="ReviewHistorySource" xml:space="preserve"><value>コミット時のソース</value></data>
+  <data name="ReviewHistoryInaccessible" xml:space="preserve"><value>コミット時のソースは利用できません。ローカルの編集はこのリビジョンと異なる場合があります。</value></data>
+  <data name="ReviewHistoryLoaded" xml:space="preserve"><value>レビューのスナップショット</value></data>
+  <data name="ReviewHistoryLoading" xml:space="preserve"><value>履歴を読み込み中…</value></data>
+  <data name="ReviewHistoryClaude" xml:space="preserve"><value>Claude</value></data>
+  <data name="ReviewHistoryCodex" xml:space="preserve"><value>Codex</value></data>
+  <data name="ReviewHistoryGemini" xml:space="preserve"><value>Gemini</value></data>
+  <data name="ReviewHistoryLine" xml:space="preserve"><value>行</value></data>
+  <data name="ReviewHistoryEvidence" xml:space="preserve"><value>証拠</value></data>
+  <data name="ReviewHistoryMoved" xml:space="preserve"><value>移動済み</value></data>
+  <data name="ReviewHistoryOlder" xml:space="preserve"><value>記録された判定はレビューした変更にのみ適用されます。</value></data>
   <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
   <data name="AssetFit" xml:space="preserve"><value>パネルに合わせる</value></data>
   <data name="AssetOpenExternal" xml:space="preserve"><value>既定のアプリで開く</value></data>

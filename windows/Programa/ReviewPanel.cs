@@ -28,6 +28,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
 
     private readonly Func<string?> _directory;
     private readonly Func<string?> _workspaceId;
+    private (string? Workspace, string? Directory) _reviewOwner;
     private readonly Border _headerBorder;
     private readonly TextBlock _titleBlock;
     private readonly Button _revertButton;
@@ -86,6 +87,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
         BaseBranch = baseBranch;
         _directory = directory;
         _workspaceId = workspaceId;
+        _reviewOwner = (workspaceId(), directory());
         Snapshot = snapshot;
         GeneratedAt = DateTimeOffset.Now;
 
@@ -214,9 +216,13 @@ public sealed partial class ReviewPanel : Grid, IPanel
     {
         if (_disposed) return;
         var directory = _directory();
+        var workspace = _workspaceId();
         try
         {
-            Snapshot = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), Mode, BaseBranch));
+            var refreshed = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), Mode, BaseBranch));
+            if (_disposed || directory != _directory() || workspace != _workspaceId()) return;
+            _reviewOwner = (workspace, directory);
+            Snapshot = refreshed;
             Error = null;
         }
         catch (ReviewDiff.ReviewException error)
@@ -294,6 +300,16 @@ public sealed partial class ReviewPanel : Grid, IPanel
         _sendButton.IsEnabled = Comments.Count > 0;
 
         _contentPanel.Children.Clear();
+
+        if (Snapshot is { } current && Error is null && _workspaceId() is { } workspace && _directory() is { } directory &&
+            _reviewOwner == (workspace, directory) &&
+            !MainWindow.GlobalAccess.Shared.IsPrivate(workspace))
+        {
+            var history = new ReviewHistoryView(current.Root, Mode == "branch" ? BaseBranch ?? "origin/main" : null,
+                () => !_disposed && ReferenceEquals(Snapshot, current) && _workspaceId() == workspace &&
+                    _directory() == directory && !MainWindow.GlobalAccess.Shared.IsPrivate(workspace));
+            _contentPanel.Children.Add(history.Build());
+        }
 
         var staleBanner = new StackPanel { Spacing = 8, Margin = new Thickness(12, 10, 12, 6), Visibility = Visibility.Collapsed };
         _contentPanel.Children.Add(staleBanner);
