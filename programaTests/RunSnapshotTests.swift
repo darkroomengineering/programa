@@ -1,0 +1,35 @@
+import XCTest
+
+#if canImport(Programa_DEV)
+@testable import Programa_DEV
+#elseif canImport(Programa)
+@testable import Programa
+#endif
+
+final class RunSnapshotTests: XCTestCase {
+    private let fixture = #"{"schemaVersion":1,"updatedAt":"2026-12-17T12:00:00.000Z","attempts":[{"order":1,"retry":0,"harness":"claude","model":"claude-opus-5-5","durationMs":2100,"outcome":"failed","evidence":"missing","stopReason":"timeout","usage":{"inputTokens":10002,"outputTokens":100,"cacheReadTokens":9000,"cacheWriteTokens":1000,"reasoningTokens":null,"totalTokens":10102}},{"order":2,"retry":1,"harness":"codex","model":"gpt-6.3-astra","durationMs":412,"outcome":"succeeded","evidence":"pass","stopReason":"completed","usage":{"inputTokens":80,"outputTokens":5,"cacheReadTokens":20,"cacheWriteTokens":null,"reasoningTokens":2,"totalTokens":85}}],"truncated":0,"totals":{"inputTokens":10082,"outputTokens":105,"cacheReadTokens":9020,"cacheWriteTokens":1000,"reasoningTokens":2,"totalTokens":10187}}"#
+
+    func testKeepsCacheAndReasoningInsideProviderTotals() throws {
+        let run = try XCTUnwrap(RunSnapshot(fixture, scope: "a"))
+        XCTAssertEqual(run.attempts.map(\.model), ["claude-opus-5-5", "gpt-6.3-astra"])
+        XCTAssertEqual(run.attempts[1].metrics, [412, 80, 5, 20, nil, 2, 85])
+        XCTAssertEqual(run.attempts[1].diagnostics, "status=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85")
+        XCTAssertTrue(run.isStale(at: run.updated.addingTimeInterval(300)))
+        XCTAssertTrue(run.isStale(at: run.updated.addingTimeInterval(-1)))
+        XCTAssertFalse(run.isStale(at: run.updated))
+        XCTAssertEqual(run.selectionKey, RunSnapshot(fixture, scope: "a")?.selectionKey)
+        XCTAssertNotEqual(run.selectionKey, RunSnapshot(fixture, scope: "b")?.selectionKey)
+    }
+
+    func testRejectsExtraTextAndInconsistentReports() {
+        for key in ["path", "command", "summary", "token", "id", "explanation"] {
+            let input = fixture.replacingOccurrences(of: "\"retry\":0", with: "\"retry\":0,\"\(key)\":\"private\"")
+            XCTAssertNil(RunSnapshot(input, scope: "a"))
+        }
+        for (from, to) in [("gpt-6.3-astra", "/private/name"), ("\"order\":2", "\"order\":1"),
+                           ("\"retry\":0", "\"retry\":false"), ("\"pass\"", "\"missing\""),
+                           ("\"totalTokens\":85", "\"totalTokens\":87")] {
+            XCTAssertNil(RunSnapshot(fixture.replacingOccurrences(of: from, with: to), scope: "a"))
+        }
+    }
+}
