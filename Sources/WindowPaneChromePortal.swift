@@ -36,6 +36,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
     private var anchorObservers: [PaneID: (anchor: NSView, tokens: [NSObjectProtocol])] = [:]
     private weak var cachedTerminalHost: WindowTerminalHostView?
     private var isTornDown = false
+    private var lastCanSplit: Bool?
+    private var reassertScheduled = false
 
     private init(window: NSWindow) {
         self.window = window
@@ -82,6 +84,9 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
 #endif
         let bar = bars[descriptor.paneID] ?? {
             let newBar = NativePaneTabBarView(frame: .zero)
+            if let lastCanSplit {
+                newBar.setCanSplit(lastCanSplit)
+            }
             bars[descriptor.paneID] = newBar
             hostView.addSubview(newBar)
             return newBar
@@ -103,6 +108,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
     private func refreshSplitAvailability() {
         let paneCount = descriptors.values.filter { $0.anchorView?.window === window }.count
         let canSplit = paneCount < SplitPolicy.maxPanesPerWorkspace
+        guard canSplit != lastCanSplit else { return }
+        lastCanSplit = canSplit
         for bar in bars.values { bar.setCanSplit(canSplit) }
     }
 
@@ -129,12 +136,17 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         // Capture the window itself: posting with a nil object would be an
         // app-wide broadcast (the storm this scoping exists to prevent), and a
         // window that died before the post has no anchors left to reassert.
-        DispatchQueue.main.async { [weak window = self.window] in
-            guard let window else { return }
-            NotificationCenter.default.post(
-                name: BonsplitPaneChromeAnchorNotifications.reassertRequest,
-                object: window
-            )
+        if !reassertScheduled {
+            reassertScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.reassertScheduled = false
+                guard let window = self.window else { return }
+                NotificationCenter.default.post(
+                    name: BonsplitPaneChromeAnchorNotifications.reassertRequest,
+                    object: window
+                )
+            }
         }
     }
 
@@ -389,6 +401,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         }
         anchorObservers.removeAll()
         cachedTerminalHost = nil
+        lastCanSplit = nil
+        reassertScheduled = false
         bars.values.forEach { $0.removeFromSuperview() }
         bars.removeAll()
         hostView.removeFromSuperview()

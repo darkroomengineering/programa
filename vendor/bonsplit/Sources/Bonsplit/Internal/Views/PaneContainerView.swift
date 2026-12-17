@@ -229,13 +229,14 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
         if let controller = coordinator.bonsplitController {
             DispatchQueue.main.async { [weak controller] in
                 let exists = controller?.allPaneIds.contains(paneID) == true
+                let interactive = controller?.isInteractive == true
 #if DEBUG
                 dlog(
                     "paneChrome.anchor.dismantleNudge pane=\(paneID.id.uuidString.prefix(5)) " +
-                    "ctrl=\(controller != nil ? 1 : 0) paneExists=\(exists ? 1 : 0)"
+                    "ctrl=\(controller != nil ? 1 : 0) paneExists=\(exists ? 1 : 0) interactive=\(interactive ? 1 : 0)"
                 )
 #endif
-                guard let controller, exists else { return }
+                guard let controller, exists, interactive else { return }
                 controller.republishPaneChrome()
             }
         } else {
