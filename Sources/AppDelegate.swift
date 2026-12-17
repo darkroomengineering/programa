@@ -539,7 +539,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()
-        if !isRunningUnderXCTest { ScopedAgentStatusPublisher.shared.applyPreference() }
+        if !isRunningUnderXCTest {
+            ScopedAgentStatusPublisher.shared.applyPreference()
+            BrowseeChatAttentionFeed.start()
+        }
         AgentInterruptionTracker.install()
         PaneLaunchdSpawner.sweepStaleJobs()
 
@@ -766,6 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     func applicationWillTerminate(_ notification: Notification) {
         QuickTerminalWindowController.shared.shutdown()
         ScopedAgentStatusPublisher.shared.stop()
+        BrowseeChatAttentionFeed.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
         saveSessionSnapshot(includeScrollback: true, removeWhenEmpty: false, cleanShutdown: true)
@@ -4235,7 +4239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         case let .terminal(tabId, surfaceId):
             return openNotification(tabId: tabId, surfaceId: surfaceId, notificationId: notification.id)
         case let .browseeChat(request):
-            return BrowseeChatAttentionFeed.shared.open(request) == .opened
+            return BrowseeChatAttentionFeed.shared.beginOpening(request)
         }
     }
 
