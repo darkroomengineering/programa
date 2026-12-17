@@ -3,6 +3,47 @@
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="NewTab" xml:space="preserve"><value>新しいタブ</value></data><data name="SplitVertical" xml:space="preserve"><value>縦に分割</value></data><data name="SplitHorizontal" xml:space="preserve"><value>横に分割</value></data><data name="Settings" xml:space="preserve"><value>設定</value></data><data name="Terminal" xml:space="preserve"><value>ターミナル</value></data><data name="Save" xml:space="preserve"><value>保存</value></data><data name="Cancel" xml:space="preserve"><value>キャンセル</value></data><data name="ShortcutError" xml:space="preserve"><value>ショートカットを保存できませんでした</value></data><data name="CoreError" xml:space="preserve"><value>ワークスペースを更新できませんでした</value></data>
   <data name="OK" xml:space="preserve"><value>OK</value></data>
+  <data name="InspectorTitle" xml:space="preserve"><value>実行インスペクタ</value></data>
+  <data name="InspectorPaste" xml:space="preserve"><value>スナップショットを貼り付け</value></data>
+  <data name="InspectorIntro" xml:space="preserve"><value>このプロジェクトの Engine 試行サマリーを貼り付けてください。オフライン表示では出所や現在の稼働状況を確認できません。</value></data>
+  <data name="InspectorInvalid" xml:space="preserve"><value>スナップショットを表示できません。試行を含む有効な Engine データを貼り付けてください。</value></data>
+  <data name="InspectorAge" xml:space="preserve"><value>経過時間（分）</value></data>
+  <data name="InspectorStale" xml:space="preserve"><value>データが古いか時刻が一致しません。最新データを取得してください。</value></data>
+  <data name="InspectorVerified" xml:space="preserve"><value>証拠を確認できた最後の試行</value></data>
+  <data name="InspectorEarlier" xml:space="preserve"><value>省略した試行数</value></data>
+  <data name="InspectorAttempt" xml:space="preserve"><value>試行</value></data>
+  <data name="InspectorCompare" xml:space="preserve"><value>前回 → 選択中</value></data>
+  <data name="InspectorReported" xml:space="preserve"><value>報告値のみ。入力にはキャッシュの読み書き、出力には推論を含みます。ツール分類、コンテキストサイズ、経路の理由は不明です。</value></data>
+  <data name="InspectorCopy" xml:space="preserve"><value>診断情報をコピー</value></data>
+  <data name="InspectorCopied" xml:space="preserve"><value>診断情報をコピーしました</value></data>
+  <data name="InspectorConfirm" xml:space="preserve"><value>このプロジェクトのスナップショットであることを確認しました</value></data>
+  <data name="InspectorCopyFailed" xml:space="preserve"><value>診断情報をコピーできませんでした</value></data>
+  <data name="InspectorRetries" xml:space="preserve"><value>再試行数</value></data>
+  <data name="InspectorDuration" xml:space="preserve"><value>時間（ミリ秒）</value></data>
+  <data name="InspectorInput" xml:space="preserve"><value>入力トークン</value></data>
+  <data name="InspectorOutput" xml:space="preserve"><value>出力トークン</value></data>
+  <data name="InspectorRead" xml:space="preserve"><value>キャッシュ読み取り</value></data>
+  <data name="InspectorWrite" xml:space="preserve"><value>キャッシュ書き込み</value></data>
+  <data name="InspectorReasoning" xml:space="preserve"><value>推論</value></data>
+  <data name="InspectorTotal" xml:space="preserve"><value>トークン合計</value></data>
+  <data name="InspectorModel" xml:space="preserve"><value>モデル</value></data>
+  <data name="InspectorEvidence" xml:space="preserve"><value>証拠</value></data>
+  <data name="InspectorPass" xml:space="preserve"><value>合格</value></data>
+  <data name="InspectorFail" xml:space="preserve"><value>不合格</value></data>
+  <data name="InspectorCannotTell" xml:space="preserve"><value>判定不能</value></data>
+  <data name="InspectorMissing" xml:space="preserve"><value>不明</value></data>
+  <data name="InspectorCompleted" xml:space="preserve"><value>完了しました。結果を確認してください。</value></data>
+  <data name="InspectorRunning" xml:space="preserve"><value>取得時は実行中でした。ワークスペースを確認してください。</value></data>
+  <data name="InspectorRetrying" xml:space="preserve"><value>取得時は再試行中でした。ワークスペースを確認してください。</value></data>
+  <data name="InspectorCancelled" xml:space="preserve"><value>キャンセル済みです。途中の作業を確認してください。</value></data>
+  <data name="InspectorApproval" xml:space="preserve"><value>承認待ちです。ワークスペースで依頼を確認してください。</value></data>
+  <data name="InspectorPolicy" xml:space="preserve"><value>ポリシーで停止しました。プロジェクトの権限を確認してください。</value></data>
+  <data name="InspectorQuota" xml:space="preserve"><value>使用上限に達しました。利用可能な容量を確認してください。</value></data>
+  <data name="InspectorTimeout" xml:space="preserve"><value>タイムアウトしました。再試行の前に完了した作業を確認してください。</value></data>
+  <data name="InspectorError" xml:space="preserve"><value>失敗しました。再試行の前にエラーを確認してください。</value></data>
+  <data name="InspectorInterrupted" xml:space="preserve"><value>中断しました。途中の結果を確認してください。</value></data>
+  <data name="InspectorUnknown" xml:space="preserve"><value>状況が不明です。ワークスペースを確認してください。</value></data>
+  <data name="InspectorLatest" xml:space="preserve"><value>最新の報告</value></data>
   <data name="Shortcut_open_settings" xml:space="preserve"><value>設定を開く</value></data><data name="Shortcut_new_tab" xml:space="preserve"><value>新しいタブ</value></data><data name="Shortcut_close_tab" xml:space="preserve"><value>タブを閉じる</value></data><data name="Shortcut_split_vertical" xml:space="preserve"><value>縦に分割</value></data><data name="Shortcut_split_horizontal" xml:space="preserve"><value>横に分割</value></data><data name="Shortcut_select_tab_1" xml:space="preserve"><value>タブ1を選択</value></data><data name="Shortcut_select_tab_2" xml:space="preserve"><value>タブ2を選択</value></data><data name="Shortcut_select_tab_3" xml:space="preserve"><value>タブ3を選択</value></data><data name="Shortcut_select_tab_4" xml:space="preserve"><value>タブ4を選択</value></data><data name="Shortcut_select_tab_5" xml:space="preserve"><value>タブ5を選択</value></data><data name="Shortcut_select_tab_6" xml:space="preserve"><value>タブ6を選択</value></data><data name="Shortcut_select_tab_7" xml:space="preserve"><value>タブ7を選択</value></data><data name="Shortcut_select_tab_8" xml:space="preserve"><value>タブ8を選択</value></data><data name="Shortcut_select_tab_9" xml:space="preserve"><value>タブ9を選択</value></data><data name="Shortcut_copy" xml:space="preserve"><value>コピー</value></data><data name="Shortcut_paste" xml:space="preserve"><value>貼り付け</value></data><data name="Shortcut_paste_alternate" xml:space="preserve"><value>貼り付け（代替）</value></data>
   <data name="TerminalSpawnFailed" xml:space="preserve"><value>ターミナルを起動できませんでした。</value></data><data name="TerminalRetry" xml:space="preserve"><value>再試行</value></data><data name="TerminalCopy" xml:space="preserve"><value>コピー</value></data><data name="TerminalPaste" xml:space="preserve"><value>貼り付け</value></data><data name="TerminalDropCaption" xml:space="preserve"><value>パスを挿入</value></data><data name="LongCommandFailed" xml:space="preserve"><value>失敗しました (終了コード {0}) - {1} 経過</value></data><data name="LongCommandSucceeded" xml:space="preserve"><value>{0} で完了しました</value></data><data name="TerminalAccessibilityName" xml:space="preserve"><value>ターミナル</value></data>
   <data name="PasteConfirmTitle" xml:space="preserve"><value>貼り付けの確認</value></data><data name="PasteConfirmMessage" xml:space="preserve"><value>このテキストには改行または制御文字が含まれています。このターミナルのプログラムはブラケットペーストを有効にしていないため、貼り付けた時点で実行される可能性があります。</value></data>

@@ -35,6 +35,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
     private readonly Button _refreshButton;
     private readonly Button _sendButton;
     private readonly ScrollViewer _scroll;
+    private readonly RunInspector _inspector;
     private readonly StackPanel _contentPanel = new() { Spacing = 0 };
     private readonly HashSet<string> _collapsedFiles = new(StringComparer.Ordinal);
     private LineSelection? _selection;
@@ -91,6 +92,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
         Snapshot = snapshot;
         GeneratedAt = DateTimeOffset.Now;
 
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -156,6 +158,11 @@ public sealed partial class ReviewPanel : Grid, IPanel
         Children.Add(_headerBorder);
         Grid.SetRow(_headerBorder, 0);
 
+        _inspector = new RunInspector(() => _workspaceId() is { Length: > 0 } id && _directory() is { Length: > 0 } path
+            ? id + ":" + path : null);
+        Children.Add(_inspector.View);
+        Grid.SetRow(_inspector.View, 1);
+
         _scroll = new ScrollViewer
         {
             Content = _contentPanel,
@@ -163,7 +170,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         Children.Add(_scroll);
-        Grid.SetRow(_scroll, 1);
+        Grid.SetRow(_scroll, 2);
 
         ActualThemeChanged += (_, _) => Render();
         if (snapshot is not null) Render();
@@ -275,6 +282,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
     private void Render()
     {
         if (_disposed) return;
+        _inspector.CheckScope();
         var palette = CurrentPalette();
         var scrollOffset = _scroll.VerticalOffset;
         var focusComposer = _focusComposerOnRender;
