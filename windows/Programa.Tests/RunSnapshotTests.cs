@@ -12,6 +12,8 @@ public sealed class RunSnapshotTests
     {
         var run = RunSnapshot.Parse(Fixture, "a");
         Assert.IsNotNull(run);
+        Assert.AreEqual(1797508800L, run.Updated.ToUnixTimeSeconds());
+        Assert.AreEqual(run.Updated, RunSnapshot.Parse(Fixture.Replace("12:00:00.000Z", "13:00:00+01:00"), "a")?.Updated);
         Assert.AreEqual("claude-opus-5-5", run.Attempts[0].Model);
         Assert.AreEqual("gpt-6.3-astra", run.Attempts[1].Model);
         Assert.AreEqual("status=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85", run.Attempts[1].Diagnostics());
@@ -20,6 +22,23 @@ public sealed class RunSnapshotTests
         Assert.IsFalse(run.IsStale(run.Updated));
         Assert.AreEqual(run.SelectionKey, RunSnapshot.Parse(Fixture, "a")?.SelectionKey);
         Assert.AreNotEqual(run.SelectionKey, RunSnapshot.Parse(Fixture, "b")?.SelectionKey);
+    }
+
+    [TestMethod]
+    public void ReportsEachStopWithoutGuessingMissingCounts()
+    {
+        foreach (var (reason, outcome) in new[] { ("running", "in_progress"), ("approval", "escalated"),
+            ("cancelled", "cancelled"), ("policy", "escalated"), ("error", "failed"), ("unknown", "in_progress") })
+        {
+            var text = Fixture.Replace("timeout", reason).Replace("failed", outcome)
+                .Replace("\"retry\":0", "\"retry\":2").Replace("\"durationMs\":2100", "\"durationMs\":null");
+            var run = RunSnapshot.Parse(text, "a");
+            Assert.IsNotNull(run);
+            var row = run.Attempts[0];
+            Assert.IsNull(row.Duration);
+            Assert.AreEqual(reason == "running" ? "retrying" : reason, row.Status);
+            Assert.IsFalse(row.Diagnostics().Contains("durationMs"));
+        }
     }
 
     [TestMethod]

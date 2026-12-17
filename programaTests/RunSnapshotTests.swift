@@ -11,6 +11,9 @@ final class RunSnapshotTests: XCTestCase {
 
     func testKeepsCacheAndReasoningInsideProviderTotals() throws {
         let run = try XCTUnwrap(RunSnapshot(fixture, scope: "a"))
+        XCTAssertEqual(run.updated.timeIntervalSince1970, 1_797_508_800)
+        let offset = fixture.replacingOccurrences(of: "12:00:00.000Z", with: "13:00:00+01:00")
+        XCTAssertEqual(RunSnapshot(offset, scope: "a")?.updated, run.updated)
         XCTAssertEqual(run.attempts.map(\.model), ["claude-opus-5-5", "gpt-6.3-astra"])
         XCTAssertEqual(run.attempts[1].metrics, [412, 80, 5, 20, nil, 2, 85])
         XCTAssertEqual(run.attempts[1].diagnostics, "status=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85")
@@ -19,6 +22,21 @@ final class RunSnapshotTests: XCTestCase {
         XCTAssertFalse(run.isStale(at: run.updated))
         XCTAssertEqual(run.selectionKey, RunSnapshot(fixture, scope: "a")?.selectionKey)
         XCTAssertNotEqual(run.selectionKey, RunSnapshot(fixture, scope: "b")?.selectionKey)
+    }
+
+    func testReportsEachStopWithoutGuessingMissingCounts() throws {
+        let states = [("running", "in_progress"), ("approval", "escalated"), ("cancelled", "cancelled"),
+                      ("policy", "escalated"), ("error", "failed"), ("unknown", "in_progress")]
+        for (reason, outcome) in states {
+            let text = fixture.replacingOccurrences(of: "timeout", with: reason)
+                .replacingOccurrences(of: "failed", with: outcome)
+                .replacingOccurrences(of: "\"retry\":0", with: "\"retry\":2")
+                .replacingOccurrences(of: "\"durationMs\":2100", with: "\"durationMs\":null")
+            let row = try XCTUnwrap(RunSnapshot(text, scope: "a")?.attempts.first)
+            XCTAssertNil(row.duration)
+            XCTAssertEqual(row.status, reason == "running" ? "retrying" : reason)
+            XCTAssertFalse(row.diagnostics.contains("durationMs"))
+        }
     }
 
     func testRejectsExtraTextAndInconsistentReports() {
