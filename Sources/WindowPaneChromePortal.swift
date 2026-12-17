@@ -31,6 +31,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
     private weak var window: NSWindow?
     private let hostView = PaneChromePortalHostView(frame: .zero)
     private var bars: [PaneID: NativePaneTabBarView] = [:]
+    private var reusableBars: [NativePaneTabBarView] = []
+    private static let maxReusableBars = 16
     private var descriptors: [PaneID: BonsplitPaneChromeDescriptor] = [:]
     private var observers: [NSObjectProtocol] = []
     private var anchorObservers: [PaneID: (anchor: NSView, tokens: [NSObjectProtocol])] = [:]
@@ -83,12 +85,14 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         )
 #endif
         let bar = bars[descriptor.paneID] ?? {
-            let newBar = NativePaneTabBarView(frame: .zero)
+            let newBar = reusableBars.popLast() ?? NativePaneTabBarView(frame: .zero)
             if let lastCanSplit {
                 newBar.setCanSplit(lastCanSplit)
             }
             bars[descriptor.paneID] = newBar
-            hostView.addSubview(newBar)
+            if newBar.superview !== hostView {
+                hostView.addSubview(newBar)
+            }
             return newBar
         }()
         bar.update(descriptor)
@@ -123,7 +127,13 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
 #endif
         guard matches else { return }
         descriptors.removeValue(forKey: paneID)
-        bars.removeValue(forKey: paneID)?.removeFromSuperview()
+        if let bar = bars.removeValue(forKey: paneID) {
+            bar.resetForPoolReuse()
+            bar.removeFromSuperview()
+            if reusableBars.count < Self.maxReusableBars {
+                reusableBars.append(bar)
+            }
+        }
         if let entry = anchorObservers.removeValue(forKey: paneID) {
             for token in entry.tokens { NotificationCenter.default.removeObserver(token) }
         }
@@ -405,6 +415,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         reassertScheduled = false
         bars.values.forEach { $0.removeFromSuperview() }
         bars.removeAll()
+        reusableBars.forEach { $0.removeFromSuperview() }
+        reusableBars.removeAll()
         hostView.removeFromSuperview()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
@@ -605,6 +617,16 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
     }
 
     func setCanSplit(_ canSplit: Bool) { controls.setCanSplit(canSplit) }
+
+    func resetForPoolReuse() {
+        descriptor = nil
+        lastSelectedTabID = nil
+        pendingRevealTabID = nil
+        clearDropIndicator()
+        for pill in pillViews.values { pill.removeFromSuperview() }
+        pillViews.removeAll(keepingCapacity: true)
+        isHidden = true
+    }
 
     private func showOverflowMenu() {
         guard let descriptor else { return }
