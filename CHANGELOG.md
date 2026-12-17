@@ -6,6 +6,17 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
+### Added
+- **Fleet status in the Usage popover (macOS):** When Fleet is configured on your Mac, opening Provider Usage also shows live GPU boxes, slot utilization, throughput, hourly rate, warm stopped boxes, queue activity, and scope readiness on demand.
+
+### Changed
+- **Automatic Engine quota sync without the separate modal (macOS):** Removed the standalone Engine recommendation sidebar button and sheet so provider usage keeps syncing automatically in the background without extra chrome.
+
+### Fixed
+- **Settings expandable rows work across the whole label (macOS):** Clicking anywhere on an expandable Settings header (such as Advanced Setup or Fallback Tint) now opens and closes it, and expanded items no longer clip or crowd the row header.
+
 ## [0.16.0] - 2026-12-16
 
 ### Added
