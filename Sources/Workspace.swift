@@ -135,11 +135,13 @@ final class Workspace: Identifiable, ObservableObject {
     /// Changed-file count per agent surface whose last turn ended with a non-empty diff; the
     /// sidebar shows it as a "Review" affordance.
     @Published private(set) var panelReviewNudges: [UUID: Int] = [:]
+    /// Full revision/content snapshot per agent surface with a pending review.
+    @Published private(set) var panelPendingReviews: [UUID: ReviewNudgeSnapshot] = [:]
     enum ReviewTurn {
         case capturingBaseline(token: UUID, directory: String)
         case working(baseline: ReviewChangeFingerprint?)
-        case settling(token: UUID, directory: String, baseline: ReviewChangeFingerprint?, nudge: Int?)
-        case settled(baseline: ReviewChangeFingerprint?, nudge: Int?)
+        case settling(token: UUID, directory: String, baseline: ReviewChangeFingerprint?, nudge: ReviewNudgeSnapshot?)
+        case settled(baseline: ReviewChangeFingerprint?, nudge: ReviewNudgeSnapshot?)
 
         var baseline: ReviewChangeFingerprint? {
             switch self {
@@ -149,7 +151,7 @@ final class Workspace: Identifiable, ObservableObject {
             }
         }
 
-        var nudge: Int? {
+        var nudge: ReviewNudgeSnapshot? {
             switch self {
             case .capturingBaseline, .working: return nil
             case .settling(_, _, _, let nudge), .settled(_, let nudge): return nudge
@@ -165,8 +167,14 @@ final class Workspace: Identifiable, ObservableObject {
     }
     var reviewTurns: [UUID: ReviewTurn] = [:] {
         didSet {
-            let nudges = reviewTurns.compactMapValues(\.nudge)
+            let snapshots = reviewTurns.compactMapValues(\.nudge)
+            let nudges = snapshots.mapValues(\.fileCount)
+            let changed = panelPendingReviews != snapshots || panelReviewNudges != nudges
+            if panelPendingReviews != snapshots { panelPendingReviews = snapshots }
             if panelReviewNudges != nudges { panelReviewNudges = nudges }
+            if changed {
+                PendingReviewStore.shared.refreshProjection(fetchMissingReadiness: false)
+            }
         }
     }
     var reviewNudgeBaselines: [UUID: ReviewChangeFingerprint] {
@@ -251,6 +259,7 @@ final class Workspace: Identifiable, ObservableObject {
             sidebarObservationSignal($listeningPorts),
             sidebarObservationSignal($trackedJobs),
             sidebarObservationSignal($panelReviewNudges),
+            sidebarObservationSignal($panelPendingReviews),
         ]
 
         return Publishers.MergeMany(publishers).eraseToAnyPublisher()
@@ -294,7 +303,7 @@ final class Workspace: Identifiable, ObservableObject {
         static let terminal = "terminal"
         static let markdown = "markdown"
         static let review = "review"
-        static let model = "model"
+        static let asset = "asset"
         static let race = "race"
     }
 
@@ -752,28 +761,28 @@ final class Workspace: Identifiable, ObservableObject {
         panelSubscriptions[markdownPanel.id] = subscription
     }
 
-    func installModelPanelSubscription(_ modelPanel: ModelPanel) {
-        let subscription = modelPanel.$displayTitle
+    func installAssetPanelSubscription(_ assetPanel: AssetPanel) {
+        let subscription = assetPanel.$displayTitle
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak modelPanel] newTitle in
+            .sink { [weak self, weak assetPanel] newTitle in
                 guard let self,
-                      let modelPanel,
-                      let tabId = self.surfaceIdFromPanelId(modelPanel.id) else { return }
+                      let assetPanel,
+                      let tabId = self.surfaceIdFromPanelId(assetPanel.id) else { return }
                 guard let existing = self.bonsplitController.tab(tabId) else { return }
 
-                if self.panelTitles[modelPanel.id] != newTitle {
-                    self.panelTitles[modelPanel.id] = newTitle
+                if self.panelTitles[assetPanel.id] != newTitle {
+                    self.panelTitles[assetPanel.id] = newTitle
                 }
-                let resolvedTitle = self.resolvedPanelTitle(panelId: modelPanel.id, fallback: newTitle)
+                let resolvedTitle = self.resolvedPanelTitle(panelId: assetPanel.id, fallback: newTitle)
                 guard existing.title != resolvedTitle else { return }
                 self.bonsplitController.updateTab(
                     tabId,
                     title: resolvedTitle,
-                    hasCustomTitle: self.panelCustomTitles[modelPanel.id] != nil
+                    hasCustomTitle: self.panelCustomTitles[assetPanel.id] != nil
                 )
             }
-        panelSubscriptions[modelPanel.id] = subscription
+        panelSubscriptions[assetPanel.id] = subscription
     }
 
     func installRacePanelSubscription(_ racePanel: RacePanel) {
@@ -897,8 +906,8 @@ final class Workspace: Identifiable, ObservableObject {
         panels[panelId] as? ReviewPanel
     }
 
-    func modelPanel(for panelId: UUID) -> ModelPanel? {
-        panels[panelId] as? ModelPanel
+    func assetPanel(for panelId: UUID) -> AssetPanel? {
+        panels[panelId] as? AssetPanel
     }
 
     func racePanel(for panelId: UUID) -> RacePanel? {
@@ -913,8 +922,8 @@ final class Workspace: Identifiable, ObservableObject {
             return SurfaceKind.markdown
         case .review:
             return SurfaceKind.review
-        case .model:
-            return SurfaceKind.model
+        case .asset:
+            return SurfaceKind.asset
         case .race:
             return SurfaceKind.race
         }
@@ -1620,9 +1629,9 @@ final class Workspace: Identifiable, ObservableObject {
         case let reviewPanel as ReviewPanel:
             reviewPanel.updateWorkspaceId(id)
             installReviewPanelSubscription(reviewPanel)
-        case let modelPanel as ModelPanel:
-            modelPanel.updateWorkspaceId(id)
-            installModelPanelSubscription(modelPanel)
+        case let assetPanel as AssetPanel:
+            assetPanel.updateWorkspaceId(id)
+            installAssetPanelSubscription(assetPanel)
         case let racePanel as RacePanel:
             racePanel.updateWorkspaceId(id)
             installRacePanelSubscription(racePanel)

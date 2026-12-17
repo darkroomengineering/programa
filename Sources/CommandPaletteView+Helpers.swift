@@ -204,6 +204,16 @@ extension CommandPaletteView {
     ) -> Bool {
         !hasVisibleResultsForScope
     }
+    static func commandPaletteShouldResolveEmptyRefinement(
+        resolvedQuery: String,
+        query: String,
+        corpusCount: Int
+    ) -> Bool {
+        // A longer fuzzy query can gain a match. Rank the whole small corpus before
+        // drawing instead of replacing an empty label with a pending placeholder.
+        corpusCount <= commandPaletteVisiblePreviewCandidateLimit &&
+            !resolvedQuery.isEmpty && query.count > resolvedQuery.count && query.hasPrefix(resolvedQuery)
+    }
     static func commandPaletteShouldPreserveEmptyStateWhileSearchPending(
         isSearchPending: Bool,
         visibleResultsScopeMatches: Bool,
@@ -282,7 +292,7 @@ extension CommandPaletteView {
                                         panelId: panelId,
                                         fallback: panel.displayTitle
                                     ),
-                                    kindLabel: commandPaletteSurfaceKindLabel(for: panel.panelType),
+                                    kindLabel: commandPaletteSurfaceKindLabel(for: panel),
                                     metadata: commandPaletteSurfaceSearchMetadata(
                                         for: workspace,
                                         panelId: panelId
@@ -372,7 +382,7 @@ extension CommandPaletteView {
                         panelId: panelId,
                         fallback: panel.displayTitle
                     )
-                    let surfaceKindLabel = commandPaletteSurfaceKindLabel(for: panel.panelType)
+                    let surfaceKindLabel = commandPaletteSurfaceKindLabel(for: panel)
                     let surfaceCommandId = "switcher.surface.\(panelId.uuidString.lowercased())"
                     let surfaceKeywords = CommandPaletteSwitcherSearchIndexer.keywords(
                         baseKeywords: [
@@ -383,7 +393,7 @@ extension CommandPaletteView {
                             "open",
                             surfaceName,
                             workspaceName
-                        ] + commandPaletteSurfaceKeywords(for: panel.panelType) + windowKeywords,
+                        ] + commandPaletteSurfaceKeywords(for: panel) + windowKeywords,
                         metadata: commandPaletteSurfaceSearchMetadata(for: workspace, panelId: panelId),
                         detail: .surface
                     )
@@ -522,30 +532,36 @@ extension CommandPaletteView {
             ports: ports
         )
     }
-    func commandPaletteSurfaceKindLabel(for panelType: PanelType) -> String {
-        switch panelType {
+    func commandPaletteSurfaceKindLabel(for panel: any Panel) -> String {
+        switch panel.panelType {
         case .terminal:
             return String(localized: "commandPalette.kind.terminal", defaultValue: "Terminal")
         case .markdown:
             return String(localized: "commandPalette.kind.markdown", defaultValue: "Markdown")
         case .review:
             return String(localized: "commandPalette.kind.review", defaultValue: "Review")
-        case .model:
-            return String(localized: "commandPalette.kind.model", defaultValue: "3D Model")
+        case .asset:
+            if case .model = (panel as? AssetPanel)?.format {
+                return String(localized: "commandPalette.kind.model", defaultValue: "3D Model")
+            }
+            return String(localized: "commandPalette.kind.image", defaultValue: "Image")
         case .race:
             return String(localized: "commandPalette.kind.race", defaultValue: "Race")
         }
     }
-    func commandPaletteSurfaceKeywords(for panelType: PanelType) -> [String] {
-        switch panelType {
+    func commandPaletteSurfaceKeywords(for panel: any Panel) -> [String] {
+        switch panel.panelType {
         case .terminal:
             return ["terminal", "shell", "console"]
         case .markdown:
             return ["markdown", "note", "preview"]
         case .review:
             return ["review", "diff", "comments"]
-        case .model:
-            return ["model", "3d", "glb", "gltf", "stl", "3mf", "obj", "print", "cad"]
+        case .asset:
+            if case .model = (panel as? AssetPanel)?.format {
+                return ["model", "3d", "glb", "gltf", "stl", "3mf", "obj", "usdz", "print", "cad", "asset"]
+            }
+            return ["image", "picture", "photo", "png", "jpg", "jpeg", "heic", "gif", "webp", "avif", "jxl", "tiff", "bmp", "ico", "svg", "asset"]
         case .race:
             return ["race", "compare", "worktree", "agent"]
         }

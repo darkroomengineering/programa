@@ -87,65 +87,27 @@
   <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>ローカルの使用量データは ~/.engine/programa-capacity.json に自動同期されます。Engine は監査を実行する前にアカウントを検証します。</value></data>
   <data name="UsageEngineSyncFailed" xml:space="preserve"><value>保存できませんでした。~/.engine が非公開ディレクトリか確認してください。</value></data>
   <data name="UsageEngineSyncRetry" xml:space="preserve"><value>再試行</value></data>
+  <data name="UsageFleetTitle" xml:space="preserve"><value>Fleet</value></data>
+  <data name="UsageFleetSlots" xml:space="preserve"><value>{0}/{1} スロット</value></data>
+  <data name="UsageFleetOneBox" xml:space="preserve"><value>1 台のボックス</value></data>
+  <data name="UsageFleetManyBoxes" xml:space="preserve"><value>{0} 台のボックス</value></data>
+  <data name="UsageFleetOneWarm" xml:space="preserve"><value>ウォーム 1 台</value></data>
+  <data name="UsageFleetManyWarm" xml:space="preserve"><value>ウォーム {0} 台</value></data>
+  <data name="UsageFleetNoBoxes" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetWarmWipesIn" xml:space="preserve"><value>ウォーム · {0} 後に消去</value></data>
+  <data name="UsageFleetQueueWaiting" xml:space="preserve"><value>{0} 件待機中</value></data>
+  <data name="UsageFleetQueueWaitingWithMax" xml:space="preserve"><value>{0} 件待機中 (最大 {1})</value></data>
+  <data name="UsageFleetQueueRefused" xml:space="preserve"><value>{0} 件拒否</value></data>
+  <data name="UsageFleetSeconds" xml:space="preserve"><value>{0}秒</value></data>
+  <data name="UsageFleetScopeReady" xml:space="preserve"><value>準備完了</value></data>
+  <data name="UsageFleetScopeBusy" xml:space="preserve"><value>混雑</value></data>
+  <data name="UsageFleetScopeCold" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetErrorUnreachable" xml:space="preserve"><value>Fleet に接続できませんでした。</value></data>
+  <data name="UsageFleetErrorUnauthorized" xml:space="preserve"><value>Fleet キーが拒否されました。</value></data>
+  <data name="UsageFleetErrorInvalid" xml:space="preserve"><value>Fleet のステータスデータが無効です。</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>サイドバー</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
-  <data name="EngineRecommendation" xml:space="preserve"><value>Engine の推奨案</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>~/.engine に保存された最新の推奨案を自動で読み込みます。下のボタンから JSON プレビューを選択することもできます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>ファイルを選択…</value></data>
-  <data name="EngineRefresh" xml:space="preserve"><value>更新</value></data>
-  <data name="EngineNoSaved" xml:space="preserve"><value>~/.engine に保存された推奨案がありません。Engine の --explain JSON をそこに保存すると自動で読み込まれます。上のボタンからファイルを選択することもできます。</value></data>
-  <data name="EngineReading" xml:space="preserve"><value>保存したプレビューを読み込んでいます…</value></data>
-  <data name="EngineUnverified" xml:space="preserve"><value>未検証のプレビューです。このファイルで権限は付与されません。</value></data>
-  <data name="EngineInvalid" xml:space="preserve"><value>この PC に保存した 64 KB 以下の有効な Engine プレビュー（JSON）を選択してください。</value></data>
-  <data name="EngineReview" xml:space="preserve"><value>要確認。公開情報の監査を行うには、Engine で別途確認が必要です。</value></data>
-  <data name="EnginePreviewOnly" xml:space="preserve"><value>プレビューのみ。ポリシーまたは選択したアカウントの制限により、公開情報の監査は実行できません。</value></data>
-  <data name="EngineManual" xml:space="preserve"><value>推奨案を作成できませんでした。以下の理由をご確認ください。</value></data>
-  <data name="EngineOld" xml:space="preserve"><value>プレビューの作成から 10 分以上経過しました。判断する前に最新の使用量をご確認ください。</value></data>
-  <data name="EngineExpired" xml:space="preserve"><value>保存されたポリシーの期限が切れました。判断する前に新しいプレビューを取得してください。</value></data>
-  <data name="EngineSaved" xml:space="preserve"><value>{0} · 保存日時 {1}</value></data>
-  <data name="EngineCloud" xml:space="preserve"><value>クラウド</value></data>
-  <data name="EngineRestricted" xml:space="preserve"><value>利用制限あり</value></data>
-  <data name="EngineLocal" xml:space="preserve"><value>ローカルでのみ利用可能</value></data>
-  <data name="EngineDisabled" xml:space="preserve"><value>AI 利用は無効です</value></data>
-  <data name="EngineNoPolicy" xml:space="preserve"><value>ファイルにプロジェクトのプロファイルがありません</value></data>
-  <data name="EnginePolicy" xml:space="preserve"><value>保存されたプロファイル · {0} · リビジョン {1}</value></data>
-  <data name="EngineExpiry" xml:space="preserve"><value>記録された有効期限 · {0}</value></data>
-  <data name="EngineNoExpiry" xml:space="preserve"><value>有効期限の記載なし</value></data>
-  <data name="EngineDirector" xml:space="preserve"><value>監査の指揮と最終レポート</value></data>
-  <data name="EnginePerformance" xml:space="preserve"><value>パフォーマンス分析</value></data>
-  <data name="EngineNoChoice" xml:space="preserve"><value>この段階では選択されていません</value></data>
-  <data name="EngineAlternatives" xml:space="preserve"><value>その他の候補</value></data>
-  <data name="EngineCurrent" xml:space="preserve"><value>現在のアカウント</value></data>
-  <data name="EngineUnknown" xml:space="preserve"><value>使用量不明</value></data>
-  <data name="EngineFresh" xml:space="preserve"><value>残り {0}% · 確認日時 {1}</value></data>
-  <data name="EngineStale" xml:space="preserve"><value>古い情報 · {1} 時点で残り {0}%</value></data>
-  <data name="EngineStaleReading" xml:space="preserve"><value>古い情報</value></data>
-  <data name="EngineSeat_eligible" xml:space="preserve"><value>利用可能</value></data>
-  <data name="EngineSeat_unavailable" xml:space="preserve"><value>利用不可</value></data>
-  <data name="EngineSeat_exhausted" xml:space="preserve"><value>上限に到達</value></data>
-  <data name="EngineBlock_missing-policy" xml:space="preserve"><value>ポリシーが指定されていません</value></data>
-  <data name="EngineBlock_project-mismatch" xml:space="preserve"><value>別のプロジェクトのポリシーです</value></data>
-  <data name="EngineBlock_revision-changed" xml:space="preserve"><value>ポリシーが変更されました</value></data>
-  <data name="EngineBlock_policy-not-effective" xml:space="preserve"><value>ポリシーはまだ有効ではありません</value></data>
-  <data name="EngineBlock_expired-policy" xml:space="preserve"><value>ポリシーの有効期限が切れています</value></data>
-  <data name="EngineBlock_ai-disabled" xml:space="preserve"><value>このプロジェクトでは AI を利用できません</value></data>
-  <data name="EngineBlock_no-local-planner" xml:space="preserve"><value>ローカルで利用可能なプランナーがありません</value></data>
-  <data name="EngineBlock_unsupported" xml:space="preserve"><value>指定されたモデルは未対応です</value></data>
-  <data name="EngineBlock_denied" xml:space="preserve"><value>プロジェクトポリシーで許可されていません</value></data>
-  <data name="EngineBlock_unavailable" xml:space="preserve"><value>このアカウントまたはデバイスでは利用できません</value></data>
-  <data name="EngineBlock_exhausted" xml:space="preserve"><value>使用量が上限に達しました</value></data>
-  <data name="EngineConfirmStart" xml:space="preserve"><value>シート選択を確定…</value></data>
-  <data name="EngineConfirmUnavailable" xml:space="preserve"><value>推奨案が最新かつ有効期限内で、選択可能なシートが揃うまで確定できません。代わりにプロバイダーを手動で選択してください。</value></data>
-  <data name="EngineConfirmReviewTitle" xml:space="preserve"><value>確定前にシート選択の詳細を確認</value></data>
-  <data name="EngineConfirmReviewNote" xml:space="preserve"><value>確定すると、このモデル・ハーネス・アカウント・ポリシーリビジョンを固定した非実行の引き継ぎサマリーを作成します。プロバイダーは自動起動せず、未確認のフォールバックも実行されません。</value></data>
-  <data name="EngineConfirmAction" xml:space="preserve"><value>シート選択を確定</value></data>
-  <data name="EngineConfirmCancel" xml:space="preserve"><value>キャンセル</value></data>
-  <data name="EngineConfirmConfirmedTitle" xml:space="preserve"><value>シート選択を確定しました（未起動）</value></data>
-  <data name="EngineConfirmNoFallback" xml:space="preserve"><value>自動フォールバックなし</value></data>
-  <data name="EngineConfirmCopy" xml:space="preserve"><value>引き継ぎ JSON をコピー</value></data>
-  <data name="EngineConfirmCopied" xml:space="preserve"><value>引き継ぎ JSON をコピーしました</value></data>
-  <data name="EngineConfirmClear" xml:space="preserve"><value>クリア</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>ヘルパー 1 件が実行中</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>ヘルパー {0} 件が実行中</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>ヘルパー 1 件が完了</value></data>
@@ -242,6 +204,9 @@
   <data name="PlacementAfterCurrent" xml:space="preserve"><value>現在の後</value></data>
   <data name="PlacementEnd" xml:space="preserve"><value>末尾</value></data>
   <data name="ConfirmCloseLastPane" xml:space="preserve"><value>最後のタブを閉じる前に確認</value></data>
+  <data name="OpenFilesInPanels" xml:space="preserve"><value>Programa のパネルでファイルを開く</value></data>
+  <data name="OpenFilesInPanelsOn" xml:space="preserve"><value>ターミナルでの Ctrl+クリックや Markdown リンクから、Markdown ファイル、画像、3D モデルを Programa で開きます。</value></data>
+  <data name="OpenFilesInPanelsOff" xml:space="preserve"><value>リンク先のファイルを既定のアプリで開く前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOn" xml:space="preserve"><value>最後のタブを閉じてワークスペースやウインドウが閉じる前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOff" xml:space="preserve"><value>実行中のものがなければ、最後のタブを閉じると確認なしでワークスペースが閉じます。</value></data>
   <data name="CommandPaletteSearchesAllSurfaces" xml:space="preserve"><value>コマンドパレットですべてのサーフェスを検索</value></data>
@@ -538,4 +503,15 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CIチェック</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>ワークスペーストリガー</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} のCIが失敗しました</value></data>
+  <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
+  <data name="AssetFit" xml:space="preserve"><value>パネルに合わせる</value></data>
+  <data name="AssetOpenExternal" xml:space="preserve"><value>既定のアプリで開く</value></data>
+  <data name="AssetModelUnavailable" xml:space="preserve"><value>Windows ではまだ 3D プレビューを利用できません。</value></data>
+  <data name="AssetTooLarge" xml:space="preserve"><value>画像がプレビューの上限（50 MB）を超えています。</value></data>
+  <data name="AssetTooManyPixels" xml:space="preserve"><value>画像のピクセル数が多すぎるためプレビューできません。</value></data>
+  <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} バイト</value></data>
+  <data name="AssetDecodeError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。</value></data>
+  <data name="AssetHeifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から HEIF 画像拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetAvifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から AV1 ビデオ拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetJxlError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から JPEG XL 画像拡張機能をインストールしてみてください (Windows 11 24H2 以降)。</value></data>
 </root>

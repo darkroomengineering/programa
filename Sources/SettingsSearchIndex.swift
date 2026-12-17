@@ -13,6 +13,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
     case confirmCloseLastPane = "app.confirmCloseLastPane"
     case commandPaletteSearchesAllSurfaces = "app.commandPaletteSearchesAllSurfaces"
     case reviewPanel = "app.reviewPanel"
+    case openFilesInPanels = "app.openFilesInPanels"
     case externalAppOpenAllowlist = "browser.externalAppOpenAllowlist"
     case resetAll = "general.resetAll"
 
@@ -80,7 +81,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
     var category: SettingsCategory {
         switch self {
         case .settingsFile, .newWorkspacePlacement, .showInMenuBar, .warnBeforeQuit, .confirmCloseLastPane,
-             .commandPaletteSearchesAllSurfaces, .reviewPanel, .externalAppOpenAllowlist, .resetAll:
+             .commandPaletteSearchesAllSurfaces, .reviewPanel, .openFilesInPanels, .externalAppOpenAllowlist, .resetAll:
             .general
         case .appearance, .minimalMode, .showClaudeQuota, .activeTabIndicator, .selectionColor,
              .notificationBadgeColor, .alwaysShowShortcutHints, .matchTerminalBackground, .sidebarTint,
@@ -155,6 +156,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .confirmCloseLastPane: String(localized: "settings.app.confirmCloseLastPane", defaultValue: "Confirm Closing Last Tab", bundle: bundle, locale: locale)
         case .commandPaletteSearchesAllSurfaces: String(localized: "settings.app.commandPaletteSearchAllSurfaces", defaultValue: "Command Palette Searches All Surfaces", bundle: bundle, locale: locale)
         case .reviewPanel: String(localized: "settings.app.reviewPanel", defaultValue: "Review Panel Opens", bundle: bundle, locale: locale)
+        case .openFilesInPanels: String(localized: "settings.app.openFilesInPanels", defaultValue: "Open Images, Models and Markdown in Programa Panels", bundle: bundle, locale: locale)
         case .externalAppOpenAllowlist: String(localized: "settings.links.allowedApps", defaultValue: "Apps Allowed to Open Links", bundle: bundle, locale: locale)
         case .resetAll: String(localized: "settings.reset.resetAll", defaultValue: "Reset All Settings", bundle: bundle, locale: locale)
         case .appearance: String(localized: "settings.app.theme", defaultValue: "Theme", bundle: bundle, locale: locale)
@@ -215,6 +217,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .confirmCloseLastPane: String(localized: "settings.app.confirmCloseLastPane.help", defaultValue: "Ask before closing the last tab closes its workspace or window. Programa always asks when something is still running.", bundle: bundle, locale: locale)
         case .commandPaletteSearchesAllSurfaces: String(localized: "settings.app.commandPaletteSearchAllSurfaces.help", defaultValue: "The workspace switcher in the command palette also matches terminal and markdown surfaces in every workspace.", bundle: bundle, locale: locale)
         case .reviewPanel: String(localized: "settings.app.reviewPanel.help", defaultValue: "On Demand opens the Review panel only when you do, with its button, the sidebar link, the command palette or its shortcut. Never turns it off. When Agents Ask Too lets agents open it as well, but not with an empty diff.", bundle: bundle, locale: locale)
+        case .openFilesInPanels: String(localized: "settings.app.openFilesInPanels.help", defaultValue: "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown, image and 3D model files in a Programa panel. Off opens them in their default app, except that Markdown links to Markdown files still open in a panel.", bundle: bundle, locale: locale)
         case .externalAppOpenAllowlist: String(localized: "settings.links.allowedApps.subtitle", defaultValue: "Links of these kinds open in these apps without asking. Remove one to be asked again.", bundle: bundle, locale: locale)
         case .resetAll: String(localized: "settings.reset.help", defaultValue: "Return the settings in this window to their defaults.", bundle: bundle, locale: locale)
         case .appearance: String(localized: "settings.app.theme.help", defaultValue: "Use a light or dark appearance, or follow the system.", bundle: bundle, locale: locale)
@@ -270,6 +273,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         switch self {
         case .settingsFile: ["settings.json", "config"]
         case .reviewPanel: ["diff", "review", "agent", "open"]
+        case .openFilesInPanels: ["cmd-click", "link", "image", "png", "3d", "preview", "open"]
         case .appearance: ["dark mode", "light mode"]
         case .desktopNotifications: ["permission", "alerts"]
         case .claudeCodeIntegration: ["hooks", "claude"]

@@ -3333,6 +3333,346 @@
         }
       }
     },
+    "asset.error.unsupportedFormat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programa cannot preview this file format."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programa ではこのファイル形式をプレビューできません。"
+          }
+        }
+      }
+    },
+    "asset.image.downsampled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview %lld × %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビュー %lld × %lld"
+          }
+        }
+      }
+    },
+    "asset.image.error.fileTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image exceeds the 50 MB size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画像は 50 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "asset.image.error.fileUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image file could not be read. It may have been moved or deleted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像ファイルを読み込めませんでした。移動または削除された可能性があります。"
+          }
+        }
+      }
+    },
+    "asset.image.error.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image Unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を表示できません"
+          }
+        }
+      }
+    },
+    "asset.image.error.undecodable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file could not be decoded as an image. It may be damaged or use a variant macOS cannot read."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルを画像としてデコードできませんでした。破損しているか、macOS が読み込めない形式の可能性があります。"
+          }
+        }
+      }
+    },
+    "asset.image.firstFrame": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frame 1 of %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全 %lld フレーム中 1 フレーム目"
+          }
+        }
+      }
+    },
+    "asset.image.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading image"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を読み込み中"
+          }
+        }
+      }
+    },
+    "asset.image.pixelSize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld × %lld px"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld × %lld px"
+          }
+        }
+      }
+    },
+    "asset.image.zoomActual.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual pixels (1:1)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実ピクセル (1:1)"
+          }
+        }
+      }
+    },
+    "asset.image.zoomFit.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit to panel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パネルに合わせる"
+          }
+        }
+      }
+    },
+    "asset.reload.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み"
+          }
+        }
+      }
+    },
+    "asset.reload.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload from disk"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクから再読み込み"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントに送信"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンセル"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a note about this image to the workspace agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画像についてのメモをワークスペースのエージェントに送信"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.noTerminal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active terminal was found in this workspace."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このワークスペースにアクティブなターミナルが見つかりません。"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describe the change (e.g. crop the left margin)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更内容を入力 (例: 左の余白をトリミング)"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信"
+          }
+        }
+      }
+    },
+    "asset.sendToAgent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send note to agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントにメモを送信"
+          }
+        }
+      }
+    },
     "barBackground (tab chrome)": {
       "extractionState": "manual",
       "localizations": {
@@ -3346,6 +3686,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "barBackground (tab chrome)"
+          }
+        }
+      }
+    },
+    "ciTrigger.action.feedToAgent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed CI failure to agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI失敗をエージェントに送る"
+          }
+        }
+      }
+    },
+    "ciTrigger.checks.fallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI checks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CIチェック"
+          }
+        }
+      }
+    },
+    "ciTrigger.external.titleFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace trigger"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペーストリガー"
+          }
+        }
+      }
+    },
+    "ciTrigger.notification.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld CI failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld のCIが失敗しました"
           }
         }
       }
@@ -5573,6 +5981,23 @@
         }
       }
     },
+    "commandPalette.kind.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像"
+          }
+        }
+      }
+    },
     "commandPalette.kind.markdown": {
       "extractionState": "manual",
       "localizations": {
@@ -5586,6 +6011,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Markdown"
+          }
+        }
+      }
+    },
+    "commandPalette.kind.model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D Model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D モデル"
           }
         }
       }
@@ -18025,6 +18467,856 @@
         }
       }
     },
+    "model.camera.front": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Front"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正面"
+          }
+        }
+      }
+    },
+    "model.camera.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch camera view"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラの視点を切り替え"
+          }
+        }
+      }
+    },
+    "model.camera.iso": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iso"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アイソメ"
+          }
+        }
+      }
+    },
+    "model.camera.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラ"
+          }
+        }
+      }
+    },
+    "model.camera.reset": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リセット"
+          }
+        }
+      }
+    },
+    "model.camera.side": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "側面"
+          }
+        }
+      }
+    },
+    "model.camera.top": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上面"
+          }
+        }
+      }
+    },
+    "model.error.3mfTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decompressed 3MF model exceeds size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開後の 3MF モデルがサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.externalResourceTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The external resource %@ exceeds the 50 MB size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部リソース %@ が 50 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.externalResourcesOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model's external files exceed the 200 MB total size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルの外部ファイルが合計 200 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.fileTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This 3D model exceeds the 50 MB size limit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この 3D モデルは 50 MB のサイズ上限を超えています。"
+          }
+        }
+      }
+    },
+    "model.error.geometryOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model has more than 20 million vertices, which is more than the viewer can display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルは頂点数が 2,000 万を超えているため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.glbInvalidHeader": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported or invalid GLB file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サポートされていないか無効な GLB ファイルです。"
+          }
+        }
+      }
+    },
+    "model.error.gltfDataOutOfBounds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The glTF file references data outside its buffers. It may be truncated or corrupt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF ファイルがバッファ外のデータを参照しています。ファイルが途中で切れているか、破損している可能性があります。"
+          }
+        }
+      }
+    },
+    "model.error.gltfInvalidDataURI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid embedded data URI in glTF."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF に埋め込まれたデータ URI が無効です。"
+          }
+        }
+      }
+    },
+    "model.error.gltfInvalidJSON": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse glTF JSON."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF の JSON を解析できませんでした。"
+          }
+        }
+      }
+    },
+    "model.error.gltfUnsupportedVersion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only glTF 2.0 files are supported."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "glTF 2.0 ファイルのみサポートされています。"
+          }
+        }
+      }
+    },
+    "model.error.invalid3MF": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid 3MF archive."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無効な 3MF アーカイブです。"
+          }
+        }
+      }
+    },
+    "model.error.invalid3MFDirectory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrupt 3MF central directory."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF のセントラルディレクトリが破損しています。"
+          }
+        }
+      }
+    },
+    "model.error.invalid3MFLocalHeader": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid 3MF local file header."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF のローカルファイルヘッダーが無効です。"
+          }
+        }
+      }
+    },
+    "model.error.invalid3MFTruncated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truncated 3MF model entry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF のモデルエントリが途中で切れています。"
+          }
+        }
+      }
+    },
+    "model.error.invalid3MFXML": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse 3MF model XML."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF モデルの XML を解析できませんでした。"
+          }
+        }
+      }
+    },
+    "model.error.invalidOBJ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not decode OBJ file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OBJ ファイルをデコードできませんでした。"
+          }
+        }
+      }
+    },
+    "model.error.invalidSTL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not decode STL file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STL ファイルをデコードできませんでした。"
+          }
+        }
+      }
+    },
+    "model.error.missing3MFModel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF archive does not contain a .model file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3MF アーカイブに .model ファイルが含まれていません。"
+          }
+        }
+      }
+    },
+    "model.error.nonFiniteGeometry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model contains invalid coordinates (infinite, NaN, or too large to display)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルに無効な座標（無限大、NaN、または表示できないほど大きな値）が含まれています。"
+          }
+        }
+      }
+    },
+    "model.error.onlyUnsupportedPrimitives": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model contains only points or lines, which the viewer can't display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルには点または線しか含まれていないため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.sceneOverBudget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model places its meshes too many times for the viewer to display."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはメッシュの配置数が多すぎるため、ビューアで表示できません。"
+          }
+        }
+      }
+    },
+    "model.error.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D Model Unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D モデルを表示できません"
+          }
+        }
+      }
+    },
+    "model.error.unsafeExternalResource": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model references a file outside its folder: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルがフォルダ外のファイルを参照しています: %@"
+          }
+        }
+      }
+    },
+    "model.error.unsupportedRequiredExtension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This model requires the glTF extension %@, which the viewer can't read. Re-export it without mesh or texture compression."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルには、ビューアで読み込めない glTF 拡張機能 %@ が必要です。メッシュやテクスチャの圧縮を無効にして書き出し直してください。"
+          }
+        }
+      }
+    },
+    "model.grid.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle build-plate grid"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルドプレートのグリッドを切り替え"
+          }
+        }
+      }
+    },
+    "model.reload.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み"
+          }
+        }
+      }
+    },
+    "model.reload.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload model from disk"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクからモデルを再読み込み"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.attachSnapshot": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attach viewport snapshot"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビューポートのスナップショットを添付"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントに送信"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンセル"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a note and viewport snapshot to the workspace agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモとビューポートのスナップショットをワークスペースのエージェントに送信"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信"
+          }
+        }
+      }
+    },
+    "model.sendToAgent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send note to agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントにメモを送信"
+          }
+        }
+      }
+    },
+    "model.warning.compressedTexturesSkipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some textures use KTX2/Basis compression, which the viewer can't decode. They are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のテクスチャは KTX2/Basis で圧縮されているため、ビューアでデコードできません。テクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.textureBudgetExceeded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model's textures exceed the viewer's memory budget. Some are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのテクスチャがビューアのメモリ上限を超えています。一部はテクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.texturesUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some textures could not be loaded and are shown untextured."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のテクスチャを読み込めなかったため、テクスチャなしで表示しています。"
+          }
+        }
+      }
+    },
+    "model.warning.unsupportedPrimitivesSkipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld point or line primitives are not shown."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点または線のプリミティブ %lld 個は表示されません。"
+          }
+        }
+      }
+    },
+    "model.warnings.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some parts of this model were not rendered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルの一部は表示されていません"
+          }
+        }
+      }
+    },
+    "model.wireframe.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle wireframe"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワイヤーフレームを切り替え"
+          }
+        }
+      }
+    },
+    "notification.browsee.auth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for sign-in"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · サインイン待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for approval"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · 承認待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · Waiting for an answer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee · 回答待ち"
+          }
+        }
+      }
+    },
+    "notification.browsee.untitled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browsee チャット"
+          }
+        }
+      }
+    },
     "notification.longCommand.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -18563,6 +19855,720 @@
           "stringUnit": {
             "state": "translated",
             "value": "フォルダを開く"
+          }
+        }
+      }
+    },
+    "pendingReview.action.openSource": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開く"
+          }
+        }
+      }
+    },
+    "pendingReview.action.rechecking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechecking…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再確認中…"
+          }
+        }
+      }
+    },
+    "pendingReview.action.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビュー"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.failing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI failing (%lld): %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 失敗 (%lld): %@"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.failingGeneric": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI failing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 失敗"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No CI checks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI チェックなし"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.oneFailing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI failing: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 失敗: %@"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.onePassing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI passing (1 check)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 成功 (1 件)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.onePending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI pending (1 check)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 実行中 (1 件)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.passing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI passing (%lld checks)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 成功 (%lld 件)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI pending (%lld checks)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 実行中 (%lld 件)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.pendingSuffix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pending"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件実行中"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.unknownLoading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI status unknown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI ステータス不明"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.unknownNoPR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI unknown (no PR)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 不明 (PR なし)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.unknownStaleHead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI unknown (PR HEAD differs)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI 不明 (PR HEAD 不一致)"
+          }
+        }
+      }
+    },
+    "pendingReview.ci.unknownUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI status unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI ステータス取得不可"
+          }
+        }
+      }
+    },
+    "pendingReview.error.commandFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not recheck the Git diff for this source."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このソースの Git 差分を再確認できませんでした。"
+          }
+        }
+      }
+    },
+    "pendingReview.error.notGitRepo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source directory is no longer a Git repository."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソースディレクトリは Git リポジトリではなくなりました。"
+          }
+        }
+      }
+    },
+    "pendingReview.error.splitFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open a review split for this source."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このソースのレビュー分割を開けませんでした。"
+          }
+        }
+      }
+    },
+    "pendingReview.error.unknownBaseBranch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base branch '%@' could not be resolved."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベースブランチ「%@」を解決できませんでした。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.contentChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The diff changed before opening; pending reviews were refreshed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開く前に差分が変更されました。保留中のレビューを更新しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.directoryChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source directory changed before opening; pending reviews were refreshed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開く前にソースディレクトリが変更されました。保留中のレビューを更新しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.disabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review panels are disabled in settings."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定でレビューパネルが無効になっています。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss status notice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータス通知を閉じる"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.headChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD changed (%@ → %@); pending reviews were refreshed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD が変更されました (%@ → %@)。保留中のレビューを更新しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.noChanges": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This diff has no remaining changes and was retired."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この差分には残りの変更がないため終了しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.noLongerAvailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This diff is no longer available and was retired."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この差分は利用できなくなったため終了しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.sourceClosed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The review source was closed and removed from pending reviews."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビューソースが閉じられたため保留中のレビューから削除されました。"
+          }
+        }
+      }
+    },
+    "pendingReview.notice.sourceClosedDuringNavigation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The review source closed during navigation and was retired."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動中にレビューソースが閉じられたため終了しました。"
+          }
+        }
+      }
+    },
+    "pendingReview.reopen.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechecks the source and opens the diff for review without sending, approving, or merging."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信・承認・マージを行わずにソースを再確認して差分レビューを開きます。"
+          }
+        }
+      }
+    },
+    "pendingReview.revision.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD %@"
+          }
+        }
+      }
+    },
+    "pendingReview.revision.unborn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unborn"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未コミット"
+          }
+        }
+      }
+    },
+    "pendingReview.section.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending Reviews"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留中のレビュー"
+          }
+        }
+      }
+    },
+    "pendingReview.sources.mirrorCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld identical sources"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一ソース %lld 件"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.atLeast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld+ unresolved threads"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解決スレッド %lld 件以上"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.oneUnresolved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 unresolved thread"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解決スレッド 1 件"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.resolved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 unresolved threads"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解決スレッド 0 件"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.unknownLoading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review threads unknown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビュースレッド不明"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.unknownNoPR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Threads unknown (no PR)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スレッド不明 (PR なし)"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.unknownStaleHead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Threads unknown (PR HEAD differs)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スレッド不明 (PR HEAD 不一致)"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.unknownUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review threads unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビュースレッド取得不可"
+          }
+        }
+      }
+    },
+    "pendingReview.threads.unresolved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unresolved threads"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解決スレッド %lld 件"
           }
         }
       }
@@ -20453,6 +22459,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 件のチェックが保留中"
+          }
+        }
+      }
+    },
+    "review.readiness.checks.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI status unknown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI ステータス不明"
           }
         }
       }
@@ -22531,6 +24554,40 @@
         }
       }
     },
+    "settings.app.openFilesInPanels": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Images, Models and Markdown in Programa Panels"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像・モデル・Markdown を Programa のパネルで開く"
+          }
+        }
+      }
+    },
+    "settings.app.openFilesInPanels.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown, image and 3D model files in a Programa panel. Off opens them in their default app, except that Markdown links to Markdown files still open in a panel."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルのパスを Cmd クリックするか、Markdown パネルのリンクをクリックすると、Markdown・画像・3D モデルのファイルを Programa のパネルで開きます。オフにすると既定のアプリで開きます。ただし、Markdown ファイルへの Markdown リンクは引き続きパネルで開きます。"
+          }
+        }
+      }
+    },
     "settings.app.persistScrollback": {
       "extractionState": "manual",
       "localizations": {
@@ -24105,6 +26162,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "これらのディレクトリ内のprograma.jsonのコマンドは、確認なしで実行されます。1行に1つのパスを記述します。"
+          }
+        }
+      }
+    },
+    "settings.disclosure.collapsed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折りたたみ済み"
+          }
+        }
+      }
+    },
+    "settings.disclosure.expanded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開済み"
           }
         }
       }
@@ -29716,6 +31807,312 @@
         }
       }
     },
+    "sidebar.usage.fleet.error.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet status is invalid."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet のステータスデータが無効です。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.error.unauthorized": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet key was rejected."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet キーが拒否されました。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.error.unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach Fleet."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet に接続できませんでした。"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.manyBoxes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d boxes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 台のボックス"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.manyWarm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d warm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウォーム %d 台"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.noBoxes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No boxes running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稼働中のボックスなし"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.oneBox": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 box"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 台のボックス"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.oneWarm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 warm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウォーム 1 台"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.queueRefused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d refused"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 件拒否"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.queueWaiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d waiting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 件待機中"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.queueWaitingWithMax": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d waiting (%2$@ max)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d 件待機中 (最大 %2$@)"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.scope.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "busy"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "混雑"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.scope.cold": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no boxes running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稼働中のボックスなし"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.scope.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ready"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備完了"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.seconds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ds"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d秒"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.slots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d/%2$d slots"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d/%2$d スロット"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fleet"
+          }
+        }
+      }
+    },
+    "sidebar.usage.fleet.warmWipesIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm · wipes in %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウォーム · %@ 後に消去"
+          }
+        }
+      }
+    },
     "sidebar.usage.loading": {
       "extractionState": "manual",
       "localizations": {
@@ -29780,1107 +32177,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "OpenAI"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.ai-disabled": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The project does not allow AI"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このプロジェクトでは AI 利用が許可されていません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.checking": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking Engine routing…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine のルーティングを確認中…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.chooseFile": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose File…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ファイルを選択…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.cloud": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloud profile"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クラウドプロファイル"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.action": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm Seat Selection"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "シート選択を確定"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.clear": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "クリア"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.confirmedTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seat selection confirmed (not started)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "シート選択を確定しました（未起動）"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.copied": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied Handoff JSON"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "引き継ぎ JSON をコピーしました"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.copy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Handoff JSON"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "引き継ぎ JSON をコピー"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.launchSplit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open %@ Split"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ スプリットを開く"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.noFallback": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No silent fallback"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動フォールバックなし"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.reviewNote": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確定すると、このモデル・ハーネス・アカウント・ポリシーリビジョンを固定した非実行の引き継ぎサマリーを作成します。プロバイダーは自動起動せず、未確認のフォールバックも実行されません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.reviewTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Review exact seat selection before confirming"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確定前にシート選択の詳細を確認"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.start": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm Seat Selection…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "シート選択を確定…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.confirm.unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推奨案が最新かつ有効期限内で、選択可能なシートが揃うまで確定できません。代わりにプロバイダーを手動で選択してください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.current": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current account"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在のアカウント"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.denied": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not allowed by project policy"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プロジェクトポリシーで許可されていません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.director": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Audit direction and final report"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "監査の指揮と最終レポート"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.disabled": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI use turned off"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI 利用は無効"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.eligible": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用可能"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyBody": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine recommendations show which model and account Engine selects for an audit based on your project policy and synced provider quotas. Save an Engine --explain JSON file to ~/.engine/ to load it automatically, or open a saved file below."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine の推奨案では、プロジェクトポリシーと同期されたプロバイダークォータに基づいて監査に選ばれるモデルとアカウントを確認できます。Engine の --explain JSON を ~/.engine/ に保存すると自動で読み込まれます。下からファイルを選択することもできます。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyEngineMissingBody": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install the Engine runtime with Bun to compute live workspace routing automatically, or open a saved Engine --explain JSON report below."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bun と Engine ランタイムをインストールするとワークスペースの推奨ルーティングを自動で計算します。または下のボタンから保存済みの Engine --explain JSON を開けます。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyEngineMissingTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine CLI is not installed locally"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine CLI がローカルに見つかりません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyExecutionFailedBody": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not compute live Engine routing and no saved recommendation was found in ~/.engine. Refresh to retry, or open a saved report below."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine のライブ計算を実行できず、~/.engine にも保存済みの推奨案が見つかりませんでした。更新して再試行するか、保存済みレポートを開いてください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyExecutionFailedTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No recommendation available"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推奨案を取得できませんでした"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.emptyTitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No saved recommendation in ~/.engine"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/.engine に保存された推奨案がありません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.exhausted": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Limit reached"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上限到達"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.expired": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project policy expired. Get a new preview before deciding."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プロジェクトポリシーは期限切れです。新しいプレビューを取得してください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.expired-policy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Policy expired"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシーが期限切れです"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.expiry": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Policy expiry"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシーの有効期限"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.footnote": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read-only preview until you explicitly confirm and launch. Never changes default providers or grants Engine permissions."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "明示的に確定して起動するまで読み取り専用のプレビューです。デフォルトプロバイダーの変更や Engine 権限の付与は行いません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.fresh": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checked"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認日時"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.intro": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unverified saved preview. This file cannot confirm your account, grant permission or start an agent."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未確認の保存済みプレビューです。アカウントの確認、権限の付与、エージェントの起動はできません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.invalid": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a valid Engine preview saved on this Mac as a JSON file up to 64 KB."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この Mac に保存した 64 KB 以下の有効な Engine プレビュー JSON ファイルを選択してください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.left": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remaining"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "残り"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.loading": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking ~/.engine for saved recommendations…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/.engine 内の保存済み推奨案を確認しています…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.local": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local use only"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ローカルのみ"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.manual": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose manually. No complete recommendation is available."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手動で選択してください。全工程に対応する推奨案がありません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.missing-policy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No policy was provided"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシーがありません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.moreActions": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More options"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "その他のオプション"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.no-local-planner": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No local planner is available"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ローカルプランナーがありません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.noChoice": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No selection for this step"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この工程には選択なし"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.none": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No matching project policy"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一致するプロジェクトポリシーなし"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.old": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This preview is over 10 minutes old. Check the latest usage before deciding."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このプレビューは作成から 10 分以上経過しています。最新の使用状況を確認してください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.open": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open saved preview…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存したプレビューを開く…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.openSavedReport": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Saved Report…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存済みレポートを開く…"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.performance": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Performance analysis"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "パフォーマンス分析"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.policy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Policy"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシー"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.policy-not-effective": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The policy is not yet active"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシーはまだ有効ではありません"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview only. The policy or selected account prevents a public run."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プレビューのみ。ポリシーまたは選択されたアカウントでは公開監査を実行できません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.project-mismatch": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The policy belongs to another project"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "別のプロジェクトのポリシーです"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.restricted": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restricted use"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用制限あり"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.returnLive": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Return to Live Routing"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ライブルーティングに戻る"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.review": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Review required. Confirm the account and project in Engine before a public audit."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認が必要です。公開監査の前に Engine でアカウントとプロジェクトを確認してください。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.revision-changed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The policy changed"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポリシーが変更されました"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.saved": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存日時"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.selected": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selected"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択済み"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.source.liveLocalPreview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live (Local Preview)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ライブ（ローカルプレビュー）"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.source.liveLocalPreviewNote": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Computed live from local provider quotas and installed harnesses — not a server-approved Engine policy."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ローカルのプロバイダー残量とインストール済みハーネスからライブ計算したプレビューです。サーバー承認済みの Engine ポリシーではありません。"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.source.savedPolicyReport": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved Policy Report"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存済みポリシーレポート"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.stale": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Old reading"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "古い測定値"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine recommendation"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine の推奨案"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用不可"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.unknown": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usage unknown"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用状況不明"
-          }
-        }
-      }
-    },
-    "sidebar.usage.recommendation.unsupported": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Requested model unsupported"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "指定のモデルは未対応です"
           }
         }
       }
@@ -34631,74 +35927,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "セットアップに失敗"
-          }
-        }
-      }
-    },
-    "ciTrigger.action.feedToAgent": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feed CI failure to agent"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CI失敗をエージェントに送る"
-          }
-        }
-      }
-    },
-    "ciTrigger.checks.fallback": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CI checks"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CIチェック"
-          }
-        }
-      }
-    },
-    "ciTrigger.external.titleFallback": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Workspace trigger"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークスペーストリガー"
-          }
-        }
-      }
-    },
-    "ciTrigger.notification.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PR #%lld CI failed"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PR #%lld のCIが失敗しました"
           }
         }
       }

@@ -57,15 +57,23 @@ struct PanelContentView: View {
                     onRequestPanelFocus: onRequestPanelFocus
                 )
             }
-        case .model:
-            if let modelPanel = panel as? ModelPanel {
-                ModelPanelView(
-                    panel: modelPanel,
-                    isFocused: isFocused,
-                    isVisibleInUI: isVisibleInUI,
-                    portalPriority: portalPriority,
-                    onRequestPanelFocus: onRequestPanelFocus
-                )
+        case .asset:
+            if let assetPanel = panel as? AssetPanel {
+                if case .model = assetPanel.format {
+                    ModelPanelView(
+                        panel: assetPanel,
+                        isFocused: isFocused,
+                        isVisibleInUI: isVisibleInUI,
+                        portalPriority: portalPriority,
+                        onRequestPanelFocus: onRequestPanelFocus
+                    )
+                } else {
+                    AssetImagePanelView(
+                        panel: assetPanel,
+                        isVisibleInUI: isVisibleInUI,
+                        onRequestPanelFocus: onRequestPanelFocus
+                    )
+                }
             }
         case .race:
             if let racePanel = panel as? RacePanel {

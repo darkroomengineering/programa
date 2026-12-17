@@ -10,7 +10,7 @@ struct ClaudeQuotaWindow: Equatable {
     let resetsAt: Date
 }
 
-/// A single point-in-time read of the cc-settings statusline's local rate-limit file.
+/// A single point-in-time read of the Engine statusline's local rate-limit file.
 ///
 /// Claude Code writes only the windows it currently has, so either may be absent; at least one is
 /// always present.
@@ -24,7 +24,7 @@ struct ClaudeQuotaSnapshot: Equatable {
 ///
 /// Parsing is total: any missing key, wrong type, or unparseable timestamp yields `nil`
 /// rather than throwing or producing a partial/garbage value. The file is written by an
-/// external tool (cc-settings) we don't control, so this must never crash on malformed
+/// external tool (Engine) we don't control, so this must never crash on malformed
 /// input.
 enum ClaudeQuotaSnapshotParser {
     static func parse(data: Data) -> ClaudeQuotaSnapshot? {
@@ -345,20 +345,25 @@ final class ProviderUsageStore: ObservableObject {
     @Published private(set) var results: [ProviderUsageResult] = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var engineSyncState: EngineCapacitySyncState = .idle
+    @Published private(set) var fleetState: FleetMonitorState = .unconfigured
 
     private let fetchers: [any ProviderUsageFetching]
     private let capacitySyncer: (@Sendable ([ProviderUsageSnapshot], Date) -> EngineCapacityExport.SyncOutcome)?
+    private let fleetFetcher: (@Sendable () async -> FleetFetchResult)?
     private var refreshGeneration = 0
     private var refreshTask: Task<[(Int, ProviderUsageResult)], Never>?
+    private var fleetTask: Task<Void, Never>?
     private var engineSyncGeneration = 0
     private var engineSyncTask: Task<Void, Never>?
 
     init(
         fetchers: [any ProviderUsageFetching],
-        capacitySyncer: (@Sendable ([ProviderUsageSnapshot], Date) -> EngineCapacityExport.SyncOutcome)? = nil
+        capacitySyncer: (@Sendable ([ProviderUsageSnapshot], Date) -> EngineCapacityExport.SyncOutcome)? = nil,
+        fleetFetcher: (@Sendable () async -> FleetFetchResult)? = nil
     ) {
         self.fetchers = fetchers
         self.capacitySyncer = capacitySyncer
+        self.fleetFetcher = fleetFetcher
     }
 
     convenience init() {
@@ -370,6 +375,9 @@ final class ProviderUsageStore: ObservableObject {
             ],
             capacitySyncer: { snapshots, now in
                 EngineCapacityExport(snapshots: snapshots, now: now).saveIfConfigured()
+            },
+            fleetFetcher: {
+                await FleetStatusFetcher.shared.fetch()
             }
         )
     }
@@ -379,6 +387,8 @@ final class ProviderUsageStore: ObservableObject {
         let generation = refreshGeneration
         isRefreshing = true
         let fetchers = self.fetchers
+
+        startFleetRefresh(generation: generation)
 
         refreshTask?.cancel()
         let task = Task {
@@ -425,6 +435,32 @@ final class ProviderUsageStore: ObservableObject {
         syncEngineCapacityIfNeeded()
     }
 
+    private func startFleetRefresh(generation: Int) {
+        fleetTask?.cancel()
+        guard let fleetFetcher else {
+            fleetTask = nil
+            fleetState = .unconfigured
+            return
+        }
+        let previousSnapshot = fleetState.snapshot
+        if fleetState.isVisible {
+            fleetState = .loading(previous: previousSnapshot)
+        }
+        fleetTask = Task { [weak self] in
+            let result = await fleetFetcher()
+            guard let self, self.refreshGeneration == generation, !Task.isCancelled else { return }
+            self.fleetTask = nil
+            switch result {
+            case .unconfigured:
+                self.fleetState = .unconfigured
+            case .available(let snapshot):
+                self.fleetState = .loaded(snapshot)
+            case .failed(let message):
+                self.fleetState = .failed(message, previous: previousSnapshot)
+            }
+        }
+    }
+
     private func publishPartial(_ result: ProviderUsageResult, generation: Int) {
         guard generation == refreshGeneration else { return }
         var resultByProvider = Dictionary(results.map { ($0.provider, $0) }, uniquingKeysWith: { _, new in new })
@@ -469,6 +505,11 @@ final class ProviderUsageStore: ObservableObject {
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
+        fleetTask?.cancel()
+        fleetTask = nil
+        if case .loading(let previous) = fleetState {
+            fleetState = previous.map(FleetMonitorState.loaded) ?? .unconfigured
+        }
         isRefreshing = false
     }
 }

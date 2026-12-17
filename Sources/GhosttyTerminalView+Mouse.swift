@@ -529,7 +529,10 @@ extension GhosttyNSView {
         )
         #endif
 
-        PreferredEditorSettings.open(URL(fileURLWithPath: resolution.path))
+        let url = URL(fileURLWithPath: resolution.path)
+        if !PanelFileRouter.open(url, origin: .terminal, workspaceId: tabId, sourcePanelId: terminalSurface?.id) {
+            PreferredEditorSettings.open(url)
+        }
         return resolution
     }
 

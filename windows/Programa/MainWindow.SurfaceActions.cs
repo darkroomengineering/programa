@@ -169,6 +169,7 @@ public sealed partial class MainWindow
 
     private string SurfaceType(string surfaceId) =>
         _panels.GetValueOrDefault(surfaceId) is ReviewPanel || _restoreReviews.ContainsKey(surfaceId) ? "review"
+        : _panels.GetValueOrDefault(surfaceId) is AssetPanel || _restoreAssets.ContainsKey(surfaceId) ? "asset"
         : _panels.GetValueOrDefault(surfaceId) is MarkdownPanel || _restorePanels.ContainsKey(surfaceId) ? "markdown" : "terminal";
 
     /// <summary>A tab to another place in its own pane: index (its place among the others), or before or after another tab there.</summary>

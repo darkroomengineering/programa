@@ -243,7 +243,7 @@ public sealed partial class MainWindow : Window
         var focusedId = workspace.SelectedPane?.SelectedSurfaceId;
         var focused = focusedId is null ? null : _terminals.GetValueOrDefault(focusedId);
         return workspace.Title ?? (focusedId is null ? null : SurfaceTitle(focusedId)) ?? DisplayTitle(focused?.Title)
-            ?? (focusedId is null ? null : _panels.GetValueOrDefault(focusedId)?.Title ?? (_restorePanels.TryGetValue(focusedId, out var path) ? Path.GetFileName(path) : null))
+            ?? (focusedId is null ? null : _panels.GetValueOrDefault(focusedId)?.Title ?? (PanelPath(focusedId) is { } path ? Path.GetFileName(path) : null))
             ?? string.Format(Localizer.Get("WorkspaceDefaultTitle"), _snapshot.Workspaces.ToList().FindIndex(item => item.Id == workspace.Id) + 1);
     }
 

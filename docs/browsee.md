@@ -57,3 +57,21 @@ Browsee Chat from Clipboard**. These references open items saved on this Mac.
 Cmd-clicked terminal links and `open https://...` leave Programa for the macOS default
 browser. Make browsee the default browser in System Settings > Desktop & Dock and those
 links land in the browser that has your logins.
+
+## Waiting chats in Notifications
+
+When you enable chat status sharing for Programa in Browsee on Mac, a chat that needs approval, an answer
+or a sign-in appears once in Programa’s Notifications list. The item shows Browsee and the kind of wait.
+It carries no title, prompt or URL. Programa raises no banner. Sharing is off by default and independent
+of tab access and Mesinyer’s permission.
+
+Choosing the item rechecks that the same request is still waiting in the same Browsee session before it opens the
+chat in Browsee. A request that was answered, withdrawn or replaced, or one kept from before a reconnect, opens
+nothing and leaves the list. The item clears when the chat moves on. Losing the connection to Browsee, a revoked
+grant, or Browsee quitting clears every Browsee item until Programa reconnects and Browsee sends a fresh snapshot. Updates that arrive late
+or out of order cannot bring an item back. A missed update clears every item and asks Browsee for current state.
+
+Browsee chat items stay out of `notification.list` on the socket, since agents in Programa terminals can read it.
+
+Programa listens only to a running, signed copy of Browsee that supports chat status. If the app is missing
+or sharing is off, Programa leaves the list alone and never launches Browsee. Windows has no equivalent.

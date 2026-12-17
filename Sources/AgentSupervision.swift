@@ -3,7 +3,7 @@ import Combine
 import CryptoKit
 import Foundation
 
-enum AgentTaskState: String, Sendable {
+enum AgentTaskState: String, Codable, Sendable {
     case idle
     case working
     case blocked
@@ -31,7 +31,7 @@ extension AgentTaskState {
     }
 }
 
-enum AgentTaskPlacement: String, Sendable {
+enum AgentTaskPlacement: String, Codable, Sendable {
     case nestedWorkspace = "nested_workspace"
     case separateWorktree = "separate_worktree"
     case runsWithParent = "runs_with_parent"
@@ -57,6 +57,9 @@ struct AgentTaskRecord: Sendable, Equatable {
     var progress: Int? = nil
     /// Non-nil for a board task, including tasks with no dependencies.
     var dependsOn: [UUID]? = nil
+    /// The terminal that held this board task's claim when the app last stopped. The task
+    /// came back unclaimed and waits for review until someone claims it.
+    var interruptedOwner: UUID? = nil
 
     var isShared: Bool { dependsOn != nil }
 
@@ -95,6 +98,8 @@ struct AgentTaskRecord: Sendable, Equatable {
         if let dependsOn {
             result["shared"] = true
             result["depends_on"] = dependsOn.map(\.uuidString)
+            result["interrupted"] = interruptedOwner != nil
+            if let interruptedOwner { result["interrupted_surface_id"] = interruptedOwner.uuidString }
         }
         return result
     }
@@ -111,6 +116,19 @@ struct AgentTaskRecord: Sendable, Equatable {
 
 }
 
+/// A direct prerequisite that keeps a shared task from being claimed with `claimIfReady`.
+struct AgentTaskBlocker: Sendable, Equatable {
+    enum Reason: String, Sendable {
+        case missing
+        case pending
+        case failed
+        case cancelled
+    }
+
+    let id: UUID
+    let reason: Reason
+}
+
 enum AgentSupervisionRegistryError: Error, Equatable {
     case duplicate(UUID)
     case missing(UUID)
@@ -122,13 +140,22 @@ enum AgentSupervisionRegistryError: Error, Equatable {
     case dependencyMissing(UUID)
     case claimConflict(UUID, owner: UUID?)
     case invalidClaimToken(UUID)
+    case notReady(UUID, blocking: [AgentTaskBlocker])
 }
 
 @MainActor
 final class AgentSupervisionRegistry: ObservableObject {
-    static let shared = AgentSupervisionRegistry(isWorkspaceLive: { workspaceId in
-        AppDelegate.shared == nil || liveWorkspaceIds().contains(workspaceId)
-    })
+    static let shared = AgentSupervisionRegistry(
+        isWorkspaceLive: { workspaceId in
+            AppDelegate.shared == nil || liveWorkspaceIds().contains(workspaceId)
+        },
+        isSurfaceLive: { surfaceId in
+            TerminalController.shared.v2WorkspaceContaining(surfaceId: surfaceId)?.panels[surfaceId] is TerminalPanel
+        },
+        workspaceReference: { AppDelegate.shared?.workspaceFor(tabId: $0)?.referenceID },
+        isReferencePrivate: { GlobalWorkspaceAccess.shared.isPrivate(reference: $0) },
+        onTaskTurnedPrivate: { AgentTaskBoardStore.purgePrivate($0) }
+    )
 
     /// Workspaces of every main window (hidden ones included), of the primary and active
     /// managers even before they own a window, plus `extra`. Each window's
@@ -147,6 +174,22 @@ final class AgentSupervisionRegistry: ObservableObject {
     /// Lets a full registry evict unfinished records whose workspace closed. Nil treats every
     /// workspace as live.
     private let isWorkspaceLive: (@MainActor (UUID) -> Bool)?
+    /// Whether a terminal surface is open now. An interrupted task's previous owner may have
+    /// reattached to its still-running session after a restart. Nil treats every surface as gone.
+    private let isSurfaceLive: (@MainActor (UUID) -> Bool)?
+    /// An open workspace's `referenceID`, which survives a restart while its id does not. Nil, or
+    /// nil for the id, uses the id itself, as a new workspace's reference is its id.
+    private let workspaceReference: (@MainActor (UUID) -> UUID?)?
+    /// Whether the owner made the workspace with this reference private. Privacy is never lifted
+    /// and is known after the workspace closes. Nil treats every workspace as not private.
+    private let isReferencePrivate: (@MainActor (UUID) -> Bool)?
+    /// The references of every workspace each board task belonged to. A claim moves a task but
+    /// not what it says, so a task stays private once any of them is private.
+    private var workspaceReferences: [UUID: Set<UUID>] = [:]
+    /// Runs when a claim moves a board task into a private workspace, to take it off disk now.
+    private let onTaskTurnedPrivate: (@MainActor (AgentSupervisionRegistry) -> Void)?
+    /// The previous launch's board is restored at most once per registry.
+    private(set) var boardRestore: AgentTaskBoardRestore = .pending
     /// Unfinished `runs_with_parent` helpers per workspace, shown on the sidebar row.
     /// Both counts publish together, once, and only when one changes: `updateActiveSurface`
     /// runs on every agent state report, and finishing a helper moves it between the two
@@ -173,9 +216,31 @@ final class AgentSupervisionRegistry: ObservableObject {
         var records: [AgentTaskRecord]
     }
 
-    init(capacity: Int = 256, isWorkspaceLive: (@MainActor (UUID) -> Bool)? = nil) {
+    init(
+        capacity: Int = 256,
+        isWorkspaceLive: (@MainActor (UUID) -> Bool)? = nil,
+        isSurfaceLive: (@MainActor (UUID) -> Bool)? = nil,
+        workspaceReference: (@MainActor (UUID) -> UUID?)? = nil,
+        isReferencePrivate: (@MainActor (UUID) -> Bool)? = nil,
+        onTaskTurnedPrivate: (@MainActor (AgentSupervisionRegistry) -> Void)? = nil
+    ) {
         self.capacity = max(1, capacity)
         self.isWorkspaceLive = isWorkspaceLive
+        self.isSurfaceLive = isSurfaceLive
+        self.workspaceReference = workspaceReference
+        self.isReferencePrivate = isReferencePrivate
+        self.onTaskTurnedPrivate = onTaskTurnedPrivate
+    }
+
+    private func noteWorkspace(of record: AgentTaskRecord) {
+        guard record.isShared else { return }
+        workspaceReferences[record.id, default: []].insert(workspaceReference?(record.workspaceId) ?? record.workspaceId)
+    }
+
+    /// Whether the board task belonged to a workspace that is private now.
+    func isPrivateTask(_ id: UUID) -> Bool {
+        guard let isReferencePrivate else { return false }
+        return workspaceReferences[id, default: []].contains { isReferencePrivate($0) }
     }
 
     func record(id: UUID) -> AgentTaskRecord? {
@@ -217,7 +282,9 @@ final class AgentSupervisionRegistry: ObservableObject {
         dependsOn: [UUID]? = nil,
         now: Date = Date()
     ) throws -> AgentTaskRecord {
-        guard recordsById[id] == nil else {
+        // An id a board task still names as a prerequisite stays taken: reusing it could close a
+        // cycle, or make a dependent ready through a task that is not its original prerequisite.
+        guard recordsById[id] == nil, !recordsById.values.contains(where: { $0.dependsOn?.contains(id) == true }) else {
             throw AgentSupervisionRegistryError.duplicate(id)
         }
         if let parentId, recordsById[parentId] == nil {
@@ -252,6 +319,7 @@ final class AgentSupervisionRegistry: ObservableObject {
             dependsOn: dependsOn
         )
         recordsById[id] = record
+        noteWorkspace(of: record)
         return record
     }
 
@@ -283,6 +351,11 @@ final class AgentSupervisionRegistry: ObservableObject {
                     throw AgentSupervisionRegistryError.claimConflict(id, owner: owner)
                 }
                 return existing
+            }
+            // Another terminal cannot take over an interrupted task while its previous owner
+            // is open again; that owner reclaims it, or the task waits until it closes.
+            if let previous = existing.interruptedOwner, previous != surfaceId, isSurfaceLive?(previous) == true {
+                throw AgentSupervisionRegistryError.claimConflict(id, owner: previous)
             }
         } else if existing.isShared {
             guard let owner = existing.surfaceId, owner == surfaceId,
@@ -325,9 +398,15 @@ final class AgentSupervisionRegistry: ObservableObject {
             updatedAt: now,
             endedAt: nextState.isFinished ? now : nil,
             progress: nextState.isFinished ? nil : (progress ?? existing.progress),
-            dependsOn: existing.dependsOn
+            dependsOn: existing.dependsOn,
+            interruptedOwner: claiming ? nil : existing.interruptedOwner
         )
         recordsById[id] = record
+        if record.isShared && record.workspaceId != existing.workspaceId {
+            let wasPrivate = isPrivateTask(id)
+            noteWorkspace(of: record)
+            if !wasPrivate && isPrivateTask(id) { onTaskTurnedPrivate?(self) }
+        }
         if record.isShared && nextState.isFinished { signalReadyDependencyWaiters() }
         return record
     }
@@ -339,6 +418,31 @@ final class AgentSupervisionRegistry: ObservableObject {
         let token = UUID()
         claimTokens[id] = token
         return (record, token)
+    }
+
+    /// Claims a shared task only when every direct prerequisite completed. The check and the
+    /// claim run in one actor turn, so no prerequisite can change between them and concurrent
+    /// callers serialize: one surface receives the token, the others get `claimConflict`.
+    /// A rejection changes nothing and grants nothing.
+    func claimIfReady(id: UUID, workspaceId: UUID, surfaceId: UUID) throws -> (record: AgentTaskRecord, token: UUID?) {
+        let blocking = try blockers(of: id)
+        guard blocking.isEmpty else { throw AgentSupervisionRegistryError.notReady(id, blocking: blocking) }
+        return try claim(id: id, workspaceId: workspaceId, surfaceId: surfaceId)
+    }
+
+    /// Direct prerequisites that did not complete, in `dependsOn` order.
+    func blockers(of taskId: UUID) throws -> [AgentTaskBlocker] {
+        guard let record = recordsById[taskId] else { throw AgentSupervisionRegistryError.missing(taskId) }
+        guard let ids = record.dependsOn else { throw AgentSupervisionRegistryError.notShared(taskId) }
+        return ids.compactMap { id in
+            guard let dependency = recordsById[id] else { return AgentTaskBlocker(id: id, reason: .missing) }
+            switch dependency.state {
+            case .completed: return nil
+            case .failed: return AgentTaskBlocker(id: id, reason: .failed)
+            case .cancelled: return AgentTaskBlocker(id: id, reason: .cancelled)
+            case .idle, .working, .blocked: return AgentTaskBlocker(id: id, reason: .pending)
+            }
+        }
     }
 
     func cancelClaims(surfaceId: UUID) {
@@ -479,14 +583,104 @@ final class AgentSupervisionRegistry: ObservableObject {
         }
     }
 
+    /// The board as written to disk: ids, edges, outcomes and published descriptions. Helpers,
+    /// claim tokens, waiters, reports and host sessions stay in memory, and so does every task of
+    /// a private workspace. A task that depends on one keeps the edge, so after a restart it
+    /// reports the prerequisite `missing` and is never ready.
+    func boardSnapshot() -> AgentTaskBoardSnapshot {
+        let tasks = records(shared: true).filter { !isPrivateTask($0.id) }
+        return AgentTaskBoardSnapshot(tasks: tasks.map { record in
+            AgentTaskBoardSnapshot.Task(
+                id: record.id,
+                workspaceId: record.workspaceId,
+                host: record.host,
+                task: record.task,
+                role: record.role,
+                state: record.state,
+                placement: record.placement,
+                dependsOn: record.dependsOn ?? [],
+                workspaceReferences: workspaceReferences[record.id, default: []].sorted { $0.uuidString < $1.uuidString },
+                startedAt: record.startedAt,
+                updatedAt: record.updatedAt,
+                endedAt: record.endedAt,
+                owner: record.state.isFinished ? nil : (record.surfaceId ?? record.interruptedOwner)
+            )
+        })
+    }
+
+    /// Adds the previous launch's board, once per registry; nil records that a saved board exists
+    /// but could not be read. Finished tasks keep their outcome. Unfinished tasks come back `idle`
+    /// and unclaimed; one that had an owner is marked interrupted. Nothing starts, no claim token
+    /// comes back and no waiter wakes. A task enters after every prerequisite listed in the
+    /// snapshot, so a duplicate id, a self-edge or a cycle in a damaged file is dropped. An edge to a
+    /// task absent from the snapshot is kept and reports `missing`, as on the live board.
+    /// Returns the restored tasks.
+    @discardableResult
+    func restoreBoard(_ snapshot: AgentTaskBoardSnapshot?) -> [AgentTaskRecord] {
+        guard boardRestore == .pending else { return [] }
+        guard let snapshot else {
+            boardRestore = .keptUnreadable
+            return []
+        }
+        boardRestore = .restored
+        // A task of a workspace that is private now is not restored, and is treated as absent so
+        // its dependents restore with a `missing` prerequisite instead of being dropped.
+        let tasks = snapshot.tasks.filter { task in
+            !task.workspaceReferences.contains { isReferencePrivate?($0) == true }
+        }
+        let listed = Set(tasks.map(\.id))
+        var next = recordsById
+        var restored: [AgentTaskRecord] = []
+        // Oldest first; file order breaks ties, so the first copy of a duplicate id wins.
+        var pending = tasks.enumerated()
+            .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }
+            .map(\.element)
+        var admitted = true
+        while admitted {
+            admitted = false
+            pending.removeAll { task in
+                guard next[task.id] == nil, next.count < capacity else { return true }
+                guard task.dependsOn.allSatisfy({ next[$0]?.isShared == true || !listed.contains($0) }) else { return false }
+                let finished = task.state.isFinished
+                let record = AgentTaskRecord(
+                    id: task.id,
+                    parentId: nil,
+                    host: task.host,
+                    session: nil,
+                    task: task.task,
+                    role: task.role,
+                    summary: nil,
+                    state: finished ? task.state : .idle,
+                    placement: task.placement,
+                    workspaceId: task.workspaceId,
+                    surfaceId: nil,
+                    startedAt: task.startedAt,
+                    updatedAt: task.updatedAt,
+                    endedAt: finished ? (task.endedAt ?? task.updatedAt) : nil,
+                    dependsOn: task.dependsOn,
+                    interruptedOwner: finished ? nil : task.owner
+                )
+                next[task.id] = record
+                workspaceReferences[task.id] = Set(task.workspaceReferences)
+                restored.append(record)
+                admitted = true
+                return true
+            }
+        }
+        if !restored.isEmpty { recordsById = next }
+        return restored
+    }
+
     func removeAll() {
         claimTokens.removeAll()
+        workspaceReferences.removeAll()
         recordsById.removeAll(keepingCapacity: true)
         signalReadyDependencyWaiters()
     }
 
     func discard(id: UUID) {
         claimTokens.removeValue(forKey: id)
+        workspaceReferences.removeValue(forKey: id)
         recordsById.removeValue(forKey: id)
     }
 
@@ -556,6 +750,7 @@ final class AgentSupervisionRegistry: ObservableObject {
             .min(by: { $0.updatedAt < $1.updatedAt }) else {
             throw AgentSupervisionRegistryError.capacityReached
         }
+        workspaceReferences.removeValue(forKey: oldest.id)
         recordsById.removeValue(forKey: oldest.id)
     }
 

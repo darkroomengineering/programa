@@ -16,6 +16,9 @@
 			2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000002 /* CompanionTaskAccess.swift */; };
 			2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000004 /* CompanionWorkspaceService.swift */; };
 			2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */; };
+		2723BA000000000000000007 /* BrowseeStatusClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000008 /* BrowseeStatusClient.swift */; };
+		2723BA000000000000000003 /* BrowseeChatAttentionFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */; };
+		2723BA000000000000000001 /* BrowseeChatAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000002 /* BrowseeChatAttention.swift */; };
 			AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000014 /* MobileChatCompanionView.swift */; };
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		A2961F0000000000000000A1 /* APNsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000A2 /* APNsClient.swift */; };
@@ -74,6 +77,7 @@
 			7501A0000000000000000007 /* TerminalController+SurfaceWaitProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7501A0000000000000000008 /* TerminalController+SurfaceWaitProgram.swift */; };
 			C7A3000001 /* AgentEventNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A3000002 /* AgentEventNormalizer.swift */; };
 			AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */; };
+			ATBS0001A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */; };
 			AGSV0003A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */; };
 			AGRP0001A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */; };
 			AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */; };
@@ -91,9 +95,7 @@
 			ADET000001 /* TerminalController+AgentDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADET000002 /* TerminalController+AgentDetection.swift */; };
 			CQTA000001 /* ClaudeQuotaMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTA000002 /* ClaudeQuotaMonitor.swift */; };
 			CQTA000003 /* SidebarQuotaFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTA000004 /* SidebarQuotaFooter.swift */; };
-			EC17000003 /* EngineRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000004 /* EngineRecommendation.swift */; };
-			EC17000013 /* EngineRecommendationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000014 /* EngineRecommendationSheet.swift */; };
-			EC17000015 /* EngineRecommendationRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC17000016 /* EngineRecommendationRunner.swift */; };
+			FLTM000001 /* FleetStatusMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FLTM000002 /* FleetStatusMonitor.swift */; };
 			AGIS000001 /* AgentIntegrationStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGIS000002 /* AgentIntegrationStatus.swift */; };
 			SETA000001 /* SetupAssistantController.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETA000002 /* SetupAssistantController.swift */; };
 			SETV000001 /* SetupAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETV000002 /* SetupAssistantView.swift */; };
@@ -101,7 +103,7 @@
 			AMDT000007 /* AgentDetection in Resources */ = {isa = PBXBuildFile; fileRef = AMDT000008 /* AgentDetection */; };
 			AMDT000009 /* AgentManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AMDT000010 /* AgentManifestTests.swift */; };
 			CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */; };
-			ECT7000001 /* EngineRecommendationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECT7000002 /* EngineRecommendationTests.swift */; };
+			FLTT000001 /* FleetStatusMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FLTT000002 /* FleetStatusMonitorTests.swift */; };
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
 			UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UCVP000002 /* UnifiedCmdVPasteTests.swift */; };
@@ -110,8 +112,10 @@
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
+		1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000024 /* TerminalPromptParserTests.swift */; };
 		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
 		2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */; };
+		2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */; };
 			PUW0000003 /* ProviderUsageWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUW0000004 /* ProviderUsageWarningTests.swift */; };
 			AGT0000001 /* AntigravityUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGT0000002 /* AntigravityUsageTests.swift */; };
 			PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PUC0000002 /* ProviderUsageCreditsTests.swift */; };
@@ -278,7 +282,12 @@
 		BA000001A1B2C3D4E5F60720 /* BrowserAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA000002A1B2C3D4E5F60720 /* BrowserAvailability.swift */; };
 		A5001403 /* TerminalPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001413 /* TerminalPanelView.swift */; };
 		A5001420 /* MarkdownPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001418 /* MarkdownPanel.swift */; };
-		MODL000001 /* ModelPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* ModelPanel.swift */; };
+		MODL000001 /* AssetPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000002 /* AssetPanel.swift */; };
+		ASST000001 /* AssetImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000002 /* AssetImageView.swift */; };
+		ASST000003 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000004 /* PanelFileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000005 /* PanelFileKind.swift */; };
+		ASST000006 /* PanelFileRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000007 /* PanelFileRouter.swift */; };
+		ASST000008 /* PanelFileRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ASST000009 /* PanelFileRouterTests.swift */; };
 		ULTR000031 /* AgentReclamation.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000032 /* AgentReclamation.swift */; };
 		ULTR000033 /* UltronMemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000034 /* UltronMemoryStore.swift */; };
 		ULTR000035 /* UltronArtifactStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000036 /* UltronArtifactStore.swift */; };
@@ -288,6 +297,9 @@
 		ULTR000043 /* RacePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULTR000044 /* RacePanelView.swift */; };
 		MODL000003 /* ModelPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000004 /* ModelPanelView.swift */; };
 		MODL000009 /* ModelMeshLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000010 /* ModelMeshLoader.swift */; };
+		GLTF00000001 /* GLTFDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000002 /* GLTFDocument.swift */; };
+		GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000004 /* GLTFMaterialBuilder.swift */; };
+		GLTF00000005 /* GLTFSceneBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000006 /* GLTFSceneBuilder.swift */; };
 		A5001421 /* MarkdownPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001419 /* MarkdownPanelView.swift */; };
 		MDRD00000000000000000001 /* MarkdownDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MDRD00000000000000000002 /* MarkdownDocumentView.swift */; };
 		MRMD000001 /* MermaidDiagramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000002 /* MermaidDiagramView.swift */; };
@@ -298,6 +310,9 @@
 		RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000005 /* ReviewDiffParser.swift */; };
 		RVPN00000000000000000008 /* ReviewDiffProber.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000007 /* ReviewDiffProber.swift */; };
 		D8B400000000000000000002 /* ReviewMergeReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B400000000000000000001 /* ReviewMergeReadiness.swift */; };
+		D8C600000000000000000002 /* PendingReviewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000001 /* PendingReviewModels.swift */; };
+		D8C600000000000000000004 /* PendingReviewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000003 /* PendingReviewStore.swift */; };
+		D8C600000000000000000006 /* PendingReviewRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000005 /* PendingReviewRow.swift */; };
 		A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */; };
 		RVPN0000000000000000000A /* ReviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000009 /* ReviewPanel.swift */; };
 		RVPN0000000000000000000C /* ReviewPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000B /* ReviewPanelView.swift */; };
@@ -418,6 +433,7 @@
 		6C9DA4528D8FCFF501A5FA8C /* programa-mcp in Copy CLI */ = {isa = PBXBuildFile; fileRef = 0AC9A9E0A68EF163F87A0C83 /* programa-mcp */; };
 		B9000031A1B2C3D4E5F60719 /* CLI+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */; };
 		MODL000005 /* CLI+Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = MODL000006 /* CLI+Model.swift */; };
+		04B603BB56522401EC5A24B2 /* CLI+Mission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B603BB56522401EC5A24B3 /* CLI+Mission.swift */; };
 		B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE07000000000000000002 /* CLI+Browsee.swift */; };
 		DA2185000000000000000001 /* CLI+Apps.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2185000000000000000002 /* CLI+Apps.swift */; };
 		DB2185000000000000000001 /* CLI+AppLinkAgents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2185000000000000000002 /* CLI+AppLinkAgents.swift */; };
@@ -518,6 +534,7 @@
 					A5008383 /* CommandPaletteSearchEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5008382 /* CommandPaletteSearchEngineTests.swift */; };
 					RPVW0002 /* ReviewPanelViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RPVW0001 /* ReviewPanelViewTests.swift */; };
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */; };
+					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000007 /* PendingReviewAttentionTests.swift */; };
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */; };
 		DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000001 /* Localizable.xcstrings */; };
 		DA7A10CA710E000000000004 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000002 /* InfoPlist.xcstrings */; };
@@ -529,6 +546,7 @@
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */; };
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */; };
 					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MRMD000006 /* MermaidDiagramParserTests.swift */; };
+					GLTF00000007 /* GLTFLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GLTF00000008 /* GLTFLoaderTests.swift */; };
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */; };
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */; };
 			5E7C0A1D9B3F4A2C8D6E1F03 /* UserNotificationCenterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */; };
@@ -601,6 +619,7 @@
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
 			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
+			1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000022 /* TerminalPromptParser.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -702,6 +721,9 @@
 			2652CA000000000000000002 /* CompanionTaskAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTaskAccess.swift; sourceTree = "<group>"; };
 			2652CA000000000000000004 /* CompanionWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceService.swift; sourceTree = "<group>"; };
 			2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTrigger.swift; sourceTree = "<group>"; };
+		2723BA000000000000000008 /* BrowseeStatusClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeStatusClient.swift; sourceTree = "<group>"; };
+		2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionFeed.swift; sourceTree = "<group>"; };
+		2723BA000000000000000002 /* BrowseeChatAttention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttention.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000014 /* MobileChatCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatCompanionView.swift; sourceTree = "<group>"; };
 			AB1C00000000000000000111 /* GlobalChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatController.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000A2 /* APNsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APNsClient.swift; sourceTree = "<group>"; };
@@ -757,6 +779,7 @@
 			7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyApp+ProgramStatus.swift"; sourceTree = "<group>"; };
 			C7A3000002 /* AgentEventNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentEventNormalizer.swift; sourceTree = "<group>"; };
 			AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervision.swift; sourceTree = "<group>"; };
+			ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTaskBoardStore.swift; sourceTree = "<group>"; };
 			AGSV0004A1B2C3D4E5F60719 /* TerminalController+AgentSupervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentSupervision.swift"; sourceTree = "<group>"; };
 			AGRP0002A1B2C3D4E5F60719 /* AgentRPCDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRPCDispatcher.swift; sourceTree = "<group>"; };
 			AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSupervisionTests.swift; sourceTree = "<group>"; };
@@ -774,9 +797,7 @@
 			ADET000002 /* TerminalController+AgentDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+AgentDetection.swift"; sourceTree = "<group>"; };
 			CQTA000002 /* ClaudeQuotaMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaMonitor.swift; sourceTree = "<group>"; };
 			CQTA000004 /* SidebarQuotaFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarQuotaFooter.swift; sourceTree = "<group>"; };
-			EC17000004 /* EngineRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendation.swift; sourceTree = "<group>"; };
-			EC17000014 /* EngineRecommendationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationSheet.swift; sourceTree = "<group>"; };
-			EC17000016 /* EngineRecommendationRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationRunner.swift; sourceTree = "<group>"; };
+			FLTM000002 /* FleetStatusMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetStatusMonitor.swift; sourceTree = "<group>"; };
 			AGIS000002 /* AgentIntegrationStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentIntegrationStatus.swift; sourceTree = "<group>"; };
 			SETA000002 /* SetupAssistantController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantController.swift; sourceTree = "<group>"; };
 			SETV000002 /* SetupAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAssistantView.swift; sourceTree = "<group>"; };
@@ -784,7 +805,7 @@
 			AMDT000008 /* AgentDetection */ = {isa = PBXFileReference; lastKnownFileType = folder; path = AgentDetection; sourceTree = "<group>"; };
 			AMDT000010 /* AgentManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentManifestTests.swift; sourceTree = "<group>"; };
 			CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaSnapshotParserTests.swift; sourceTree = "<group>"; };
-			ECT7000002 /* EngineRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRecommendationTests.swift; sourceTree = "<group>"; };
+			FLTT000002 /* FleetStatusMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetStatusMonitorTests.swift; sourceTree = "<group>"; };
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
 			UCVP000002 /* UnifiedCmdVPasteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedCmdVPasteTests.swift; sourceTree = "<group>"; };
@@ -793,8 +814,10 @@
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
+		1C2299000000000000000024 /* TerminalPromptParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPromptParserTests.swift; sourceTree = "<group>"; };
 		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
 		2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTriggerTests.swift; sourceTree = "<group>"; };
+		2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionTests.swift; sourceTree = "<group>"; };
 			PUW0000004 /* ProviderUsageWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageWarningTests.swift; sourceTree = "<group>"; };
 			AGT0000002 /* AntigravityUsageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityUsageTests.swift; sourceTree = "<group>"; };
 			PUC0000002 /* ProviderUsageCreditsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderUsageCreditsTests.swift; sourceTree = "<group>"; };
@@ -962,7 +985,11 @@
 		A5001413 /* TerminalPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/TerminalPanelView.swift; sourceTree = "<group>"; };
 		A5001415 /* PanelContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/PanelContentView.swift; sourceTree = "<group>"; };
 		A5001418 /* MarkdownPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/MarkdownPanel.swift; sourceTree = "<group>"; };
-		MODL000002 /* ModelPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanel.swift; sourceTree = "<group>"; };
+		MODL000002 /* AssetPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetPanel.swift; sourceTree = "<group>"; };
+		ASST000002 /* AssetImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/AssetImageView.swift; sourceTree = "<group>"; };
+		ASST000005 /* PanelFileKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileKind.swift; sourceTree = "<group>"; };
+		ASST000007 /* PanelFileRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileRouter.swift; sourceTree = "<group>"; };
+		ASST000009 /* PanelFileRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFileRouterTests.swift; sourceTree = "<group>"; };
 		ULTR000032 /* AgentReclamation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReclamation.swift; sourceTree = "<group>"; };
 		ULTR000034 /* UltronMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronMemoryStore.swift; sourceTree = "<group>"; };
 		ULTR000036 /* UltronArtifactStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronArtifactStore.swift; sourceTree = "<group>"; };
@@ -972,11 +999,17 @@
 		ULTR000044 /* RacePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/RacePanelView.swift; sourceTree = "<group>"; };
 		MODL000004 /* ModelPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelPanelView.swift; sourceTree = "<group>"; };
 		MODL000010 /* ModelMeshLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ModelMeshLoader.swift; sourceTree = "<group>"; };
+		GLTF00000002 /* GLTFDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFDocument.swift; sourceTree = "<group>"; };
+		GLTF00000004 /* GLTFMaterialBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFMaterialBuilder.swift; sourceTree = "<group>"; };
+		GLTF00000006 /* GLTFSceneBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/GLTFSceneBuilder.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000001 /* ReviewComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewComment.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000003 /* ReviewCommentSerializer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCommentSerializer.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000005 /* ReviewDiffParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffParser.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000007 /* ReviewDiffProber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffProber.swift; sourceTree = "<group>"; };
 		D8B400000000000000000001 /* ReviewMergeReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMergeReadiness.swift; sourceTree = "<group>"; };
+		D8C600000000000000000001 /* PendingReviewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewModels.swift; sourceTree = "<group>"; };
+		D8C600000000000000000003 /* PendingReviewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewStore.swift; sourceTree = "<group>"; };
+		D8C600000000000000000005 /* PendingReviewRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewRow.swift; sourceTree = "<group>"; };
 		A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStore.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000009 /* ReviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewPanel.swift; sourceTree = "<group>"; };
 		RVPN0000000000000000000B /* ReviewPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewPanelView.swift; sourceTree = "<group>"; };
@@ -1100,6 +1133,7 @@
 		30DC1E7B0A701824297403A5 /* FocusTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusTools.swift"; sourceTree = "<group>"; };
 		B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Markdown.swift"; sourceTree = "<group>"; };
 		MODL000006 /* CLI+Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Model.swift"; sourceTree = "<group>"; };
+		04B603BB56522401EC5A24B3 /* CLI+Mission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Mission.swift"; sourceTree = "<group>"; };
 		B5EE07000000000000000002 /* CLI+Browsee.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Browsee.swift"; sourceTree = "<group>"; };
 		DA2185000000000000000002 /* CLI+Apps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Apps.swift"; sourceTree = "<group>"; };
 		DB2185000000000000000002 /* CLI+AppLinkAgents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AppLinkAgents.swift"; sourceTree = "<group>"; };
@@ -1189,6 +1223,7 @@
 				A5008382 /* CommandPaletteSearchEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSearchEngineTests.swift; sourceTree = "<group>"; };
 				RPVW0001 /* ReviewPanelViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPanelViewTests.swift; sourceTree = "<group>"; };
 				D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMergeReadinessTests.swift; sourceTree = "<group>"; };
+				D8C600000000000000000007 /* PendingReviewAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewAttentionTests.swift; sourceTree = "<group>"; };
 				A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStoreTests.swift; sourceTree = "<group>"; };
 		DA7A10CA710E000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DA7A10CA710E000000000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -1200,6 +1235,7 @@
 				BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarOrderingTests.swift; sourceTree = "<group>"; };
 				D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMarkdownRendererTests.swift; sourceTree = "<group>"; };
 				MRMD000006 /* MermaidDiagramParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MermaidDiagramParserTests.swift; sourceTree = "<group>"; };
+				GLTF00000008 /* GLTFLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GLTFLoaderTests.swift; sourceTree = "<group>"; };
 				B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OmnibarAndToolsTests.swift; sourceTree = "<group>"; };
 				D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAndMenuBarTests.swift; sourceTree = "<group>"; };
 		5E7C0A1D9B3F4A2C8D6E1F04 /* UserNotificationCenterServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationCenterServiceTests.swift; sourceTree = "<group>"; };
@@ -1270,6 +1306,7 @@
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
+			1C2299000000000000000022 /* TerminalPromptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalPromptParser.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1407,6 +1444,9 @@
 					2652CA000000000000000002 /* CompanionTaskAccess.swift */,
 					2652CA000000000000000004 /* CompanionWorkspaceService.swift */,
 					2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */,
+					2723BA000000000000000008 /* BrowseeStatusClient.swift */,
+					2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */,
+					2723BA000000000000000002 /* BrowseeChatAttention.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
 					AB1C00000000000000000111 /* GlobalChatController.swift */,
 					A2961F0000000000000000A2 /* APNsClient.swift */,
@@ -1426,6 +1466,7 @@
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
 					1C2299000000000000000012 /* WorkspaceWire.swift */,
+					1C2299000000000000000022 /* TerminalPromptParser.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -1446,6 +1487,8 @@
 				NRPA00010 /* SettingsView.swift */,
 				THTM0001 /* TerminalThemeStore.swift */,
 				A1D000000000000000000003 /* PaneHandoffFormatter.swift */,
+				ASST000005 /* PanelFileKind.swift */,
+				ASST000007 /* PanelFileRouter.swift */,
 				TPEV00000000000000000001 /* TerminalPathEnvironment.swift */,
 					REND0001A1B2C3D4E5F60719 /* RendererRealization.swift */,
 					A5FF0017 /* SettingDefinition.swift */,
@@ -1467,6 +1510,7 @@
 					7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */,
 					C7A3000002 /* AgentEventNormalizer.swift */,
 					AGSV0002A1B2C3D4E5F60719 /* AgentSupervision.swift */,
+					ATBS0002A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift */,
 					DKBD0002A1B2C3D4E5F60719 /* DarkyBoardClient.swift */,
 					DKBD0004A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift */,
 					AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */,
@@ -1477,9 +1521,7 @@
 					ADET000002 /* TerminalController+AgentDetection.swift */,
 					CQTA000002 /* ClaudeQuotaMonitor.swift */,
 					CQTA000004 /* SidebarQuotaFooter.swift */,
-					EC17000004 /* EngineRecommendation.swift */,
-					EC17000014 /* EngineRecommendationSheet.swift */,
-					EC17000016 /* EngineRecommendationRunner.swift */,
+					FLTM000002 /* FleetStatusMonitor.swift */,
 					AGIS000002 /* AgentIntegrationStatus.swift */,
 					SETA000002 /* SetupAssistantController.swift */,
 					SETV000002 /* SetupAssistantView.swift */,
@@ -1681,7 +1723,8 @@
 				BA000002A1B2C3D4E5F60720 /* BrowserAvailability.swift */,
 				A5001413 /* TerminalPanelView.swift */,
 				A5001418 /* MarkdownPanel.swift */,
-				MODL000002 /* ModelPanel.swift */,
+				MODL000002 /* AssetPanel.swift */,
+				ASST000002 /* AssetImageView.swift */,
 				ULTR000032 /* AgentReclamation.swift */,
 				ULTR000034 /* UltronMemoryStore.swift */,
 				ULTR000036 /* UltronArtifactStore.swift */,
@@ -1691,6 +1734,9 @@
 				ULTR000044 /* RacePanelView.swift */,
 				MODL000004 /* ModelPanelView.swift */,
 				MODL000010 /* ModelMeshLoader.swift */,
+				GLTF00000002 /* GLTFDocument.swift */,
+				GLTF00000004 /* GLTFMaterialBuilder.swift */,
+				GLTF00000006 /* GLTFSceneBuilder.swift */,
 				A5001419 /* MarkdownPanelView.swift */,
 				MDRD00000000000000000002 /* MarkdownDocumentView.swift */,
 				MRMD000002 /* MermaidDiagramView.swift */,
@@ -1728,6 +1774,9 @@
 				RVPN00000000000000000005 /* ReviewDiffParser.swift */,
 				RVPN00000000000000000007 /* ReviewDiffProber.swift */,
 				D8B400000000000000000001 /* ReviewMergeReadiness.swift */,
+				D8C600000000000000000001 /* PendingReviewModels.swift */,
+				D8C600000000000000000003 /* PendingReviewStore.swift */,
+				D8C600000000000000000005 /* PendingReviewRow.swift */,
 				A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */,
 				RVPN00000000000000000009 /* ReviewPanel.swift */,
 				RVPN0000000000000000000B /* ReviewPanelView.swift */,
@@ -1744,6 +1793,7 @@
 				B9000001A1B2C3D4E5F60719 /* programa.swift */,
 				B9000030A1B2C3D4E5F60719 /* CLI+Markdown.swift */,
 				MODL000006 /* CLI+Model.swift */,
+				04B603BB56522401EC5A24B3 /* CLI+Mission.swift */,
 				B5EE07000000000000000002 /* CLI+Browsee.swift */,
 				DA2185000000000000000002 /* CLI+Apps.swift */,
 				DB2185000000000000000002 /* CLI+AppLinkAgents.swift */,
@@ -1908,6 +1958,7 @@
 					F3000001A1B2C3D4E5F60718 /* CJKIMEInputTests.swift */,
 					F4000001A1B2C3D4E5F60718 /* GhosttyConfigTests.swift */,
 					F5000001A1B2C3D4E5F60718 /* SessionPersistenceTests.swift */,
+					ASST000009 /* PanelFileRouterTests.swift */,
 					BEEF5040A1B2C3D4E5F60004 /* ConfigFixSweepRegressionTests.swift */,
 					BEEF50200000000000000003 /* WorkspaceFixSweepWKSPRegressionTests.swift */,
 					BEEF5050000000000000A004 /* EscrowFDPassingRegressionTests.swift */,
@@ -1935,6 +1986,7 @@
 					A5008382 /* CommandPaletteSearchEngineTests.swift */,
 					RPVW0001 /* ReviewPanelViewTests.swift */,
 					D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */,
+					D8C600000000000000000007 /* PendingReviewAttentionTests.swift */,
 					A1D00000000000000000000A /* PaneHandoffFormatterTests.swift */,
 					830B00000000000000000006 /* PaneLaunchdSpawnerTests.swift */,
 					A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */,
@@ -1946,6 +1998,7 @@
 					BC39DE4B96D1931C52AF7D68 /* SidebarOrderingTests.swift */,
 					D1A0B0C1A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift */,
 					MRMD000006 /* MermaidDiagramParserTests.swift */,
+					GLTF00000008 /* GLTFLoaderTests.swift */,
 					AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */,
 					DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */,
 					LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */,
@@ -1974,7 +2027,7 @@
 					C7A3000004 /* AgentEventNormalizerTests.swift */,
 					AMDT000010 /* AgentManifestTests.swift */,
 					CQTT000002 /* ClaudeQuotaSnapshotParserTests.swift */,
-					ECT7000002 /* EngineRecommendationTests.swift */,
+					FLTT000002 /* FleetStatusMonitorTests.swift */,
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
 					UCVP000002 /* UnifiedCmdVPasteTests.swift */,
@@ -1985,8 +2038,10 @@
 				2657DA000000000000000004 /* DurableAttentionStoreTests.swift */,
 				2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
+					1C2299000000000000000024 /* TerminalPromptParserTests.swift */,
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
+					2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					AGT0000002 /* AntigravityUsageTests.swift */,
 					PUC0000002 /* ProviderUsageCreditsTests.swift */,
@@ -2200,6 +2255,9 @@
 					2652CA000000000000000001 /* CompanionTaskAccess.swift in Sources */,
 					2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */,
 					2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */,
+					2723BA000000000000000007 /* BrowseeStatusClient.swift in Sources */,
+					2723BA000000000000000003 /* BrowseeChatAttentionFeed.swift in Sources */,
+					2723BA000000000000000001 /* BrowseeChatAttention.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					A2961F0000000000000000A1 /* APNsClient.swift in Sources */,
@@ -2219,6 +2277,7 @@
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
 					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
+					1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
@@ -2260,6 +2319,7 @@
 					7501A0000000000000000003 /* GhosttyApp+ProgramStatus.swift in Sources */,
 					C7A3000001 /* AgentEventNormalizer.swift in Sources */,
 					AGSV0001A1B2C3D4E5F60719 /* AgentSupervision.swift in Sources */,
+					ATBS0001A1B2C3D4E5F60719 /* AgentTaskBoardStore.swift in Sources */,
 					DKBD0001A1B2C3D4E5F60719 /* DarkyBoardClient.swift in Sources */,
 					DKBD0003A1B2C3D4E5F60719 /* DarkyBoardCoordinator.swift in Sources */,
 					AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */,
@@ -2270,9 +2330,7 @@
 					ADET000001 /* TerminalController+AgentDetection.swift in Sources */,
 					CQTA000001 /* ClaudeQuotaMonitor.swift in Sources */,
 					CQTA000003 /* SidebarQuotaFooter.swift in Sources */,
-					EC17000003 /* EngineRecommendation.swift in Sources */,
-					EC17000013 /* EngineRecommendationSheet.swift in Sources */,
-					EC17000015 /* EngineRecommendationRunner.swift in Sources */,
+					FLTM000001 /* FleetStatusMonitor.swift in Sources */,
 					AGIS000001 /* AgentIntegrationStatus.swift in Sources */,
 					SETA000001 /* SetupAssistantController.swift in Sources */,
 					SETV000001 /* SetupAssistantView.swift in Sources */,
@@ -2475,7 +2533,10 @@
 				BA000001A1B2C3D4E5F60720 /* BrowserAvailability.swift in Sources */,
 				A5001403 /* TerminalPanelView.swift in Sources */,
 				A5001420 /* MarkdownPanel.swift in Sources */,
-				MODL000001 /* ModelPanel.swift in Sources */,
+				MODL000001 /* AssetPanel.swift in Sources */,
+				ASST000001 /* AssetImageView.swift in Sources */,
+				ASST000003 /* PanelFileKind.swift in Sources */,
+				ASST000006 /* PanelFileRouter.swift in Sources */,
 				ULTR000031 /* AgentReclamation.swift in Sources */,
 				ULTR000033 /* UltronMemoryStore.swift in Sources */,
 				ULTR000035 /* UltronArtifactStore.swift in Sources */,
@@ -2485,11 +2546,17 @@
 				ULTR000043 /* RacePanelView.swift in Sources */,
 				MODL000003 /* ModelPanelView.swift in Sources */,
 				MODL000009 /* ModelMeshLoader.swift in Sources */,
+				GLTF00000001 /* GLTFDocument.swift in Sources */,
+				GLTF00000003 /* GLTFMaterialBuilder.swift in Sources */,
+				GLTF00000005 /* GLTFSceneBuilder.swift in Sources */,
 				RVPN00000000000000000002 /* ReviewComment.swift in Sources */,
 				RVPN00000000000000000004 /* ReviewCommentSerializer.swift in Sources */,
 				RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */,
 				RVPN00000000000000000008 /* ReviewDiffProber.swift in Sources */,
 				D8B400000000000000000002 /* ReviewMergeReadiness.swift in Sources */,
+				D8C600000000000000000002 /* PendingReviewModels.swift in Sources */,
+				D8C600000000000000000004 /* PendingReviewStore.swift in Sources */,
+				D8C600000000000000000006 /* PendingReviewRow.swift in Sources */,
 				A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */,
 				RVPN0000000000000000000A /* ReviewPanel.swift in Sources */,
 				RVPN0000000000000000000C /* ReviewPanelView.swift in Sources */,
@@ -2561,6 +2628,7 @@
 					F3000000A1B2C3D4E5F60718 /* CJKIMEInputTests.swift in Sources */,
 					F4000000A1B2C3D4E5F60718 /* GhosttyConfigTests.swift in Sources */,
 					F5000000A1B2C3D4E5F60718 /* SessionPersistenceTests.swift in Sources */,
+					ASST000008 /* PanelFileRouterTests.swift in Sources */,
 					BEEF5040A1B2C3D4E5F60003 /* ConfigFixSweepRegressionTests.swift in Sources */,
 					BEEF50200000000000000004 /* WorkspaceFixSweepWKSPRegressionTests.swift in Sources */,
 					BEEF5050000000000000A003 /* EscrowFDPassingRegressionTests.swift in Sources */,
@@ -2588,6 +2656,7 @@
 					A5008383 /* CommandPaletteSearchEngineTests.swift in Sources */,
 					RPVW0002 /* ReviewPanelViewTests.swift in Sources */,
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */,
+					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */,
 					A1D00000000000000000000B /* PaneHandoffFormatterTests.swift in Sources */,
 					830B00000000000000000005 /* PaneLaunchdSpawnerTests.swift in Sources */,
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */,
@@ -2599,6 +2668,7 @@
 					CB23911D7E131E8FBC9B82B6 /* SidebarOrderingTests.swift in Sources */,
 					D1A0B0C0A1B2C3D4E5F60719 /* SidebarMarkdownRendererTests.swift in Sources */,
 					MRMD000005 /* MermaidDiagramParserTests.swift in Sources */,
+					GLTF00000007 /* GLTFLoaderTests.swift in Sources */,
 					AGSV0005A1B2C3D4E5F60719 /* AgentSupervisionTests.swift in Sources */,
 					DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */,
 					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
@@ -2628,7 +2698,7 @@
 					C7A3000003 /* AgentEventNormalizerTests.swift in Sources */,
 					AMDT000009 /* AgentManifestTests.swift in Sources */,
 					CQTT000001 /* ClaudeQuotaSnapshotParserTests.swift in Sources */,
-					ECT7000001 /* EngineRecommendationTests.swift in Sources */,
+					FLTT000001 /* FleetStatusMonitorTests.swift in Sources */,
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
 					UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */,
@@ -2639,8 +2709,10 @@
 				2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */,
 				2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
+					1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */,
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
+					2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					AGT0000001 /* AntigravityUsageTests.swift in Sources */,
 					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,
@@ -2684,6 +2756,7 @@
 				B9000002A1B2C3D4E5F60719 /* programa.swift in Sources */,
 				B9000031A1B2C3D4E5F60719 /* CLI+Markdown.swift in Sources */,
 				MODL000005 /* CLI+Model.swift in Sources */,
+				04B603BB56522401EC5A24B2 /* CLI+Mission.swift in Sources */,
 				RVPN00000000000000000010 /* CLI+Review.swift in Sources */,
 				RCAP000001 /* CLI+Recap.swift in Sources */,
 				ULTR000045 /* CLI+Race.swift in Sources */,
@@ -2699,6 +2772,7 @@
 					B9000037A1B2C3D4E5F60719 /* CLI+Themes.swift in Sources */,
 					THTM0003 /* TerminalThemeStore.swift in Sources */,
 					A1D000000000000000000005 /* PaneHandoffFormatter.swift in Sources */,
+					ASST000004 /* PanelFileKind.swift in Sources */,
 					TPEV00000000000000000003 /* TerminalPathEnvironment.swift in Sources */,
 				B9000039A1B2C3D4E5F60719 /* CLI+Tree.swift in Sources */,
 				7B3F9A10C2D4E5F6A7B8000A /* CLI+Ports.swift in Sources */,
@@ -2881,7 +2955,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2890,7 +2964,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				OTHER_LDFLAGS = (
 					"-lc++",
 					"-framework",
@@ -2921,7 +2995,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -2930,7 +3004,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				OTHER_LDFLAGS = (
 					"-lc++",
 					"-framework",
@@ -3036,10 +3110,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3053,10 +3127,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3070,10 +3144,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3089,10 +3163,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49343425389001002;
+				CURRENT_PROJECT_VERSION = 49950253226001003;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.14.0;
+				MARKETING_VERSION = 0.17.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";

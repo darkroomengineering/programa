@@ -881,6 +881,55 @@
       },
       "threading": "main"
     },
+    "asset.open": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Image or 3D model preview panel, picked by extension (images: .png, .jpg, .jpeg, .heic, .heif, .gif, .webp, .avif, .jxl, .tiff, .tif, .bmp, .ico, .svg; models: .glb, .gltf, .stl, .obj, .3mf, .usdz). (open).",
+      "errors": [
+        "internal_error",
+        "invalid_params",
+        "not_found",
+        "permission_denied",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2AssetOpen",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "tab:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "auth.login": {
       "auth_required": false,
       "debug_only": false,
@@ -2924,7 +2973,7 @@
     "model.open": {
       "auth_required": true,
       "debug_only": false,
-      "description": "3D model and 3D-print preview panel (.glb, .gltf, .stl, .obj, .3mf). (open).",
+      "description": "Alias of asset.open: opens an image or 3D model in the asset preview panel. (open).",
       "errors": [
         "internal_error",
         "invalid_params",
@@ -2933,7 +2982,7 @@
         "unavailable"
       ],
       "focus_intent": false,
-      "handler": "v2ModelOpen",
+      "handler": "v2AssetOpen",
       "params": {
         "additionalProperties": false,
         "properties": {

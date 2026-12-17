@@ -31,7 +31,7 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces` and `reviewPanel` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont`, `saveScrollbackOnQuit` and `focusFollowsMouse` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewPanel` and `openFilesInPanels` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont`, `saveScrollbackOnQuit` and `focusFollowsMouse` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -49,6 +49,7 @@ General app preferences, spread over several Settings categories: `newWorkspaceP
 | `reapLeftoverAgentProcesses` | boolean | `true` | When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with `nohup` are kept. See [Processes an agent leaves behind](workspace-interface.md#processes-an-agent-leaves-behind). |
 | `commandPaletteSearchesAllSurfaces` | boolean | `false` | Search every surface in the command palette switcher instead of only the active workspace. |
 | `reviewPanel` | string | `"onDemand"` | Who may open the Review panel. One of: `onDemand` (only you: the pane header button, the sidebar link, the command palette entry or the Open Review Panel shortcut; the `review.open` socket method, routes and the phone are refused), `never` (nothing opens it, and the button, link and palette entry are hidden), `agentsToo` (agents, routes and the phone can open it too, but not when the diff is empty). |
+| `openFilesInPanels` | boolean | `true` | Cmd-click on a path in a terminal, or a link in a Markdown panel, opens Markdown (`.md`, `.markdown`), images (`.png`, `.jpg`, `.jpeg`, `.heic`, `.heif`, `.gif`, `.webp`, `.avif`, `.jxl`, `.tiff`, `.tif`, `.bmp`, `.ico`, `.svg`) and 3D models (`.glb`, `.gltf`, `.stl`, `.obj`, `.3mf`, `.usdz`) in a Programa panel: from a terminal it splits beside the pane, from a Markdown link it opens as a tab, and a file already open in the workspace gets focus instead. `false` opens them in their default app; Markdown links to Markdown files still open in a panel. Dragging or pasting a file into a terminal inserts its path either way. |
 
 ## `notifications`
 

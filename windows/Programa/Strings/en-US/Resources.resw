@@ -87,65 +87,27 @@
   <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits.</value></data>
   <data name="UsageEngineSyncFailed" xml:space="preserve"><value>Could not save. Check that ~/.engine is a private directory.</value></data>
   <data name="UsageEngineSyncRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="UsageFleetTitle" xml:space="preserve"><value>Fleet</value></data>
+  <data name="UsageFleetSlots" xml:space="preserve"><value>{0}/{1} slots</value></data>
+  <data name="UsageFleetOneBox" xml:space="preserve"><value>1 box</value></data>
+  <data name="UsageFleetManyBoxes" xml:space="preserve"><value>{0} boxes</value></data>
+  <data name="UsageFleetOneWarm" xml:space="preserve"><value>1 warm</value></data>
+  <data name="UsageFleetManyWarm" xml:space="preserve"><value>{0} warm</value></data>
+  <data name="UsageFleetNoBoxes" xml:space="preserve"><value>No boxes running</value></data>
+  <data name="UsageFleetWarmWipesIn" xml:space="preserve"><value>Warm · wipes in {0}</value></data>
+  <data name="UsageFleetQueueWaiting" xml:space="preserve"><value>{0} waiting</value></data>
+  <data name="UsageFleetQueueWaitingWithMax" xml:space="preserve"><value>{0} waiting ({1} max)</value></data>
+  <data name="UsageFleetQueueRefused" xml:space="preserve"><value>{0} refused</value></data>
+  <data name="UsageFleetSeconds" xml:space="preserve"><value>{0}s</value></data>
+  <data name="UsageFleetScopeReady" xml:space="preserve"><value>ready</value></data>
+  <data name="UsageFleetScopeBusy" xml:space="preserve"><value>busy</value></data>
+  <data name="UsageFleetScopeCold" xml:space="preserve"><value>no boxes running</value></data>
+  <data name="UsageFleetErrorUnreachable" xml:space="preserve"><value>Could not reach Fleet.</value></data>
+  <data name="UsageFleetErrorUnauthorized" xml:space="preserve"><value>Fleet key was rejected.</value></data>
+  <data name="UsageFleetErrorInvalid" xml:space="preserve"><value>Fleet status is invalid.</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>
-  <data name="EngineRecommendation" xml:space="preserve"><value>Engine recommendation</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>Automatically loads the newest saved recommendation in ~/.engine, or choose a JSON preview file below. Programa won’t start an agent, contact a provider, or change permissions.</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>Choose File…</value></data>
-  <data name="EngineRefresh" xml:space="preserve"><value>Refresh</value></data>
-  <data name="EngineNoSaved" xml:space="preserve"><value>No saved recommendation found in ~/.engine. Save an Engine --explain JSON file there to load it automatically, or choose a file above.</value></data>
-  <data name="EngineReading" xml:space="preserve"><value>Reading the saved preview…</value></data>
-  <data name="EngineUnverified" xml:space="preserve"><value>Unverified preview. This file grants no permissions.</value></data>
-  <data name="EngineInvalid" xml:space="preserve"><value>Choose a valid Engine preview saved on this PC as a JSON file up to 64 KB.</value></data>
-  <data name="EngineReview" xml:space="preserve"><value>Review required. A public audit needs separate confirmation in Engine.</value></data>
-  <data name="EnginePreviewOnly" xml:space="preserve"><value>Preview only. The policy or selected account prevents a public run.</value></data>
-  <data name="EngineManual" xml:space="preserve"><value>No complete recommendation. Check the reasons below.</value></data>
-  <data name="EngineOld" xml:space="preserve"><value>This preview is over 10 minutes old. Check the latest usage before deciding.</value></data>
-  <data name="EngineExpired" xml:space="preserve"><value>The saved policy has expired. Get a new preview before deciding.</value></data>
-  <data name="EngineSaved" xml:space="preserve"><value>{0} · Saved {1}</value></data>
-  <data name="EngineCloud" xml:space="preserve"><value>Cloud</value></data>
-  <data name="EngineRestricted" xml:space="preserve"><value>Restricted use</value></data>
-  <data name="EngineLocal" xml:space="preserve"><value>Local use only</value></data>
-  <data name="EngineDisabled" xml:space="preserve"><value>AI use turned off</value></data>
-  <data name="EngineNoPolicy" xml:space="preserve"><value>No project profile in the file</value></data>
-  <data name="EnginePolicy" xml:space="preserve"><value>Saved profile · {0} · Revision {1}</value></data>
-  <data name="EngineExpiry" xml:space="preserve"><value>Saved expiry · {0}</value></data>
-  <data name="EngineNoExpiry" xml:space="preserve"><value>No expiry listed</value></data>
-  <data name="EngineDirector" xml:space="preserve"><value>Audit direction and final report</value></data>
-  <data name="EnginePerformance" xml:space="preserve"><value>Performance analysis</value></data>
-  <data name="EngineNoChoice" xml:space="preserve"><value>No selection for this step</value></data>
-  <data name="EngineAlternatives" xml:space="preserve"><value>Other options</value></data>
-  <data name="EngineCurrent" xml:space="preserve"><value>Current account</value></data>
-  <data name="EngineUnknown" xml:space="preserve"><value>Usage unknown</value></data>
-  <data name="EngineFresh" xml:space="preserve"><value>{0}% left · Checked {1}</value></data>
-  <data name="EngineStale" xml:space="preserve"><value>Old reading · {0}% left at {1}</value></data>
-  <data name="EngineStaleReading" xml:space="preserve"><value>Old reading</value></data>
-  <data name="EngineSeat_eligible" xml:space="preserve"><value>Available</value></data>
-  <data name="EngineSeat_unavailable" xml:space="preserve"><value>Unavailable</value></data>
-  <data name="EngineSeat_exhausted" xml:space="preserve"><value>Limit reached</value></data>
-  <data name="EngineBlock_missing-policy" xml:space="preserve"><value>No policy was provided</value></data>
-  <data name="EngineBlock_project-mismatch" xml:space="preserve"><value>The policy belongs to another project</value></data>
-  <data name="EngineBlock_revision-changed" xml:space="preserve"><value>The policy changed</value></data>
-  <data name="EngineBlock_policy-not-effective" xml:space="preserve"><value>The policy is not yet active</value></data>
-  <data name="EngineBlock_expired-policy" xml:space="preserve"><value>Policy expired</value></data>
-  <data name="EngineBlock_ai-disabled" xml:space="preserve"><value>The project does not allow AI</value></data>
-  <data name="EngineBlock_no-local-planner" xml:space="preserve"><value>No local planner is available</value></data>
-  <data name="EngineBlock_unsupported" xml:space="preserve"><value>Requested model unsupported</value></data>
-  <data name="EngineBlock_denied" xml:space="preserve"><value>Not allowed by project policy</value></data>
-  <data name="EngineBlock_unavailable" xml:space="preserve"><value>Unavailable on this account or device</value></data>
-  <data name="EngineBlock_exhausted" xml:space="preserve"><value>Usage limit reached</value></data>
-  <data name="EngineConfirmStart" xml:space="preserve"><value>Confirm Seat Selection…</value></data>
-  <data name="EngineConfirmUnavailable" xml:space="preserve"><value>Confirmation is disabled until the recommendation is fresh, non-expired, and has an eligible selected seat. Choose a provider manually instead.</value></data>
-  <data name="EngineConfirmReviewTitle" xml:space="preserve"><value>Review exact seat selection before confirming</value></data>
-  <data name="EngineConfirmReviewNote" xml:space="preserve"><value>Confirming locks this exact model, harness, account, and policy revision into a non-executing handoff summary. No provider starts automatically and no unconfirmed fallback can run.</value></data>
-  <data name="EngineConfirmAction" xml:space="preserve"><value>Confirm Seat Selection</value></data>
-  <data name="EngineConfirmCancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="EngineConfirmConfirmedTitle" xml:space="preserve"><value>Seat selection confirmed (not started)</value></data>
-  <data name="EngineConfirmNoFallback" xml:space="preserve"><value>No silent fallback</value></data>
-  <data name="EngineConfirmCopy" xml:space="preserve"><value>Copy Handoff JSON</value></data>
-  <data name="EngineConfirmCopied" xml:space="preserve"><value>Copied Handoff JSON</value></data>
-  <data name="EngineConfirmClear" xml:space="preserve"><value>Clear</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>1 helper running</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>{0} helpers running</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>1 helper finished</value></data>
@@ -242,6 +204,9 @@
   <data name="PlacementAfterCurrent" xml:space="preserve"><value>After current</value></data>
   <data name="PlacementEnd" xml:space="preserve"><value>End</value></data>
   <data name="ConfirmCloseLastPane" xml:space="preserve"><value>Confirm Closing Last Tab</value></data>
+  <data name="OpenFilesInPanels" xml:space="preserve"><value>Open Files in Programa Panels</value></data>
+  <data name="OpenFilesInPanelsOn" xml:space="preserve"><value>Open Markdown, images and 3D models in Programa from terminal Ctrl+clicks and Markdown links.</value></data>
+  <data name="OpenFilesInPanelsOff" xml:space="preserve"><value>Ask to open linked files in the default app.</value></data>
   <data name="ConfirmCloseLastPaneOn" xml:space="preserve"><value>Ask before closing the last tab closes its workspace or window.</value></data>
   <data name="ConfirmCloseLastPaneOff" xml:space="preserve"><value>Closing the last tab closes its workspace without asking, unless something is running.</value></data>
   <data name="CommandPaletteSearchesAllSurfaces" xml:space="preserve"><value>Command Palette Searches All Surfaces</value></data>
@@ -538,4 +503,15 @@
   <data name="CITriggerChecksFallback" xml:space="preserve"><value>CI checks</value></data>
   <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>Workspace trigger</value></data>
   <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} CI failed</value></data>
+  <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
+  <data name="AssetFit" xml:space="preserve"><value>Fit to panel</value></data>
+  <data name="AssetOpenExternal" xml:space="preserve"><value>Open in default app</value></data>
+  <data name="AssetModelUnavailable" xml:space="preserve"><value>3D preview is not available on Windows yet.</value></data>
+  <data name="AssetTooLarge" xml:space="preserve"><value>Image exceeds the 50 MB preview limit.</value></data>
+  <data name="AssetTooManyPixels" xml:space="preserve"><value>Image dimensions are too large to preview.</value></data>
+  <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} bytes</value></data>
+  <data name="AssetDecodeError" xml:space="preserve"><value>Windows could not decode this image.</value></data>
+  <data name="AssetHeifError" xml:space="preserve"><value>Windows could not decode this image. Try installing HEIF Image Extensions from the Microsoft Store.</value></data>
+  <data name="AssetAvifError" xml:space="preserve"><value>Windows could not decode this image. Try installing AV1 Video Extension from the Microsoft Store.</value></data>
+  <data name="AssetJxlError" xml:space="preserve"><value>Windows could not decode this image. Try installing JPEG XL Image Extension from the Microsoft Store (Windows 11 24H2 or later).</value></data>
 </root>

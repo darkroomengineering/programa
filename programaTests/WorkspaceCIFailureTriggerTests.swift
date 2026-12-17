@@ -451,7 +451,7 @@ final class WorkspaceCIFailureTriggerTests: XCTestCase {
         let actions = RouteActions(environment: RouteActionEnvironment(
             notify: { _ in },
             postAppNotification: { _, _ in },
-            hasReviewPanel: { _ in false },
+            hasReviewPanel: { _, _ in false },
             agentTarget: { _, _ in nil },
             openReview: { _ in nil },
             run: { _ in CanonicalSubprocessResult(stdout: "", stderr: "", exitStatus: 0, outcome: .exited) },

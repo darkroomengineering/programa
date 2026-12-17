@@ -1757,12 +1757,54 @@ object LiveTerminalFrameSerializer : KSerializer<LiveTerminalFrame> {
 }
 
 @Serializable
+data class LiveTerminalStyledScreen(
+    val fg: String? = null,
+    val bg: String? = null,
+    val altScreen: Boolean? = null,
+    val cursor: Cursor? = null,
+    val palette: List<Style> = emptyList(),
+    val lines: List<List<Run>> = emptyList()
+) {
+    @Serializable
+    data class Style(
+        val fg: String? = null,
+        val bg: String? = null,
+        val flags: Int = 0
+    ) {
+        companion object {
+            const val BOLD = 1 shl 0
+            const val FAINT = 1 shl 1
+            const val ITALIC = 1 shl 2
+            const val UNDERLINE = 1 shl 3
+            const val INVERSE = 1 shl 4
+            const val STRIKETHROUGH = 1 shl 5
+        }
+    }
+
+    @Serializable
+    data class Run(
+        val t: String,
+        val s: Int = 0,
+        val c: Int? = null,
+        val w: Int? = null
+    )
+
+    @Serializable
+    data class Cursor(
+        val row: Int,
+        val column: Int,
+        val visible: Boolean
+    )
+}
+
+@Serializable
 data class LiveTerminalScreen(
     val surfaceID: String,
     val title: String,
     val text: String,
     val columns: Int? = null,
-    val rows: Int? = null
+    val rows: Int? = null,
+    val styled: LiveTerminalStyledScreen? = null
 )
 
 @Serializable

@@ -15,16 +15,26 @@ public sealed partial class MainWindow
     /// <summary>Saved markdown panels not created yet (their workspace has not been shown since launch).</summary>
     private Dictionary<string, string> _restorePanels = new(StringComparer.Ordinal);
 
+    private Dictionary<string, string> _restoreAssets = new(StringComparer.Ordinal);
+
+    private string? PanelPath(string id) => _panels.GetValueOrDefault(id) switch
+    {
+        AssetPanel asset => asset.FilePath,
+        MarkdownPanel markdown => markdown.FilePath,
+        _ => _restoreAssets.GetValueOrDefault(id) ?? _restorePanels.GetValueOrDefault(id),
+    };
+
     private IPanel? PanelFor(string surfaceId)
     {
         if (_panels.TryGetValue(surfaceId, out var panel)) return panel;
         if (_restorePanels.Remove(surfaceId, out var path)) return _panels[surfaceId] = NewMarkdownPanel(path);
+        if (_restoreAssets.Remove(surfaceId, out var asset)) return _panels[surfaceId] = NewAssetPanel(asset);
         if (_restoreReviews.Remove(surfaceId, out var review)) return _panels[surfaceId] = CreateReviewPanel(review.Source, review.Mode, review.BaseBranch);
         return null;
     }
 
     private bool IsPanel(string surfaceId) =>
-        _panels.ContainsKey(surfaceId) || _restorePanels.ContainsKey(surfaceId) || _restoreReviews.ContainsKey(surfaceId);
+        _panels.ContainsKey(surfaceId) || _restorePanels.ContainsKey(surfaceId) || _restoreAssets.ContainsKey(surfaceId) || _restoreReviews.ContainsKey(surfaceId);
 
     /// <summary>What a pane's host shows for a surface: its terminal or its panel.</summary>
     private FrameworkElement? SurfaceElement(string surfaceId) =>
@@ -75,9 +85,9 @@ public sealed partial class MainWindow
         return (workspace, pane, pane.SelectedSurfaceId);
     }
 
-    /// <summary>`markdown.open`: the file in a new pane beside the source surface, with macOS's checks
+    /// <summary>File panels: the file in a new pane beside the source surface, with macOS's checks
     /// and reply.</summary>
-    private object OpenMarkdownFromControl(JsonElement p)
+    private object OpenFileFromControl(JsonElement p, bool asset)
     {
         var path = Path.GetFullPath(Required(p, "path"));
         if (Directory.Exists(path)) throw new ControlException("invalid_params", $"Path is a directory, not a file: {path}", new { path });
@@ -85,7 +95,9 @@ public sealed partial class MainWindow
         try { File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete).Dispose(); }
         catch (UnauthorizedAccessException) { throw new ControlException("permission_denied", $"File not readable: {path}", new { path }); }
         var (_, sourcePane, sourceSurface) = SplitSource(p);
-        var panel = NewMarkdownPanel(path);
+        if (asset && FileRouter.Classify(path) is not (FileRoute.Image or FileRoute.Model))
+            throw new ControlException("invalid_params", $"Unsupported asset format: {path}", new { path });
+        IPanel panel = asset ? NewAssetPanel(path) : NewMarkdownPanel(path);
         try
         {
             var (surfaceId, paneId, workspaceId) = SplitPanel(p, panel, Flag(p, "focus"));
@@ -110,17 +122,24 @@ public sealed partial class MainWindow
     private MarkdownPanel? ActiveMarkdown() =>
         SelectedWorkspace()?.SelectedPane?.SelectedSurfaceId is { } id ? _panels.GetValueOrDefault(id) as MarkdownPanel : null;
 
-    /// <summary>A clicked link that is not a web link, as macOS MarkdownLinkRouter: a markdown file opens
-    /// in a new tab in the panel's pane; any other file or scheme opens in its default app after asking.</summary>
+    private AssetPanel NewAssetPanel(string path) => new(path, ConfirmOpenAsync);
+
     private void OnMarkdownLink(MarkdownPanel panel, Uri target)
     {
         var surfaceId = _panels.FirstOrDefault(item => ReferenceEquals(item.Value, panel)).Key;
+        OpenLinkedFile(surfaceId, target);
+    }
+
+    private void OpenLinkedFile(string surfaceId, Uri target)
+    {
+        // A UNC path would reach out to a remote share (and may send credentials), so it always asks first.
+        var route = target.IsFile && !target.IsUnc ? FileRouter.Classify(target.LocalPath, AppSettings.Load().OpenFilesInPanels) : FileRoute.SystemApp;
         var owner = _snapshot.Workspaces.SelectMany(workspace => workspace.Panes.Select(pane => (Workspace: workspace, Pane: pane)))
             .FirstOrDefault(item => item.Pane.Surfaces.Any(surface => surface.Id == surfaceId));
-        if (target.IsFile && Path.GetExtension(target.LocalPath).ToLowerInvariant() is ".md" or ".markdown" && owner.Pane is not null)
+        if (route != FileRoute.SystemApp && owner.Pane is not null)
         {
             var id = Id("surface");
-            _panels[id] = NewMarkdownPanel(target.LocalPath);
+            _panels[id] = route == FileRoute.Markdown ? NewMarkdownPanel(target.LocalPath) : NewAssetPanel(target.LocalPath);
             Apply(new { command = "create_surface", workspace_id = owner.Workspace.Id, pane_id = owner.Pane.Id, surface_id = id, session_id = Id("session") });
             return;
         }
@@ -197,7 +216,10 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The markdown file of every markdown panel, for the session.</summary>
+    private Dictionary<string, string> SavedAssets() =>
+        _panels.Where(item => item.Value is AssetPanel).Select(item => KeyValuePair.Create(item.Key, ((AssetPanel)item.Value).FilePath))
+            .Concat(_restoreAssets).ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+
     private Dictionary<string, string> SavedPanels() =>
         _panels.Where(item => item.Value is MarkdownPanel).ToDictionary(item => item.Key, item => ((MarkdownPanel)item.Value).FilePath, StringComparer.Ordinal)
             .Concat(_restorePanels).ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);

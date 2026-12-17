@@ -56,7 +56,7 @@ MCP_PROTOCOL_VERSION = "2025-11-25"
 # Hardcoded and asserted for exact equality against the LIVE `tools/list` response below -- this
 # is what makes a silently dropped/renamed tool fail the build instead of "some tools present".
 EXPECTED_TOOL_NAMES = {
-    "agent_needs_input", "agent_spawn", "agent_task_start", "agent_task_update", "agent_task_finish", "agent_task_finish_session",
+    "agent_needs_input", "agent_spawn", "asset_open", "agent_task_start", "agent_task_update", "agent_task_finish", "agent_task_finish_session",
     "agent_task_list", "agent_task_claim", "agent_task_wait",
     "docs_search", "memory_append", "memory_recall", "skills_search",
     "focus_pane", "focus_pane_last", "focus_review_open", "focus_surface", "focus_window",

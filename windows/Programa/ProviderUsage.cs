@@ -40,12 +40,36 @@ internal sealed class ProviderUsageCache
 
     private long _next;
     private long _syncOrder;
+    private long _fleetOrder;
     private readonly Dictionary<string, long> _published = [];
     internal List<UsageResult>? Results { get; private set; }
     internal EngineSyncStatus EngineSyncState { get; private set; } = EngineSyncStatus.Idle;
     internal DateTimeOffset? EngineLastSyncedAt { get; private set; }
+    internal FleetState Fleet { get; private set; } = FleetState.None;
 
     internal Refresh BeginRefresh() => new(++_next);
+
+    /// <summary>Starts <paramref name="refresh"/>'s Fleet read: a section already shown keeps its last snapshot while it loads.</summary>
+    internal void BeginFleet(Refresh refresh)
+    {
+        _fleetOrder = refresh.Order;
+        if (Fleet.IsVisible) Fleet = new FleetState.Loading(Fleet.Snapshot);
+    }
+
+    /// <summary>Only the newest Fleet read lands, and not after its panel closed.</summary>
+    internal bool MergeFleet(Refresh refresh, FleetResult result)
+    {
+        if (refresh.Token.IsCancellationRequested || refresh.Order != _fleetOrder) return false;
+        Fleet = Fleet.With(result);
+        return true;
+    }
+
+    /// <summary>A panel closed mid-read: its section goes back to the last snapshot, or away when there was none.</summary>
+    internal void CancelFleet(Refresh refresh)
+    {
+        if (refresh.Order != _fleetOrder || Fleet is not FleetState.Loading loading) return;
+        Fleet = loading.Previous is { } previous ? new FleetState.Loaded(previous) : FleetState.None;
+    }
 
     internal long BeginEngineSync() => ++_syncOrder;
 

@@ -90,6 +90,7 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
 private struct NotificationsPopoverView: View {
     @ObservedObject var notificationStore: TerminalNotificationStore
+    @ObservedObject private var pendingReviewStore = PendingReviewStore.shared
     @ObservedObject private var keyboardShortcutSettingsObserver = KeyboardShortcutSettingsObserver.shared
     let onDismiss: () -> Void
 
@@ -127,7 +128,7 @@ private struct NotificationsPopoverView: View {
 
             Divider()
 
-            if notificationStore.notifications.isEmpty {
+            if notificationStore.notifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.slash")
                         .symbolRasterSize(28)
@@ -141,7 +142,24 @@ private struct NotificationsPopoverView: View {
                 .frame(minWidth: 420, idealWidth: 520, maxWidth: 640, minHeight: 180)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        PendingReviewSection(
+                            store: pendingReviewStore,
+                            compact: true,
+                            onReopen: { item, source in
+                                pendingReviewStore.reopen(item: item, source: source) { outcome in
+                                    if outcome.didOpenOrFocus {
+                                        onDismiss()
+                                    }
+                                }
+                            }
+                        )
+
+                        if !pendingReviewStore.items.isEmpty && !notificationStore.notifications.isEmpty {
+                            Divider()
+                                .padding(.vertical, 4)
+                        }
+
                         ForEach(notificationStore.notifications) { notification in
                             NotificationPopoverRow(
                                 notification: notification,
@@ -159,10 +177,13 @@ private struct NotificationsPopoverView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
+        }
     }
 
-    private func tabTitle(for tabId: UUID) -> String? {
-        AppDelegate.shared?.tabTitle(for: tabId)
+    private func tabTitle(for tabId: UUID?) -> String? {
+        tabId.flatMap { AppDelegate.shared?.tabTitle(for: $0) }
     }
 
     private var jumpToUnreadShortcut: StoredShortcut {
@@ -180,11 +201,7 @@ private struct NotificationsPopoverView: View {
     }
 
     private func open(_ notification: TerminalNotification) {
-        _ = AppDelegate.shared?.openNotification(
-            tabId: notification.tabId,
-            surfaceId: notification.surfaceId,
-            notificationId: notification.id
-        )
+        AppDelegate.shared?.openNotification(notification)
         onDismiss()
     }
 }

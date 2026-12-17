@@ -1191,6 +1191,9 @@ struct ReviewPanelView: View {
             ? String(localized: "review.readiness.checks.onePending", defaultValue: "1 check pending")
             : String(localized: "review.readiness.checks.pending", defaultValue: "\(pendingCount) checks pending")
         let (icon, color, label): (String, Color, String) = {
+            if !readiness.hasCheckRollup {
+                return ("questionmark.circle", .secondary, String(localized: "review.readiness.checks.unknown", defaultValue: "CI status unknown"))
+            }
             if failingCount > 0 {
                 let names = ListFormatter.localizedString(byJoining: readiness.failingCheckNames)
                 let failing = failingCount == 1

@@ -502,7 +502,7 @@ extension Workspace {
         applySplitFocus(to: reviewPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
         installReviewPanelSubscription(reviewPanel)
-        clearAllReviewNudges()
+        clearReviewNudge(panelId: panelId)
         return reviewPanel
     }
 
@@ -552,76 +552,76 @@ extension Workspace {
         return markdownPanel
     }
 
-    func newModelSplit(
+    func newAssetSplit(
         from panelId: UUID,
         orientation: SplitOrientation,
         insertFirst: Bool = false,
         filePath: String,
         focus: Bool = true
-    ) -> ModelPanel? {
+    ) -> AssetPanel? {
         guard let paneId = paneId(forPanelId: panelId) else { return nil }
         guard canAddSplitPane else { return nil }
 
-        let modelPanel = ModelPanel(workspaceId: id, filePath: filePath)
-        panels[modelPanel.id] = modelPanel
-        panelTitles[modelPanel.id] = modelPanel.displayTitle
+        let assetPanel = AssetPanel(workspaceId: id, filePath: filePath)
+        panels[assetPanel.id] = assetPanel
+        panelTitles[assetPanel.id] = assetPanel.displayTitle
 
         let newTab = Bonsplit.Tab(
-            title: modelPanel.displayTitle,
-            icon: modelPanel.displayIcon,
-            kind: SurfaceKind.model,
-            isDirty: modelPanel.isDirty,
+            title: assetPanel.displayTitle,
+            icon: assetPanel.displayIcon,
+            kind: SurfaceKind.asset,
+            isDirty: assetPanel.isDirty,
             isLoading: false,
             isPinned: false
         )
-        surfaceIdToPanelId[newTab.id] = modelPanel.id
+        surfaceIdToPanelId[newTab.id] = assetPanel.id
         let previousFocusedPanelId = focusedPanelId
 
         isProgrammaticSplit = true
         defer { isProgrammaticSplit = false }
         guard bonsplitController.splitPane(paneId, orientation: orientation, withTab: newTab, insertFirst: insertFirst) != nil else {
             surfaceIdToPanelId.removeValue(forKey: newTab.id)
-            panels.removeValue(forKey: modelPanel.id)
-            panelTitles.removeValue(forKey: modelPanel.id)
-            modelPanel.close()
+            panels.removeValue(forKey: assetPanel.id)
+            panelTitles.removeValue(forKey: assetPanel.id)
+            assetPanel.close()
             return nil
         }
 
-        applySplitFocus(to: modelPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
+        applySplitFocus(to: assetPanel.id, focus: focus, previousFocusedPanelId: previousFocusedPanelId)
 
-        installModelPanelSubscription(modelPanel)
-        return modelPanel
+        installAssetPanelSubscription(assetPanel)
+        return assetPanel
     }
 
-    func newModelSurface(
+    func newAssetSurface(
         inPane paneId: PaneID,
         filePath: String,
         focus: Bool? = nil
-    ) -> ModelPanel? {
+    ) -> AssetPanel? {
         let shouldFocusNewTab = focus ?? (bonsplitController.focusedPaneId == paneId)
         let previousFocusedPanelId = focusedPanelId
         let previousHostedView = focusedTerminalPanel?.hostedView
 
-        let modelPanel = ModelPanel(workspaceId: id, filePath: filePath)
-        panels[modelPanel.id] = modelPanel
-        panelTitles[modelPanel.id] = modelPanel.displayTitle
+        let assetPanel = AssetPanel(workspaceId: id, filePath: filePath)
+        panels[assetPanel.id] = assetPanel
+        panelTitles[assetPanel.id] = assetPanel.displayTitle
 
         guard let newTabId = bonsplitController.createTab(
-            title: modelPanel.displayTitle,
-            icon: modelPanel.displayIcon,
-            kind: SurfaceKind.model,
-            isDirty: modelPanel.isDirty,
+            title: assetPanel.displayTitle,
+            icon: assetPanel.displayIcon,
+            kind: SurfaceKind.asset,
+            isDirty: assetPanel.isDirty,
             isLoading: false,
             isPinned: false,
             inPane: paneId
         ) else {
-            panels.removeValue(forKey: modelPanel.id)
-            panelTitles.removeValue(forKey: modelPanel.id)
-            modelPanel.close()
+            panels.removeValue(forKey: assetPanel.id)
+            panelTitles.removeValue(forKey: assetPanel.id)
+            assetPanel.close()
             return nil
         }
 
-        surfaceIdToPanelId[newTabId] = modelPanel.id
+        surfaceIdToPanelId[newTabId] = assetPanel.id
         if shouldFocusNewTab {
             bonsplitController.focusPane(paneId)
             bonsplitController.selectTab(newTabId)
@@ -629,13 +629,13 @@ extension Workspace {
         } else {
             preserveFocusAfterNonFocusSplit(
                 preferredPanelId: previousFocusedPanelId,
-                splitPanelId: modelPanel.id,
+                splitPanelId: assetPanel.id,
                 previousHostedView: previousHostedView
             )
         }
 
-        installModelPanelSubscription(modelPanel)
-        return modelPanel
+        installAssetPanelSubscription(assetPanel)
+        return assetPanel
     }
 
     @discardableResult
