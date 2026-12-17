@@ -1959,6 +1959,12 @@ class TerminalController {
         case "layout.list":
             return v2Result(id: id, self.v2LayoutList(params: params))
 
+        // Blueprints
+        case "blueprint.list":
+            return v2Result(id: id, self.v2BlueprintList(params: params))
+        case "blueprint.launch":
+            return v2Result(id: id, self.v2BlueprintLaunch(params: params))
+
         // Snapshots
         case "snapshot.list":
             return v2Result(id: id, self.v2SnapshotList(params: params))
@@ -2091,8 +2097,8 @@ class TerminalController {
         // Markdown
         case "markdown.open":
             return v2Result(id: id, self.v2MarkdownOpen(params: params))
-        case "model.open":
-            return v2Result(id: id, self.v2ModelOpen(params: params))
+        case "asset.open", "model.open":
+            return v2Result(id: id, self.v2AssetOpen(params: params))
 
         // Race comparison panel
         case "race.open":
@@ -2144,6 +2150,14 @@ class TerminalController {
             return v2Result(id: id, self.v2UltronReceiptRecord(params: params))
         case "ultron.receipt.list":
             return v2Result(id: id, self.v2UltronReceiptList(params: params))
+
+        // Structured milestone approval gates
+        case "gate.open":
+            return v2Result(id: id, self.v2GateOpen(params: params))
+        case "gate.list":
+            return v2Result(id: id, self.v2GateList(params: params))
+        case "gate.resolve":
+            return v2Result(id: id, self.v2GateResolve(params: params))
 
 #if DEBUG
         // Debug / test-only (Release answers method_not_found)
@@ -2602,7 +2616,7 @@ class TerminalController {
 
     nonisolated func v2PanelType(_ params: [String: Any], _ key: String) -> PanelType? {
         guard let s = v2String(params, key) else { return nil }
-        return PanelType(rawValue: s.lowercased())
+        return PanelType(compatibleRawValue: s.lowercased())
     }
 
     // MARK: - V2 Context Resolution

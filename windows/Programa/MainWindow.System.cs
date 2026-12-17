@@ -154,7 +154,7 @@ public sealed partial class MainWindow
                         id = surface.Id, index = order++, type = SurfaceType(surface.Id), title = titles.GetValueOrDefault(surface.Id) ?? string.Empty,
                         focused = surface.Id == focusedSurface, selected = surface.Id == pane.SelectedSurfaceId, selected_in_pane = surface.Id == pane.SelectedSurfaceId,
                         pane_id = pane.Id, index_in_pane = inPane, tty = _ttyNames.GetValueOrDefault(surface.Id),
-                        current_directory = terminal?.WorkingDirectory ?? _restore.GetValueOrDefault(surface.Id)?.Cwd ?? _restorePanels.GetValueOrDefault(surface.Id),
+                        current_directory = terminal?.WorkingDirectory ?? _restore.GetValueOrDefault(surface.Id)?.Cwd ?? PanelPath(surface.Id),
                         branch = _branches.GetValueOrDefault(surface.Id), agent_state = state, agent_state_source = source, shell_state = _shellStates.GetValueOrDefault(surface.Id),
                         program_status = terminal?.ProgramStatusJson,
                         helpers = helpers.Where(helper => helper.SurfaceId == surface.Id).Select(helper => helper.Json()).ToList(),

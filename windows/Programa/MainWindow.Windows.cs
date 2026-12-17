@@ -11,6 +11,7 @@ internal sealed record WorkspaceTransfer(
     Dictionary<string, TerminalView> Terminals,
     Dictionary<string, SessionTerminal> Pending,
     Dictionary<string, string> Markdown,
+    Dictionary<string, string> Assets,
     Dictionary<string, SessionReview> Reviews,
     Dictionary<string, string?> Branches);
 
@@ -206,7 +207,7 @@ public sealed partial class MainWindow
     /// <summary>Lets go of these surfaces' terminals and panels without ending them.</summary>
     private WorkspaceTransfer Release(JsonElement workspace, IEnumerable<string> surfaceIds)
     {
-        var transfer = new WorkspaceTransfer(workspace, new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        var transfer = new WorkspaceTransfer(workspace, new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal));
         foreach (var id in surfaceIds)
         {
             if (_terminals.Remove(id, out var terminal))
@@ -219,10 +220,12 @@ public sealed partial class MainWindow
             if (_panels.Remove(id, out var panel))
             {
                 if (panel is MarkdownPanel markdown) transfer.Markdown[id] = markdown.FilePath;
+                if (panel is AssetPanel asset) transfer.Assets[id] = asset.FilePath;
                 if (panel is ReviewPanel review) transfer.Reviews[id] = new SessionReview(review.SourceSurfaceId, review.Mode, review.BaseBranch);
                 panel.Dispose();
             }
             if (_restorePanels.Remove(id, out var path)) transfer.Markdown[id] = path;
+            if (_restoreAssets.Remove(id, out var assetPath)) transfer.Assets[id] = assetPath;
             if (_restoreReviews.Remove(id, out var saved)) transfer.Reviews[id] = saved;
             if (_branches.Remove(id, out var branch)) transfer.Branches[id] = branch;
             _tabItems.Remove(id);
@@ -249,6 +252,7 @@ public sealed partial class MainWindow
             Wire(terminal);
         }
         foreach (var (id, pending) in transfer.Pending) _restore[id] = pending;
+        foreach (var (id, path) in transfer.Assets) _restoreAssets[id] = path;
         foreach (var (id, path) in transfer.Markdown) _restorePanels[id] = path;
         foreach (var (id, review) in transfer.Reviews) _restoreReviews[id] = review;
         foreach (var (id, branch) in transfer.Branches) _branches[id] = branch;
@@ -257,6 +261,7 @@ public sealed partial class MainWindow
     private void Wire(TerminalView terminal)
     {
         terminal.CwdChanged += OnTerminalCwdChanged;
+        terminal.FileLinkRequested += OpenLinkedFile;
         terminal.Exited += OnTerminalExited;
         terminal.TitleChanged += OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged += OnTerminalHeaderChanged;
@@ -269,6 +274,7 @@ public sealed partial class MainWindow
     private void Unwire(TerminalView terminal)
     {
         terminal.CwdChanged -= OnTerminalCwdChanged;
+        terminal.FileLinkRequested -= OpenLinkedFile;
         terminal.Exited -= OnTerminalExited;
         terminal.TitleChanged -= OnTerminalHeaderChanged;
         terminal.ProgramStatusChanged -= OnTerminalHeaderChanged;

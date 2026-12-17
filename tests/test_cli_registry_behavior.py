@@ -11,6 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 CLI_PATH = os.environ.get("PROGRAMA_CLI_BIN", "")
@@ -22,6 +23,15 @@ DESCENDANT_WORKSPACE_ID = "66666666-6666-6666-6666-666666666666"
 HELPER_AGENT_ID = "77777777-7777-7777-7777-777777777777"
 DESCENDANT_AGENT_ID = "88888888-8888-8888-8888-888888888888"
 OTHER_HELPER_WORKSPACE_ID = "99999999-9999-9999-9999-999999999999"
+
+
+class RecordedFrame(dict):
+    """Keep exact parameters for assertions without printing login data on failure."""
+
+    def __repr__(self) -> str:
+        if self.get("method") == "auth.login":
+            return "<auth.login redacted>"
+        return super().__repr__()
 
 
 class SocketRecorder:
@@ -101,7 +111,7 @@ class SocketRecorder:
                 raw, pending = pending.split(b"\n", 1)
                 if not raw:
                     continue
-                request = json.loads(raw)
+                request = RecordedFrame(json.loads(raw))
                 self.frames.append(request)
                 response = {
                     "id": request.get("id"),
@@ -174,7 +184,7 @@ class FramingRecorder(SocketRecorder):
             while not self._stop.is_set():
                 if b"\n" in pending:
                     line, pending = pending.split(b"\n", 1)
-                    request = json.loads(line)
+                    request = RecordedFrame(json.loads(line))
                     self.frames.append(request)
                     return request
                 try:
@@ -250,17 +260,20 @@ def run_cli(
     env.pop("PROGRAMA_SOCKET_PASSWORD", None)
     env.pop("PROGRAMA_WORKSPACE_ID", None)
     env.pop("PROGRAMA_SURFACE_ID", None)
-    if env_overrides:
-        env.update(env_overrides)
-    return subprocess.run(
-        [CLI_PATH, "--socket", socket_path, *args],
-        capture_output=True,
-        text=True,
-        input=input_text,
-        check=False,
-        timeout=8.0,
-        env=env,
-    )
+    # Foundation resolves Application Support independently of the shell's HOME.
+    with tempfile.TemporaryDirectory(prefix="pcli-home-") as home:
+        env.update(HOME=home, CFFIXED_USER_HOME=home)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [CLI_PATH, "--socket", socket_path, *args],
+            capture_output=True,
+            text=True,
+            input=input_text,
+            check=False,
+            timeout=8.0,
+            env=env,
+        )
 
 
 def merged_output(process: subprocess.CompletedProcess[str]) -> str:
@@ -317,6 +330,83 @@ def main() -> int:
 
     # Connection/dispatch regressions: lookup and help must happen before any socket work.
     expect_without_connection("help command", ["help"], expected_status=0, output_contains="Usage:")
+    expect_without_connection("mission help", ["mission", "--help"], expected_status=0, output_contains="mission.json")
+    expect_without_connection("mission extra argument", ["mission", "unexpected"], expect_failure=True)
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        with SocketRecorder(directory) as recorder:
+            snapshot = dict(version=1, phase="ready", total=5, completed=2, running=0,
+                            ready=3, slots=2, recommended=2)
+            for phase, counts, expected in [
+                ("ready", dict(ready=3, recommended=2), "Recommended workers: 2"),
+                ("running", dict(running=2), "2 running"),
+                ("approval", {}, "Human approval"),
+                ("retry", {}, "before retrying"),
+                ("capacity", dict(ready=3, slots=0), "free worker slot"),
+                ("blocked", {}, "Blocked"),
+                ("completed", dict(completed=5), "Mission complete"),
+            ]:
+                record = dict(snapshot, phase=phase, ready=0, recommended=0) | counts
+                result = run_cli(recorder.path, ["mission"], input_text=json.dumps(record))
+                check(result.returncode == 0 and expected in result.stdout, f"mission {phase}: {merged_output(result)}")
+            result = run_cli(recorder.path, ["--json", "mission"], input_text=json.dumps(snapshot))
+            check(result.returncode == 0 and json.loads(result.stdout) == snapshot, "mission JSON changed")
+            for invalid in [
+                "", "private-text", json.dumps(snapshot) + " " * 4096, "{}",
+                *(json.dumps(snapshot | change) for change in [
+                    dict(version=2), dict(phase="other"), dict(phase="approval"), dict(total=True),
+                    dict(ready=4), dict(running=-1), dict(slots=101), dict(recommended=3),
+                    dict(total=2**63 - 1, completed=2**63 - 1), dict(prompt="private-text"),
+                    dict(phase="blocked", ready=0, recommended=0, running=3),
+                    dict(phase="approval", recommended=0), dict(total=6, running=1),
+                    dict(phase="retry", ready=0, recommended=0, running=1),
+                    dict(phase="capacity", recommended=0, slots=2),
+                ]),
+            ]:
+                result = run_cli(recorder.path, ["--json", "mission"], input_text=invalid)
+                check(result.returncode != 0 and json.loads(result.stdout).get("ok") is False
+                      and "private-text" not in merged_output(result), "mission accepted or echoed invalid input")
+        check(recorder.accept_count == 0, "mission contacted the socket")
+    expect_without_connection("mission status help", ["mission-status", "--help"],
+                              expected_status=0, output_contains="engine.mission")
+    ambient = {"PROGRAMA_WORKSPACE_ID": CHILD_WORKSPACE_ID}
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        with SocketRecorder(directory) as recorder:
+            for args in [[], ["--workspace", " "], ["--workspace", "invalid"],
+                         ["--workspace", "pane:1"], ["--workspace", "1"]]:
+                result = run_cli(recorder.path, ["mission-status", *args],
+                                 env_overrides=ambient, input_text=json.dumps(snapshot))
+                check(result.returncode != 0, "mission-status accepted an implicit or invalid workspace")
+            for invalid in ["", "private-text", json.dumps(snapshot | {"prompt": "private-text"}),
+                            json.dumps(snapshot | {"recommended": 3}), json.dumps(snapshot) + " " * 4096]:
+                result = run_cli(recorder.path, ["mission-status", "--workspace", "workspace:1"],
+                                 env_overrides=ambient, input_text=invalid)
+                check(result.returncode != 0 and "private-text" not in merged_output(result),
+                      "mission-status accepted or echoed invalid input")
+        check(not recorder.errors and not recorder.frames, "mission-status sent a request for invalid input or target")
+
+    no_ready_stages = dict(ready=0, recommended=0)
+    for target, changes, expected in [
+        (WORKSPACE_ID, {}, "2/5 · Recommended workers: 2"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="running", running=1), "2/5 · 1 running"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="blocked"), "2/5 · Blocked in Engine"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="retry"), "2/5 · Review retry in Engine"),
+        (WORKSPACE_ID, dict(no_ready_stages, phase="completed", completed=5), "5/5 · Mission complete"),
+        ("workspace:1", dict(phase="capacity", slots=0, recommended=0), "2/5 · Waiting for a worker slot"),
+        ("workspace:1", dict(no_ready_stages, phase="approval"), "2/5 · Approval needed in Engine"),
+    ]:
+        with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+            with SocketRecorder(directory) as recorder:
+                result = run_cli(recorder.path, ["mission-status", "--workspace", target],
+                                 env_overrides=ambient, input_text=json.dumps(snapshot | changes))
+            check(not recorder.errors and result.returncode == 0 and result.stdout.strip() == "OK",
+                  f"mission-status failed for {expected}: {merged_output(result)}")
+            methods = [frame.get("method") for frame in recorder.frames]
+            lookups = ["window.list", "workspace.list"] if target == "workspace:1" else []
+            check(methods == [*lookups, "workspace.set_status"], f"unexpected mission-status calls: {methods}")
+            check(recorder.frames and recorder.frames[-1].get("params") == {
+                "workspace_id": WORKSPACE_ID, "key": "engine.mission", "format": "plain", "value": expected,
+            }, "mission-status must only update the named workspace's plain Engine entry")
+
     expect_without_connection("codex help", ["codex", "--help"], expected_status=0, output_contains="Usage: programa codex")
     expect_without_connection(
         "claude provider rejects unknown action",
@@ -869,17 +959,21 @@ def main() -> int:
                 password_path.symlink_to(target)
             else:
                 password_path.write_text("file-secret\n", encoding="utf-8")
-                password_path.chmod(0o600 if kind == "secure" else 0o644)
+                password_path.chmod(0o600 if kind in {"secure", "ambient"} else 0o644)
 
+            fixture_home = {"HOME": home, "CFFIXED_USER_HOME": home}
             with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as socket_directory:
                 with SocketRecorder(socket_directory) as recorder:
-                    process = run_cli(
-                        recorder.path,
-                        ["ping"],
-                        env_overrides={"HOME": home, "CFFIXED_USER_HOME": home},
-                    )
+                    if kind == "ambient":
+                        with patch.dict(os.environ, fixture_home):
+                            process = run_cli(recorder.path, ["ping"])
+                    else:
+                        process = run_cli(recorder.path, ["ping"], env_overrides=fixture_home)
             return process, recorder.frames
 
+    ambient_process, ambient_frames = password_file_frames("ambient")
+    check(ambient_process.returncode == 0 and [f.get("method") for f in ambient_frames] == ["system.ping"],
+          "registry inherited a socket login from the parent home")
     secure_process, secure_frames = password_file_frames("secure")
     check(secure_process.returncode == 0, f"secure password file ping failed: {merged_output(secure_process)!r}")
     secure_auth = [frame for frame in secure_frames if frame.get("method") == "auth.login"]
@@ -887,6 +981,8 @@ def main() -> int:
         len(secure_auth) == 1 and secure_auth[0].get("params", {}).get("password") == "file-secret",
         f"secure password file was not used exactly once: {secure_frames!r}",
     )
+
+    check("file-secret" not in repr(secure_frames), "registry diagnostics exposed a synthetic login")
 
     for kind in ["permissive", "symlink"]:
         process, frames = password_file_frames(kind)
@@ -1054,7 +1150,8 @@ def main() -> int:
                 for key in ("PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET_PASSWORD", "TMUX", "STY",
                             "PROGRAMA_CLAUDE_NATIVE_STATUS"):
                     env.pop(key, None)
-                env.update(hook_env, PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
+                env.update(hook_env, HOME=directory, CFFIXED_USER_HOME=directory,
+                           PROGRAMA_CLAUDE_HOOK_STATE_PATH=str(Path(directory) / "sessions.json"),
                            TTY=os.ttyname(slave), TMPDIR=directory)
                 if native:
                     env["PROGRAMA_CLAUDE_NATIVE_STATUS"] = "1"

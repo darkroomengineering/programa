@@ -60,6 +60,7 @@ internal static class SettingsCatalog
         ["app.warnBeforeQuit"] = SettingsCategory.General,
         ["app.newWorkspacePlacement"] = SettingsCategory.General,
         ["app.confirmCloseLastPane"] = SettingsCategory.General,
+        ["app.openFilesInPanels"] = SettingsCategory.General,
         ["app.commandPaletteSearchesAllSurfaces"] = SettingsCategory.General,
         ["app.reviewPanel"] = SettingsCategory.General,
         ["general.settingsFile"] = SettingsCategory.General,

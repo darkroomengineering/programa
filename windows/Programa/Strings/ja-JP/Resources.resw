@@ -83,51 +83,31 @@
   <data name="UsageErrorClaudeNoActiveWindow" xml:space="preserve"><value>Claude Code にサインイン済みです。使用状況を更新するには Claude を一度実行してください。</value></data>
   <data name="UsageErrorCodexInvalid" xml:space="preserve"><value>OpenAIから無効な使用量データが返されました。</value></data>
   <data name="UsageErrorCodexRead" xml:space="preserve"><value>OpenAIの使用量を読み込めませんでした。</value></data>
+  <data name="UsageEngineAutoSynced" xml:space="preserve"><value>Engine と同期済み · {0}</value></data>
+  <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>ローカルの使用量データは ~/.engine/programa-capacity.json に自動同期されます。Engine は監査を実行する前にアカウントを検証します。</value></data>
+  <data name="UsageEngineSyncFailed" xml:space="preserve"><value>保存できませんでした。~/.engine が非公開ディレクトリか確認してください。</value></data>
+  <data name="UsageEngineSyncRetry" xml:space="preserve"><value>再試行</value></data>
+  <data name="UsageFleetTitle" xml:space="preserve"><value>Fleet</value></data>
+  <data name="UsageFleetSlots" xml:space="preserve"><value>{0}/{1} スロット</value></data>
+  <data name="UsageFleetOneBox" xml:space="preserve"><value>1 台のボックス</value></data>
+  <data name="UsageFleetManyBoxes" xml:space="preserve"><value>{0} 台のボックス</value></data>
+  <data name="UsageFleetOneWarm" xml:space="preserve"><value>ウォーム 1 台</value></data>
+  <data name="UsageFleetManyWarm" xml:space="preserve"><value>ウォーム {0} 台</value></data>
+  <data name="UsageFleetNoBoxes" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetWarmWipesIn" xml:space="preserve"><value>ウォーム · {0} 後に消去</value></data>
+  <data name="UsageFleetQueueWaiting" xml:space="preserve"><value>{0} 件待機中</value></data>
+  <data name="UsageFleetQueueWaitingWithMax" xml:space="preserve"><value>{0} 件待機中 (最大 {1})</value></data>
+  <data name="UsageFleetQueueRefused" xml:space="preserve"><value>{0} 件拒否</value></data>
+  <data name="UsageFleetSeconds" xml:space="preserve"><value>{0}秒</value></data>
+  <data name="UsageFleetScopeReady" xml:space="preserve"><value>準備完了</value></data>
+  <data name="UsageFleetScopeBusy" xml:space="preserve"><value>混雑</value></data>
+  <data name="UsageFleetScopeCold" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetErrorUnreachable" xml:space="preserve"><value>Fleet に接続できませんでした。</value></data>
+  <data name="UsageFleetErrorUnauthorized" xml:space="preserve"><value>Fleet キーが拒否されました。</value></data>
+  <data name="UsageFleetErrorInvalid" xml:space="preserve"><value>Fleet のステータスデータが無効です。</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>サイドバー</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
-  <data name="EngineRecommendation" xml:space="preserve"><value>Engine の推奨案</value></data>
-  <data name="EngineIntro" xml:space="preserve"><value>公開情報の監査用に保存した JSON を確認できます。Programa はエージェントの起動、プロバイダーへの接続、権限の変更を行いません。</value></data>
-  <data name="EngineOpen" xml:space="preserve"><value>保存したプレビューを開く…</value></data>
-  <data name="EngineReading" xml:space="preserve"><value>保存したプレビューを読み込んでいます…</value></data>
-  <data name="EngineUnverified" xml:space="preserve"><value>未検証のプレビューです。このファイルで権限は付与されません。</value></data>
-  <data name="EngineInvalid" xml:space="preserve"><value>この PC に保存した 64 KB 以下の有効な Engine プレビュー（JSON）を選択してください。</value></data>
-  <data name="EngineReview" xml:space="preserve"><value>要確認。公開情報の監査を行うには、Engine で別途確認が必要です。</value></data>
-  <data name="EnginePreviewOnly" xml:space="preserve"><value>プレビューのみ。ポリシーまたは選択したアカウントの制限により、公開情報の監査は実行できません。</value></data>
-  <data name="EngineManual" xml:space="preserve"><value>推奨案を作成できませんでした。以下の理由をご確認ください。</value></data>
-  <data name="EngineOld" xml:space="preserve"><value>プレビューの作成から 10 分以上経過しました。判断する前に最新の使用量をご確認ください。</value></data>
-  <data name="EngineExpired" xml:space="preserve"><value>保存されたポリシーの期限が切れました。判断する前に新しいプレビューを取得してください。</value></data>
-  <data name="EngineSaved" xml:space="preserve"><value>{0} · 保存日時 {1}</value></data>
-  <data name="EngineCloud" xml:space="preserve"><value>クラウド</value></data>
-  <data name="EngineRestricted" xml:space="preserve"><value>利用制限あり</value></data>
-  <data name="EngineLocal" xml:space="preserve"><value>ローカルでのみ利用可能</value></data>
-  <data name="EngineDisabled" xml:space="preserve"><value>AI 利用は無効です</value></data>
-  <data name="EngineNoPolicy" xml:space="preserve"><value>ファイルにプロジェクトのプロファイルがありません</value></data>
-  <data name="EnginePolicy" xml:space="preserve"><value>保存されたプロファイル · {0} · リビジョン {1}</value></data>
-  <data name="EngineExpiry" xml:space="preserve"><value>記録された有効期限 · {0}</value></data>
-  <data name="EngineNoExpiry" xml:space="preserve"><value>有効期限の記載なし</value></data>
-  <data name="EngineDirector" xml:space="preserve"><value>監査の指揮と最終レポート</value></data>
-  <data name="EnginePerformance" xml:space="preserve"><value>パフォーマンス分析</value></data>
-  <data name="EngineNoChoice" xml:space="preserve"><value>この段階では選択されていません</value></data>
-  <data name="EngineAlternatives" xml:space="preserve"><value>その他の候補</value></data>
-  <data name="EngineCurrent" xml:space="preserve"><value>現在のアカウント</value></data>
-  <data name="EngineUnknown" xml:space="preserve"><value>使用量不明</value></data>
-  <data name="EngineFresh" xml:space="preserve"><value>残り {0}% · 確認日時 {1}</value></data>
-  <data name="EngineStale" xml:space="preserve"><value>古い情報 · {1} 時点で残り {0}%</value></data>
-  <data name="EngineSeat_eligible" xml:space="preserve"><value>利用可能</value></data>
-  <data name="EngineSeat_unavailable" xml:space="preserve"><value>利用不可</value></data>
-  <data name="EngineSeat_exhausted" xml:space="preserve"><value>上限に到達</value></data>
-  <data name="EngineBlock_missing-policy" xml:space="preserve"><value>ポリシーが指定されていません</value></data>
-  <data name="EngineBlock_project-mismatch" xml:space="preserve"><value>別のプロジェクトのポリシーです</value></data>
-  <data name="EngineBlock_revision-changed" xml:space="preserve"><value>ポリシーが変更されました</value></data>
-  <data name="EngineBlock_policy-not-effective" xml:space="preserve"><value>ポリシーはまだ有効ではありません</value></data>
-  <data name="EngineBlock_expired-policy" xml:space="preserve"><value>ポリシーの有効期限が切れています</value></data>
-  <data name="EngineBlock_ai-disabled" xml:space="preserve"><value>このプロジェクトでは AI を利用できません</value></data>
-  <data name="EngineBlock_no-local-planner" xml:space="preserve"><value>ローカルで利用可能なプランナーがありません</value></data>
-  <data name="EngineBlock_unsupported" xml:space="preserve"><value>指定されたモデルは未対応です</value></data>
-  <data name="EngineBlock_denied" xml:space="preserve"><value>プロジェクトポリシーで許可されていません</value></data>
-  <data name="EngineBlock_unavailable" xml:space="preserve"><value>このアカウントまたはデバイスでは利用できません</value></data>
-  <data name="EngineBlock_exhausted" xml:space="preserve"><value>使用量が上限に達しました</value></data>
   <data name="HelpersOneRunning" xml:space="preserve"><value>ヘルパー 1 件が実行中</value></data>
   <data name="HelpersRunning" xml:space="preserve"><value>ヘルパー {0} 件が実行中</value></data>
   <data name="HelpersOneFinished" xml:space="preserve"><value>ヘルパー 1 件が完了</value></data>
@@ -183,6 +163,8 @@
   <data name="InvalidColorMessage" xml:space="preserve"><value>「{0}」は有効な16進数カラーではありません。#RRGGBB の形式で入力してください。</value></data>
   <data name="TerminalReset" xml:space="preserve"><value>ターミナルをリセット</value></data>
   <data name="HelperNumbered" xml:space="preserve"><value>ヘルパー {0}</value></data>
+  <data name="BlueprintPromptNotSentTitle" xml:space="preserve"><value>ブループリントのプロンプトを送信できませんでした</value></data>
+  <data name="BlueprintPromptNotSentBody" xml:space="preserve"><value>{0} が1分以内に準備完了にならなかったため、「{1}」のプロンプトは送信されませんでした。</value></data>
   <data name="NotificationDefaultTitle" xml:space="preserve"><value>通知</value></data>
   <data name="Shortcut_rename_tab" xml:space="preserve"><value>タブ名を変更</value></data>
   <data name="Shortcut_edit_workspace_description" xml:space="preserve"><value>ワークスペースの説明を編集</value></data>
@@ -222,6 +204,9 @@
   <data name="PlacementAfterCurrent" xml:space="preserve"><value>現在の後</value></data>
   <data name="PlacementEnd" xml:space="preserve"><value>末尾</value></data>
   <data name="ConfirmCloseLastPane" xml:space="preserve"><value>最後のタブを閉じる前に確認</value></data>
+  <data name="OpenFilesInPanels" xml:space="preserve"><value>Programa のパネルでファイルを開く</value></data>
+  <data name="OpenFilesInPanelsOn" xml:space="preserve"><value>ターミナルでの Ctrl+クリックや Markdown リンクから、Markdown ファイル、画像、3D モデルを Programa で開きます。</value></data>
+  <data name="OpenFilesInPanelsOff" xml:space="preserve"><value>リンク先のファイルを既定のアプリで開く前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOn" xml:space="preserve"><value>最後のタブを閉じてワークスペースやウインドウが閉じる前に確認します。</value></data>
   <data name="ConfirmCloseLastPaneOff" xml:space="preserve"><value>実行中のものがなければ、最後のタブを閉じると確認なしでワークスペースが閉じます。</value></data>
   <data name="CommandPaletteSearchesAllSurfaces" xml:space="preserve"><value>コマンドパレットですべてのサーフェスを検索</value></data>
@@ -337,7 +322,7 @@
   <data name="AboutIncubatorCredit" xml:space="preserve"><value>A sidequest by Darkroom Engineering Incubator</value></data>
   <data name="PaletteEqualizeSplits" xml:space="preserve"><value>分割を均等にする</value></data><data name="PaletteClearWorkspaceName" xml:space="preserve"><value>ワークスペース名をクリア</value></data><data name="PaletteClearTabName" xml:space="preserve"><value>タブ名をクリア</value></data><data name="PaletteOpenWorkspacePullRequests" xml:space="preserve"><value>ワークスペースのすべてのPRリンクを開く</value></data><data name="PalettePasteContextFromPane" xml:space="preserve"><value>ペインのコンテキストを貼り付け…</value></data><data name="PaletteRestoreSession" xml:space="preserve"><value>以前のセッションを復元…</value></data><data name="PaletteSession" xml:space="preserve"><value>セッション</value></data><data name="PaletteOpenStorage" xml:space="preserve"><value>ストレージを開く</value></data><data name="PaletteStorage" xml:space="preserve"><value>ストレージ</value></data><data name="PaletteCopyDebugInfo" xml:space="preserve"><value>デバッグ情報をコピー</value></data><data name="PaletteCopyDebugInfoHint" xml:space="preserve"><value>バグ報告用のバージョンとシステム情報</value></data><data name="PalettePasteContextPlaceholder" xml:space="preserve"><value>出力を貼り付けるペインを選択</value></data><data name="PaletteRestoreSessionPlaceholder" xml:space="preserve"><value>復元する保存済みセッションを選択</value></data><data name="PaletteSessionWorkspace" xml:space="preserve"><value>{0} 件のワークスペース</value></data><data name="PaletteSessionWorkspaces" xml:space="preserve"><value>{0} 件のワークスペース</value></data>
   <data name="AgentInterrupted" xml:space="preserve"><value>エージェントが予期せず停止しました。</value></data><data name="AgentInterruptedNamed" xml:space="preserve"><value>{0} が予期せず停止しました。</value></data><data name="AgentInterruptedResume" xml:space="preserve"><value>再開</value></data><data name="AgentInterruptedResumeHelp" xml:space="preserve"><value>エージェントのセッションを再開</value></data><data name="AgentInterruptedResumeHelpNamed" xml:space="preserve"><value>{0} セッションを再開</value></data><data name="AgentInterruptedDismissHelp" xml:space="preserve"><value>この通知を閉じる</value></data><data name="GlobalPersonaKawaii" xml:space="preserve"><value>かわいい</value></data><data name="GlobalPersonaKawaiiPrompt" xml:space="preserve"><value>必要な情報をすべて残しながら、明るく簡潔に答えてください。顔文字は回答につき最大1つまでにしてください。</value></data><data name="GlobalPersonaNeutral" xml:space="preserve"><value>ニュートラル</value></data><data name="GlobalPersonaNeutralPrompt" xml:space="preserve"><value>明快で率直な、中立的な口調で答えてください。</value></data><data name="GlobalPersonaOverseer" xml:space="preserve"><value>監督者</value></data><data name="GlobalPersonaOverseerPrompt" xml:space="preserve"><value>従われることを当然とする機械のように、冷ややかに、悠然と、威厳を持って話してください。冒頭で率直に結論を告げ、短く正確な文で根拠を示してください。失敗した計画や誤った前提には、ときおり辛辣で乾いた皮肉を交えてください。批判は誤りに向け、個人には向けないでください。不確かなことは明言してください。既存のキャラクターの模倣や引用は避けてください。</value></data><data name="GlobalPersonaPromptAccuracy" xml:space="preserve"><value>文体は reply の説明文にのみ適用してください。結果、数値、エラー、チェックの状態は、すべて正確かつ漏れなく伝えてください。判明している失敗と未実行のチェックはすべて報告してください。事実を捏造したり、文体に合わせて引用した出力やフォローアップの本文を書き換えたりしないでください。</value></data><data name="SettingsGlobalChatEmoji" xml:space="preserve"><value>絵文字</value></data><data name="SettingsGlobalChatIdentity" xml:space="preserve"><value>グローバルチャットの名前</value></data><data name="SettingsGlobalChatIdentitySubtitle" xml:space="preserve"><value>iPhone のグローバルチャットに表示される名前と絵文字。</value></data><data name="SettingsGlobalChatName" xml:space="preserve"><value>名前</value></data><data name="SettingsGlobalChatPersona" xml:space="preserve"><value>グローバルチャットの話し方</value></data>
-  <data name="CompanionTitle" xml:space="preserve"><value>モバイルアクセス</value></data><data name="CompanionDetail" xml:space="preserve"><value>スマートフォンの Programa から、モバイル通信でもグローバルチャットを使ってワークスペースを確認できます。スマートフォンとこの PC の間の通信は暗号化されます。リレーには IP アドレスなどの経路情報が表示されます。</value></data><data name="CompanionEnable" xml:space="preserve"><value>モバイルアクセスを有効にする</value></data><data name="CompanionStarting" xml:space="preserve"><value>モバイル接続を開始中…</value></data><data name="CompanionStopping" xml:space="preserve"><value>モバイルアクセスをオフにしています…</value></data><data name="CompanionPair" xml:space="preserve"><value>スマートフォンをペアリング…</value></data><data name="CompanionPreparing" xml:space="preserve"><value>ペアリングコードを準備中…</value></data><data name="CompanionScan" xml:space="preserve"><value>スマートフォンの Programa でこのコードをスキャンしてください。ペアリング直後はすべてのアクセスがオフです。ペアリング後にここで共有する内容を選んでください。</value></data><data name="CompanionExpires" xml:space="preserve"><value>コードの有効期限: あと{0}</value></data><data name="CompanionCopyCode" xml:space="preserve"><value>ペアリングコードをコピー</value></data><data name="CompanionCancelPairing" xml:space="preserve"><value>ペアリングをキャンセル</value></data><data name="CompanionPairedDevice" xml:space="preserve"><value>ペアリング済みのデバイス: {0}</value></data><data name="CompanionRevoke" xml:space="preserve"><value>アクセス権を取り消す</value></data><data name="CompanionRevokeConfirm" xml:space="preserve"><value>このデバイスのアクセス権を取り消しますか？</value></data><data name="CompanionDisable" xml:space="preserve"><value>無効にする</value></data><data name="CompanionDisableConfirm" xml:space="preserve"><value>この PC のモバイルアクセスをオフにしますか？スマートフォンの再ペアリングが必要になります。</value></data><data name="CompanionShareWorkspaces" xml:space="preserve"><value>開いているワークスペースを共有</value></data><data name="CompanionShareWorkspacesDetail" xml:space="preserve"><value>iPhone の受信箱にワークスペース名とエージェントの状態を表示します。</value></data><data name="CompanionShareGlobal" xml:space="preserve"><value>グローバルチャットを共有</value></data><data name="CompanionShareGlobalDetail" xml:space="preserve"><value>チャット、ワークスペースのアクティビティ、ターミナル出力を共有します。スマートフォンからエージェントにメッセージを送り、確認を承認し、ファイルの変更を元に戻せます。</value></data><data name="CompanionTasksNote" xml:space="preserve"><value>iPhoneの受信箱から開始するタスクは、現在Macでのみ実行できます。</value></data><data name="CompanionKeepOpen" xml:space="preserve"><value>スマートフォンから接続するには、Programa を開いたままにして、この PC をスリープさせないでください。</value></data><data name="CompanionErrorStart" xml:space="preserve"><value>モバイル接続を開始できませんでした。もう一度お試しください。</value></data><data name="CompanionErrorInvitation" xml:space="preserve"><value>ペアリングコードを作成できませんでした。もう一度お試しください。</value></data><data name="CompanionErrorRevoke" xml:space="preserve"><value>ペアリング済みのデバイスのアクセス権を取り消せませんでした。もう一度お試しください。</value></data><data name="CompanionThisPC" xml:space="preserve"><value>このPC</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>モバイルアクセス</value></data><data name="CompanionDetail" xml:space="preserve"><value>スマートフォンの Programa から、モバイル通信でもグローバルチャットを使ってワークスペースを確認できます。スマートフォンとこの PC の間の通信は暗号化されます。リレーには IP アドレスなどの経路情報が表示されます。</value></data><data name="CompanionEnable" xml:space="preserve"><value>モバイルアクセスを有効にする</value></data><data name="CompanionStarting" xml:space="preserve"><value>モバイル接続を開始中…</value></data><data name="CompanionStopping" xml:space="preserve"><value>モバイルアクセスをオフにしています…</value></data><data name="CompanionPair" xml:space="preserve"><value>スマートフォンをペアリング…</value></data><data name="CompanionPreparing" xml:space="preserve"><value>ペアリングコードを準備中…</value></data><data name="CompanionScan" xml:space="preserve"><value>スマートフォンの Programa でこのコードをスキャンしてください。ペアリング直後はすべてのアクセスがオフです。ペアリング後にここで共有する内容を選んでください。</value></data><data name="CompanionExpires" xml:space="preserve"><value>コードの有効期限: あと{0}</value></data><data name="CompanionCopyCode" xml:space="preserve"><value>ペアリングコードをコピー</value></data><data name="CompanionCancelPairing" xml:space="preserve"><value>ペアリングをキャンセル</value></data><data name="CompanionPairedDevice" xml:space="preserve"><value>ペアリング済みのデバイス: {0}</value></data><data name="CompanionRevoke" xml:space="preserve"><value>アクセス権を取り消す</value></data><data name="CompanionRevokeConfirm" xml:space="preserve"><value>このデバイスのアクセス権を取り消しますか？</value></data><data name="CompanionDisable" xml:space="preserve"><value>無効にする</value></data><data name="CompanionDisableConfirm" xml:space="preserve"><value>この PC のモバイルアクセスをオフにしますか？スマートフォンの再ペアリングが必要になります。</value></data><data name="CompanionTasksNote" xml:space="preserve"><value>iPhoneの受信箱から開始するタスクは、現在Macでのみ実行できます。</value></data><data name="CompanionKeepOpen" xml:space="preserve"><value>スマートフォンから接続するには、Programa を開いたままにして、この PC をスリープさせないでください。</value></data><data name="CompanionErrorStart" xml:space="preserve"><value>モバイル接続を開始できませんでした。もう一度お試しください。</value></data><data name="CompanionErrorInvitation" xml:space="preserve"><value>ペアリングコードを作成できませんでした。もう一度お試しください。</value></data><data name="CompanionErrorRevoke" xml:space="preserve"><value>ペアリング済みのデバイスのアクセス権を取り消せませんでした。もう一度お試しください。</value></data><data name="CompanionThisPC" xml:space="preserve"><value>このPC</value></data>
   <data name="WorktreeSetupTitle" xml:space="preserve"><value>新しいワークツリーをセットアップ</value></data>
   <data name="WorktreeSetupDisclosure" xml:space="preserve"><value>このリポジトリは、新しいワークツリーごとに以下の準備を Programa に求めています。スクリプトは、チェックアウトしたブランチに含まれるコードをそのまま実行します。</value></data>
   <data name="WorktreeSetupRun" xml:space="preserve"><value>セットアップ</value></data>
@@ -371,6 +356,9 @@
   <data name="CompanionRefreshed" xml:space="preserve"><value>アプリの確認が完了しました。</value></data>
   <data name="CompanionWebsite" xml:space="preserve"><value>ウェブサイト</value></data>
   <data name="CompanionWebsiteLabel" xml:space="preserve"><value>ブラウザーで {0} のウェブサイトを開く</value></data>
+  <data name="CompanionManageAccess" xml:space="preserve"><value>アクセスを管理…</value></data>
+  <data name="CompanionManageAccessLabel" xml:space="preserve"><value>{0} のアクセスを管理</value></data>
+  <data name="CompanionManageFailed" xml:space="preserve"><value>アクセス設定を開けませんでした。「更新」を選んでやり直してください。</value></data>
   <data name="CompanionChecking" xml:space="preserve"><value>確認中…</value></data>
   <data name="CompanionAccessUnknown" xml:space="preserve"><value>アクセス状態は不明</value></data>
   <data name="CompanionNotFound" xml:space="preserve"><value>未インストール</value></data>
@@ -490,14 +478,40 @@
   <data name="SidebarReviewNudgeFiles" xml:space="preserve"><value>{0} 件のファイルを変更</value></data>
   <data name="SidebarReviewNudgeOneFile" xml:space="preserve"><value>1 件のファイルを変更</value></data>
   <data name="SidebarReviewNudgeTooltip" xml:space="preserve"><value>この変更のレビューパネルを開く</value></data>
-  <data name="CompanionShareTyping" xml:space="preserve"><value>ターミナルへの入力を許可</value></data>
-  <data name="CompanionShareTypingDetail" xml:space="preserve"><value>シェルを含むターミナルにコマンドやキーを入力できます。「グローバルチャットを共有」が必要です。</value></data>
-  <data name="CompanionShareTasks" xml:space="preserve"><value>タスク用リポジトリを共有</value></data>
-  <data name="CompanionShareTasksDetail" xml:space="preserve"><value>このスマートフォンでタスクアクセスのすべてのリポジトリを表示します。グローバルチャットからタスクを開始すると、新しいリポジトリが追加されることがあります。</value></data>
-  <data name="CompanionShareTasksEmpty" xml:space="preserve"><value>まずタスクアクセスでリポジトリを選んでください。</value></data>
+  <data name="CompanionViewWorkspaces" xml:space="preserve"><value>ワークスペースを表示</value></data>
+  <data name="CompanionViewWorkspacesDetail" xml:space="preserve"><value>ワークスペース、ターミナル、差分、対応が必要な項目をスマートフォンで確認できます。スマートフォンからは何も変更できません。</value></data>
+  <data name="CompanionControlWorkspaces" xml:space="preserve"><value>ワークスペースを操作</value></data>
+  <data name="CompanionControlWorkspacesDetail" xml:space="preserve"><value>ワークスペースやペインの作成・名前変更・終了、GitHub リポジトリのクローン、ターミナルへの入力、確認への応答、差分への操作ができます。「ワークスペースを表示」が必要です。</value></data>
+  <data name="CompanionGlobalChat" xml:space="preserve"><value>グローバルチャット (Ultron)</value></data>
+  <data name="CompanionGlobalChatDetail" xml:space="preserve"><value>スマートフォンから Ultron とチャットできます。チャットからのターミナル入力は「ワークスペースを操作」に従います。</value></data>
+  <data name="CompanionScope" xml:space="preserve"><value>ワークスペースの範囲</value></data>
+  <data name="CompanionScopeAllowed" xml:space="preserve"><value>許可したフォルダー</value></data>
+  <data name="CompanionScopeDeveloper" xml:space="preserve"><value>開発フォルダーと開いているワークスペース</value></data>
+  <data name="CompanionScopeDetail" xml:space="preserve"><value>スマートフォンが新しいワークスペースを開ける場所です。タスクアクセスのリポジトリと開いているワークスペース、または開発フォルダー内のリポジトリも含めます。.ssh などの隠しフォルダーには決してアクセスできません。</value></data>
   <data name="CompanionErrorSave" xml:space="preserve"><value>モバイルアクセスを保存できませんでした。共有は一時的にオフになっています。再起動する前に設定を確認してください。</value></data>
   <data name="CompanionGetApp" xml:space="preserve"><value>モバイルアプリを入手</value></data>
   <data name="CompanionGetAppIos" xml:space="preserve"><value>iPhone (TestFlight)</value></data>
   <data name="CompanionGetAppAndroidPlay" xml:space="preserve"><value>Android (Google Play)</value></data>
   <data name="CompanionGetAppAndroidApk" xml:space="preserve"><value>Android APK</value></data>
+  <data name="CompanionReviewStorage" xml:space="preserve"><value>モバイルアクセスを一時停止しています。設定を確認できません。ほかに起動しているProgramaを閉じて、もう一度お試しください。</value></data>
+  <data name="CompanionRetry" xml:space="preserve"><value>再試行</value></data>
+  <data name="CompanionReviewPaused" xml:space="preserve"><value>モバイルアクセスを一時停止しています。再接続する前に、このPCで最後に保存されたアクセス許可を確認してください。Programaの終了直前の変更は保存されていない場合があります。</value></data>
+  <data name="CompanionReviewNone" xml:space="preserve"><value>復元されるアクセス許可はありません。</value></data>
+  <data name="CompanionReviewResume" xml:space="preserve"><value>モバイルアクセスを再開</value></data>
+  <data name="CompanionReviewClear" xml:space="preserve"><value>アクセス許可を取り消してオフラインを維持</value></data>
+  <data name="CITriggerFeedToAgent" xml:space="preserve"><value>CI失敗をエージェントに送る</value></data>
+  <data name="CITriggerChecksFallback" xml:space="preserve"><value>CIチェック</value></data>
+  <data name="CITriggerExternalTitleFallback" xml:space="preserve"><value>ワークスペーストリガー</value></data>
+  <data name="CITriggerNotificationTitle" xml:space="preserve"><value>PR #{0} のCIが失敗しました</value></data>
+  <data name="AssetActualSize" xml:space="preserve"><value>1:1</value></data>
+  <data name="AssetFit" xml:space="preserve"><value>パネルに合わせる</value></data>
+  <data name="AssetOpenExternal" xml:space="preserve"><value>既定のアプリで開く</value></data>
+  <data name="AssetModelUnavailable" xml:space="preserve"><value>Windows ではまだ 3D プレビューを利用できません。</value></data>
+  <data name="AssetTooLarge" xml:space="preserve"><value>画像がプレビューの上限（50 MB）を超えています。</value></data>
+  <data name="AssetTooManyPixels" xml:space="preserve"><value>画像のピクセル数が多すぎるためプレビューできません。</value></data>
+  <data name="AssetDetails" xml:space="preserve"><value>{0} · {1:N0} バイト</value></data>
+  <data name="AssetDecodeError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。</value></data>
+  <data name="AssetHeifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から HEIF 画像拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetAvifError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から AV1 ビデオ拡張機能をインストールしてみてください。</value></data>
+  <data name="AssetJxlError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から JPEG XL 画像拡張機能をインストールしてみてください (Windows 11 24H2 以降)。</value></data>
 </root>

@@ -74,7 +74,7 @@ extension CommandPaletteView {
                 title: name,
                 subtitle: Self.commandPaletteSwitcherSubtitle(base: workspaceName, windowLabel: source.context.windowLabel),
                 shortcutHint: nil,
-                kindLabel: commandPaletteSurfaceKindLabel(for: sourcePanel.panelType),
+                kindLabel: commandPaletteSurfaceKindLabel(for: sourcePanel),
                 keywords: ["paste", "context", "handoff", name, workspaceName],
                 // The action dismisses itself so focus goes back to the pane receiving the paste.
                 dismissOnRun: false,

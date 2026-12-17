@@ -44,9 +44,14 @@ public sealed partial class MainWindow
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel.Body, MaxHeight = 480 } };
         Closed += UsageWindowClosed;
         flyout.Closed += (_, _) => { if (_usagePanel == panel) StopUsageRefresh(); };
+        Usage.BeginFleet(panel.Refresh);
         RenderUsage(panel.Body, refreshing: true);
         ShowFooterFlyout(flyout, _usageButton);
-        if (_usagePanel == panel) _ = RefreshUsageAsync(panel);
+        if (_usagePanel == panel)
+        {
+            _ = RefreshFleetAsync(panel);
+            _ = RefreshUsageAsync(panel);
+        }
     }
 
     private void UsageWindowClosed(object sender, WindowEventArgs args) => StopUsageRefresh();
@@ -57,6 +62,28 @@ public sealed partial class MainWindow
         Closed -= UsageWindowClosed;
         _usagePanel = null;
         panel.Refresh.Cancel();
+        Usage.CancelFleet(panel.Refresh);
+        RenderOpenUsagePanels();
+    }
+
+    /// <summary>The refresh ring stays while a provider or Fleet is still reading.</summary>
+    private static bool UsageRefreshing(UsagePanel panel) => panel.Pending.Count > 0 || Usage.Fleet.IsLoading;
+
+    private static void RenderOpenUsagePanels()
+    {
+        foreach (var window in WindowRegistry.Windows)
+        {
+            if (window._usagePanel is { } open) RenderUsage(open.Body, UsageRefreshing(open));
+        }
+    }
+
+    /// <summary>Fleet's boxes, read beside the providers so a slow Fleet never holds them up.</summary>
+    private async Task RefreshFleetAsync(UsagePanel panel)
+    {
+        FleetResult result;
+        try { result = await Task.Run(() => FleetStatus.FetchAsync(panel.Refresh.Token), panel.Refresh.Token); }
+        catch (OperationCanceledException) { return; }
+        if (Usage.MergeFleet(panel.Refresh, result)) RenderOpenUsagePanels();
     }
 
     /// <summary>Each provider's answer replaces its last one as it comes, so a slow Antigravity read never holds
@@ -75,19 +102,33 @@ public sealed partial class MainWindow
             if (_usagePanel != panel) return;
             // A sign-out must also clear a panel that finished reading in another window.
             var accepted = Usage.Merge(panel.Refresh, result);
+            if (accepted) _ = SyncEngineCapacityAsync();
             foreach (var window in WindowRegistry.Windows)
             {
                 if (window._usagePanel is { } open && (accepted || open == panel))
-                    RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
+                    RenderUsage(open.Body, UsageRefreshing(open));
             }
         }
+    }
+
+    private static async Task SyncEngineCapacityAsync()
+    {
+        var snapshot = Usage.Results?.Where(result => result.State == "available").ToList();
+        if (snapshot is not { Count: > 0 }) return;
+        var order = Usage.BeginEngineSync();
+        var now = DateTimeOffset.UtcNow;
+        var outcome = await Task.Run(() => new EngineCapacityExport(snapshot, now).SaveIfConfigured());
+        if (!Usage.RecordEngineSync(order, outcome, now)) return;
+        RenderOpenUsagePanels();
     }
 
     private static void RenderUsage(StackPanel body, bool refreshing)
     {
         body.Children.Clear();
         // Until something has usage to show or an error, a read still running shows as loading, not as empty.
-        if (Usage.Results is not { } results || (refreshing && results.All(result => result.State == "unavailable")))
+        var results = Usage.Results ?? [];
+        var fleet = Usage.Fleet;
+        if (!fleet.IsVisible && (Usage.Results is null || (refreshing && results.All(result => result.State == "unavailable"))))
         {
             var loading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 80 };
             loading.Children.Add(new ProgressRing { IsActive = true, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center });
@@ -103,7 +144,7 @@ public sealed partial class MainWindow
         }
         var available = results.Where(result => result.State == "available").ToList();
         var failed = results.Where(result => result.State == "failed").ToList();
-        if (available.Count == 0 && failed.Count == 0)
+        if (available.Count == 0 && failed.Count == 0 && !fleet.IsVisible)
         {
             var empty = new StackPanel { Spacing = 4 };
             empty.Children.Add(new TextBlock { Text = Localizer.Get("UsageEmptyTitle"), FontSize = 12, FontWeight = FontWeights.SemiBold });
@@ -142,6 +183,35 @@ public sealed partial class MainWindow
             section.Children.Add(line);
             body.Children.Add(section);
         }
+        if (fleet.IsVisible)
+        {
+            if (available.Count > 0 || failed.Count > 0) body.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            body.Children.Add(FleetSection(fleet));
+        }
+        if (available.Count > 0 && Usage.EngineSyncState != EngineSyncStatus.Idle)
+        {
+            body.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            body.Children.Add(EngineSyncFooter(refreshing));
+        }
+    }
+
+    private static FrameworkElement EngineSyncFooter(bool refreshing)
+    {
+        if (Usage.EngineSyncState == EngineSyncStatus.Synced && Usage.EngineLastSyncedAt is { } syncedAt)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            row.Children.Add(new FontIcon { Glyph = ((char)0xE73E).ToString(), FontSize = 10, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            var label = Secondary(string.Format(Localizer.Get("UsageEngineAutoSynced"), syncedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)), 10, VerticalAlignment.Center);
+            row.Children.Add(label);
+            ToolTipService.SetToolTip(row, Localizer.Get("UsageEngineAutoSyncHelp"));
+            return row;
+        }
+        var failed = new StackPanel { Spacing = 6 };
+        failed.Children.Add(Secondary(Localizer.Get("UsageEngineSyncFailed"), 11));
+        var retry = new Button { Content = Localizer.Get("UsageEngineSyncRetry"), MinHeight = 44, IsEnabled = !refreshing };
+        retry.Click += (_, _) => _ = SyncEngineCapacityAsync();
+        failed.Children.Add(retry);
+        return failed;
     }
 
     /// <summary>The window's name and what is left, a bar of the rest (orange from 60% used, red from 85%), and the reset.</summary>
@@ -181,17 +251,20 @@ public sealed partial class MainWindow
         row.Children.Add(new ProgressBar
         {
             Minimum = 0, Maximum = 100, Value = 100 - window.UsedPercent, Height = 4, MinHeight = 4,
-            Foreground = window.UsedPercent switch
-            {
-                < 60 => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                < 85 => new SolidColorBrush(Colors.Orange),
-                _ => new SolidColorBrush(Colors.Red),
-            },
+            Foreground = UsageBarBrush(window.UsedPercent),
         });
         if (reset is not null) row.Children.Add(Secondary(reset, 10));
         AutomationProperties.SetName(row, reset is null ? $"{label}, {left}" : $"{label}, {left}, {reset}");
         return row;
     }
+
+    /// <summary>Secondary below 60% used, orange from 60%, red from 85%.</summary>
+    private static Brush UsageBarBrush(int usedPercent) => usedPercent switch
+    {
+        < 60 => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        < 85 => new SolidColorBrush(Colors.Orange),
+        _ => new SolidColorBrush(Colors.Red),
+    };
 
     private static string ProviderName(string provider) => Localizer.Get(provider switch
     {

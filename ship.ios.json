@@ -7,6 +7,7 @@
     "kind": "xcodegen",
     "dir": "ios",
     "scheme": "Programa",
-    "bundleId": "com.darkroom.programa.iphone"
+    "bundleId": "com.darkroom.programa.iphone",
+    "listing": "ios/store/listing.json"
   }
 }

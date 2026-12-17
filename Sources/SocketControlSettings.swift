@@ -572,6 +572,7 @@ struct SocketControlSettings {
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         isDebugBuild: Bool = SocketControlSettings.isDebugBuild
     ) -> Bool {
+#if DEBUG
         guard isDebugBuild else { return false }
         if isRunningUnderXCTest(environment: environment) {
             return false
@@ -596,9 +597,13 @@ struct SocketControlSettings {
         }
 
         return launchTag(environment: environment) == nil
+#else
+        return false
+#endif
     }
 
     static func isRunningUnderXCTest(environment: [String: String]) -> Bool {
+#if DEBUG
         let indicators = [
             "XCTestConfigurationFilePath",
             "XCTestBundlePath",
@@ -616,6 +621,9 @@ struct SocketControlSettings {
             return true
         }
         return false
+#else
+        return false
+#endif
     }
 
     static func socketPath(

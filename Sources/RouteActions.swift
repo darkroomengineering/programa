@@ -94,7 +94,7 @@ protocol RouteAgentTarget {
 struct RouteActionEnvironment {
     var notify: @MainActor (RouteNotification) -> Void
     var postAppNotification: @MainActor (_ title: String, _ body: String) -> Void
-    var hasReviewPanel: @MainActor (UUID) -> Bool
+    var hasReviewPanel: @MainActor (_ workspaceId: UUID, _ surfaceId: UUID?) -> Bool
     var agentTarget: @MainActor (_ workspaceId: UUID, _ surfaceId: UUID) -> (any RouteAgentTarget)?
     /// Off main. Returns an error message, or nil once the panel is open.
     var openReview: @Sendable (RouteReviewRequest) -> String?
@@ -104,6 +104,8 @@ struct RouteActionEnvironment {
     var onMain: @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void
     var loginShell: () -> String
     var now: @MainActor () -> Date = Date.init
+    /// Enqueues a non-focus-stealing Workspace Attention item for `.attention` routes.
+    var enqueueAttention: @MainActor (WorkspaceAttentionTriggerPayload) -> Void = { _ in }
 }
 
 /// The one builder of text a route sends to an agent. It substitutes identifier fields only (load
@@ -141,9 +143,14 @@ final class RouteActions: RouteActionExecutor {
     private var runningRuns = 0
     /// Runs waiting for a slot, oldest first. Waiting holds no thread.
     private var queuedRuns: [QueuedRun] = []
-    /// Workspaces with a route review being opened off main, so two surfaces going idle together
-    /// open one panel.
-    private var pendingReviews = Set<UUID>()
+    private struct RouteReviewTarget: Hashable {
+        let workspaceId: UUID
+        let surfaceId: UUID?
+    }
+
+    /// Review targets currently being opened off main, keyed by workspace and source surface so
+    /// distinct diffs in the same workspace do not suppress each other.
+    private var pendingReviews = Set<RouteReviewTarget>()
 
     init(environment: RouteActionEnvironment, maxConcurrentRuns: Int = RouteActions.maxConcurrentRuns) {
         self.environment = environment
@@ -164,6 +171,30 @@ final class RouteActions: RouteActionExecutor {
             ))
         case .review(let mode, let baseBranch):
             review(fire, mode: mode, baseBranch: baseBranch, engine: engine)
+        case .attention(let title, let body, let actionLabel, let prompt):
+            let values = fire.event.values
+            guard let workspaceId = values["workspace_id"].flatMap(UUID.init(uuidString:)) else {
+                engine.recordError("attention: the event names no workspace", for: fire)
+                return
+            }
+            let surfaceId = values["surface_id"].flatMap(UUID.init(uuidString:))
+            let renderedTitle = Self.render(title, values)
+            let renderedBody = Self.render(body ?? "", values)
+            let renderedActionLabel = actionLabel.map { Self.render($0, values) }
+            let renderedPrompt = prompt.map { RouteAgentText.render($0, event: fire.event) }
+            environment.enqueueAttention(WorkspaceAttentionTriggerPayload(
+                id: UUID(),
+                workspaceID: workspaceId,
+                surfaceID: surfaceId,
+                workspaceTitle: "",
+                surfaceTitle: nil,
+                title: renderedTitle,
+                summary: renderedBody.isEmpty ? renderedTitle : renderedBody,
+                actionLabel: renderedActionLabel,
+                promptText: renderedPrompt,
+                ciFailure: nil,
+                createdAt: environment.now()
+            ))
         case .run(let command, _):
             run(fire, command: command, engine: engine)
         case .send(_, let whenBusy), .prompt(_, let whenBusy):
@@ -302,17 +333,20 @@ final class RouteActions: RouteActionExecutor {
 
     // MARK: - review
 
-    /// A workspace that already shows a review panel, or is opening one for a route, keeps it: the
-    /// panel refreshes itself on turn edges, and a second one would only add a split.
+    /// A source surface that already shows a review panel, or is opening one for a route, keeps it:
+    /// the panel refreshes itself on turn edges, while distinct surfaces in the same workspace track
+    /// and open their own reviews independently.
     private func review(_ fire: RouteFire, mode: ReviewDiffMode?, baseBranch: String?, engine: RouteEngine) {
         guard let workspaceId = fire.event.fields["workspace_id"].flatMap(UUID.init(uuidString:)) else {
             engine.recordError("review: the event names no workspace", for: fire)
             return
         }
-        guard !environment.hasReviewPanel(workspaceId), pendingReviews.insert(workspaceId).inserted else { return }
+        let surfaceId = fire.event.fields["surface_id"].flatMap(UUID.init(uuidString:))
+        let target = RouteReviewTarget(workspaceId: workspaceId, surfaceId: surfaceId)
+        guard !environment.hasReviewPanel(workspaceId, surfaceId), pendingReviews.insert(target).inserted else { return }
         let request = RouteReviewRequest(
             workspaceId: workspaceId,
-            surfaceId: fire.event.fields["surface_id"].flatMap(UUID.init(uuidString:)),
+            surfaceId: surfaceId,
             mode: mode,
             baseBranch: baseBranch
         )
@@ -321,7 +355,7 @@ final class RouteActions: RouteActionExecutor {
         environment.offMain {
             let error = openReview(request)
             onMain {
-                self.pendingReviews.remove(workspaceId)
+                self.pendingReviews.remove(target)
                 if let error {
                     engine.recordError("review: \(error)", for: fire)
                 }
@@ -536,8 +570,15 @@ extension RouteActionEnvironment {
             postAppNotification: { title, body in
                 TerminalNotificationStore.shared.postAppNotification(title: title, body: body)
             },
-            hasReviewPanel: { workspaceId in
-                AppDelegate.shared?.workspaceFor(tabId: workspaceId)?.panels.values.contains { $0 is ReviewPanel } ?? false
+            hasReviewPanel: { workspaceId, surfaceId in
+                guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceId) else { return false }
+                if let surfaceId {
+                    return workspace.panels.values.contains { panel in
+                        guard let reviewPanel = panel as? ReviewPanel else { return false }
+                        return reviewPanel.sourceSurfaceId == surfaceId
+                    }
+                }
+                return workspace.panels.values.contains { $0 is ReviewPanel }
             },
             agentTarget: { workspaceId, surfaceId in
                 guard let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceId),
@@ -572,7 +613,10 @@ extension RouteActionEnvironment {
             onMain: { body in
                 DispatchQueue.main.async { MainActor.assumeIsolated { body() } }
             },
-            loginShell: userLoginShell
+            loginShell: userLoginShell,
+            enqueueAttention: { payload in
+                WorkspaceCIFailureTrigger.shared.enqueueExternalTrigger(payload, postNotification: true)
+            }
         )
     }
 

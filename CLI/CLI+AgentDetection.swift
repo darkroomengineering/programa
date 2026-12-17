@@ -107,6 +107,8 @@ extension ProgramaCLI {
         // so forcing degrades to "edit a copy of what already worked."
         var seedStates: [[String: Any]]?
         var seedProcessNames: [String]?
+        var seedScreenPatterns: [String]?
+        var seedAmbiguousProcessNames: [String]?
         if Self.agentDetectionBundledIds.contains(agentId) {
             guard force else {
                 throw CLIError(message: """
@@ -118,6 +120,8 @@ extension ProgramaCLI {
             if let match = manifests.first(where: { ($0["agent"] as? String) == agentId }) {
                 seedStates = match["states"] as? [[String: Any]]
                 seedProcessNames = match["process_names"] as? [String]
+                seedScreenPatterns = match["screen_patterns"] as? [String]
+                seedAmbiguousProcessNames = match["ambiguous_process_names"] as? [String]
             }
         }
 
@@ -149,7 +153,8 @@ extension ProgramaCLI {
         }
 
         let manifestJSON = agentDetectionScaffoldJSON(
-            agentId: agentId, capturedText: capturedText, seedStates: seedStates, seedProcessNames: seedProcessNames
+            agentId: agentId, capturedText: capturedText, seedStates: seedStates, seedProcessNames: seedProcessNames,
+            seedScreenPatterns: seedScreenPatterns, seedAmbiguousProcessNames: seedAmbiguousProcessNames
         )
         do {
             try manifestJSON.write(toFile: destinationPath, atomically: true, encoding: .utf8)
@@ -298,11 +303,17 @@ extension ProgramaCLI {
     /// than a blank one.
     /// `seedProcessNames` is the bundled manifest's `process_names`, kept as is (empty list
     /// included), so a forced scaffold keeps recognizing the same commands.
+    /// `seedScreenPatterns` is the bundled manifest's `screen_patterns`, written into
+    /// `recognize.screen_patterns` (defaulting to `[]` when not seeded).
+    /// `seedAmbiguousProcessNames` is the bundled manifest's `ambiguous_process_names`,
+    /// written into `recognize.ambiguous_process_names` only when non-empty.
     private func agentDetectionScaffoldJSON(
         agentId: String,
         capturedText: String,
         seedStates: [[String: Any]]?,
-        seedProcessNames: [String]?
+        seedProcessNames: [String]?,
+        seedScreenPatterns: [String]?,
+        seedAmbiguousProcessNames: [String]?
     ) -> String {
         let displayName = agentDetectionDisplayName(forAgentId: agentId)
         let truncated = lastLines(capturedText, maxLines: 30)
@@ -365,6 +376,14 @@ extension ProgramaCLI {
 
         let states = stateBlocks.joined(separator: ",\n")
 
+        let screenPatternsJSON = jsonEncodedStringArray(seedScreenPatterns ?? [])
+        let ambiguousProcessNamesLine: String
+        if let ambiguous = seedAmbiguousProcessNames, !ambiguous.isEmpty {
+            ambiguousProcessNamesLine = ",\n            \"ambiguous_process_names\": \(jsonEncodedStringArray(ambiguous))"
+        } else {
+            ambiguousProcessNamesLine = ""
+        }
+
         return """
         {
           "version": 1,
@@ -372,7 +391,7 @@ extension ProgramaCLI {
           "display_name": \(jsonEscapedString(displayName)),
           "recognize": {
             "process_names": [\((seedProcessNames ?? [agentId]).map(jsonEscapedString).joined(separator: ", "))],
-            "screen_patterns": []
+            "screen_patterns": \(screenPatternsJSON)\(ambiguousProcessNamesLine)
           },
           "states": [
         \(states)

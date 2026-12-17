@@ -9,6 +9,311 @@ import XCTest
 /// A phone that reconnects hears only about the topics that changed since the last frame it saw, and every topic
 /// when the Mac cannot tell what it missed.
 final class MobileChatPushTests: XCTestCase {
+    private final class DroppingDefaults: UserDefaults {
+        var dropWrites = false
+        var failSync = false
+        private var cached: Data?
+
+        override func set(_ value: Any?, forKey key: String) {
+            if dropWrites { cached = value as? Data; return }
+            cached = nil
+            super.set(value, forKey: key)
+        }
+
+        override func data(forKey key: String) -> Data? { cached ?? super.data(forKey: key) }
+        override func synchronize() -> Bool { !failSync && super.synchronize() }
+    }
+
+    private func accessDirectory() -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock {
+            if FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
+        }
+        return directory
+    }
+
+    @MainActor
+    func testInterruptedPhoneRequiresLocalReviewAndPreservesSavedPermissions() async throws {
+        let suiteName = "com.darkroom.programa.tests.interrupted.\(UUID())"
+        let suite = try XCTUnwrap(DroppingDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let directory = accessDirectory()
+        let phone = MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: UUID())
+        let host = StubMobileChatHost()
+        let key = "mobileChatCompanion.configuration"
+        let saved = """
+        {"enabled":true,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"}}
+        """
+        suite.set(Data(saved.utf8), forKey: key)
+        func launch() -> MobileChatCompanionModel {
+            MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        }
+        func interrupt() {
+            let model = launch()
+            model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+            model.viewWorkspaces = true
+            model.controlWorkspaces = true
+            model.shareGlobalChat = true
+            model.shareBrowserControl = true
+            suite.dropWrites = true
+            model.shareGlobalChat = false
+            model.controlWorkspaces = false
+            XCTAssertTrue(model.needsSaveRetry)
+            XCTAssertFalse(model.shareBrowserControl)
+            suite.dropWrites = false
+            // Drop the entire model without the normal termination callback.
+        }
+        interrupt()
+        let paused = launch()
+        guard case .reviewRequired(let first) = paused.service else { return XCTFail("no review") }
+        XCTAssertEqual(paused.savedPermissions.count, 4)
+        XCTAssertEqual(paused.savedTaskPaths, ["/test/repo"])
+        XCTAssertFalse(paused.canChangeTaskAccess)
+        XCTAssertFalse(paused.viewWorkspaces)
+        XCTAssertFalse(paused.controlWorkspaces)
+        XCTAssertFalse(paused.shareGlobalChat)
+        XCTAssertFalse(paused.shareBrowserControl)
+        XCTAssertTrue(paused.taskRepositories.isEmpty)
+        let checkout = try XCTUnwrap(paused.checkout)
+        guard case .busy? = paused.taskGrantRefusal(checkout) else { return XCTFail("existing grant exposed") }
+        guard case .refused(.busy) = await paused.grantTaskRepository(checkout) else { return XCTFail("grant not blocked") }
+        paused.retrySave()
+        paused.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertFalse(paused.hasPairedPhone)
+        paused.simulateExitForTesting()
+
+        let reviewed = launch()
+        guard case .reviewRequired(let second) = reviewed.service else { return XCTFail("quit approved access") }
+        XCTAssertFalse(reviewed.reviewAccess(first, choice: .resume))
+        XCTAssertTrue(reviewed.reviewAccess(second, choice: .resume))
+        XCTAssertFalse(reviewed.reviewAccess(second, choice: .resume))
+        reviewed.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(reviewed.viewWorkspaces)
+        XCTAssertTrue(reviewed.controlWorkspaces)
+        XCTAssertTrue(reviewed.shareGlobalChat)
+        XCTAssertTrue(reviewed.shareBrowserControl)
+        reviewed.simulateExitForTesting()
+
+        let clean = launch()
+        clean.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(clean.viewWorkspaces)
+        XCTAssertTrue(clean.controlWorkspaces)
+        XCTAssertTrue(clean.shareGlobalChat)
+        XCTAssertTrue(clean.shareBrowserControl)
+    }
+
+    @MainActor
+    func testPendingSaveAndFailedReviewDoNotApproveTheNextLaunch() throws {
+        let suiteName = "com.darkroom.programa.tests.pending.\(UUID())"
+        let suite = try XCTUnwrap(DroppingDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let directory = accessDirectory()
+        func launch() -> MobileChatCompanionModel {
+            MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        }
+        let phone = MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: UUID())
+        let host = StubMobileChatHost()
+        let model = launch()
+        model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        model.viewWorkspaces = true
+        suite.dropWrites = true
+        model.shareGlobalChat = true
+        XCTAssertFalse(model.shareGlobalChat)
+        XCTAssertTrue(model.needsSaveRetry)
+        model.simulateExitForTesting()
+        let paused = launch()
+        guard case .reviewRequired(let first) = paused.service else { return XCTFail("pending write approved") }
+        XCTAssertEqual(paused.savedPermissions.count, 1)
+        XCTAssertFalse(paused.reviewAccess(first, choice: .resume))
+        guard case .unavailable = paused.service else { return XCTFail("review write lost") }
+        suite.dropWrites = false
+        paused.loadSession()
+        guard case .reviewRequired(let retry) = paused.service else { return XCTFail("retry approved access") }
+        XCTAssertTrue(paused.reviewAccess(retry, choice: .clear))
+        XCTAssertFalse(paused.isOptedIn)
+        paused.simulateExitForTesting()
+        let fresh = launch()
+        fresh.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertFalse(fresh.viewWorkspaces)
+        XCTAssertFalse(fresh.controlWorkspaces)
+        XCTAssertFalse(fresh.shareGlobalChat)
+    }
+
+    @MainActor
+    func testOnlyTheOwningSessionCanRestoreItsExactSavedSettings() throws {
+        let suiteName = "com.darkroom.programa.tests.owner.\(UUID())"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let directory = accessDirectory()
+        func launch() -> MobileChatCompanionModel {
+            MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        }
+        let phone = MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: UUID())
+        let host = StubMobileChatHost()
+        let key = "mobileChatCompanion.configuration"
+        let owner = launch()
+        owner.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        owner.shareGlobalChat = true
+        let old = try XCTUnwrap(suite.data(forKey: key))
+        let other = launch()
+        guard case .unavailable = other.service else { return XCTFail("second owner") }
+        other.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertFalse(other.hasPairedPhone)
+        owner.shareGlobalChat = false
+        owner.willTerminate()
+        other.loadSession()
+        guard case .unavailable = other.service else { return XCTFail("shutdown unlocked the host") }
+        owner.simulateExitForTesting()
+        suite.set(old, forKey: key)
+        other.loadSession()
+        guard case .reviewRequired(let id) = other.service else { return XCTFail("restored obsolete settings") }
+        suite.set(Data("invalid".utf8), forKey: key)
+        XCTAssertFalse(other.reviewAccess(id, choice: .resume))
+        other.loadSession()
+        guard case .unavailable = other.service else { return XCTFail("accepted corrupt defaults") }
+        XCTAssertEqual(suite.data(forKey: key), Data("invalid".utf8))
+        suite.set(old, forKey: key)
+        let missing = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: nil)
+        guard case .unavailable = missing.service else { return XCTFail("missing storage") }
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("session"))
+        let lost = launch()
+        guard case .reviewRequired = lost.service else { return XCTFail("missing receipt accepted") }
+    }
+
+    @MainActor
+    func testDisabledOrMissingSettingsNeverMigrateLegacyPermissions() throws {
+        for disabled in [true, false] {
+            let suiteName = "com.darkroom.programa.tests.disabled.\(UUID())"
+            let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { suite.removePersistentDomain(forName: suiteName) }
+            let directory = accessDirectory()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let marker = directory.appendingPathComponent("session")
+            XCTAssertTrue(FileManager.default.createFile(atPath: marker.path, contents: Data(),
+                                                         attributes: [.posixPermissions: 0o600]))
+            if disabled {
+                let saved = """
+                {"enabled":false,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
+                 "shareGlobalChat":true,"shareOpenWorkspaces":true,"shareTerminalControl":true}
+                """
+                suite.set(Data(saved.utf8), forKey: "mobileChatCompanion.configuration")
+            }
+            let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+            let legacy = MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: nil)
+            model.attachRunningConnectionForTesting(host: StubMobileChatHost(), enrollment: .paired(legacy))
+            XCTAssertTrue(model.hasPairedPhone)
+            XCTAssertFalse(model.viewWorkspaces)
+            XCTAssertFalse(model.controlWorkspaces)
+            XCTAssertFalse(model.shareGlobalChat)
+        }
+    }
+
+    @MainActor
+    func testLegacyConfigurationMigratesToThreeTierPermissions() throws {
+        let key = "mobileChatCompanion.configuration"
+        let host = StubMobileChatHost()
+
+        // Case 1: shareOpenWorkspaces only -> viewWorkspaces = true, controlWorkspaces = false, shareGlobalChat = false.
+        do {
+            let suiteName = "com.darkroom.programa.tests.migrate1.\(UUID())"
+            let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { suite.removePersistentDomain(forName: suiteName) }
+            let directory = accessDirectory()
+            let legacy = """
+            {"enabled":true,"shareOpenWorkspaces":true,"shareGlobalChat":false,"shareTerminalControl":false}
+            """
+            suite.set(Data(legacy.utf8), forKey: key)
+            let phone = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: nil)
+            let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+            model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+            XCTAssertTrue(model.viewWorkspaces)
+            XCTAssertFalse(model.controlWorkspaces)
+            XCTAssertFalse(model.shareGlobalChat)
+        }
+
+        // Case 2: shareGlobalChat + shareTerminalControl -> viewWorkspaces = true, controlWorkspaces = true, shareGlobalChat = true.
+        do {
+            let suiteName = "com.darkroom.programa.tests.migrate2.\(UUID())"
+            let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { suite.removePersistentDomain(forName: suiteName) }
+            let directory = accessDirectory()
+            let legacy = """
+            {"enabled":true,"shareOpenWorkspaces":false,"shareGlobalChat":true,"shareTerminalControl":true,"shareBrowserControl":true}
+            """
+            suite.set(Data(legacy.utf8), forKey: key)
+            let phone = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: nil)
+            let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+            model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+            XCTAssertTrue(model.viewWorkspaces)
+            XCTAssertTrue(model.controlWorkspaces)
+            XCTAssertTrue(model.shareGlobalChat)
+            XCTAssertFalse(model.shareBrowserControl)
+        }
+
+        // Case 3: fresh pairing (pairing.id != pairingID) resets ALL permissions to false.
+        do {
+            let suiteName = "com.darkroom.programa.tests.migrate3.\(UUID())"
+            let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { suite.removePersistentDomain(forName: suiteName) }
+            let directory = accessDirectory()
+            let legacy = """
+            {"enabled":true,"shareOpenWorkspaces":true,"shareGlobalChat":true,"shareTerminalControl":true}
+            """
+            suite.set(Data(legacy.utf8), forKey: key)
+            let freshPairing = MobileChatPairing(peerID: "key", name: "New Phone", enrollmentID: UUID())
+            let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+            model.attachRunningConnectionForTesting(host: host, enrollment: .paired(freshPairing))
+            XCTAssertFalse(model.viewWorkspaces)
+            XCTAssertFalse(model.controlWorkspaces)
+            XCTAssertFalse(model.shareGlobalChat)
+            XCTAssertFalse(model.shareBrowserControl)
+        }
+    }
+
+    @MainActor
+    func testReadFailureAndCleanQuitBeforeHostStartupPreserveSavedChoices() throws {
+        let suiteName = "com.darkroom.programa.tests.late.\(UUID())"
+        let suite = try XCTUnwrap(DroppingDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let directory = accessDirectory()
+        func launch() -> MobileChatCompanionModel {
+            MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        }
+        let phone = MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: UUID())
+        let host = StubMobileChatHost()
+        let key = "mobileChatCompanion.configuration"
+        let model = launch()
+        model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        model.shareGlobalChat = true
+        model.simulateExitForTesting()
+        let saved = try XCTUnwrap(suite.data(forKey: key))
+
+        suite.failSync = true
+        let waiting = launch()
+        guard case .unavailable = waiting.service else { return XCTFail("failed flush accepted") }
+        suite.failSync = false
+        waiting.loadSession()
+        guard case .stopped = waiting.service else { return XCTFail("clean receipt lost") }
+        waiting.simulateExitForTesting()
+        let clean = launch()
+        clean.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(clean.shareGlobalChat)
+        clean.simulateExitForTesting()
+
+        suite.removeObject(forKey: key)
+        let empty = launch()
+        suite.set(saved, forKey: key)
+        empty.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        guard case .unavailable = empty.service else { return XCTFail("overwrote settings after a missed read") }
+        XCTAssertFalse(empty.hasPairedPhone)
+        XCTAssertEqual(suite.persistentDomain(forName: suiteName)?[key] as? Data, saved)
+        empty.loadSession()
+        guard case .reviewRequired = empty.service else { return XCTFail("mismatched settings resumed") }
+    }
+
     private func ring(recording batches: [Set<MobileChatPush.Topic>]) -> MobileChatChangeRing {
         var ring = MobileChatChangeRing()
         for batch in batches { _ = ring.record(batch) }
@@ -18,24 +323,24 @@ final class MobileChatPushTests: XCTestCase {
     func testRecordingStampsEachTopicWithTheNextSequence() {
         var ring = MobileChatChangeRing()
         XCTAssertEqual(ring.record([.list]), [.list: 1])
-        XCTAssertEqual(ring.record([.global, .list]), [.global: 2, .list: 3])
-        XCTAssertEqual(ring.head, 3)
+        XCTAssertEqual(ring.record([.global, .list, .workspaces]), [.global: 2, .list: 3, .workspaces: 4])
+        XCTAssertEqual(ring.head, 4)
     }
 
     func testAPhoneThatSawEverythingHearsNothing() {
-        let ring = ring(recording: [[.list], [.global]])
+        let ring = ring(recording: [[.list], [.global], [.workspaces]])
         XCTAssertEqual(ring.changes(epoch: ring.epoch, after: ring.head), [:])
     }
 
     func testAPhoneHearsOnlyTheTopicsThatChangedAfterItsSequence() {
-        let ring = ring(recording: [[.list], [.global], [.global]])
-        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 1), [.global: 3])
-        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 0), [.list: 1, .global: 3])
+        let ring = ring(recording: [[.list], [.global], [.workspaces]])
+        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 1), [.global: 2, .workspaces: 3])
+        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 0), [.list: 1, .global: 2, .workspaces: 3])
     }
 
     func testAPhoneFromAnotherEpochOrWithNoCursorGetsEveryTopic() {
         let ring = ring(recording: [[.list], [.global]])
-        let everything: [MobileChatPush.Topic: Int64] = [.list: 2, .global: 2]
+        let everything: [MobileChatPush.Topic: Int64] = [.list: 2, .global: 2, .workspaces: 2]
         XCTAssertEqual(ring.changes(epoch: UUID(), after: 1), everything)
         XCTAssertEqual(ring.changes(epoch: nil, after: 1), everything)
         XCTAssertEqual(ring.changes(epoch: ring.epoch, after: nil), everything)
@@ -43,7 +348,7 @@ final class MobileChatPushTests: XCTestCase {
 
     func testAPhoneAheadOfTheHeadGetsEveryTopic() {
         let ring = ring(recording: [[.list]])
-        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 9), [.list: 1, .global: 1])
+        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: 9), [.list: 1, .global: 1, .workspaces: 1])
     }
 
     func testAPhoneBehindTheOldestKeptChangeGetsEveryTopic() {
@@ -52,7 +357,7 @@ final class MobileChatPushTests: XCTestCase {
         let head = ring.head
         let oldest = head - Int64(MobileChatChangeRing.capacity)
         XCTAssertEqual(ring.changes(epoch: ring.epoch, after: oldest), [.list: head])
-        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: oldest - 1), [.list: head, .global: head])
+        XCTAssertEqual(ring.changes(epoch: ring.epoch, after: oldest - 1), [.list: head, .global: head, .workspaces: head])
     }
 
     func testANoteReachesTheAttachedSubscriptionOnceAfterCoalescing() async throws {
@@ -63,33 +368,34 @@ final class MobileChatPushTests: XCTestCase {
         _ = subscription.take()
         signal.note(.list)
         signal.note(.list)
+        signal.note(.workspaces)
         signal.note(.global)
         var iterator = subscription.wake.makeAsyncIterator()
         _ = await iterator.next()
         let taken = subscription.take()
-        XCTAssertEqual(Set(taken.changes.keys), [.list, .global])
+        XCTAssertEqual(Set(taken.changes.keys), [.list, .workspaces, .global])
         XCTAssertGreaterThan(taken.head, attachment.head)
     }
 
     @MainActor
     func testPairingStartsWithNoAccessAndIndependentChoicesEmitChangeSignals() async throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
 
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        var model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         let connectionID = UUID()
         let host = StubMobileChatHost()
         model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .unpaired)
 
         XCTAssertFalse(model.hasPairedPhone)
-        model.shareOpenWorkspaces = true
+        model.viewWorkspaces = true
+        model.controlWorkspaces = true
         model.shareGlobalChat = true
-        model.shareTerminalControl = true
-        XCTAssertFalse(model.shareOpenWorkspaces)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertFalse(model.shareTaskRepositories)
 
         let signal = MobileChatChangeSignal.shared
         let subscription = MobileChatSubscription()
@@ -100,180 +406,173 @@ final class MobileChatPushTests: XCTestCase {
         let pairing = MobileChatPairing(peerID: "key", name: "Pixel 9", enrollmentID: UUID())
         model.deviceChanged(pairing, serviceID: connectionID)
         XCTAssertTrue(model.hasPairedPhone)
-        XCTAssertFalse(model.shareOpenWorkspaces)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertFalse(model.shareTaskRepositories)
         XCTAssertTrue(model.taskRepositories.isEmpty)
-        model.shareTaskRepositories = true
-        XCTAssertFalse(model.shareTaskRepositories)
 
-        model.shareTerminalControl = true
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertFalse(model.shareGlobalChat)
-        model.shareOpenWorkspaces = true
-        XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTerminalControl)
+        // Control requires View Workspaces.
+        model.controlWorkspaces = true
+        XCTAssertFalse(model.controlWorkspaces)
+        // Global Chat is independent of View/Control Workspaces.
         model.shareGlobalChat = true
-        XCTAssertFalse(model.shareTerminalControl)
-        model.shareTerminalControl = true
-        model.deviceChanged(pairing, serviceID: connectionID)
-        XCTAssertFalse(model.shareTaskRepositories)
-        XCTAssertTrue(model.shareOpenWorkspaces)
         XCTAssertTrue(model.shareGlobalChat)
-        XCTAssertTrue(model.shareTerminalControl)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
+
+        model.viewWorkspaces = true
+        XCTAssertFalse(model.controlWorkspaces)
+        model.controlWorkspaces = true
+        model.deviceChanged(pairing, serviceID: connectionID)
+        XCTAssertTrue(model.viewWorkspaces)
+        XCTAssertTrue(model.controlWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
 
         var iterator = subscription.wake.makeAsyncIterator()
         _ = await iterator.next()
         let taken = subscription.take()
-        XCTAssertEqual(Set(taken.changes.keys), [.list, .global])
+        XCTAssertEqual(Set(taken.changes.keys), [.list, .workspaces, .global])
         XCTAssertGreaterThan(taken.head, attachment.head)
 
         // Persisted flags survive reload.
-        let reloaded = MobileChatCompanionModel(defaults: suite, domain: suiteName)
-        reloaded.attachRunningConnectionForTesting(id: UUID(), host: host, enrollment: .paired(pairing))
-        XCTAssertFalse(reloaded.shareTaskRepositories)
-        XCTAssertTrue(reloaded.shareOpenWorkspaces)
-        XCTAssertTrue(reloaded.shareGlobalChat)
-        XCTAssertTrue(reloaded.shareTerminalControl)
+        model.simulateExitForTesting()
+        model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        model.attachRunningConnectionForTesting(id: connectionID, host: host, enrollment: .paired(pairing))
+        XCTAssertTrue(model.viewWorkspaces)
+        XCTAssertTrue(model.controlWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
 
-        // Turning off Global removes typing permission without changing the workspace list.
+        // Turning off View Workspaces clears Control Workspaces without affecting Global Chat.
+        model.viewWorkspaces = false
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
+        model.viewWorkspaces = true
+        XCTAssertFalse(model.controlWorkspaces)
         model.shareGlobalChat = false
-        XCTAssertTrue(model.shareOpenWorkspaces)
-        XCTAssertFalse(model.shareTerminalControl)
-        model.shareGlobalChat = true
-        XCTAssertFalse(model.shareTerminalControl)
-        model.shareGlobalChat = false
-        model.shareOpenWorkspaces = false
+        model.viewWorkspaces = false
         _ = await iterator.next()
         let afterDisable = subscription.take()
-        XCTAssertEqual(Set(afterDisable.changes.keys), [.list, .global])
+        XCTAssertEqual(Set(afterDisable.changes.keys), [.list, .workspaces, .global])
 
         model.deviceChanged(pairing, serviceID: connectionID)
-        XCTAssertFalse(model.shareTaskRepositories)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareOpenWorkspaces)
-        XCTAssertFalse(model.shareTerminalControl)
     }
 
     @MainActor
     func testBrowserControlNeedsItsOwnGrantAndExpiresWithThePairingOrPrerequisites() async throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.browser-grants.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
         let key = "mobileChatCompanion.configuration"
         let legacy = """
         {"enabled":true,"shareGlobalChat":true,"shareTerminalControl":true,
-         "repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
-         "executable":"file:///test/not-installed"}
+         "repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"}}
         """
         suite.set(Data(legacy.utf8), forKey: key)
         let phone = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: nil)
         let host = StubMobileChatHost()
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        var model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
         XCTAssertTrue(model.canShareBrowserControl)
         XCTAssertFalse(model.shareBrowserControl)
         model.shareBrowserControl = true
         XCTAssertTrue(model.shareBrowserControl)
         let saved = try XCTUnwrap(suite.data(forKey: key))
-        let reloaded = MobileChatCompanionModel(defaults: suite, domain: suiteName)
-        reloaded.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
-        XCTAssertTrue(reloaded.shareBrowserControl)
+        model.simulateExitForTesting()
+        model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        model.attachRunningConnectionForTesting(host: host, enrollment: .paired(phone))
+        XCTAssertTrue(model.shareBrowserControl)
         model.shareBrowserControl = false
-        XCTAssertTrue(model.shareTerminalControl)
-        XCTAssertTrue(model.shareTaskRepositories)
+        XCTAssertTrue(model.controlWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
         XCTAssertFalse(model.shareBrowserControl)
-        for keyPath in [\MobileChatCompanionModel.shareTaskRepositories, \.shareTerminalControl, \.shareGlobalChat] {
+        for keyPath in [\MobileChatCompanionModel.viewWorkspaces, \.controlWorkspaces, \.shareGlobalChat] {
             model.shareBrowserControl = true
             XCTAssertTrue(model.shareBrowserControl)
             model[keyPath: keyPath] = false
             XCTAssertFalse(model.shareBrowserControl)
             model.shareBrowserControl = true
-            model[keyPath: keyPath] = true
-            model.shareTerminalControl = true
+            model.viewWorkspaces = true
+            model.controlWorkspaces = true
+            model.shareGlobalChat = true
             XCTAssertTrue(model.canShareBrowserControl)
             XCTAssertFalse(model.shareBrowserControl)
         }
         model.shareBrowserControl = true
         await model.revoke()
         XCTAssertFalse(model.shareBrowserControl)
+        model.simulateExitForTesting()
         suite.set(saved, forKey: key)
         let replacement = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: UUID())
-        let stale = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let stale = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        guard case .reviewRequired(let review) = stale.service else { return XCTFail("obsolete settings accepted") }
+        XCTAssertTrue(stale.reviewAccess(review, choice: .resume))
         stale.attachRunningConnectionForTesting(host: host, enrollment: .paired(replacement))
         XCTAssertFalse(stale.shareBrowserControl)
+        stale.viewWorkspaces = true
+        stale.controlWorkspaces = true
         stale.shareGlobalChat = true
-        stale.shareTaskRepositories = true
-        stale.shareTerminalControl = true
         XCTAssertFalse(stale.shareBrowserControl)
     }
 
     @MainActor
     func testExistingPhoneKeepsIndependentChoicesButReplacementCannotInheritThem() async throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion-grants.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
         let key = "mobileChatCompanion.configuration"
-        // An existing paired profile has an inbox and Global, without workspace sharing or shell access.
         let legacy = """
         {"enabled":true,"shareGlobalChat":true,"shareOpenWorkspaces":false,"shareTerminalControl":false,
-         "repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
-         "executable":"file:///test/not-installed"}
+         "repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"}}
         """
         suite.set(Data(legacy.utf8), forKey: key)
         let host = StubMobileChatHost()
         let existing = MobileChatPairing(peerID: "key", name: "Pixel 9", enrollmentID: nil)
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareOpenWorkspaces)
-        XCTAssertFalse(model.shareTaskRepositories)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         let serviceID = UUID()
         model.attachRunningConnectionForTesting(id: serviceID, host: host, enrollment: .paired(existing))
         XCTAssertTrue(model.shareGlobalChat)
-        XCTAssertFalse(model.shareOpenWorkspaces)
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertTrue(model.shareTaskRepositories)
-        let grant = try XCTUnwrap(model.taskAccess)
-        XCTAssertTrue(grant.permits(existing.id))
-        XCTAssertFalse(grant.permits("another-key"))
-        model.deviceChanged(existing, serviceID: serviceID)
-        XCTAssertTrue(grant.permits(existing.id))
+        XCTAssertTrue(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         let replacement = MobileChatPairing(peerID: "key", name: existing.name, enrollmentID: UUID())
         let saved = try XCTUnwrap(suite.data(forKey: key))
         await model.revoke()
         XCTAssertFalse(model.hasPairedPhone)
-        XCTAssertFalse(grant.permits(existing.id))
-        XCTAssertNil(model.taskAccess)
         XCTAssertEqual(model.taskRepositories.count, 1)
         model.deviceChanged(replacement, serviceID: serviceID)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTaskRepositories)
+        model.viewWorkspaces = true
+        model.controlWorkspaces = true
         model.shareGlobalChat = true
-        model.shareOpenWorkspaces = true
-        model.shareTerminalControl = true
-        XCTAssertFalse(model.shareTaskRepositories)
-        XCTAssertNil(model.taskAccess)
-        model.shareTaskRepositories = true
-        let next = try XCTUnwrap(model.taskAccess)
-        XCTAssertTrue(next.permits(replacement.id))
-        XCTAssertFalse(next.permits(existing.id))
-        model.deviceChanged(existing, serviceID: UUID())
-        XCTAssertTrue(next.permits(replacement.id))
+        XCTAssertTrue(model.viewWorkspaces)
+        XCTAssertTrue(model.controlWorkspaces)
+        XCTAssertTrue(model.shareGlobalChat)
 
         // Restoring obsolete defaults cannot confer access on the new Keychain enrollment.
+        model.simulateExitForTesting()
         suite.set(saved, forKey: key)
-        let stale = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let stale = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        guard case .reviewRequired(let review) = stale.service else { return XCTFail("obsolete settings accepted") }
+        XCTAssertTrue(stale.reviewAccess(review, choice: .resume))
         stale.attachRunningConnectionForTesting(host: host, enrollment: .paired(replacement))
+        XCTAssertFalse(stale.viewWorkspaces)
+        XCTAssertFalse(stale.controlWorkspaces)
         XCTAssertFalse(stale.shareGlobalChat)
-        XCTAssertFalse(stale.shareOpenWorkspaces)
-        XCTAssertFalse(stale.shareTerminalControl)
-        XCTAssertFalse(stale.shareTaskRepositories)
-        XCTAssertNil(stale.taskAccess)
     }
 
     @MainActor
-    func testRemovingTheLastRepositoryCancelsPendingAccessAndStaysEmptyAcrossRestart() async throws {
+    func testRemovingTheLastRepositoryAndWorkspaceScopePersistAcrossRestart() async throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion-last.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
@@ -281,125 +580,31 @@ final class MobileChatPushTests: XCTestCase {
         let pairing = MobileChatPairing(peerID: "key", name: "iPhone", enrollmentID: UUID())
         let key = "mobileChatCompanion.configuration"
         let saved = """
-        {"enabled":true,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
-         "executable":"file:///test/not-installed"}
+        {"enabled":true,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"}}
         """
         suite.set(Data(saved.utf8), forKey: key)
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         model.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
-        XCTAssertFalse(model.shareTaskRepositories)
-        model.shareTaskRepositories = true
+        XCTAssertEqual(model.workspaceScope, .allowedFolders)
+        model.workspaceScope = .developerAndOpenWorkspaces
         model.shareGlobalChat = true
-        let originalGrant = try XCTUnwrap(model.taskAccess?.grantID)
-        let relaunched = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        model.simulateExitForTesting()
+
+        let relaunched = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         relaunched.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
-        XCTAssertTrue(relaunched.shareTaskRepositories)
+        XCTAssertEqual(relaunched.workspaceScope, .developerAndOpenWorkspaces)
         XCTAssertTrue(relaunched.shareGlobalChat)
-        XCTAssertFalse(relaunched.shareTerminalControl)
-        XCTAssertFalse(relaunched.shareOpenWorkspaces)
-        let pending = try XCTUnwrap(relaunched.taskAccess)
-        XCTAssertEqual(originalGrant, pending.grantID)
-        relaunched.shareTaskRepositories = false
-        XCTAssertFalse(pending.permits(pairing.id))
-        relaunched.shareTaskRepositories = true
-        let active = try XCTUnwrap(relaunched.taskAccess)
-        XCTAssertNotEqual(originalGrant, active.grantID)
-        XCTAssertFalse(pending.permits(pairing.id))
+        XCTAssertFalse(relaunched.viewWorkspaces)
         await relaunched.removeAllRepositories()
-        XCTAssertFalse(active.permits(pairing.id))
-        XCTAssertNil(relaunched.taskAccess)
         XCTAssertTrue(relaunched.shareGlobalChat)
-        let restarted = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        relaunched.simulateExitForTesting()
+
+        let restarted = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         restarted.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
         XCTAssertNil(restarted.checkout)
         XCTAssertTrue(restarted.taskRepositories.isEmpty)
-        XCTAssertFalse(restarted.shareTaskRepositories)
         XCTAssertTrue(restarted.shareGlobalChat)
-        XCTAssertNil(restarted.taskAccess)
-    }
-
-    func testRegrantCannotRestartAQueuedPromptForTheSameEnrollment() async throws {
-        struct Fixture: Codable {
-            let job: MobileChatJob
-            let peerID: String
-            let checkout: URL
-            let pendingGrantID: UUID
-            var sessionID = UUID()
-            var attemptedClaude = false
-            let messages: [MobileChatMessage]
-        }
-
-        let files = FileManager.default
-        let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
-        defer { try? files.removeItem(at: root) }
-        try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let executable = root.appendingPathComponent("unused")
-        XCTAssertTrue(files.createFile(atPath: executable.path, contents: Data(), attributes: [.posixPermissions: 0o700]))
-        let repo = MobileChatRepositoryConfiguration(id: UUID(), name: "repo", checkout: root)
-        let queued = MobileChatJob(
-            id: UUID(), repositoryID: repo.id, title: "Queued", state: .queued, updatedAt: .now, workspaceReference: nil
-        )
-        let message = MobileChatMessage(id: UUID(), role: .user, text: "Check", createdAt: .now)
-        let file = root.appendingPathComponent(queued.id.uuidString).appendingPathExtension("json")
-        let grant = MobileChatTaskAccess(owner: "same")
-        let saved = try JSONEncoder().encode(Fixture(
-            job: queued, peerID: grant.owner, checkout: root, pendingGrantID: UUID(), messages: [message]
-        ))
-        try saved.write(to: file)
-        let retry = MobileChatRequest.start(jobID: queued.id, messageID: message.id, repositoryID: repo.id, prompt: message.text)
-        for _ in 0..<2 {
-            let jobs = try MobileChatJobs(directory: root, repositories: [repo], claudeExecutable: executable)
-            try await jobs.activate(grant, repositories: [repo], executable: executable)
-            guard case .job(let original) = await jobs.handle(retry, access: grant) else { return XCTFail("Missing retry") }
-            XCTAssertEqual(original.state, .failed)
-            let persisted = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
-            XCTAssertEqual(persisted.job.state, .failed)
-            XCTAssertEqual(persisted.messages.map(\.id), [message.id])
-        }
-    }
-
-    func testInboxNeverSchedulesOrReturnsAnotherEnrollmentsJobs() async throws {
-        struct Fixture: Codable {
-            let job: MobileChatJob
-            let peerID: String
-            let checkout: URL
-            var sessionID = UUID()
-            var attemptedClaude = false
-            var messages = [MobileChatMessage]()
-        }
-
-        let files = FileManager.default
-        let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
-        defer { try? files.removeItem(at: root) }
-        try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let executable = root.appendingPathComponent("unused")
-        XCTAssertTrue(files.createFile(atPath: executable.path, contents: Data(), attributes: [.posixPermissions: 0o700]))
-        let repo = MobileChatRepositoryConfiguration(id: UUID(), name: "repo", checkout: root)
-        let queued = MobileChatJob(
-            id: UUID(), repositoryID: repo.id, title: "Old job", state: .queued, updatedAt: .now, workspaceReference: nil
-        )
-        let file = root.appendingPathComponent(queued.id.uuidString).appendingPathExtension("json")
-        let saved = try JSONEncoder().encode(Fixture(job: queued, peerID: "old", checkout: root))
-        try saved.write(to: file)
-        let jobs = try MobileChatJobs(directory: root, repositories: [repo], claudeExecutable: executable)
-        let grant = MobileChatTaskAccess(owner: "new")
-        guard case .failure(.unauthorized) = await jobs.handle(.list, access: grant) else {
-            return XCTFail("An unactivated runner answered")
-        }
-        try await jobs.activate(grant, repositories: [repo], executable: executable)
-        guard case .snapshot(let snapshot) = await jobs.handle(.list, access: grant) else { return XCTFail("Missing list") }
-        XCTAssertEqual(snapshot.repositories.map(\.id), [repo.id])
-        XCTAssertTrue(snapshot.jobs.isEmpty)
-        XCTAssertEqual(try Data(contentsOf: file), saved)
-        guard case .failure(.notFound) = await jobs.handle(.history(jobID: queued.id, before: nil), access: grant) else {
-            return XCTFail("Another enrollment read an old conversation")
-        }
-        grant.revoke()
-        let request = MobileChatRequest.start(jobID: UUID(), messageID: UUID(), repositoryID: repo.id, prompt: "Test")
-        guard case .failure(.unauthorized) = await jobs.handle(request, access: grant) else {
-            return XCTFail("A revoked grant could submit work")
-        }
-        XCTAssertEqual(try Data(contentsOf: file), saved)
+        XCTAssertEqual(restarted.workspaceScope, .developerAndOpenWorkspaces)
     }
 
     @MainActor
@@ -415,31 +620,6 @@ final class MobileChatPushTests: XCTestCase {
         await primary.value
         await fallback.value
         await fresh.value
-    }
-
-    func testTaskDenialKeepsThePairingAndIndependentWorkspaceList() {
-        let workspaces = MobileChatOpenWorkspaces(items: [], hasMore: false)
-        let listing = MobileChatResponse.snapshot(MobileChatSnapshot(
-            repositories: [MobileChatRepository(id: UUID(), name: "Old")], jobs: [], supportsWorkspaceTasks: true
-        ))
-        for response in [listing, .failure(.unauthorized)] {
-            guard case .snapshot(let current) = response.forPairedPhone(.list, sharingTasks: false, workspaces: workspaces) else {
-                return XCTFail("A task restriction revoked the whole pairing")
-            }
-            XCTAssertTrue(current.repositories.isEmpty)
-            XCTAssertTrue(current.jobs.isEmpty)
-            XCTAssertNil(current.supportsWorkspaceTasks)
-            XCTAssertNotNil(current.openWorkspaces)
-            XCTAssertEqual(current.supportsGlobalChat, true)
-        }
-        let request = MobileChatRequest.history(jobID: UUID(), before: nil)
-        let refusal = MobileChatResponse.failure(.unauthorized)
-        guard case .failure(.unavailable) = refusal.forPairedPhone(request, sharingTasks: true, workspaces: nil) else {
-            return XCTFail("An expired task runner revoked the whole pairing")
-        }
-        guard case .failure(.unavailable) = MobileChatResponse.workspaceClosed.forPairedPhone(
-            request, sharingTasks: false, workspaces: nil
-        ) else { return XCTFail("A late reply escaped after Task Access was withdrawn") }
     }
 
     func testGlobalCacheKeepsOfflineContentButDropsItOnDenial() {
@@ -490,38 +670,22 @@ final class MobileChatPushTests: XCTestCase {
 
     @MainActor
     func testDroppedPermissionWriteKeepsRestrictionsAndRetryDoesNotGrantAccess() throws {
-        final class DroppingDefaults: UserDefaults {
-            var dropWrites = false
-            var failSync = false
-            private var cached: Data?
-
-            override func set(_ value: Any?, forKey key: String) {
-                if dropWrites { cached = value as? Data; return }
-                cached = nil
-                super.set(value, forKey: key)
-            }
-
-            override func data(forKey key: String) -> Data? { cached ?? super.data(forKey: key) }
-            override func synchronize() -> Bool { !failSync && super.synchronize() }
-        }
-
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion-save.\(UUID().uuidString)"
         let suite = try XCTUnwrap(DroppingDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
         let key = "mobileChatCompanion.configuration"
         let saved = """
-        {"enabled":true,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"},
-         "executable":"file:///test/not-installed"}
+        {"enabled":true,"repositoryIDs":{},"repository":{"id":"\(UUID())","checkout":"file:///test/repo"}}
         """
         suite.set(Data(saved.utf8), forKey: key)
         let pairing = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: UUID())
         let host = StubMobileChatHost()
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        var model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         model.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
-        model.shareOpenWorkspaces = true
+        model.viewWorkspaces = true
+        model.controlWorkspaces = true
         model.shareGlobalChat = true
-        model.shareTerminalControl = true
-        model.shareTaskRepositories = true
         suite.dropWrites = true
         model.shareBrowserControl = true
         XCTAssertTrue(model.needsSaveRetry)
@@ -539,15 +703,15 @@ final class MobileChatPushTests: XCTestCase {
         suite.dropWrites = false
         model.retrySave()
         XCTAssertFalse(model.needsSaveRetry)
-        let afterRetry = MobileChatCompanionModel(defaults: suite, domain: suiteName)
-        afterRetry.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
-        XCTAssertTrue(afterRetry.canShareBrowserControl)
-        XCTAssertFalse(afterRetry.shareBrowserControl)
-        let taskGrant = try XCTUnwrap(model.taskAccess)
+        model.simulateExitForTesting()
+        model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        model.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
+        XCTAssertTrue(model.canShareBrowserControl)
+        XCTAssertFalse(model.shareBrowserControl)
         struct SavedWrite: Decodable { let writeID: UUID }
         let snapshot = try XCTUnwrap(suite.persistentDomain(forName: suiteName)?[key] as? Data)
-        model.shareTerminalControl = false
-        model.shareTerminalControl = true
+        model.controlWorkspaces = false
+        model.controlWorkspaces = true
         let lastSaved = try XCTUnwrap(suite.persistentDomain(forName: suiteName)?[key] as? Data)
         XCTAssertNotEqual(
             try JSONDecoder().decode(SavedWrite.self, from: snapshot).writeID,
@@ -556,26 +720,22 @@ final class MobileChatPushTests: XCTestCase {
         XCTAssertFalse(model.needsSaveRetry)
 
         suite.dropWrites = true
-        model.shareTerminalControl = false
-        model.shareTerminalControl = true
+        model.controlWorkspaces = false
+        model.controlWorkspaces = true
         XCTAssertTrue(model.needsSaveRetry)
-        XCTAssertFalse(model.shareTerminalControl)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertTrue(model.shareGlobalChat)
         model.shareGlobalChat = false
-        model.shareTaskRepositories = false
         XCTAssertTrue(model.needsSaveRetry)
         XCTAssertNotEqual(suite.data(forKey: key), lastSaved)
         XCTAssertEqual(suite.persistentDomain(forName: suiteName)?[key] as? Data, lastSaved)
-        XCTAssertFalse(taskGrant.permits(pairing.id))
         model.shareGlobalChat = true
-        model.shareTerminalControl = true
-        model.shareTaskRepositories = true
+        model.controlWorkspaces = true
         model.retrySave()
         XCTAssertTrue(model.needsSaveRetry)
-        XCTAssertTrue(model.shareOpenWorkspaces)
+        XCTAssertTrue(model.viewWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertFalse(model.shareTaskRepositories)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertEqual(model.pairedDeviceID, pairing.id)
 
         suite.dropWrites = false
@@ -586,42 +746,44 @@ final class MobileChatPushTests: XCTestCase {
         suite.failSync = false
         model.retrySave()
         XCTAssertFalse(model.needsSaveRetry)
-        let relaunched = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        model.simulateExitForTesting()
+        let relaunched = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         relaunched.attachRunningConnectionForTesting(host: host, enrollment: .paired(pairing))
-        XCTAssertTrue(relaunched.shareOpenWorkspaces)
+        XCTAssertTrue(relaunched.viewWorkspaces)
         XCTAssertFalse(relaunched.shareGlobalChat)
-        XCTAssertFalse(relaunched.shareTerminalControl)
-        XCTAssertFalse(relaunched.shareTaskRepositories)
+        XCTAssertFalse(relaunched.controlWorkspaces)
         XCTAssertNotNil(relaunched.checkout)
     }
 
     @MainActor
     func testFailedRevocationLeavesEveryPermissionOff() async throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion-revoke.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
         let pairing = MobileChatPairing(peerID: "key", name: "Phone", enrollmentID: nil)
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         model.attachRunningConnectionForTesting(host: StubMobileChatHost(failRevoke: true), enrollment: .paired(pairing))
+        model.viewWorkspaces = true
+        model.controlWorkspaces = true
         model.shareGlobalChat = true
-        model.shareOpenWorkspaces = true
-        model.shareTerminalControl = true
         await model.revoke()
         XCTAssertTrue(model.hasPairedPhone)
         XCTAssertNotNil(model.issue)
-        XCTAssertFalse(model.shareOpenWorkspaces)
+        XCTAssertFalse(model.viewWorkspaces)
+        XCTAssertFalse(model.controlWorkspaces)
         XCTAssertFalse(model.shareGlobalChat)
-        XCTAssertFalse(model.shareTerminalControl)
-        XCTAssertFalse(model.shareTaskRepositories)
+        XCTAssertFalse(model.shareBrowserControl)
     }
 
     @MainActor
     func testCanChooseRepositoryRemainsEnabledWhileRunningPairedOrUnpaired() throws {
+        let directory = accessDirectory()
         let suiteName = "com.darkroom.programa.tests.companion-repo.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { suite.removePersistentDomain(forName: suiteName) }
 
-        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName)
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
         let host = StubMobileChatHost()
         let connectionID = UUID()
 

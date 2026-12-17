@@ -17,7 +17,8 @@ public sealed partial class MainWindow
 
     /// <summary>Offers to resume agents stopped at their usage limit; made on the UI thread on first use.</summary>
     internal static GlobalChatUsageLimits UsageLimits =>
-        _usageLimits ??= new GlobalChatUsageLimits(GlobalAccess.Shared, new DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+        _usageLimits ??= new GlobalChatUsageLimits(GlobalAccess.Shared, new DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()),
+            store: GlobalChatPendingStateStore.Shared, isPrivateWorkspace: GlobalAccess.Shared.IsPrivate);
 
     /// <summary>Runs an action later on the UI thread's queue.</summary>
     private sealed class DispatcherScheduler(Microsoft.UI.Dispatching.DispatcherQueue queue) : IGlobalChatScheduler
@@ -48,9 +49,10 @@ public sealed partial class MainWindow
             _globalChat = new GlobalChatController(GlobalChatController.DefaultDirectory, GlobalAccess.Shared, new GlobalChatProviderRunner(),
                 () => { var settings = AppSettings.Load(); return (settings.GlobalChatPersona, settings.GlobalChatIdentity); },
                 action => dispatcher.TryEnqueue(() => action()), GlobalTasks.Shared, GlobalChatAsks.Shared,
-                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action())), UsageLimits)
+                new GlobalChatShips(GlobalAccess.Shared, action => dispatcher.TryEnqueue(() => action()),
+                    store: GlobalChatPendingStateStore.Shared, isPrivateWorkspace: GlobalAccess.Shared.IsPrivate), UsageLimits)
             {
-                AllowsTyping = () => Companion.ShareTerminalControl,
+                AllowsTyping = () => Companion.ControlWorkspaces,
             };
             return _globalChat;
         }
@@ -73,7 +75,56 @@ public sealed partial class MainWindow
         /// <summary>Workspaces the chat leaves alone: the ones its Sign In opened.</summary>
         private readonly HashSet<string> _private = new(StringComparer.Ordinal);
 
-        internal void MarkPrivate(string workspaceId) => _private.Add(workspaceId);
+        /// <summary>Leaves the workspace out of the chat from now on. What the chat already holds about it (asks, Ship cards,
+        /// usage-limit resumes) is dropped from memory and from the file that keeps them across restarts.</summary>
+        internal void MarkPrivate(string workspaceId)
+        {
+            _private.Add(workspaceId);
+            var id = GlobalIds.For(workspaceId);
+            if (_globalChat is { } chat) chat.PurgePrivateWorkspace(id);
+            else
+            {
+                GlobalChatAsks.Shared.PurgePrivateWorkspace(id);
+                _usageLimits?.PurgePrivateWorkspace(id);
+            }
+            // Cards no object holds yet (the chat starts on first use) are still on disk.
+            GlobalChatPendingStateStore.Shared.PurgeWorkspace(id);
+        }
+
+        internal bool IsPrivate(string workspaceId) => _private.Contains(workspaceId);
+
+        /// <summary>Whether the chat leaves this workspace alone (a Sign In workspace), by its Global chat id.</summary>
+        internal bool IsPrivate(Guid workspaceId) => _private.Any(id => GlobalIds.For(id) == workspaceId);
+
+        /// <summary>The display titles of a workspace and, when named, one of its terminals, for the decision history.
+        /// Private workspaces answer too: the caller keeps what it reads out of any persistent record.</summary>
+        internal (string? Workspace, string? Surface) Titles(Guid workspaceId, Guid? surfaceId)
+        {
+            foreach (var window in WindowRegistry.Windows)
+                foreach (var workspace in window._snapshot.Workspaces)
+                {
+                    if (GlobalIds.For(workspace.Id) != workspaceId) continue;
+                    var terminal = surfaceId is { } id ? Terminals(window, workspace).FirstOrDefault(item => GlobalIds.For(item.SurfaceId) == id) : null;
+                    return (Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256), terminal is null ? null : Utf8Text.Bounded(window.TabTitle(terminal), 256));
+                }
+            return (null, null);
+        }
+
+        /// <summary>Types an approval gate's message into the terminal as the agent's next message, only if the terminal is
+        /// shared, not at a sign-in, not stopped at a question or approval, its agent not working, the text acceptable and the
+        /// agent one a follow-up can go to (idle, nothing typed there). Says why when it does not.</summary>
+        internal ApprovalGateDelivery DeliverToWaitingSurface(Guid workspaceId, Guid surfaceId, string message)
+        {
+            if (IsPrivate(workspaceId)) return ApprovalGateDelivery.SkippedPrivateWorkspace;
+            var target = new Target(workspaceId, surfaceId);
+            if (Resolve(target) is not (_, _, var terminal)) return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            if (terminal.EffectiveStatus?.Kind == "auth") return ApprovalGateDelivery.SkippedAuthPrompt;
+            if (ActivePrompt(target, terminal) is not null || terminal.StoppedForInput || terminal.RouteState == "working" || terminal.AgentState.State == "working")
+                return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            if (!GlobalChatFollowUp.Accepts(message)) return ApprovalGateDelivery.SkippedInvalidInput;
+            if (Prepare(workspaceId, surfaceId, message) is not { } action) return ApprovalGateDelivery.SkippedBusyOrNotWaiting;
+            return Deliver(action) ? ApprovalGateDelivery.Delivered : ApprovalGateDelivery.SkippedDeliveryFailed;
+        }
 
         public IReadOnlyList<GlobalChatWorkspace> Snapshot()
         {
@@ -116,8 +167,7 @@ public sealed partial class MainWindow
         public GlobalChatAction? Prepare(Guid workspaceId, Guid surfaceId, string text)
         {
             var input = text.Trim();
-            if (input.Length == 0 || Utf8Text.Bytes(input) > 4 * 1024 || input.StartsWith('/') || input.StartsWith('!')
-                || input.Any(c => char.IsControl(c) && c != '\n')) return null;
+            if (!GlobalChatFollowUp.Accepts(input)) return null;
             if (Resolve(new Target(workspaceId, surfaceId)) is not (var window, var workspace, var terminal) || Runnable(terminal) is not { } agent) return null;
             var action = new GlobalChatAction(Guid.NewGuid(), workspaceId, surfaceId, Utf8Text.Bounded(window.WorkspaceTitle(workspace), 256),
                 Utf8Text.Bounded(window.TabTitle(terminal), 256), input);
@@ -481,6 +531,17 @@ public sealed partial class MainWindow
         internal (MainWindow Window, TerminalView Terminal)? DiffTarget(Guid workspaceId, Guid surfaceId) =>
             Resolve(new Target(workspaceId, surfaceId)) is (var window, _, var terminal) && terminal.EffectiveStatus?.Kind != "auth"
                 ? (window, terminal) : null;
+
+        /// <summary>A shared terminal by its Global chat ids: not private, not a worktree folder row, still open.</summary>
+        internal (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Find(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId));
+
+        /// <summary>Whether the phone may see <paramref name="workspace"/> at all.</summary>
+        internal bool Shows(MainWindow window, WorkspaceSnapshot workspace) => Visible(window, workspace);
+
+        /// <summary>The prompt showing in a terminal right now, as the hook reported it; null when none is.</summary>
+        internal GlobalChatPrompt? PromptFor(Guid workspaceId, Guid surfaceId) =>
+            Resolve(new Target(workspaceId, surfaceId)) is (_, _, var terminal) ? ActivePrompt(new Target(workspaceId, surfaceId), terminal) : null;
 
         private (MainWindow Window, WorkspaceSnapshot Workspace, TerminalView Terminal)? Resolve(Target target)
         {

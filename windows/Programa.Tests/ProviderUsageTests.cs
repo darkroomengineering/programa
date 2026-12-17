@@ -146,30 +146,57 @@ public sealed class ProviderUsageTests
     [TestMethod]
     public async Task TheAppServerIsAskedForUsageOnlyAfterItInitializes()
     {
-        // Answers initialize, then expects exactly initialized, account/read and account/rateLimits/read.
-        var server = """
-            $first = [Console]::In.ReadLine()
-            if ($first -notmatch '"method":"initialize"') { exit 3 }
-            [Console]::Out.WriteLine('{"id":0,"result":{"userAgent":"x"}}'); [Console]::Out.Flush()
-            $methods = 1..3 | ForEach-Object { ([Console]::In.ReadLine() | ConvertFrom-Json).method }
-            if (($methods -join ',') -ne 'initialized,account/read,account/rateLimits/read') { exit 4 }
-            [Console]::Out.WriteLine('{"jsonrpc":"2.0","method":"note","params":{}}')
-            [Console]::Out.WriteLine('{"id":1,"result":{"account":{"type":"chatgpt","email":"person@example.com"}}}')
-            [Console]::Out.WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1785171600},"secondary":{"usedPercent":31,"windowDurationMins":10080,"resetsAt":1785664800}}}}')
-            [Console]::Out.Flush()
-            Start-Sleep -Seconds 30
-            """;
-        var clock = Stopwatch.StartNew();
-        var result = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command", server], TimeSpan.FromSeconds(20), default);
-        Assert.AreEqual("available", result.State, result.Error);
-        CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive");
+        // A small .NET app server over real stdio, so startup time does not depend on Windows PowerShell.
+        // Windows Stopwatch uses the same performance counter across processes; the server persists
+        // each phase separately because the reader can kill it at any point.
+        var server = Path.Combine(AppContext.BaseDirectory, "Programa.Tests.CodexServer.exe");
+        string TracePath(string name) => Path.Combine(_root, name + ".ticks");
+        string Timing(string name, long start, long returned)
+        {
+            string Milliseconds(long ticks) => $"{Stopwatch.GetElapsedTime(start, ticks).TotalMilliseconds:F0}ms";
+            string At(string phase)
+            {
+                try
+                {
+                    if (long.TryParse(File.ReadAllText($"{TracePath(name)}.{phase}"), out var ticks) &&
+                        ticks >= start && ticks <= returned) return Milliseconds(ticks);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return "unavailable";
+            }
+            return $" Server entered at {At("entered")}, initialize received at {At("received")}, final reply ready at {At("ready")}. FetchCodexAsync returned at {Milliseconds(returned)}.";
+        }
 
+        // The success server answers initialize, then expects exactly initialized, account/read and
+        // account/rateLimits/read, answers both and stays up for 30 seconds.
+        var start = Stopwatch.GetTimestamp();
+        var clock = Stopwatch.StartNew();
+        var result = await ProviderUsage.FetchCodexAsync(server, ["success", TracePath("success")], TimeSpan.FromSeconds(20), default);
+        var returned = Stopwatch.GetTimestamp();
+        Assert.AreEqual("available", result.State, $"{result.Error}{Timing("success", start, returned)}");
+        CollectionAssert.AreEqual(new[] { 76, 69 }, result.Windows.Select(window => 100 - window.UsedPercent).ToArray());
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "a server that stays up is stopped once both answers arrive." + Timing("success", start, returned));
+
+        // The refusal server answers initialize with an error and stays up for 30 seconds.
+        start = Stopwatch.GetTimestamp();
         clock.Restart();
-        var refused = await ProviderUsage.FetchCodexAsync(PowerShell, ["-NoProfile", "-NonInteractive", "-Command",
-            """$null = [Console]::In.ReadLine(); [Console]::Out.WriteLine('{"id":0,"error":{"message":"no"}}'); [Console]::Out.Flush(); Start-Sleep -Seconds 30"""], TimeSpan.FromSeconds(20), default);
-        Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error));
-        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit");
+        var refused = await ProviderUsage.FetchCodexAsync(server, ["refusal", TracePath("refusal")], TimeSpan.FromSeconds(20), default);
+        returned = Stopwatch.GetTimestamp();
+        Assert.AreEqual(("failed", "codexRead"), (refused.State, refused.Error), $"{Timing("refusal", start, returned)}");
+        Assert.IsLessThan(15, clock.Elapsed.TotalSeconds, "an initialize error ends the read without waiting out the limit." + Timing("refusal", start, returned));
+    }
+
+    [TestMethod]
+    public async Task AHungCodexAppServerHoldsItsTimeLimit()
+    {
+        var server = Path.Combine(_root, $"codex-{++_files}.cmd");
+        File.WriteAllText(server, "@echo off\r\nping -n 30 127.0.0.1 >nul\r\n");
+        var clock = Stopwatch.StartNew();
+        var hung = await ProviderUsage.FetchCodexAsync(server, ["app-server"], TimeSpan.FromSeconds(1), default);
+        Assert.AreEqual(("failed", "codexRead"), (hung.State, hung.Error));
+        Assert.IsTrue(clock.Elapsed >= TimeSpan.FromMilliseconds(500), "the child held stdout open until the deadline");
+        Assert.IsLessThan(10, clock.Elapsed.TotalSeconds, "a server that keeps stdout open is stopped at the time limit");
     }
 
     private static string Antigravity(string buckets = """{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-07-27T18:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}""", string status = "SUCCESS") =>
@@ -282,5 +309,15 @@ public sealed class ProviderUsageTests
         cache.Merge(intervening, UsageResult.Unavailable("codex"));
         cache.Merge(first, UsageResult.Unavailable("codex"));
         Assert.AreEqual(current, cache.Results![1]);
+    }
+
+    [TestMethod]
+    public void EngineCapacityExportSkipsCloudPlaceholdersAndLinks()
+    {
+        Assert.IsTrue(EngineCapacityExport.Resident(FileAttributes.Archive));
+        Assert.IsTrue(EngineCapacityExport.Resident(FileAttributes.Directory));
+        foreach (var attribute in new[] { FileAttributes.Offline, FileAttributes.ReparsePoint, FileAttributes.Device,
+            (FileAttributes)0x00040000, (FileAttributes)0x00100000, (FileAttributes)0x00400000 })
+            Assert.IsFalse(EngineCapacityExport.Resident(FileAttributes.Archive | attribute));
     }
 }

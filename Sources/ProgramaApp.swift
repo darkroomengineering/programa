@@ -739,16 +739,12 @@ struct programaApp: App {
     }
 
     private func notificationMenuItemTitle(for notification: TerminalNotification) -> String {
-        let tabTitle = appDelegate.tabTitle(for: notification.tabId)
+        let tabTitle = notification.tabId.flatMap { appDelegate.tabTitle(for: $0) }
         return MenuBarNotificationLineFormatter.menuTitle(notification: notification, tabTitle: tabTitle)
     }
 
     private func openNotificationFromMainMenu(_ notification: TerminalNotification) {
-        _ = appDelegate.openNotification(
-            tabId: notification.tabId,
-            surfaceId: notification.surfaceId,
-            notificationId: notification.id
-        )
+        appDelegate.openNotification(notification)
     }
 
     private func performSplitFromMenu(direction: SplitDirection) {
@@ -1563,9 +1559,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func writeFocusDiagnosticsIfNeeded(stage: String) {
 #if DEBUG
         let env = ProcessInfo.processInfo.environment
-#else
-        let env: [String: String] = [:]
-#endif
         guard let path = env["PROGRAMA_UI_TEST_DIAGNOSTICS_PATH"], !path.isEmpty else { return }
 
         var payload = loadFocusDiagnostics(at: path)
@@ -1576,8 +1569,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
         try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+#endif
     }
 
+#if DEBUG
     private func loadFocusDiagnostics(at path: String) -> [String: String] {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
@@ -1585,6 +1580,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         return object
     }
+#endif
 }
 
 private struct AboutPanelView: View {

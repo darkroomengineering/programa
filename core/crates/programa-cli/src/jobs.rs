@@ -29,13 +29,16 @@ pub(crate) fn run_job(args: &[String], env: Env) -> i32 {
     };
     let path = resolve_socket_path(None, env);
     let job = new_uuid();
+    // The app marks the job exited once this pid is gone, even with no final report.
     let mut params = json!({
         "workspace_id": workspace, "surface_id": surface, "job_id": job, "name": name, "state": "running",
+        "pid": std::process::id(),
     });
     if let Err(message) = report(&path, &params) {
         eprintln!("Error: {message}");
         return 1;
     }
+    params.as_object_mut().map(|object| object.remove("pid"));
 
     crate::system::ignore_ctrl_c();
     let (state, code) = match resolve_program(&command[0], env).map(|program| {

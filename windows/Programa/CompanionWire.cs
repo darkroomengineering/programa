@@ -10,7 +10,7 @@ namespace Programa;
 /// (<c>{"pair":{"code":…,"deviceName":…}}</c>), an unlabeled value under <c>_0</c>, a case with
 /// no values <c>{}</c>, absent optionals left out, ids as upper-case UUID strings, and dates as
 /// seconds since 2001-01-01 UTC.</summary>
-internal static class CompanionWire
+internal static partial class CompanionWire
 {
     internal const int MaximumRequestBytes = 40 * 1024;
     internal const int MaximumResponseBytes = 256 * 1024;
@@ -29,6 +29,8 @@ internal static class CompanionWire
         internal sealed record Subscribe(Guid? Epoch, long? After) : Request;
         /// <summary>Opens a stream of live terminal frames; a null surface names the workspace's focused terminal.</summary>
         internal sealed record LiveTerminal(Guid WorkspaceId, Guid? SurfaceId) : Request;
+        /// <summary>A first-class workspace request (WorkspaceWire.swift), decoupled from the Global chat.</summary>
+        internal sealed record Workspace(WorkspaceRequest Value) : Request;
         internal sealed record Unsupported : Request;
     }
 
@@ -54,6 +56,8 @@ internal static class CompanionWire
                     ? new Request.Subscribe(epoch, after) : null,
                 "liveTerminal" => body is JsonObject live && Id(live, "workspaceID") is { } workspaceId && OptionalId(live, "surfaceID", out var surfaceId)
                     ? new Request.LiveTerminal(workspaceId, surfaceId) : null,
+                "workspace" => body is JsonObject wrapper && wrapper["_0"] is JsonObject inner && DecodeWorkspace(inner) is { } workspace
+                    ? new Request.Workspace(workspace) : null,
                 "start" or "reply" or "history" or "closeWorkspace" => new Request.Unsupported(),
                 _ => null,
             };
@@ -221,6 +225,7 @@ internal static class CompanionWire
         snapshot["supportsGlobalChat"] = true;
         snapshot["supportsPush"] = true;
         snapshot["supportsLiveTerminal"] = true;
+        snapshot["supportsWorkspaces"] = true;
         return Encode(Wrap("snapshot", Unlabeled(snapshot)));
     }
 
@@ -302,8 +307,8 @@ internal static class CompanionWire
         return node;
     }
 
-    /// <summary>The push topics (MobileChatPush.Topic): the inbox's answer and the Global chat snapshot.</summary>
-    internal enum Topic { List, Global }
+    /// <summary>The push topics (MobileChatPush.Topic): the inbox's answer, the Global chat snapshot, and the workspace snapshot.</summary>
+    internal enum Topic { List, Global, Workspaces }
 
     /// <summary>One push frame's body (MobileChatPush): <paramref name="response"/> is the encoded answer a poll of the
     /// topic would get, or null with no topic for a heartbeat that says every change up to <paramref name="sequence"/>

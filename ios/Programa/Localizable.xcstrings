@@ -49,6 +49,54 @@
         }
       }
     },
+    "help.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ヘルプ"
+          }
+        }
+      }
+    },
+    "help.support": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サポート"
+          }
+        }
+      }
+    },
+    "help.privacy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Policy"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライバシーポリシー"
+          }
+        }
+      }
+    },
     "live.inputFailed": {
       "localizations": {
         "en": {
@@ -4120,13 +4168,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Programa on your Mac to display a pairing code. Scan it or paste it here."
+            "value": "On your computer, open Programa Settings → Integrations → Mobile Access. Turn it on and choose Pair a Phone. Scan or paste the code here."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "MacのProgramaでペアリングコードを表示し、スキャンするか、ここに貼り付けてください。"
+            "value": "パソコンで Programa の「設定」→「連携」→「モバイルアクセス」をオンにして、「スマートフォンをペアリング」を選びます。コードをスキャンするか、ここに貼り付けてください。"
           }
         }
       }
@@ -4136,13 +4184,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste the pairing code from your Mac instead."
+            "value": "Paste the pairing code from your computer instead."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "代わりにMacのペアリングコードを貼り付けてください。"
+            "value": "代わりにパソコンのペアリングコードを貼り付けてください。"
           }
         }
       }
@@ -4168,13 +4216,333 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pair Your Mac"
+            "value": "Pair Your Computer"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macとペアリング"
+            "value": "パソコンとペアリング"
+          }
+        }
+      }
+    },
+    "sample.try": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Offline Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフラインのサンプルを試す"
+          }
+        }
+      }
+    },
+    "sample.intro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explore fictional workspaces and answer a question without connecting to a computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピュータに接続せずに、架空のワークスペースを開いて質問に答えてみましょう。"
+          }
+        }
+      }
+    },
+    "sample.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフラインサンプル"
+          }
+        }
+      }
+    },
+    "sample.exit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit Sample"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンプルを終了"
+          }
+        }
+      }
+    },
+    "sample.local": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These conversations stay on this iPhone until you exit the sample."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話はこのiPhone内にのみ保存され、サンプルを終了すると消えます。"
+          }
+        }
+      }
+    },
+    "sample.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Another Answer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の回答を試す"
+          }
+        }
+      }
+    },
+    "sample.trail.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trail Guide"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登山ガイド"
+          }
+        }
+      }
+    },
+    "sample.trail.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make the trail list easier to browse before a hike."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハイキングの前に登山道の一覧を見やすくして。"
+          }
+        }
+      }
+    },
+    "sample.trail.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each trail now shows its length and elevation gain. How should I sort the list?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各登山道に距離と累積標高を表示しました。一覧はどの順序に並べますか？"
+          }
+        }
+      }
+    },
+    "sample.trail.nearby": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nearest first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近い順"
+          }
+        }
+      }
+    },
+    "sample.trail.nearbyReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pine Ridge is first. It starts 2 km from the visitor center."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビジターセンターから2 kmの地点に入口がある松の尾根が先頭です。"
+          }
+        }
+      }
+    },
+    "sample.trail.shortest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortest first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短い順"
+          }
+        }
+      }
+    },
+    "sample.trail.shortestReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lake Loop is first. The full circuit is 1.4 km."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全長1.4 kmの湖畔周回コースが先頭です。"
+          }
+        }
+      }
+    },
+    "sample.notes.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Field Notes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "観察ノート"
+          }
+        }
+      }
+    },
+    "sample.notes.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a way to find my sketches from last summer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去年の夏のスケッチを探せるようにして。"
+          }
+        }
+      }
+    },
+    "sample.notes.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I added a date filter. Should the results show thumbnails or a list of titles?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日付フィルターを追加しました。検索結果はサムネイルとタイトル一覧のどちらで表示しますか？"
+          }
+        }
+      }
+    },
+    "sample.notes.thumbnails": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show thumbnails"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サムネイルを表示"
+          }
+        }
+      }
+    },
+    "sample.notes.thumbnailsReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The gallery now shows a preview of each sketch with its date underneath."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各スケッチのプレビューの下に日付を表示するギャラリーにしました。"
+          }
+        }
+      }
+    },
+    "sample.notes.titles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List titles"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タイトルを一覧表示"
+          }
+        }
+      }
+    },
+    "sample.notes.titlesReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each row now shows the sketch title and date. Tap a title to open the drawing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各行にスケッチのタイトルと日付を表示しました。タイトルをタップすると絵が開きます。"
           }
         }
       }
@@ -6886,6 +7254,278 @@
           "stringUnit": {
             "state": "translated",
             "value": "このバージョンには内容がありません。"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.mode.reader": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reader"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リーダー"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.mode.raw": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生表示"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.jumpLatest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新"
+          }
+        }
+      }
+    },
+    "workspaces.subtitle.waiting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs input"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力待ち"
+          }
+        }
+      }
+    },
+    "workspaces.subtitle.working": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Working"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 処理中"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.displaySection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal Display"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル表示"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示モード"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.fitWidth": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit Width"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "幅に合わせる"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.textSmaller": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smaller Text"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字を小さく"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.textLarger": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Larger Text"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字を大きく"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.textReset": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Text Size"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字サイズをリセット"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.switchToRaw": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Raw Terminal"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生ターミナル表示に切り替え"
+          }
+        }
+      }
+    },
+    "workspaces.terminal.switchToReader": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Reader View"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リーダー表示に切り替え"
+          }
+        }
+      }
+    },
+    "workspaces.choices.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an option"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択肢を選ぶ"
+          }
+        }
+      }
+    },
+    "workspaces.choices.collapse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Options"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択肢を隠す"
+          }
+        }
+      }
+    },
+    "workspaces.choices.show": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show %lld detected options"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "検出された %lld 件の選択肢を表示"
+          }
+        }
+      }
+    },
+    "workspaces.composer.orReply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or type a custom reply…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "または自由に入力…"
           }
         }
       }

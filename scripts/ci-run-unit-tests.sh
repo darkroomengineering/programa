@@ -298,13 +298,8 @@ run_suite() {
   if [[ "$exit_code" -ne 0 ]]; then
     echo "${label} failed with exit code $exit_code"
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$OUTPUT_FILE" ]]; then
-      # Publish only test identifiers. Assertion output may include fixture data.
-      awk -F"'" '
-        /^Test [Cc]ase / && $3 ~ /^ failed/ && $2 ~ /^[a-zA-Z0-9_ .:()\/\[\]-]+$/ && !seen[$2]++ {
-          if (!count) print "### Failed tests (first 50)\n"
-          if (++count <= 50) print "    " $2
-        }
-      ' "$OUTPUT_FILE" | tee -a "$GITHUB_STEP_SUMMARY" | sed -n 's/^    /::error::/p' \
+      LC_ALL=C awk -v failed_only=1 -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" "$OUTPUT_FILE" \
+        | tee -a "$GITHUB_STEP_SUMMARY" | sed -n 's/^    /::error::/p' \
         || echo "Could not summarize failed tests" >&2
     fi
     exit "$exit_code"

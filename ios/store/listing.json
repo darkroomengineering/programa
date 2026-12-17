@@ -1,0 +1,10 @@
+{
+  "locale": "en-US",
+  "name": "Programa",
+  "subtitle": "Follow coding tasks on the go",
+  "description": "Check on coding tasks while you’re away from your desk. Programa connects your iPhone to the computer where your work runs.\n\nOpen a shared workspace to see what needs attention. If you enable Share Global Chat, use Ultron to answer a question or send your next instruction. Your computer runs the tools using the accounts you’ve configured there. When you return to your desk, pick up the conversation on the same computer.\n\nChoose Try Offline Sample to explore two fictional workspaces without connecting to a computer. Your choices disappear when you exit the sample.\n\nOn your Mac or Windows PC, open Programa Settings → Integrations → Mobile Access. Turn it on, choose Pair a Phone and scan the code with your iPhone. Choose what to share with that phone.",
+  "keywords": "terminal,developer,remote,workspace,cli,desktop,programming,agents,mac,windows",
+  "supportUrl": "https://programa.sh/support",
+  "privacyPolicyUrl": "https://programa.sh/privacy",
+  "marketingUrl": "https://programa.sh/"
+}

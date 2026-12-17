@@ -16,16 +16,26 @@ final class ScrollbackNewSinceOverlayView: NSView {
         static let horizontalInset: CGFloat = 10
         static let trailingRailClearance: CGFloat = ScrollbackLandmarkRailView.railWidth + 10
         static let pillTopMargin: CGFloat = 8
-        static let pillHeight: CGFloat = 28
-        static let pillHorizontalPadding: CGFloat = 11
-        static let pillDismissWidth: CGFloat = 26
-        static let pillDividerWidth: CGFloat = 1
-        static let pillMinWidth: CGFloat = 120
-        static let hairlineLeftInset: CGFloat = 8
-        static let hairlineBadgeGap: CGFloat = 6
-        static let hairlineBadgeHeight: CGFloat = 18
-        static let hairlineBadgeHorizontalPadding: CGFloat = 7
+        static let pillHeight: CGFloat = 26
+        static let pillEdgeInset: CGFloat = 3
+        static let pillJumpLeadingPadding: CGFloat = 8
+        static let pillJumpTrailingPadding: CGFloat = 7
+        static let pillIconSize: CGFloat = 10
+        static let pillIconSpacing: CGFloat = 5
+        static let pillDismissSize: CGFloat = 20
+        static let pillJumpToDismissGap: CGFloat = 2
+        static let pillMinWidth: CGFloat = 116
+        static let hairlineLeftInset: CGFloat = 10
+        static let hairlineFadeWidth: CGFloat = 24
+        static let hairlineBadgeGap: CGFloat = 8
+        static let hairlineBadgeHeight: CGFloat = 20
+        static let hairlineDotSize: CGFloat = 5
+        static let hairlineBadgeLeadingPadding: CGFloat = 7
+        static let hairlineDotSpacing: CGFloat = 5
+        static let hairlineDismissGap: CGFloat = 4
         static let hairlineDismissSize: CGFloat = 14
+        static let hairlineBadgeTrailingPadding: CGFloat = 3
+        static let fadeInDuration: TimeInterval = 0.14
     }
 
     private static let timeFormatter: DateFormatter = {
@@ -49,11 +59,14 @@ final class ScrollbackNewSinceOverlayView: NSView {
     private let pillContainerView = NSView(frame: .zero)
     private let pillBackgroundView = NSVisualEffectView(frame: .zero)
     private let pillJumpButton = NonFocusStealingPillButton(frame: .zero)
-    private let pillSeparatorView = NSView(frame: .zero)
+    private let pillArrowView = NSImageView(frame: .zero)
+    private let pillTitleLabel = NSTextField(labelWithString: "")
     private let pillDismissButton = NonFocusStealingPillButton(frame: .zero)
 
     // Mode 1: In-viewport hairline trailing badge & subtle dismiss button.
-    private let hairlineBadgeView = NSView(frame: .zero)
+    private let hairlineBadgeContainerView = NSView(frame: .zero)
+    private let hairlineBadgeBackgroundView = NSVisualEffectView(frame: .zero)
+    private let hairlineAccentDotView = NSView(frame: .zero)
     private let hairlineLabel = NSTextField(labelWithString: "")
     private let hairlineDismissButton = NonFocusStealingPillButton(frame: .zero)
 
@@ -148,22 +161,54 @@ final class ScrollbackNewSinceOverlayView: NSView {
             return
         }
 
-        let alignedY = floor(hairlineY) + 0.5
-        guard alignedY >= 0 && alignedY <= bounds.height else { return }
+        let minLineY = max(lastTopInset, 0)
+        let backingScale = window?.backingScaleFactor ?? 2.0
+        let strokeWidth = 1.0 / max(backingScale, 1.0)
+        let alignedY = floor(hairlineY * backingScale) / backingScale + strokeWidth * 0.5
+        guard alignedY >= minLineY && alignedY <= bounds.height else { return }
 
         let lineStartX = Layout.hairlineLeftInset
-        let lineEndX = hairlineBadgeView.isHidden
+        let lineEndX = hairlineBadgeContainerView.isHidden
             ? max(lineStartX, bounds.width - Layout.trailingRailClearance)
-            : max(lineStartX, hairlineBadgeView.frame.minX - Layout.hairlineBadgeGap)
+            : max(lineStartX, hairlineBadgeContainerView.frame.minX - Layout.hairlineBadgeGap)
 
-        guard lineEndX > lineStartX + 4 else { return }
+        let lineLength = lineEndX - lineStartX
+        guard lineLength > 8 else { return }
+
+        let fadeFraction = min(0.25, Layout.hairlineFadeWidth / lineLength)
+        var startColor = NSColor.clear.cgColor
+        var midColor = NSColor.systemPurple.withAlphaComponent(0.28).cgColor
+        var endColor = NSColor.systemPurple.withAlphaComponent(0.42).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            startColor = NSColor.systemPurple.withAlphaComponent(0.0).cgColor
+            midColor = NSColor.systemPurple.withAlphaComponent(0.26).cgColor
+            endColor = NSColor.systemPurple.withAlphaComponent(0.42).cgColor
+        }
+
+        let lineRect = CGRect(
+            x: lineStartX,
+            y: alignedY - strokeWidth * 0.5,
+            width: lineLength,
+            height: strokeWidth
+        )
 
         context.saveGState()
-        context.setStrokeColor(NSColor.systemPurple.withAlphaComponent(0.55).cgColor)
-        context.setLineWidth(1)
-        context.move(to: CGPoint(x: lineStartX, y: alignedY))
-        context.addLine(to: CGPoint(x: lineEndX, y: alignedY))
-        context.strokePath()
+        context.clip(to: lineRect)
+        if let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [startColor, midColor, endColor] as CFArray,
+            locations: [0.0, fadeFraction, 1.0]
+        ) {
+            context.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: lineStartX, y: alignedY),
+                end: CGPoint(x: lineEndX, y: alignedY),
+                options: []
+            )
+        } else {
+            context.setFillColor(midColor)
+            context.fill(lineRect)
+        }
         context.restoreGState()
     }
 
@@ -195,15 +240,17 @@ final class ScrollbackNewSinceOverlayView: NSView {
 
     private func applyDisplayMode(_ nextMode: DisplayMode, topInset: CGFloat) {
         let previousMode = displayMode
+        let wasHidden = previousMode == .hidden || isHidden
         displayMode = nextMode
         lastTopInset = topInset
 
         switch nextMode {
         case .hidden:
             pillContainerView.isHidden = true
-            hairlineBadgeView.isHidden = true
+            hairlineBadgeContainerView.isHidden = true
             hairlineDismissButton.isHidden = true
             isHidden = true
+            alphaValue = 1
             if case .inViewport = previousMode {
                 needsDisplay = true
             }
@@ -212,23 +259,42 @@ final class ScrollbackNewSinceOverlayView: NSView {
             let timeText = formattedTimeString(for: since)
             updateHairlineLabel(timeText: timeText)
             pillContainerView.isHidden = true
-            hairlineBadgeView.isHidden = false
+            hairlineBadgeContainerView.isHidden = false
             hairlineDismissButton.isHidden = false
-            isHidden = false
+            revealIfNeeded(wasHidden: wasHidden)
             layoutHairlineBadge()
             needsDisplay = true
 
         case .offScreenAbove(let since, _, let newRowCount):
             let timeText = formattedTimeString(for: since)
             updatePillContent(timeText: timeText, newRowCount: newRowCount)
-            hairlineBadgeView.isHidden = true
+            hairlineBadgeContainerView.isHidden = true
             hairlineDismissButton.isHidden = true
             pillContainerView.isHidden = false
-            isHidden = false
+            revealIfNeeded(wasHidden: wasHidden)
             layoutPill()
             if case .inViewport = previousMode {
                 needsDisplay = true
             }
+        }
+    }
+
+    private func revealIfNeeded(wasHidden: Bool) {
+        guard wasHidden else {
+            isHidden = false
+            alphaValue = 1
+            return
+        }
+        isHidden = false
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            alphaValue = 1
+            return
+        }
+        alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Layout.fadeInDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.animator().alphaValue = 1
         }
     }
 
@@ -269,7 +335,7 @@ final class ScrollbackNewSinceOverlayView: NSView {
             titleText = String(
                 format: String(
                     localized: "scrollback.newSince.pill.noCount",
-                    defaultValue: "↑ New since %@"
+                    defaultValue: "New since %@"
                 ),
                 timeText
             )
@@ -277,7 +343,7 @@ final class ScrollbackNewSinceOverlayView: NSView {
             titleText = String(
                 format: String(
                     localized: "scrollback.newSince.pill.oneLine",
-                    defaultValue: "↑ New since %1$@ · %2$llu line"
+                    defaultValue: "New since %1$@ · %2$llu line"
                 ),
                 timeText,
                 newRowCount
@@ -286,7 +352,7 @@ final class ScrollbackNewSinceOverlayView: NSView {
             titleText = String(
                 format: String(
                     localized: "scrollback.newSince.pill.manyLines",
-                    defaultValue: "↑ New since %1$@ · %2$llu lines"
+                    defaultValue: "New since %1$@ · %2$llu lines"
                 ),
                 timeText,
                 newRowCount
@@ -295,17 +361,31 @@ final class ScrollbackNewSinceOverlayView: NSView {
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        paragraph.alignment = .center
+        paragraph.alignment = .left
 
-        let attributed = NSAttributedString(
+        let attributed = NSMutableAttributedString(
             string: titleText,
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: paragraph,
             ]
         )
-        pillJumpButton.attributedTitle = attributed
+        if let separatorRange = (titleText as NSString).range(of: " · ").toOptionalRange() {
+            let suffixRange = NSRange(
+                location: separatorRange.location,
+                length: (titleText as NSString).length - separatorRange.location
+            )
+            attributed.addAttributes(
+                [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ],
+                range: suffixRange
+            )
+        }
+
+        pillTitleLabel.attributedStringValue = attributed
         pillJumpButton.setAccessibilityLabel(
             String(
                 format: String(
@@ -328,9 +408,9 @@ final class ScrollbackNewSinceOverlayView: NSView {
         pillContainerView.wantsLayer = true
         pillContainerView.layer?.masksToBounds = false
         pillContainerView.layer?.shadowColor = NSColor.black.cgColor
-        pillContainerView.layer?.shadowOpacity = 0.22
-        pillContainerView.layer?.shadowRadius = 10
-        pillContainerView.layer?.shadowOffset = CGSize(width: 0, height: 2)
+        pillContainerView.layer?.shadowOpacity = 0.18
+        pillContainerView.layer?.shadowRadius = 8
+        pillContainerView.layer?.shadowOffset = CGSize(width: 0, height: -2)
         pillContainerView.isHidden = true
         addSubview(pillContainerView)
 
@@ -341,19 +421,31 @@ final class ScrollbackNewSinceOverlayView: NSView {
         pillBackgroundView.layer?.cornerRadius = Layout.pillHeight * 0.5
         pillBackgroundView.layer?.cornerCurve = .continuous
         pillBackgroundView.layer?.masksToBounds = true
-        pillBackgroundView.layer?.borderWidth = 1
+        pillBackgroundView.layer?.borderWidth = 0.5
         pillContainerView.addSubview(pillBackgroundView)
 
         pillJumpButton.target = self
         pillJumpButton.action = #selector(handleJumpAction)
-        pillJumpButton.alignment = .center
-        pillJumpButton.lineBreakMode = .byTruncatingTail
+        pillJumpButton.title = ""
+        pillJumpButton.layer?.cornerRadius = (Layout.pillHeight - Layout.pillEdgeInset * 2) * 0.5
+        pillJumpButton.layer?.cornerCurve = .continuous
         pillBackgroundView.addSubview(pillJumpButton)
 
-        pillSeparatorView.wantsLayer = true
-        pillBackgroundView.addSubview(pillSeparatorView)
+        let arrowConfig = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        pillArrowView.image = NSImage(
+            systemSymbolName: "arrow.up",
+            accessibilityDescription: nil
+        )?.withSymbolConfiguration(arrowConfig)
+        pillArrowView.imageScaling = .scaleProportionallyDown
+        pillArrowView.contentTintColor = NSColor.systemPurple.withAlphaComponent(0.9)
+        pillJumpButton.addSubview(pillArrowView)
 
-        let dismissSymbolConfig = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        pillTitleLabel.lineBreakMode = .byTruncatingTail
+        pillTitleLabel.maximumNumberOfLines = 1
+        pillTitleLabel.isSelectable = false
+        pillJumpButton.addSubview(pillTitleLabel)
+
+        let dismissSymbolConfig = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
         let dismissImage = NSImage(
             systemSymbolName: "xmark",
             accessibilityDescription: String(
@@ -366,7 +458,10 @@ final class ScrollbackNewSinceOverlayView: NSView {
         pillDismissButton.action = #selector(handleDismissAction)
         pillDismissButton.image = dismissImage
         pillDismissButton.imagePosition = .imageOnly
-        pillDismissButton.contentTintColor = .secondaryLabelColor
+        pillDismissButton.idleTintColor = .tertiaryLabelColor
+        pillDismissButton.hoveredTintColor = .labelColor
+        pillDismissButton.layer?.cornerRadius = Layout.pillDismissSize * 0.5
+        pillDismissButton.layer?.cornerCurve = .continuous
         pillDismissButton.setAccessibilityLabel(
             String(
                 localized: "scrollback.newSince.dismiss.accessibilityLabel",
@@ -376,21 +471,37 @@ final class ScrollbackNewSinceOverlayView: NSView {
         pillBackgroundView.addSubview(pillDismissButton)
 
         // In-viewport hairline badge + subtle dismiss button.
-        hairlineBadgeView.wantsLayer = true
-        hairlineBadgeView.layer?.cornerRadius = Layout.hairlineBadgeHeight * 0.5
-        hairlineBadgeView.layer?.cornerCurve = .continuous
-        hairlineBadgeView.layer?.masksToBounds = true
-        hairlineBadgeView.layer?.borderWidth = 0.5
-        hairlineBadgeView.isHidden = true
-        addSubview(hairlineBadgeView)
+        hairlineBadgeContainerView.wantsLayer = true
+        hairlineBadgeContainerView.layer?.masksToBounds = false
+        hairlineBadgeContainerView.layer?.shadowColor = NSColor.black.cgColor
+        hairlineBadgeContainerView.layer?.shadowOpacity = 0.14
+        hairlineBadgeContainerView.layer?.shadowRadius = 4
+        hairlineBadgeContainerView.layer?.shadowOffset = CGSize(width: 0, height: -1)
+        hairlineBadgeContainerView.isHidden = true
+        addSubview(hairlineBadgeContainerView)
 
-        hairlineLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        hairlineLabel.textColor = .systemPurple
+        hairlineBadgeBackgroundView.wantsLayer = true
+        hairlineBadgeBackgroundView.material = .hudWindow
+        hairlineBadgeBackgroundView.blendingMode = .withinWindow
+        hairlineBadgeBackgroundView.state = .active
+        hairlineBadgeBackgroundView.layer?.cornerRadius = Layout.hairlineBadgeHeight * 0.5
+        hairlineBadgeBackgroundView.layer?.cornerCurve = .continuous
+        hairlineBadgeBackgroundView.layer?.masksToBounds = true
+        hairlineBadgeBackgroundView.layer?.borderWidth = 0.5
+        hairlineBadgeContainerView.addSubview(hairlineBadgeBackgroundView)
+
+        hairlineAccentDotView.wantsLayer = true
+        hairlineAccentDotView.layer?.cornerRadius = Layout.hairlineDotSize * 0.5
+        hairlineAccentDotView.layer?.masksToBounds = true
+        hairlineBadgeBackgroundView.addSubview(hairlineAccentDotView)
+
+        hairlineLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+        hairlineLabel.textColor = .secondaryLabelColor
         hairlineLabel.lineBreakMode = .byTruncatingTail
         hairlineLabel.maximumNumberOfLines = 1
-        hairlineBadgeView.addSubview(hairlineLabel)
+        hairlineBadgeBackgroundView.addSubview(hairlineLabel)
 
-        let tinyDismissConfig = NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
+        let tinyDismissConfig = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)
         let tinyDismissImage = NSImage(
             systemSymbolName: "xmark",
             accessibilityDescription: String(
@@ -403,8 +514,10 @@ final class ScrollbackNewSinceOverlayView: NSView {
         hairlineDismissButton.action = #selector(handleDismissAction)
         hairlineDismissButton.image = tinyDismissImage
         hairlineDismissButton.imagePosition = .imageOnly
-        hairlineDismissButton.contentTintColor = .systemPurple
+        hairlineDismissButton.idleTintColor = .tertiaryLabelColor
+        hairlineDismissButton.hoveredTintColor = .labelColor
         hairlineDismissButton.layer?.cornerRadius = Layout.hairlineDismissSize * 0.5
+        hairlineDismissButton.layer?.cornerCurve = .continuous
         hairlineDismissButton.setAccessibilityLabel(
             String(
                 localized: "scrollback.newSince.dismiss.accessibilityLabel",
@@ -412,17 +525,18 @@ final class ScrollbackNewSinceOverlayView: NSView {
             )
         )
         hairlineDismissButton.isHidden = true
-        hairlineBadgeView.addSubview(hairlineDismissButton)
+        hairlineBadgeBackgroundView.addSubview(hairlineDismissButton)
 
         updateLayerColors()
     }
 
     private func updateLayerColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            pillBackgroundView.layer?.borderColor = NSColor.systemPurple.withAlphaComponent(0.38).cgColor
-            pillSeparatorView.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
-            hairlineBadgeView.layer?.backgroundColor = NSColor.systemPurple.withAlphaComponent(0.14).cgColor
-            hairlineBadgeView.layer?.borderColor = NSColor.systemPurple.withAlphaComponent(0.32).cgColor
+            let hairlineBorder = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+            pillBackgroundView.layer?.borderColor = hairlineBorder
+            hairlineBadgeBackgroundView.layer?.borderColor = hairlineBorder
+            hairlineAccentDotView.layer?.backgroundColor = NSColor.systemPurple.withAlphaComponent(0.85).cgColor
+            pillArrowView.contentTintColor = NSColor.systemPurple.withAlphaComponent(0.9)
         }
     }
 
@@ -445,9 +559,19 @@ final class ScrollbackNewSinceOverlayView: NSView {
             Layout.pillMinWidth,
             bounds.width - Layout.horizontalInset - Layout.trailingRailClearance
         )
-        let measuredTitleWidth = ceil(pillJumpButton.attributedTitle.size().width)
-        let desiredJumpWidth = measuredTitleWidth + Layout.pillHorizontalPadding * 2
-        let desiredTotalWidth = desiredJumpWidth + Layout.pillDividerWidth + Layout.pillDismissWidth
+        let titleSize = pillTitleLabel.attributedStringValue.size()
+        let measuredTitleWidth = ceil(titleSize.width)
+        let measuredTitleHeight = ceil(titleSize.height)
+        let desiredJumpWidth = Layout.pillJumpLeadingPadding
+            + Layout.pillIconSize
+            + Layout.pillIconSpacing
+            + measuredTitleWidth
+            + Layout.pillJumpTrailingPadding
+        let desiredTotalWidth = Layout.pillEdgeInset
+            + desiredJumpWidth
+            + Layout.pillJumpToDismissGap
+            + Layout.pillDismissSize
+            + Layout.pillEdgeInset
         let pillWidth = min(maxAllowedWidth, max(Layout.pillMinWidth, desiredTotalWidth))
 
         let usableRight = bounds.width - Layout.trailingRailClearance
@@ -463,22 +587,39 @@ final class ScrollbackNewSinceOverlayView: NSView {
         )
         pillBackgroundView.frame = pillContainerView.bounds
 
-        let dismissWidth = Layout.pillDismissWidth
-        let dividerWidth = Layout.pillDividerWidth
-        let jumpWidth = max(40, pillBackgroundView.bounds.width - dismissWidth - dividerWidth)
+        let innerHeight = Layout.pillHeight - Layout.pillEdgeInset * 2
+        let dismissX = pillBackgroundView.bounds.width - Layout.pillEdgeInset - Layout.pillDismissSize
+        let jumpWidth = max(48, dismissX - Layout.pillJumpToDismissGap - Layout.pillEdgeInset)
 
-        pillJumpButton.frame = NSRect(x: 0, y: 0, width: jumpWidth, height: Layout.pillHeight)
-        pillSeparatorView.frame = NSRect(
-            x: jumpWidth,
-            y: 6,
-            width: dividerWidth,
-            height: Layout.pillHeight - 12
+        pillJumpButton.frame = NSRect(
+            x: Layout.pillEdgeInset,
+            y: Layout.pillEdgeInset,
+            width: jumpWidth,
+            height: innerHeight
         )
         pillDismissButton.frame = NSRect(
-            x: jumpWidth + dividerWidth,
-            y: 0,
-            width: dismissWidth,
-            height: Layout.pillHeight
+            x: round(dismissX),
+            y: round((Layout.pillHeight - Layout.pillDismissSize) * 0.5),
+            width: Layout.pillDismissSize,
+            height: Layout.pillDismissSize
+        )
+
+        let iconY = (innerHeight - Layout.pillIconSize) * 0.5
+        pillArrowView.frame = NSRect(
+            x: Layout.pillJumpLeadingPadding,
+            y: round(iconY),
+            width: Layout.pillIconSize,
+            height: Layout.pillIconSize
+        )
+
+        let titleX = Layout.pillJumpLeadingPadding + Layout.pillIconSize + Layout.pillIconSpacing
+        let availableTitleWidth = max(24, jumpWidth - titleX - Layout.pillJumpTrailingPadding)
+        let titleY = (innerHeight - measuredTitleHeight) * 0.5
+        pillTitleLabel.frame = NSRect(
+            x: titleX,
+            y: round(titleY),
+            width: availableTitleWidth,
+            height: measuredTitleHeight
         )
     }
 
@@ -492,29 +633,41 @@ final class ScrollbackNewSinceOverlayView: NSView {
         let labelSize = hairlineLabel.intrinsicContentSize
         let labelWidth = ceil(labelSize.width)
         let labelHeight = ceil(labelSize.height)
-        let spacing: CGFloat = 4
-        let rawBadgeWidth = Layout.hairlineBadgeHorizontalPadding
+        let rawBadgeWidth = Layout.hairlineBadgeLeadingPadding
+            + Layout.hairlineDotSize
+            + Layout.hairlineDotSpacing
             + labelWidth
-            + spacing
+            + Layout.hairlineDismissGap
             + Layout.hairlineDismissSize
-            + 4
-        let maxBadgeWidth = max(60, bounds.width - Layout.hairlineLeftInset - Layout.trailingRailClearance)
+            + Layout.hairlineBadgeTrailingPadding
+        let maxBadgeWidth = max(68, bounds.width - Layout.hairlineLeftInset - Layout.trailingRailClearance)
         let badgeWidth = min(rawBadgeWidth, maxBadgeWidth)
 
         let badgeX = max(Layout.hairlineLeftInset, bounds.width - Layout.trailingRailClearance - badgeWidth)
         let rawBadgeY = hairlineY - Layout.hairlineBadgeHeight * 0.5
-        let minBadgeY: CGFloat = 2
-        let maxBadgeY = max(minBadgeY, bounds.height - Layout.hairlineBadgeHeight - 2)
+        let minBadgeY: CGFloat = max(lastTopInset + 4, 4)
+        let maxBadgeY = max(minBadgeY, bounds.height - Layout.hairlineBadgeHeight - 4)
         let badgeY = min(max(rawBadgeY, minBadgeY), maxBadgeY)
 
-        hairlineBadgeView.frame = NSRect(
+        hairlineBadgeContainerView.frame = NSRect(
             x: round(badgeX),
             y: round(badgeY),
             width: ceil(badgeWidth),
             height: Layout.hairlineBadgeHeight
         )
+        hairlineBadgeBackgroundView.frame = hairlineBadgeContainerView.bounds
 
-        let dismissX = hairlineBadgeView.bounds.width - Layout.hairlineDismissSize - 3
+        let dotY = (Layout.hairlineBadgeHeight - Layout.hairlineDotSize) * 0.5
+        hairlineAccentDotView.frame = NSRect(
+            x: Layout.hairlineBadgeLeadingPadding,
+            y: round(dotY),
+            width: Layout.hairlineDotSize,
+            height: Layout.hairlineDotSize
+        )
+
+        let dismissX = hairlineBadgeBackgroundView.bounds.width
+            - Layout.hairlineDismissSize
+            - Layout.hairlineBadgeTrailingPadding
         let dismissY = (Layout.hairlineBadgeHeight - Layout.hairlineDismissSize) * 0.5
         hairlineDismissButton.frame = NSRect(
             x: round(dismissX),
@@ -523,10 +676,11 @@ final class ScrollbackNewSinceOverlayView: NSView {
             height: Layout.hairlineDismissSize
         )
 
-        let availableLabelWidth = max(20, dismissX - spacing - Layout.hairlineBadgeHorizontalPadding)
+        let labelX = Layout.hairlineBadgeLeadingPadding + Layout.hairlineDotSize + Layout.hairlineDotSpacing
+        let availableLabelWidth = max(20, dismissX - Layout.hairlineDismissGap - labelX)
         let labelY = (Layout.hairlineBadgeHeight - labelHeight) * 0.5
         hairlineLabel.frame = NSRect(
-            x: Layout.hairlineBadgeHorizontalPadding,
+            x: labelX,
             y: round(labelY),
             width: availableLabelWidth,
             height: labelHeight
@@ -534,19 +688,34 @@ final class ScrollbackNewSinceOverlayView: NSView {
     }
 }
 
+private extension NSRange {
+    func toOptionalRange() -> NSRange? {
+        location != NSNotFound ? self : nil
+    }
+}
+
 /// Non-focus-stealing button with subtle hover tint used inside the catch-up
 /// pill and in-viewport hairline badge.
 @MainActor
 private final class NonFocusStealingPillButton: NSButton {
+    var idleTintColor: NSColor? {
+        didSet { updateHoverAppearance() }
+    }
+
+    var hoveredTintColor: NSColor? {
+        didSet { updateHoverAppearance() }
+    }
+
     private var trackingArea: NSTrackingArea?
     private var isHovered = false {
         didSet {
             if oldValue != isHovered {
-                updateHoverFill()
+                updateHoverAppearance()
             }
         }
     }
 
+    override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
 
     override init(frame frameRect: NSRect) {
@@ -597,14 +766,17 @@ private final class NonFocusStealingPillButton: NSButton {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        updateHoverFill()
+        updateHoverAppearance()
     }
 
-    private func updateHoverFill() {
+    private func updateHoverAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = isHovered
                 ? NSColor.labelColor.withAlphaComponent(0.08).cgColor
                 : NSColor.clear.cgColor
+            if let targetTint = isHovered ? (hoveredTintColor ?? idleTintColor) : idleTintColor {
+                contentTintColor = targetTint
+            }
         }
     }
 }

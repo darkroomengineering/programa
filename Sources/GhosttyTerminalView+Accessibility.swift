@@ -128,7 +128,7 @@ extension GhosttyNSView {
             // During programmatic splits, SwiftUI reparents the old NSView which triggers
             // becomeFirstResponder. Suppress onFocus + ghostty_surface_set_focus to prevent
             // the old view from stealing focus and creating model/surface divergence.
-            if suppressingReparentFocus {
+            if case .suppressed = reparentFocusGate {
                 let hiddenInHierarchy = isHiddenOrHasHiddenAncestor
                 if isVisibleInUI && (!hasUsableFocusGeometry || hiddenInHierarchy) {
                     terminalSurface?.hostedView.scheduleSuppressedFirstResponderFocusReapply(

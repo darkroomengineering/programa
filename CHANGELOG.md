@@ -6,6 +6,91 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
+### Added
+- **Fleet status in the Usage popover (macOS):** When Fleet is configured on your Mac, opening Provider Usage also shows live GPU boxes, slot utilization, throughput, hourly rate, warm stopped boxes, queue activity, and scope readiness on demand.
+
+### Changed
+- **Automatic Engine quota sync without the separate modal (macOS):** Removed the standalone Engine recommendation sidebar button and sheet so provider usage keeps syncing automatically in the background without extra chrome.
+
+### Fixed
+- **Settings expandable rows work across the whole label (macOS):** Clicking anywhere on an expandable Settings header (such as Advanced Setup or Fallback Tint) now opens and closes it, and expanded items no longer clip or crowd the row header.
+
+## [0.16.0] - 2026-12-16
+
+### Added
+- **AVIF, JPEG XL, ICO and SVG files open in the asset panel on macOS and Windows:** Cmd-click (Ctrl-click on Windows), `programa open` and the `asset_open` MCP tool now open them beside the terminal instead of handing them to another app. SVGs show at their own size and stay sharp when you zoom in. On Windows, if AVIF or JPEG XL won't decode, the panel names the Microsoft Store extension to install.
+- **See what a 3D model left out:** When the viewer skips part of a model, such as textures it can't decode or point and line shapes, an orange button in the model toolbar lists what was skipped.
+- **Waiting Browsee chats from the signed status feed (macOS):** Programa reads chat status from Browsee's signed local feed, so chats you shared with Programa that are waiting on you show in Notifications. Clicking one focuses that exact request in Browsee without answering or approving it, and the row clears when the chat is withdrawn or Browsee disconnects.
+
+### Changed
+- **3D viewer in Japanese:** The model viewer's buttons and error messages are translated, and corrupt 3MF files get a specific error message for each kind of damage.
+- **Agents know about `programa open`:** The agent skill docs tell agents to open images, models and Markdown files for you with `programa open` or the `asset_open` MCP tool.
+
+## [0.15.0] - 2026-12-16
+
+### Added
+- **Images and 3D models open inside Programa on macOS and Windows:** Cmd-click (Ctrl-click on Windows) a png, jpg, heic, heif, gif, webp, tiff or bmp path in the terminal, follow a link to one in a Markdown panel, or run `programa open <file>`, and it opens in an asset panel beside the terminal instead of the system's default app. Images fit the panel by default, with a 1:1 mode, pinch and ⌘-scroll zoom, and panning. Markdown paths open the Markdown panel, and a new General setting sends these files back to the default app. Agents can open files with the `asset_open` MCP tool.
+- **Better glTF and GLB models:** The 3D view now loads textures and PBR materials, lights models with a studio environment and frames them by size. Broken or oversized files fail with a clear error instead of hanging the panel.
+- **Engine mission progress from the CLI:** `programa mission` shows an Engine mission's progress, worker capacity and next step from a local snapshot, and `programa mission-status --workspace <id>` shows it in one chosen workspace's sidebar on macOS and Windows.
+- **Account-checked Engine launches:** Confirming an Engine recommendation now rechecks the selected accounts and the target workspace on macOS and Windows before the director starts.
+- **Every pending review in one place:** Notifications list every review waiting on you and reopen the exact diff it was about.
+- **Waiting Browsee chats in Notifications:** A Browsee chat waiting on your approval, answer or sign-in can show as a single Notifications item that opens the chat.
+- **Shared task board survives restarts:** Agents can claim a task only once everything it depends on has succeeded. After a restart, finished tasks keep their result and in-progress tasks come back unclaimed and marked interrupted.
+
+### Changed
+- **Settings and access review polish:** Clearer settings headings and search results on macOS, stale and expired recommendations told apart, and Windows navigation that fits compact windows.
+
+### Fixed
+- **Catppuccin themes in prebuilt Mac builds:** The four Catppuccin themes stay available when the prebuilt framework lacks Ghostty's generated theme files.
+- **Command palette rows match their commands:** Filtered results no longer show labels from the wrong command.
+- **Structured mission errors on Windows:** `programa mission --json` returns a JSON error when a snapshot can't be read.
+
+## [0.14.0] - 2026-12-14
+
+### Added
+- **Workspaces-first companion app on iPhone, Android, macOS, and Windows:** Manage both open workspaces and brand-new ones from your phone. Browse workspaces with live status, branch, pull request, and port badges, stream live terminals with an inline expandable keyboard bar, inspect and revert changes, stop listening ports, ship pull requests, start new agent or terminal workspaces, or clone a GitHub repository straight into a new workspace. Phone access settings are now simplified into three clear levels — View Workspaces, Control Workspaces, and optional Global Chat.
+- **Live Engine recommendations and one-click split launch:** Opening Engine recommendations from Usage on macOS now checks your active workspace directly against your local Engine setup instead of asking you to browse for a saved file, shows why models and accounts are selected or blocked, and lets you confirm a seat and open it in a split with one click. Windows now matches macOS recommendation warnings and confirmation behavior.
+- **Git-backed Workspace Blueprints:** Save repeatable workspace recipes — layout, worktree, branch, initial command, or coding agent — in your repository or personal config and launch them with one tap from desktop, the CLI, or your phone.
+- **Automatic CI failure alerts in Workspace Attention:** Failing pull request checks now surface concise, scrubbed failure summaries in Workspace Attention with a one-tap action to send the failure straight to a waiting coding agent when it is safe to do so.
+- **Structured milestone approval gates:** Coding agents can pause at a milestone with attached verification results and diff summaries so you can approve and proceed, request changes with a note, or hold from desktop or your phone.
+- **Shared agent board integration with offline fallback:** Connect shared multi-agent tasks to Darky's board while keeping standalone local tasks working offline.
+
+### Fixed
+- **Pending attention cards and scheduled resumes survive restarts:** Unresolved companion cards and scheduled usage-limit resumes are now restored automatically after restarts or app updates while keeping private workspaces off disk.
+- **No more hung provider usage checks on Windows:** Timed-out provider startup probes on Windows now cancel promptly when their deadline expires instead of waiting indefinitely.
+- **Safer custom agent detection scaffolding:** Generating a custom agent detection config from the CLI now preserves seeded screen-recognition patterns and ambiguous process rules.
+
+## [0.13.0] - 2026-12-14
+
+### Added
+- **Native Review, Markdown, and Mermaid panels on macOS and Windows:** Code reviews, Markdown documents, and Mermaid diagrams now render natively instead of inside embedded browser views, cutting memory usage and helper processes while keeping the workspace responsive.
+- **Richer native code review and document reading:** Switch between Unified and side-by-side Split diffs with syntax highlighting, word-level change highlights, and inline file editing in Review. Markdown documents now load local images, render full GitHub-flavored Markdown (tables, footnotes, callouts, task lists, and syntax-highlighted code blocks with quick copy), and draw flowcharts with subgraphs, sequence diagrams with notes and frames, and state, class, and entity-relationship diagrams natively with zoom and copy controls.
+- **Shortcuts, Spotlight, and Windows command-line discovery:** Search and open workspaces or trigger common actions from macOS Shortcuts and Spotlight (as well as iOS Shortcuts), and launch Programa directly from any Windows terminal with `programa`.
+
+### Fixed
+- **Cleaner "New since" scrollback marker:** Refined the "New since" divider and floating catch-up pill visuals so returning to unread terminal output feels lighter and easier to scan.
+- **Phone access paused after a crash on Windows:** If Programa exits unexpectedly on Windows while a phone is paired, remote phone access now pauses automatically until you review and re-enable it, matching macOS.
+
+## [0.12.0] - 2026-12-13
+
+### Added
+- **Nine more recognized coding agents on macOS and Windows:** Terminals running Amp, Cline, Droid, Goose, Grok, Kiro, Letta, Pi, and Qwen Code now automatically show their badge and live activity state (along with an Aider monogram badge), while short or ambiguous command names wait for screen confirmation before matching.
+- **Unified Settings and explicit phone permissions:** Settings now uses one consistent layout across macOS and Windows. After pairing your phone, you choose what access it has, and granting a paired phone browser-control access through Browsee requires its own separate opt-in.
+- **Saved Engine recommendation viewer:** Open a saved Engine recommendation report from Usage on macOS or Windows to inspect the recommended model and account, see why other choices are blocked, and watch freshness and expiration warnings update as time passes.
+- **Verified checkpoint recaps and retriable tasks:** Resuming a role from a saved recap verifies the pinned snapshot before reading it, and creating local Ultron tasks can be retried safely without creating duplicates.
+- **Verified companion app links on Windows:** Selecting a companion app in Windows Settings verifies the installed app before opening its access settings.
+
+### Fixed
+- **Phone access paused after a crash until reviewed:** If Programa exits unexpectedly while a phone is paired, remote phone access pauses automatically until you review and re-enable it on your Mac.
+- **Safer Review undo:** Undoing an agent turn never overwrites changes you saved in the meantime, records only the files actually reverted, and restores deleted files reliably.
+- **Interrupted-agent banner clears when an agent returns:** On both macOS and Windows, the interruption banner disappears as soon as a live agent resumes reporting activity, even without hook events.
+- **Tracked jobs stay accurate across exits and tab moves:** On both macOS and Windows, background jobs end promptly when their wrapper process exits and stay tracked when you move panes or tabs.
+- **Focus and typing stability:** Rapid split-pane creation keeps focus on the newly opened pane, typing an answer to an agent question holds incoming writes so your reply isn't clobbered, and helper approvals no longer read as the main agent's own question.
+- **Windows Provider Usage and bracketed paste parity:** Claude stays visible in the Windows Provider Usage panel with your plan badge and clear signed-out or waiting states, and multi-line bracketed pastes send clean single line breaks into coding agents.
+- **Cleaner sidebar, drag, and session recovery:** Restoring saved workspaces keeps folder hierarchy consistent, canceling or finishing a tab drag resets cleanly, cleared session holds cannot be revived by older saved writes, and shared task claims release automatically when their terminal closes.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

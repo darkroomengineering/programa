@@ -344,6 +344,9 @@ Agent helpers (see "agent.task.*" below):
 Agent asks (see "agent.ask" below):
 - `agent.ask`, `agent.ask.close`
 
+Approval gates (see "gate.*" below):
+- `gate.open`, `gate.list`, `gate.resolve`
+
 Agent detection (see "agent.detection.*" below):
 - `agent.detection.list`
 - `agent.detection.classify`
@@ -578,7 +581,11 @@ through and returns the command's exit status. A zero exit is `succeeded`, a non
 
 `surface.report_job` accepts `workspace_id`, `surface_id`, a caller-generated UUID `job_id`,
 and `state`. Send `running` with a short display `name` before sending a terminal state for
-the same ID. Reports are queued asynchronously and duplicate updates are safe.
+the same ID. Reports are queued asynchronously and duplicate updates are safe. The `running`
+report may carry the wrapper's `pid` (a positive integer): once that process is gone with no
+terminal report, the next port scan marks the job `exited`, and a `running` job with no `pid`
+becomes `exited` after 12 hours. A job follows its terminal when the terminal moves to another
+workspace, so the terminal report still lands. `run-job` sends its pid on macOS and Windows.
 
 `programa --json list-workspaces` (or the `workspace.list` RPC) returns each workspace's
 `jobs` array. Each job has `id`, `name`, `state`, `surface_id`, `pid`, and `ports`.
@@ -1228,13 +1235,15 @@ below), to seed the new file from the bundled manifest's own patterns.
 
 ### `agent.detection.list`
 
-`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "shadows_bundled", "states"}]}`.
+`{}` -> `{"manifests": [{"agent", "display_name", "source", "process_names", "ambiguous_process_names", "screen_patterns", "shadows_bundled", "states"}]}`.
 `source` is `"bundled"` or `"override"`. `shadows_bundled` is `true` when an override exists for
 one of the eight ids in `AgentManifestLoader.bundledAgentIds` -- i.e. this entry silently
-replaced a working bundled manifest. `states` is the full state-rule list (`bucket`, `priority`,
-`anchor_last_n_lines`, `patterns`, `confidence`, `source_notes`), included so `agent-detection
-scaffold --force` can seed a forced override from what's currently loaded instead of writing a
-blank manifest over a working one.
+replaced a working bundled manifest. `screen_patterns` is the list of regex strings from
+`recognize.screen_patterns` in the manifest, included so `agent-detection scaffold --force`
+can preserve seeded screen patterns from the bundled manifest. `states` is the full state-rule
+list (`bucket`, `priority`, `anchor_last_n_lines`, `patterns`, `confidence`, `source_notes`),
+included so `agent-detection scaffold --force` can seed a forced override from what's currently
+loaded instead of writing a blank manifest over a working one.
 
 The result also carries `rejected`: manifest files that were not loaded because a pattern does
 not compile, as `[{"agent", "path", "reason"}]`. It is empty when every manifest loaded, and
@@ -1303,6 +1312,49 @@ pipe's client process (`GetNamedPipeClientProcessId`) must descend from that ter
 start time confirmed; a `_caller_pid` the client sends is replaced. The card shows in Ultra and on
 the paired iPhone, as on macOS, and asks live in memory, so restarting the app drops them.
 
+## `gate.*`
+
+Structured milestone approval gates: an agent pauses at a milestone with its verification results
+attached, and the owner approves, asks for changes, or holds. None of the three methods changes
+focus or selection.
+
+`gate.open` takes `workspace_id`, `title` (at most 256 characters) and `summary` (4000), plus
+optional `surface_id` (the agent's terminal), `diff_summary` (4000), `pr_label` (128),
+`supersede_pending` and `receipts`. `supersede_pending` first marks the workspace's pending gates
+superseded (only those of `surface_id` when it is given). `receipts` holds at most 32 objects:
+`kind` (`build`, `test`, `browsee`, `ax`, `ci` or `command`) and `summary` (2000) are required;
+`command` (1000), `artifact_path` (1024), `exit_code`, `verdict` (`pass`, `fail` or `cannot_tell`),
+`recorded_at` (ISO 8601, no fractions of a second) and `id` are optional. Without a `verdict`, an
+`exit_code` of 0 passes, any other code fails, and no code cannot tell. It returns `{ok, gate_id,
+gate}`.
+
+A gate's `proof_verdict` is always rolled up from its receipts and fails closed: none, or any
+that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
+
+`gate.list` takes `workspace_id`, `surface_id`, `state` (`pending`, `approved`,
+`changes_requested`, `held` or `superseded`) and `limit` (1 to 200, default 50), and returns
+`{gates, count}` newest first. A private workspace's gates are never listed.
+
+`gate.resolve` takes `gate_id`, `outcome` (`approve`, `changes_requested`, `hold` or `supersede`),
+`resolved_by` (`companion`, `terminal`, `autopilot` or `system`, default `terminal`), and per
+outcome `note` (2000, `approve`), `deliver` (`approve`) and `feedback` (4000, required and
+non-blank for `changes_requested`). A settled gate never reopens: resolving it again fails with
+`conflict` and `data.state`; an unknown id is `not_found`. `changes_requested`, and `approve`
+with `deliver`, type a message into the gate's terminal as the agent's next message, and the
+reply's `delivery_status` says what happened: `delivered` (with `delivered_message`),
+`not_requested`, `skipped_no_surface`, `skipped_private_workspace`, `skipped_auth_prompt` (a
+sign-in is up), `skipped_busy_or_not_waiting` (a question or approval is up, the agent is
+working, or text is typed there), `skipped_invalid_input` or `skipped_delivery_failed`. The gate
+settles in every case. Each settled gate is recorded, with who settled it, in the decision
+history that Ultra's Needs You history reads; private workspaces are not recorded, and their
+gates are not written to disk.
+
+On Windows the three methods go over the control pipe. A workspace or surface id is a UUID or
+the `workspace-<hex>` and `surface-<hex>` form the terminal's environment holds (short refs such
+as `workspace:3` are not used there). Gates live in `%LOCALAPPDATA%\Programa\approval-gates.json`
+and the history in `ultron-decisions.json` beside it, both written whole and atomically in the
+user's profile folder, which is as private as that folder is (there is no `0600`).
+
 ## `agent.task.*`
 
 The registry backs the sidebar helpers popover and the app-wide shared task board.
@@ -1311,6 +1363,31 @@ instance through `programa agent-task`, the MCP `agent_task_*` tools, or these s
 The in-memory board holds 256 tasks. A new task evicts the oldest finished task that
 no retained task, incoming dependency, or pending wait references. If none can be
 evicted, creation returns `capacity_reached`.
+
+Shared board tasks survive a restart. Programa writes them to `task-board-<bundle id>.json`
+next to the session file whenever it saves the session, and reads them back once after the
+session is restored. Only ids, dependencies, states, timestamps, descriptions, host, role and workspace references
+are written; claim tokens, summaries, host sessions and terminal output are not. Finished tasks
+keep their outcome. Unfinished tasks come back `idle` and unclaimed, and nothing starts, so a
+previous claim token no longer works. A task that was claimed when Programa stopped is listed
+with `interrupted: true` and `interrupted_surface_id`, the terminal that held it. While that
+terminal is open again, for example because its session reconnected, only it can claim the
+task; once it is gone, any terminal can. Persistence follows session restore: it is off with
+`PROGRAMA_DISABLE_SESSION_RESTORE=1`. A launch that opens a path before session restore is
+prepared skips the board too: it starts empty and leaves the file unchanged. A file Programa cannot read, such
+as one written by a newer build, is not restored and is not overwritten during that launch. In-process helpers (`shared` false) are not kept.
+A task is never written while any workspace it belonged to, where it was published or claimed
+from, is private, even after that workspace closed or the app restarted. The file records each
+task's workspaces by their lasting reference for this. Making a workspace private, or claiming a
+task from a private workspace's terminal, rewrites the file at once; a launch that did not read the
+file filters it in place, and a file it cannot read is deleted. If that write fails the file is
+deleted; the next session save writes it again. Only the file itself is deleted: anything else at
+its path, such as a folder, is left alone and the failure is logged.
+A saved task of a workspace that is private now is not restored. A task that depends on one of
+them keeps the dependency, so after a restart it reports that prerequisite `missing` and a claim
+with `if_ready` refuses it. A task id that another task still lists as a prerequisite cannot be
+published again: `agent.task.start` returns `conflict`.
+This is separate from the Darky board (`board.*`), whose leases live on the server.
 
 The states are `idle`, `working`, `blocked`, `completed`, `failed`, and `cancelled`.
 Start, claim, update, and finish return `{"agent": {...}}`. Finish session and list
@@ -1343,6 +1420,17 @@ task to `working` and records your surface and its workspace. Another surface's 
 finished task, returns `conflict`. Save the top-level `claim_token` UUID from the first
 successful claim. Same-surface retries return the task without the token.
 
+Pass `if_ready: true` to claim only when every direct prerequisite reached `completed`. The
+check and the claim happen in one step, so among concurrent claimants exactly one receives the
+token and the rest get `conflict`. Otherwise the request returns `not_ready`, changes nothing,
+and returns no token. `error.data.blocking` lists each prerequisite that is holding the task
+back as `{"id": "...", "reason": "pending" | "failed" | "cancelled" | "missing"}`. `missing`
+means the prerequisite is no longer on the board. A prerequisite must exist when its dependent
+is published, so the board has no cycles. Without `if_ready` the claim behaves as before and
+does not look at prerequisites. Programa does not start any work when a task becomes ready:
+poll with `if_ready`, or wait first and then claim with `if_ready`.
+On Windows, `if_ready` is not available: the Windows app has no local shared board (see `board.*`).
+
 ### `agent.task.update`
 
 Updates a running helper. Params: `agent_id` (required), and any of `workspace_id`,
@@ -1368,7 +1456,7 @@ and `session` (both required), and `state` (`completed`, `failed` or `cancelled`
 
 All filters are optional. Pass `workspace_id`, `parent_id`, `include_finished` (defaults to
 `true`), or `shared` (`true` for board tasks, `false` for helpers). Shared records include
-`shared: true`, `depends_on`, and a `surface_id` that is null until claimed.
+`shared: true`, `depends_on`, `interrupted`, and a `surface_id` that is null until claimed.
 
 ### `agent.task.wait`
 
@@ -1383,8 +1471,44 @@ From a race or worktree terminal, run `programa agent-task list` and claim a tas
 `token=$(programa --json agent-task claim <uuid> | jq -er .claim_token)`. The CLI
 requires redirected claim output to keep the credential out of terminal history.
 If the task has prerequisites, run
-`programa --json agent-task wait <uuid>` before starting work. Report your outcome
+`programa --json agent-task wait <uuid>` before starting work, or claim with
+`programa --json agent-task claim <uuid> --if-ready` to get the token only when they all completed. Report your outcome
 with `PROGRAMA_CLAIM_TOKEN="$token" programa agent-task finish <uuid>`, using the token saved at claim time.
+
+## `board.*`
+
+Shared agent work on Darky's board (`/board/v1/*`), next to the in-memory `agent.task.*` registry.
+The methods are `board.status`, `board.task.create`, `board.task.list`, `board.task.claim`,
+`board.task.renew`, `board.task.post`, `board.task.complete` and `board.task.fail`; their params and
+errors are in `contracts/v2/methods.json`. They run off the main thread, since each one is a network call.
+
+The board is configured from the environment of the app, not from `settings.json`:
+`PROGRAMA_DARKY_BOARD_URL` and `PROGRAMA_DARKY_BOARD_TOKEN` (or `DARKY_BOARD_URL` and `DARKY_BOARD_TOKEN`),
+optionally `PROGRAMA_DARKY_BOARD_CHANNEL` for the default channel, and
+`PROGRAMA_DARKY_BOARD_POLICY_REVISION`, `_GRANT`, `_ROLES`, `_CHANNELS` and `_REVOKED` (comma-separated sets,
+and a boolean) for the policy. They are read once, on the first `board.*` call. The URL is `https://`, or
+`http://` to an IPv4 loopback or Tailscale (`100.64.0.0/10`) address, without credentials, query or fragment;
+the token is printable ASCII of at most 200 bytes. Requests carry the bearer token and an explicit
+`Content-Length`, send only the fields Darky accepts, stay under 512 KiB and do not follow redirects.
+
+With neither variable set, Programa is standalone: no `board.*` method makes a network call, each answers
+`board_unconfigured` (`data.standalone_available` is true), and `agent.task.*` is unchanged. Only one of
+the two, or an invalid value, answers `board_misconfigured`. A connected board's failures are never
+absorbed into local state: `unavailable` (unreachable or 502/503/504), `unauthorized`, `rate_limited`
+(`data.retry_after`), `conflict`, `not_found`, `board_error` (`data.board_code`), and for leased calls
+`stale_lease` (`data.board_task_id`, `data.attempt`) and `attempt_mismatch`
+(`data.expected_attempt`, `data.actual_attempt`). The policy (revision, grant, role, channel, revocation,
+expiry) is validated apart from the lease before every create, claim, renew, post, complete and fail, and a
+denial is `policy_denied` (`data.policy_code`) before any request is sent.
+
+Every result that follows a task carries `identity`: `parent_issue` (Darky's `linear_issue`),
+`board_task_id`, `role`, `attempt` (0 before the first claim) and `event_id` (the `idempotency_key` on
+create). The five stay separate. `board.task.claim` returns `claimed: false` and null fields when no task is
+queued; otherwise `lease_token`, `lease_expires_at` (UTC, milliseconds) and the `policy_revision`. Renew,
+post, complete and fail take the claim's `board_task_id`, `lease_token`, `attempt`, `role` and `worker_id`.
+
+On Windows the methods go over the control pipe and behave the same. The client is `System.Net.Http`. The
+`agent.task.claim`, `agent.task.wait` and shared helper records of the macOS registry are not on Windows.
 
 ## `agent.event` (docs/plans/agent-events.md)
 
@@ -1480,7 +1604,7 @@ CLI: `programa routes` (a table) and `programa --json routes` (this result).
 | Field | Notes |
 |---|---|
 | `source` | `"file"` for the global `programa.json`, `"debug_override"` while `debug.routes.load` holds. |
-| `routes[].action` | `notify`, `send`, `prompt`, `run` or `review`. |
+| `routes[].action` | `notify`, `send`, `prompt`, `run`, `review` or `attention`. |
 | `routes[].matched` | Events that passed the topic and `when`. |
 | `routes[].fired` | Actions run. |
 | `routes[].throttled` | Matches the throttle dropped. |

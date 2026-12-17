@@ -64,11 +64,12 @@ struct SetupAssistantView: View {
                     .foregroundStyle(.secondary)
                 Text(step.title)
                     .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(step.subtitle)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 14)
             .id(step)
@@ -86,16 +87,16 @@ struct SetupAssistantView: View {
             footer
         }
         .frame(width: SetupAssistantController.panelSize.width, height: SetupAssistantController.panelSize.height)
-        .animation(.smooth, value: step)
+        .animation(reduceMotion ? nil : .smooth, value: step)
     }
 
     @ViewBuilder
     private var stepContent: some View {
         switch step {
         case .look: SetupLookStep()
-        case .agents: SetupAgentsStep()
-        case .permissions: SetupPermissionsStep()
-        case .finish: SetupFinishStep()
+        case .agents: ScrollView { SetupAgentsStep() }
+        case .permissions: ScrollView { SetupPermissionsStep() }
+        case .finish: ScrollView { SetupFinishStep() }
         }
     }
 

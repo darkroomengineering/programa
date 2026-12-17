@@ -10,7 +10,7 @@ struct ClaudeQuotaWindow: Equatable {
     let resetsAt: Date
 }
 
-/// A single point-in-time read of the cc-settings statusline's local rate-limit file.
+/// A single point-in-time read of the Engine statusline's local rate-limit file.
 ///
 /// Claude Code writes only the windows it currently has, so either may be absent; at least one is
 /// always present.
@@ -24,7 +24,7 @@ struct ClaudeQuotaSnapshot: Equatable {
 ///
 /// Parsing is total: any missing key, wrong type, or unparseable timestamp yields `nil`
 /// rather than throwing or producing a partial/garbage value. The file is written by an
-/// external tool (cc-settings) we don't control, so this must never crash on malformed
+/// external tool (Engine) we don't control, so this must never crash on malformed
 /// input.
 enum ClaudeQuotaSnapshotParser {
     static func parse(data: Data) -> ClaudeQuotaSnapshot? {
@@ -173,6 +173,12 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
 /// Only the currently signed-in seat can be described by the sidebar.
 /// Engine owns model availability, project authorization and freshness checks.
 struct EngineCapacityExport: Encodable, Sendable {
+    enum SyncOutcome: Equatable, Sendable {
+        case skipped
+        case synced
+        case failed
+    }
+
     struct Reading: Encodable, Sendable {
         let account = "current"
         let pool: String
@@ -181,6 +187,16 @@ struct EngineCapacityExport: Encodable, Sendable {
     }
 
     let capacity: [Reading]
+
+    static func directoryURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent(".engine", isDirectory: true)
+    }
+
+    static func isConfigured(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        var info = stat()
+        let path = directoryURL(home: home).path
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+    }
 
     init(snapshots: [ProviderUsageSnapshot], now: Date) {
         capacity = snapshots.flatMap { snapshot -> [Reading] in
@@ -213,8 +229,22 @@ struct EngineCapacityExport: Encodable, Sendable {
         }.sorted { $0.pool < $1.pool }
     }
 
+    func saveIfConfigured(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> SyncOutcome {
+        var info = stat()
+        let directory = Self.directoryURL(home: home)
+        if lstat(directory.path, &info) != 0 {
+            return errno == ENOENT ? .skipped : .failed
+        }
+        do {
+            try save(home: home)
+            return .synced
+        } catch {
+            return .failed
+        }
+    }
+
     func save(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
-        let directory = home.appendingPathComponent(".engine", isDirectory: true)
+        let directory = Self.directoryURL(home: home)
         guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
             throw CocoaError(.fileWriteNoPermission)
         }
@@ -303,26 +333,53 @@ extension ProviderUsageFetching {
     }
 }
 
+enum EngineCapacitySyncState: Equatable {
+    case idle
+    case synced(Date)
+    case failed
+}
+
 @MainActor
 final class ProviderUsageStore: ObservableObject {
     static let shared = ProviderUsageStore()
     @Published private(set) var results: [ProviderUsageResult] = []
     @Published private(set) var isRefreshing = false
+    @Published private(set) var engineSyncState: EngineCapacitySyncState = .idle
+    @Published private(set) var fleetState: FleetMonitorState = .unconfigured
 
     private let fetchers: [any ProviderUsageFetching]
+    private let capacitySyncer: (@Sendable ([ProviderUsageSnapshot], Date) -> EngineCapacityExport.SyncOutcome)?
+    private let fleetFetcher: (@Sendable () async -> FleetFetchResult)?
     private var refreshGeneration = 0
     private var refreshTask: Task<[(Int, ProviderUsageResult)], Never>?
+    private var fleetTask: Task<Void, Never>?
+    private var engineSyncGeneration = 0
+    private var engineSyncTask: Task<Void, Never>?
 
-    init(fetchers: [any ProviderUsageFetching]) {
+    init(
+        fetchers: [any ProviderUsageFetching],
+        capacitySyncer: (@Sendable ([ProviderUsageSnapshot], Date) -> EngineCapacityExport.SyncOutcome)? = nil,
+        fleetFetcher: (@Sendable () async -> FleetFetchResult)? = nil
+    ) {
         self.fetchers = fetchers
+        self.capacitySyncer = capacitySyncer
+        self.fleetFetcher = fleetFetcher
     }
 
     convenience init() {
-        self.init(fetchers: [
-            ClaudeProviderUsageFetcher(),
-            CodexProviderUsageFetcher(),
-            AntigravityProviderUsageFetcher(),
-        ])
+        self.init(
+            fetchers: [
+                ClaudeProviderUsageFetcher(),
+                CodexProviderUsageFetcher(),
+                AntigravityProviderUsageFetcher(),
+            ],
+            capacitySyncer: { snapshots, now in
+                EngineCapacityExport(snapshots: snapshots, now: now).saveIfConfigured()
+            },
+            fleetFetcher: {
+                await FleetStatusFetcher.shared.fetch()
+            }
+        )
     }
 
     func refresh() async {
@@ -330,6 +387,8 @@ final class ProviderUsageStore: ObservableObject {
         let generation = refreshGeneration
         isRefreshing = true
         let fetchers = self.fetchers
+
+        startFleetRefresh(generation: generation)
 
         refreshTask?.cancel()
         let task = Task {
@@ -373,6 +432,33 @@ final class ProviderUsageStore: ObservableObject {
         }
         results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
         isRefreshing = false
+        syncEngineCapacityIfNeeded()
+    }
+
+    private func startFleetRefresh(generation: Int) {
+        fleetTask?.cancel()
+        guard let fleetFetcher else {
+            fleetTask = nil
+            fleetState = .unconfigured
+            return
+        }
+        let previousSnapshot = fleetState.snapshot
+        if fleetState.isVisible {
+            fleetState = .loading(previous: previousSnapshot)
+        }
+        fleetTask = Task { [weak self] in
+            let result = await fleetFetcher()
+            guard let self, self.refreshGeneration == generation, !Task.isCancelled else { return }
+            self.fleetTask = nil
+            switch result {
+            case .unconfigured:
+                self.fleetState = .unconfigured
+            case .available(let snapshot):
+                self.fleetState = .loaded(snapshot)
+            case .failed(let message):
+                self.fleetState = .failed(message, previous: previousSnapshot)
+            }
+        }
     }
 
     private func publishPartial(_ result: ProviderUsageResult, generation: Int) {
@@ -380,12 +466,50 @@ final class ProviderUsageStore: ObservableObject {
         var resultByProvider = Dictionary(results.map { ($0.provider, $0) }, uniquingKeysWith: { _, new in new })
         resultByProvider[result.provider] = result
         results = ProviderUsageProvider.allCases.compactMap { resultByProvider[$0] }
+        syncEngineCapacityIfNeeded()
+    }
+
+    func retryEngineCapacitySync() {
+        syncEngineCapacityIfNeeded()
+    }
+
+    private func syncEngineCapacityIfNeeded() {
+        guard let capacitySyncer else { return }
+        let snapshots = results.compactMap { result -> ProviderUsageSnapshot? in
+            guard case let .available(snapshot) = result else { return nil }
+            return snapshot
+        }
+        guard !snapshots.isEmpty else { return }
+
+        engineSyncGeneration &+= 1
+        let generation = engineSyncGeneration
+        let now = Date()
+        engineSyncTask?.cancel()
+        engineSyncTask = Task { [weak self] in
+            let outcome = await Task.detached(priority: .utility) {
+                capacitySyncer(snapshots, now)
+            }.value
+            guard let self, self.engineSyncGeneration == generation else { return }
+            switch outcome {
+            case .skipped:
+                self.engineSyncState = .idle
+            case .synced:
+                self.engineSyncState = .synced(now)
+            case .failed:
+                self.engineSyncState = .failed
+            }
+        }
     }
 
     func cancelRefresh() {
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
+        fleetTask?.cancel()
+        fleetTask = nil
+        if case .loading(let previous) = fleetState {
+            fleetState = previous.map(FleetMonitorState.loaded) ?? .unconfigured
+        }
         isRefreshing = false
     }
 }

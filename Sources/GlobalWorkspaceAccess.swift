@@ -66,6 +66,7 @@ final class GlobalWorkspaceAccess {
         fileprivate let session: AgentSessionKey
         fileprivate let process: ProcessIdentity
 
+        var sessionKey: AgentSessionKey { session }
         var provider: GlobalChatProvider? { session.provider == "codex" ? .codex : session.provider == "claude-code" ? .claude : nil }
     }
 
@@ -100,12 +101,22 @@ final class GlobalWorkspaceAccess {
     func markPrivate(_ workspace: Workspace) {
         let references = UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey) ?? []
         let reference = workspace.referenceID.uuidString
-        guard !references.contains(reference) else { return }
-        UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        if !references.contains(reference) {
+            UserDefaults.standard.set(references + [reference], forKey: Self.privateWorkspaceKey)
+        }
+        GlobalChatCards.shared.purgePrivateWorkspace(workspace.id)
+        GlobalChatUsageLimits.shared.purgePrivateWorkspace(workspace.id)
+        // Take its tasks off disk now rather than at the next session save.
+        AgentTaskBoardStore.purgePrivate(AgentSupervisionRegistry.shared)
+    }
+
+    /// Whether the owner made the workspace with this `referenceID` private, even if it has closed.
+    func isPrivate(reference: UUID) -> Bool {
+        UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey)?.contains(reference.uuidString) == true
     }
 
     private func isPrivate(_ workspace: Workspace) -> Bool {
-        UserDefaults.standard.stringArray(forKey: Self.privateWorkspaceKey)?.contains(workspace.referenceID.uuidString) == true
+        isPrivate(reference: workspace.referenceID)
     }
 
     func snapshot() -> [GlobalChatWorkspace] {
@@ -157,6 +168,12 @@ final class GlobalWorkspaceAccess {
         return workspaces
     }
 
+    /// Whether the terminal is reachable and currently showing an authentication/sign-in prompt.
+    func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
+        guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
+        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
+    }
+
     /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
     func terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> GlobalChatTerminal? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
@@ -184,10 +201,25 @@ final class GlobalWorkspaceAccess {
         }
         guard let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return .end(.unavailable) }
         let size = ghostty_surface_size(handle)
+        let styled = exportStyledScreen(handle: handle, surfaceID: panel.id)
         return .screen(LiveTerminalScreen(
             surfaceID: panel.id, title: title(panel, in: workspace),
-            text: Self.revealed(text, limit: 48 * 1024), columns: Int(size.columns), rows: Int(size.rows)
+            text: Self.revealed(text, limit: 48 * 1024), columns: Int(size.columns), rows: Int(size.rows),
+            styled: styled
         ))
+    }
+
+    private func exportStyledScreen(handle: ghostty_surface_t, surfaceID: UUID) -> LiveTerminalStyledScreen? {
+        let idString = surfaceID.uuidString
+        let exported = idString.withCString {
+            ghostty_surface_render_grid_json(handle, $0, UInt(strlen($0)), 0, 60)
+        }
+        defer { ghostty_string_free(exported) }
+        guard let ptr = exported.ptr, exported.len > 0 else { return nil }
+        let data = Data(bytes: ptr, count: Int(exported.len))
+        return LiveTerminalStyledScreen.fromGhosttyRenderGrid(data) { span in
+            Self.revealed(span, limit: 2048)
+        }
     }
 
     private func liveTarget(workspaceID: UUID, surfaceID: UUID?) -> (Workspace, TerminalPanel)? {
@@ -615,7 +647,7 @@ final class GlobalWorkspaceAccess {
             ),
             session: currentSession, shownSince: since, requestID: requestID
         )
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
         journal.removeAll { $0.kind == .needsInput && $0.workspaceID == workspace.id && $0.surfaceID == surfaceID }
         append(.needsInput, workspace: workspace, panel: panel)
         // A second permission report while the first menu is still up would leave the judged text
@@ -650,7 +682,7 @@ final class GlobalWorkspaceAccess {
             GlobalChatOutbox.shared.promptClosed(promptID: prompt.value.id)
         }
         AppDelegate.shared?.notificationStore?.clearPromptNotifications(forTabId: workspaceID, surfaceId: surfaceID)
-        MobileChatChangeSignal.shared.note(.list, .global)
+        MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
     }
 
     func noteHookChange(
@@ -658,7 +690,7 @@ final class GlobalWorkspaceAccess {
         stopReason: AgentStopReason? = nil
     ) {
         guard !isPrivate(workspace) else { return }
-        defer { MobileChatChangeSignal.shared.note(.list, .global) }
+        defer { MobileChatChangeSignal.shared.note(.list, .workspaces, .global) }
         let target = Target(workspaceID: workspace.id, surfaceID: surfaceID)
         guard let panel = workspace.panels[surfaceID] as? TerminalPanel else { return }
         if eventType == "session.exited" {

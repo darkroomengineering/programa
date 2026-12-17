@@ -8,7 +8,7 @@ import XCTest
 @testable import Programa
 #endif
 
-/// `~/.claude/tmp/rate-limits.json` is written by an external tool (cc-settings) that we do
+/// `~/.claude/tmp/rate-limits.json` is written by an external tool (Engine) that we do
 /// not control, so the parser has to be total: malformed input yields `nil`, never a crash
 /// and never a partially-filled snapshot.
 ///
@@ -235,6 +235,35 @@ final class ClaudeQuotaSnapshotParserTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: home.appendingPathComponent(".engine"), withDestinationURL: home)
         XCTAssertThrowsError(try EngineCapacityExport(snapshots: [], now: Date()).save(home: home))
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("programa-capacity.json").path))
+    }
+
+    func testEngineAutoSyncSkipsWhenUnconfiguredAndSyncsWhenConfigured() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let now = Date(timeIntervalSince1970: 1_785_170_000)
+        guard case let .available(snapshot) = ClaudeUsageSnapshotParser.parse(data: payload()) else {
+            return XCTFail("Expected a Claude cache")
+        }
+        let export = EngineCapacityExport(snapshots: [snapshot], now: now)
+        let engineDir = home.appendingPathComponent(".engine", isDirectory: true)
+
+        XCTAssertFalse(EngineCapacityExport.isConfigured(home: home))
+        XCTAssertEqual(export.saveIfConfigured(home: home), .skipped)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: engineDir.path))
+
+        try FileManager.default.createDirectory(
+            at: engineDir,
+            withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700]
+        )
+        XCTAssertTrue(EngineCapacityExport.isConfigured(home: home))
+        XCTAssertEqual(export.saveIfConfigured(home: home), .synced)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: engineDir.appendingPathComponent("programa-capacity.json").path))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: engineDir.path)
+        XCTAssertEqual(export.saveIfConfigured(home: home), .failed)
     }
 
     func testEngineIgnoresUnknownProvidersAndUnobservedOrFutureReadings() {
@@ -1378,6 +1407,47 @@ final class SidebarQuotaPresentationTests: XCTestCase {
 
         XCTAssertNotEqual(loadingSize.height, resultsSize.height)
         XCTAssertLessThan(resultsSize.height, 340)
+    }
+
+    func testProviderUsageStoreAutoSyncsEngineCapacityOnRefresh() async {
+        let now = Date()
+        let window = ProviderUsageWindow(id: "claude.five_hour", label: "5h", usedPercent: 25, resetsAt: now.addingTimeInterval(3600))
+        let snapshot = ProviderUsageSnapshot(provider: .claude, windows: [window], observedAt: now)
+        let fetcher = CountingProviderUsageFetcher(provider: .claude, result: .available(snapshot))
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            var outcome: EngineCapacityExport.SyncOutcome = .synced
+            func record() -> EngineCapacityExport.SyncOutcome {
+                lock.lock()
+                defer { lock.unlock() }
+                count += 1
+                return outcome
+            }
+        }
+
+        let counter = Counter()
+        let store = ProviderUsageStore(fetchers: [fetcher]) { snapshots, _ in
+            guard !snapshots.isEmpty else { return .skipped }
+            return counter.record()
+        }
+
+        await store.refresh()
+        for _ in 0..<50 where store.engineSyncState == .idle {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .synced = store.engineSyncState else {
+            return XCTFail("Expected automatic Engine capacity sync after refresh, got \(store.engineSyncState)")
+        }
+        XCTAssertGreaterThanOrEqual(counter.count, 1)
+
+        counter.outcome = .failed
+        store.retryEngineCapacitySync()
+        for _ in 0..<50 where store.engineSyncState != .failed {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(store.engineSyncState, .failed)
     }
 
     func testHelpPopoverKeepsANonzeroNaturalFittingSize() {

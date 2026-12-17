@@ -203,7 +203,7 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
         "terminate",
     ]
 
-    /// Explicit tier table covering every tool in `ToolCatalog.all` (107 socket tools),
+    /// Explicit tier table covering every tool in `ToolCatalog.all`,
     /// `DocsSearchTool`, and known local/Phase 5 tools.
     private static let explicitMinimumTiers: [String: MCPCapabilityTier] = [
         // Local search & memory tools
@@ -337,6 +337,7 @@ nonisolated enum MCPCapabilityTier: String, CaseIterable, Comparable, Codable, S
         "ultron_receipt_record": .collaborate,
 
         // Inline / viewer tools
+        "asset_open": .collaborate,
         "model_open": .collaborate,
         "markdown_open": .collaborate,
 

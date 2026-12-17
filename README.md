@@ -62,6 +62,27 @@ On macOS, relaunch restores layout, directories, and scrollback.
 Terminal processes survive Programa quitting or crashing, and the app
 reattaches to them live on the next launch.
 
+### Check an Engine mission
+
+Pipe one Engine v1 mission snapshot into `programa mission` to see completed,
+running and ready stages, free slots and the next step. For example, from an
+Engine checkout with a blueprint run saved at `run.json` and two free workers:
+
+```sh
+bun run blueprints mission --state run.json --slots 2 --json | programa mission
+```
+
+The CLI reads up to 4 KiB of JSON locally. It opens no socket, starts no workers
+and makes no approval decisions. Use `programa --json mission` to validate and
+forward only the snapshot fields.
+The Windows CLI does the same, so the command works in PowerShell too.
+
+To show the mission in one workspace's sidebar, pipe the same snapshot into
+`programa mission-status --workspace <id>`. It writes one plain-text line to that
+workspace's `engine.mission` status and nothing else. The workspace is never taken
+from focus or the environment, and an invalid id or snapshot sends nothing. macOS
+also accepts a `workspace:N` ref; on Windows, pass the id from `programa list-workspaces`.
+
 ### Windows preview
 
 The Windows frontend uses WinUI 3 controls, and its workspace, tab, split, and

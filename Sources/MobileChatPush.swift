@@ -220,10 +220,18 @@ extension MobileChatHost {
             for await _ in subscription.wake {
                 guard isAuthorized(peerID), admissions.contains(id) else { return }
                 let (changes, checks, head) = subscription.take()
+                var extraChecks = checks
+                if changes[.list] != nil || changes[.global] != nil {
+                    extraChecks.insert(.workspaces)
+                }
                 let due = changes.map { (topic: $0.key, sequence: Optional($0.value)) }.sorted { $0.sequence ?? 0 < $1.sequence ?? 0 }
-                    + checks.subtracting(changes.keys).map { (topic: $0, sequence: nil) }
+                    + extraChecks.subtracting(changes.keys).map { (topic: $0, sequence: nil) }
                 for (topic, sequence) in due {
-                    let request: MobileChatRequest = topic == .list ? .list : .global(.snapshot)
+                    let request: MobileChatRequest = switch topic {
+                    case .list: .list
+                    case .global: .global(.snapshot)
+                    case .workspaces: .workspace(.snapshot)
+                    }
                     let answer = await response(for: request, peerID: peerID)
                     guard isAuthorized(peerID), admissions.contains(id) else { return }
                     if case .failure(.unauthorized) = answer { return }

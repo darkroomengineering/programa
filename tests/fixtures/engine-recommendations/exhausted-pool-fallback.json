@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "project": "public-demo",
+  "revision": "rev-2026-03",
+  "profile": "approved-cloud",
+  "asOf": 1797053050000,
+  "expiresAt": 1797056650000,
+  "performance": false,
+  "outcome": "review",
+  "options": [
+    {
+      "stage": "director",
+      "harness": "claude",
+      "model": "claude-opus-5-5",
+      "account": "current",
+      "pool": "claude",
+      "status": "exhausted",
+      "capacity": "exhausted",
+      "observedAt": 1797053000000,
+      "remaining": 0
+    },
+    {
+      "stage": "director",
+      "harness": "codex",
+      "model": "gpt-6.3-astra",
+      "account": "current",
+      "pool": "codex",
+      "status": "selected",
+      "capacity": "fresh",
+      "observedAt": 1797053000000,
+      "remaining": 51
+    }
+  ],
+  "blocked": [
+    {
+      "stage": "director",
+      "model": "claude-opus-5-5",
+      "reason": "exhausted"
+    }
+  ]
+}

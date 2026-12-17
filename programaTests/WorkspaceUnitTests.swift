@@ -2801,6 +2801,71 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         )
     }
 
+    private func prepareReparentedView(_ panel: TerminalPanel, in workspace: Workspace) -> GhosttyNSView {
+        let panelId = panel.id
+        let view = panel.hostedView.surfaceView
+        panel.hostedView.setVisibleInUI(true)
+        view.frame = NSRect(x: 0, y: 0, width: 180, height: 220)
+        panel.hostedView.setFocusHandler { [weak workspace] in
+            workspace?.focusPanel(panelId, trigger: .terminalFirstResponder)
+        }
+        return view
+    }
+
+    func testOnlyLatestReparentFocusTokenCanOpenGate() {
+        var gate = ReparentFocusGate.open
+        let first = gate.suppress()
+        let second = gate.suppress()
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertFalse(gate.clear(token: first))
+        XCTAssertEqual(gate, .suppressed(token: second))
+        XCTAssertTrue(gate.clear(token: second))
+        XCTAssertEqual(gate, .open)
+        XCTAssertFalse(gate.clear(token: second), "A repeated clear must not reassert focus")
+    }
+
+    func testRapidSplitsIgnoreStaleReparentFocusTimer() throws {
+        let workspace = Workspace()
+        let source = try XCTUnwrap(workspace.focusedTerminalPanel)
+        var clears: [@MainActor () -> Void] = []
+        source.hostedView.scheduleReparentFocusClear = { clears.append($0) }
+
+        let first = try XCTUnwrap(workspace.newTerminalSplit(from: source.id, orientation: .horizontal))
+        XCTAssertEqual(workspace.focusedPanelId, first.id)
+        // Split the same terminal again before either layout timer fires.
+        workspace.focusPanel(source.id)
+        let latest = try XCTUnwrap(workspace.newTerminalSplit(from: source.id, orientation: .vertical))
+        XCTAssertEqual(workspace.focusedPanelId, latest.id)
+        guard clears.count == 2 else { return XCTFail("Expected one timer per split on the source terminal") }
+
+        let view = prepareReparentedView(source, in: workspace)
+        clears[0]()
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, latest.id, "Reparenting must not select the old terminal")
+        XCTAssertTrue(view.resignFirstResponder())
+
+        clears[1]()
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, source.id, "The terminal must accept focus once layout settles")
+    }
+
+    func testMarkdownSplitSuppressesFocusOnThePreviouslySelectedTerminal() throws {
+        let workspace = Workspace()
+        let source = try XCTUnwrap(workspace.focusedTerminalPanel)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).md")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let markdown = try XCTUnwrap(workspace.newMarkdownSplit(
+            from: source.id, orientation: .horizontal, filePath: file.path
+        ))
+        defer { markdown.close() }
+
+        let view = prepareReparentedView(source, in: workspace)
+        XCTAssertTrue(view.becomeFirstResponder())
+        XCTAssertEqual(workspace.focusedPanelId, markdown.id)
+    }
+
     func testTerminalFirstResponderConvergesSplitActiveStateWhenSelectionAlreadyMatches() {
         let workspace = Workspace()
         guard let leftPanelId = workspace.focusedPanelId,
@@ -2903,7 +2968,8 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         leftPanel.hostedView.setActive(true)
         rightPanel.surface.setFocus(false)
         rightPanel.hostedView.setActive(false)
-        rightPanel.hostedView.suppressReparentFocus()
+        let token = rightPanel.hostedView.suppressReparentFocus()
+        defer { rightPanel.hostedView.clearSuppressReparentFocus(token: token) }
 
         guard let rightSurfaceView = surfaceView(in: rightPanel.hostedView) else {
             XCTFail("Expected right terminal surface view")
@@ -2972,7 +3038,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
 
         leftPanel.surface.setFocus(false)
         rightPanel.surface.setFocus(true)
-        leftPanel.hostedView.suppressReparentFocus()
+        let token = leftPanel.hostedView.suppressReparentFocus()
 
         XCTAssertTrue(window.makeFirstResponder(leftSurfaceView))
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
@@ -2990,7 +3056,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
         // makeFirstResponder override below. Under a full serial suite run the main queue
         // can carry a backlog of unpredictable, varying depth from hundreds of prior
         // tests, so this can fire anywhere from immediately to well over half a second
-        // late — landing in between our override and clearSuppressReparentFocus() and
+        // late — landing in between our override and clearSuppressReparentFocus(token:) and
         // silently resigning leftSurfaceView's first-responder status back to the window
         // (confirmed via temporary diagnostic logging: firstResponder ends up the NSWindow
         // itself, and `focus.surface.resign ... reason=setActive(false)` fires immediately
@@ -3009,7 +3075,7 @@ final class WorkspaceTerminalFocusRecoveryTests: XCTestCase {
             leftPanel.hostedView.isSurfaceViewFirstResponder(),
             "Expected leftSurfaceView to hold first responder stably before exercising clearSuppressReparentFocus"
         )
-        leftPanel.hostedView.clearSuppressReparentFocus()
+        leftPanel.hostedView.clearSuppressReparentFocus(token: token)
         // See the stable-streak comment above: under a full serial suite run the main
         // queue backlog varies unpredictably, so give the focus-reassert path more than
         // a hair-trigger 1s ceiling.

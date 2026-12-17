@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Programa</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_reconnecting">Reconnecting…</string>
+    <string name="settings_offline">Offline</string>
+    <string name="settings_stream">Live Stream</string>
+    <string name="settings_online">Online</string>
+    <string name="settings_computer">Computer</string>
+    <string name="settings_retry">Retry</string>
+    <string name="settings_refresh">Refresh</string>
+    <string name="settings_forget">Forget Computer…</string>
+    <string name="settings_access">Mobile Access</string>
+    <string name="settings_view">View Workspaces</string>
+    <string name="settings_control">Control Workspaces</string>
+    <string name="settings_chat">Global Chat (Ultron)</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">App Version</string>
+    <string name="settings_on">On</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_access_hint">Change these permissions on your computer in Programa Settings → Integrations → Mobile Access.</string>
 </resources>

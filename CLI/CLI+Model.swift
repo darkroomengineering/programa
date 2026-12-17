@@ -2,11 +2,13 @@ import Foundation
 import Darwin
 
 extension ProgramaCLI {
-    // MARK: - 3D Model Commands
+    // MARK: - Asset and file-open commands
 
-    private static let supportedModelExtensions: [String] = ["glb", "gltf", "stl", "obj", "3mf", "usdz"]
-    private static let validModelDirections: [String] = ["left", "right", "up", "down"]
+    private static let validOpenDirections: [String] = ["left", "right", "up", "down"]
+    private static let openOptionsUsage =
+        "[--workspace <id|ref|index>] [--surface <id|ref|index>] [--window <id|ref|index>] [--direction right|down|left|up]"
 
+    /// `programa model [open] <path>`: an image or 3D model in the asset panel.
     func runModelCommand(
         commandArgs: [String],
         client: SocketClient,
@@ -33,10 +35,7 @@ extension ProgramaCLI {
             // Allow path-like first tokens (e.g. scene.glb) with trailing args
             // so we can surface specific trailing-arg/flag errors below.
             if let first = args.first, first.hasPrefix("-") {
-                throw CLIError(
-                    message:
-                        "model open: unknown flag '\(first)'. Usage: programa model open <path> [--workspace <id|ref|index>] [--surface <id|ref|index>] [--window <id|ref|index>] [--direction right|down|left|up]"
-                )
+                throw CLIError(message: "model open: unknown flag '\(first)'. Usage: programa model open <path> \(Self.openOptionsUsage)")
             } else if let first = args.first, looksLikePath(first) || first.contains(".") {
                 subArgs = args
             } else if let first = args.first {
@@ -46,38 +45,81 @@ extension ProgramaCLI {
             }
         }
 
-        guard let rawPath = subArgs.first, !rawPath.isEmpty else {
-            throw CLIError(message: "model open requires a file path. Usage: programa model open <path>")
+        try runPanelOpen(
+            command: "model open",
+            positionals: subArgs,
+            allowedKinds: [.image, .model],
+            workspaceOpt: workspaceOpt,
+            windowOpt: windowOpt ?? windowOverride,
+            surfaceOpt: surfaceOpt,
+            directionOpt: directionOpt,
+            client: client,
+            jsonOutput: jsonOutput,
+            idFormat: idFormat
+        )
+    }
+
+    /// `programa open <path>`: Markdown opens in the Markdown panel, images and 3D models in the
+    /// asset panel. Any other extension is an error.
+    func runOpenCommand(
+        commandArgs: [String],
+        client: SocketClient,
+        jsonOutput: Bool,
+        idFormat: CLIIDFormat,
+        windowOverride: String? = nil
+    ) throws {
+        let (workspaceOpt, argsAfterWorkspace) = parseOption(commandArgs, name: "--workspace")
+        let (windowOpt, argsAfterWindow) = parseOption(argsAfterWorkspace, name: "--window")
+        let (surfaceOpt, argsAfterSurface) = parseOption(argsAfterWindow, name: "--surface")
+        let (directionOpt, positionals) = parseOption(argsAfterSurface, name: "--direction")
+
+        try runPanelOpen(
+            command: "open",
+            positionals: positionals,
+            allowedKinds: [.markdown, .image, .model],
+            workspaceOpt: workspaceOpt,
+            windowOpt: windowOpt ?? windowOverride,
+            surfaceOpt: surfaceOpt,
+            directionOpt: directionOpt,
+            client: client,
+            jsonOutput: jsonOutput,
+            idFormat: idFormat
+        )
+    }
+
+    private func runPanelOpen(
+        command: String,
+        positionals: [String],
+        allowedKinds: [PanelFileKind],
+        workspaceOpt: String?,
+        windowOpt: String?,
+        surfaceOpt: String?,
+        directionOpt: String?,
+        client: SocketClient,
+        jsonOutput: Bool,
+        idFormat: CLIIDFormat
+    ) throws {
+        let usage = "Usage: programa \(command) <path> \(Self.openOptionsUsage)"
+        guard let rawPath = positionals.first, !rawPath.isEmpty, !rawPath.hasPrefix("-") else {
+            if let flag = positionals.first, flag.hasPrefix("-") {
+                throw CLIError(message: "\(command): unknown flag '\(flag)'. \(usage)")
+            }
+            throw CLIError(message: "\(command) requires a file path. \(usage)")
         }
-        let trailingArgs = Array(subArgs.dropFirst())
+        let trailingArgs = Array(positionals.dropFirst())
         if let unknownFlag = trailingArgs.first(where: { $0.hasPrefix("-") }) {
-            throw CLIError(
-                message:
-                    "model open: unknown flag '\(unknownFlag)'. Usage: programa model open <path> [--workspace <id|ref|index>] [--surface <id|ref|index>] [--window <id|ref|index>] [--direction right|down|left|up]"
-            )
+            throw CLIError(message: "\(command): unknown flag '\(unknownFlag)'. \(usage)")
         }
         if let extraArg = trailingArgs.first {
-            throw CLIError(
-                message:
-                    "model open: unexpected argument '\(extraArg)'. Usage: programa model open <path> [--workspace <id|ref|index>] [--surface <id|ref|index>] [--window <id|ref|index>] [--direction right|down|left|up]"
-            )
+            throw CLIError(message: "\(command): unexpected argument '\(extraArg)'. \(usage)")
         }
 
-        let ext = URL(fileURLWithPath: rawPath).pathExtension.lowercased()
-        guard Self.supportedModelExtensions.contains(ext) else {
-            let extDisplay = ext.isEmpty ? "(none)" : ".\(ext)"
-            let supportedList = Self.supportedModelExtensions.map { ".\($0)" }.joined(separator: ", ")
-            throw CLIError(
-                message:
-                    "model open: unsupported file format '\(extDisplay)'. Supported 3D formats: \(supportedList)"
-            )
-        }
+        let kind = try Self.panelFileKind(of: rawPath, command: command, allowedKinds: allowedKinds)
 
         let direction = (directionOpt ?? "right").lowercased()
-        guard Self.validModelDirections.contains(direction) else {
+        guard Self.validOpenDirections.contains(direction) else {
             throw CLIError(
-                message:
-                    "model open: invalid direction '\(directionOpt ?? direction)'. Expected one of: left, right, up, down"
+                message: "\(command): invalid direction '\(directionOpt ?? direction)'. Expected one of: left, right, up, down"
             )
         }
 
@@ -89,20 +131,20 @@ extension ProgramaCLI {
                 params["surface_id"] = surface
             }
         }
-        let effectiveWindow = windowOpt ?? windowOverride
-        let workspaceRaw = workspaceOpt ?? (effectiveWindow == nil ? ProcessInfo.processInfo.environment["PROGRAMA_WORKSPACE_ID"] : nil)
+        let workspaceRaw = workspaceOpt ?? (windowOpt == nil ? ProcessInfo.processInfo.environment["PROGRAMA_WORKSPACE_ID"] : nil)
         if let workspaceRaw {
             if let workspace = try normalizeWorkspaceHandle(workspaceRaw, client: client) {
                 params["workspace_id"] = workspace
             }
         }
-        if let windowRaw = effectiveWindow {
+        if let windowRaw = windowOpt {
             if let window = try normalizeWindowHandle(windowRaw, client: client) {
                 params["window_id"] = window
             }
         }
 
-        let payload = try client.sendV2(method: "model.open", params: params)
+        let method = kind == .markdown ? V2MethodNames.markdownOpen : V2MethodNames.assetOpen
+        let payload = try client.sendV2(method: method, params: params)
 
         if jsonOutput {
             print(jsonString(formatIDs(payload, mode: idFormat)))
@@ -114,6 +156,25 @@ extension ProgramaCLI {
         }
     }
 
+    /// The panel kind for `path`, or a usage error naming every supported extension.
+    static func panelFileKind(of path: String, command: String, allowedKinds: [PanelFileKind]) throws -> PanelFileKind {
+        if let kind = PanelFileKind(path: path), allowedKinds.contains(kind) {
+            return kind
+        }
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        let extDisplay = ext.isEmpty ? "(none)" : ".\(ext)"
+        var lines: [String] = []
+        if allowedKinds.contains(.markdown) {
+            lines.append("Markdown: \(PanelFileKind.dottedList(PanelFileKind.markdownExtensions))")
+        }
+        lines.append("Images: \(PanelFileKind.dottedList(PanelFileKind.imageExtensions))")
+        lines.append("3D models: \(PanelFileKind.dottedList(PanelFileKind.modelExtensions))")
+        throw CLIError(
+            message: "\(command): unsupported file format '\(extDisplay)'. Supported formats:\n  "
+                + lines.joined(separator: "\n  ")
+        )
+    }
+
     func modelSubcommandUsage(_ command: String) -> String? {
         switch command {
         case "model":
@@ -121,8 +182,9 @@ extension ProgramaCLI {
             Usage: programa model open <path> [options]
                    programa model <path>       (shorthand for 'open')
 
-            Open a 3D model file in an interactive viewer panel with live file watching.
-            Supported 3D formats: .glb, .gltf, .stl, .obj, .3mf.
+            Open a 3D model or an image in the asset preview panel with live file watching.
+            Supported 3D formats: \(PanelFileKind.dottedList(PanelFileKind.modelExtensions)).
+            Supported images: \(PanelFileKind.dottedList(PanelFileKind.imageExtensions)).
 
             Options:
               --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
@@ -136,6 +198,28 @@ extension ProgramaCLI {
               programa model open ./parts/bracket.stl --workspace 0
               programa model open mesh.obj --direction down
               programa model open print.3mf
+            """
+        case "open":
+            return """
+            Usage: programa open <path> [options]
+
+            Open a file in the Programa panel that previews it, split beside the current surface,
+            with live file watching:
+              Markdown:  \(PanelFileKind.dottedList(PanelFileKind.markdownExtensions)) (Markdown panel)
+              Images:    \(PanelFileKind.dottedList(PanelFileKind.imageExtensions)) (asset panel)
+              3D models: \(PanelFileKind.dottedList(PanelFileKind.modelExtensions)) (asset panel)
+            Any other extension is an error.
+
+            Options:
+              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --surface <id|ref|index>     Source surface to split from (default: focused surface)
+              --window <id|ref|index>      Target window
+              --direction <left|right|up|down>  Split direction (default: right)
+
+            Examples:
+              programa open README.md
+              programa open screenshot.png
+              programa open ./parts/bracket.stl --direction down
             """
         default:
             return nil

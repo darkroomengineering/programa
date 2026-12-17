@@ -5,8 +5,10 @@ namespace Programa;
 
 internal sealed record AgentState(string Bucket, int Priority, int AnchorLastLines, Regex[] Patterns, string? Confidence = null, string? SourceNotes = null);
 
-/// <summary>A manifest; <paramref name="Source"/> is "bundled" or "override" (a file in the user folder).</summary>
-internal sealed record AgentManifest(string Agent, string DisplayName, Regex[] ScreenPatterns, AgentState[] States, string Source = "bundled", string[]? ProcessNames = null)
+/// <summary>A manifest; <paramref name="Source"/> is "bundled" or "override" (a file in the user folder).
+/// <paramref name="AmbiguousProcessNames"/> are command names other tools share (`agent`, AWS's `copilot`,
+/// pressly's `goose`): they only keep a terminal the screen already recognized as this agent.</summary>
+internal sealed record AgentManifest(string Agent, string DisplayName, Regex[] ScreenPatterns, AgentState[] States, string Source = "bundled", string[]? ProcessNames = null, string[]? AmbiguousProcessNames = null)
 {
     /// <summary>The first state, by priority, with a pattern in its last N lines; "done" reads as idle.</summary>
     internal string? Classify(string text) => Match(text) is { } match ? match.State.Bucket == "done" ? "idle" : match.State.Bucket : null;
@@ -77,6 +79,8 @@ internal static class AgentDetection
         var screen = recognized && recognize.TryGetProperty("screen_patterns", out var patterns) ? Compile(patterns, invalid) : [];
         var processes = recognized && recognize.TryGetProperty("process_names", out var names)
             ? names.EnumerateArray().Select(name => name.GetString()!).ToArray() : [];
+        var ambiguous = recognized && recognize.TryGetProperty("ambiguous_process_names", out var shared)
+            ? shared.EnumerateArray().Select(name => name.GetString()!).ToArray() : [];
         var states = root.TryGetProperty("states", out var list)
             ? list.EnumerateArray().Select(state => new AgentState(
                 state.GetProperty("bucket").GetString()!,
@@ -87,19 +91,26 @@ internal static class AgentDetection
                 state.TryGetProperty("source_notes", out var notes) ? notes.GetString() : null)).ToArray()
             : [];
         var name = root.TryGetProperty("display_name", out var display) ? display.GetString() ?? agent : agent;
-        return new AgentManifest(agent, name, screen, states, ProcessNames: processes);
+        return new AgentManifest(agent, name, screen, states, ProcessNames: processes, AmbiguousProcessNames: ambiguous);
     }
 
     /// <summary>The manifest whose screen patterns match the text, if any.</summary>
     internal static AgentManifest? Recognize(IReadOnlyList<AgentManifest> manifests, string text) =>
         manifests.FirstOrDefault(manifest => manifest.ScreenPatterns.Any(pattern => Matches(pattern, text)));
 
-    /// <summary>The manifest whose process_names include one of the shell's child processes (agy.exe matches
-    /// "agy"), as macOS reads the foreground command; case-insensitive, with or without .exe.</summary>
-    internal static AgentManifest? RecognizeProcess(IReadOnlyList<AgentManifest> manifests, IEnumerable<string> processNames)
+    /// <summary>The first manifest, by agent id, whose process_names include one of the shell's child processes
+    /// (agy.exe matches "agy"), as macOS reads the foreground command; the whole name, case-insensitive, with or
+    /// without .exe, so "pi" never matches pip.exe. ambiguous_process_names count only for
+    /// <paramref name="confirmedAgent"/>, the agent the screen already recognized in this terminal, and only
+    /// when no unambiguous name matches (macOS AgentProcessRecognition).</summary>
+    internal static AgentManifest? RecognizeProcess(IReadOnlyList<AgentManifest> manifests, IEnumerable<string> processNames, string? confirmedAgent = null)
     {
         var names = processNames.Select(name => Path.GetFileNameWithoutExtension(name.Trim())).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return manifests.FirstOrDefault(manifest => manifest.ProcessNames?.Any(name => names.Contains(name)) == true);
+        if (names.Count == 0) return null;
+        bool Runs(string[]? candidates) => candidates?.Any(names.Contains) == true;
+        var sorted = manifests.OrderBy(manifest => manifest.Agent, StringComparer.Ordinal).ToList();
+        return sorted.FirstOrDefault(manifest => Runs(manifest.ProcessNames))
+            ?? sorted.FirstOrDefault(manifest => manifest.Agent == confirmedAgent && Runs(manifest.AmbiguousProcessNames));
     }
 
     internal static bool Matches(Regex pattern, string text)
@@ -132,6 +143,8 @@ internal static class AgentDetection
                 display_name = manifest.DisplayName,
                 source = manifest.Source,
                 process_names = manifest.ProcessNames ?? [],
+                ambiguous_process_names = manifest.AmbiguousProcessNames ?? [],
+                screen_patterns = manifest.ScreenPatterns.Select(pattern => pattern.ToString()).ToList(),
                 shadows_bundled = manifest.Source == "override" && bundled.Contains(manifest.Agent),
                 states = manifest.States.Select(state => new
                 {

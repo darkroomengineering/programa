@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "project": "public-demo",
+  "revision": "rev-2026-02",
+  "profile": "approved-cloud",
+  "asOf": 1797053050000,
+  "expiresAt": 1797056650000,
+  "performance": false,
+  "outcome": "review",
+  "options": [
+    {
+      "stage": "director",
+      "harness": "claude",
+      "model": "claude-opus-5-5",
+      "account": "current",
+      "pool": "claude",
+      "status": "selected",
+      "capacity": "stale",
+      "observedAt": 1797052449999,
+      "remaining": 40
+    }
+  ],
+  "blocked": []
+}

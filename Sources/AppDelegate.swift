@@ -113,30 +113,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     var core: ProgramaCoreProviding = InProcessCore.shared
 
     static func detectRunningUnderXCTest(_ env: [String: String]) -> Bool {
-        if SessionMachineryGate.isUnitTesting { return true }
 #if DEBUG
+        if SessionMachineryGate.isUnitTesting { return true }
         if env.keys.contains(where: { $0.hasPrefix("PROGRAMA_UI_TEST_") }) { return true }
-#endif
         return false
+#else
+        return false
+#endif
     }
 
     /// True only when the XCTest bundle is injected directly into *this* process
-    /// (unit tests hosted inside the app, e.g. the `programa-unit` scheme). This is
-    /// distinct from a genuine XCUITest run: there the `.xctest` bundle loads into a
-    /// separate XCTRunner process, and this app-under-test process is launched fresh
-    /// with none of `XCTestBundlePath`/`XCInjectBundle`/`XCInjectBundleInto` set.
-    /// `PROGRAMA_UI_TEST_*` keys (set explicitly by UI tests via `launchEnvironment`)
-    /// are excluded from this check on purpose so it can't misclassify a real UI test
-    /// run as an embedded unit-test host.
+    /// (unit tests hosted inside the app, e.g. the `programa-unit` scheme).
+    /// Always `false` in Release builds.
     private func isEmbeddedUnitTestHost(_ env: [String: String]) -> Bool {
+#if DEBUG
         env["XCTestBundlePath"] != nil || env["XCInjectBundle"] != nil || env["XCInjectBundleInto"] != nil
+#else
+        false
+#endif
     }
 
     func isRunningUnderXCTest(_ env: [String: String]) -> Bool {
-        // On some macOS/Xcode setups, the app-under-test process doesn't get
-        // `XCTestConfigurationFilePath`. Use a broader set of signals so UI tests
-        // can reliably skip heavyweight startup work and bring up a window.
+#if DEBUG
         Self.detectRunningUnderXCTest(env)
+#else
+        false
+#endif
     }
 
     struct ScriptableMainWindowState {
@@ -476,23 +478,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     func openBrowseeChatFromClipboard() {
         let text = NSPasteboard.general.string(forType: .string) ?? ""
-        guard let url = AppReference.chatURL(fromClipboard: text) else {
+        guard let url = AppReference.chatURL(fromClipboard: text), let id = AppReference.chat.id(from: url.absoluteString) else {
             let alert = NSAlert()
             alert.messageText = String(localized: "browseeChatLink.invalid", defaultValue: "Copy a chat link or chat ID from Browsee first.")
             presentReferenceAlert(alert)
             return
         }
+        openBrowseeChat(id: id)
+    }
+
+    /// Asks Browsee to open the chat. False when Browsee is not installed; a later launch failure is reported
+    /// by its own error.
+    @discardableResult
+    func openBrowseeChat(id: UUID) -> Bool {
+        guard let url = URL(string: AppReference.chat.string(for: id)) else { return false }
         guard let browsee = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.darkroom.browsee") else {
             let alert = NSAlert()
             alert.messageText = String(localized: "browseeChatLink.appMissing", defaultValue: "Install Browsee to open this chat.")
             presentReferenceAlert(alert)
-            return
+            return false
         }
         NSWorkspace.shared.open([url], withApplicationAt: browsee, configuration: .init()) { _, error in
             if let error {
                 DispatchQueue.main.async { NSApp.presentError(error) }
             }
         }
+        return true
     }
 
     func openMesinyerConversationFromClipboard() {
@@ -528,7 +539,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()
-        if !isRunningUnderXCTest { ScopedAgentStatusPublisher.shared.applyPreference() }
+        if !isRunningUnderXCTest {
+            ScopedAgentStatusPublisher.shared.applyPreference()
+            BrowseeChatAttentionFeed.start()
+        }
         AgentInterruptionTracker.install()
         PaneLaunchdSpawner.sweepStaleJobs()
 
@@ -755,12 +769,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     func applicationWillTerminate(_ notification: Notification) {
         QuickTerminalWindowController.shared.shutdown()
         ScopedAgentStatusPublisher.shared.stop()
+        BrowseeChatAttentionFeed.stop()
         appLifecycleCoordinator.willTerminate()
         finalizeStagedTerminalClosesThenMarkTerminating()
         saveSessionSnapshot(includeScrollback: true, removeWhenEmpty: false, cleanShutdown: true)
         sessionAutosave.stopSessionAutosaveTimer()
         TerminalController.shared.stop()
         notificationStore?.clearAll()
+        MobileChatCompanionModel.shared.willTerminate()
         enableSuddenTerminationIfNeeded()
     }
 
@@ -1044,6 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     private func completeStartupSessionRestore(token: UUID) {
         guard isStartupSessionRestoreCurrent(token) else { return }
         startupSessionState = .complete
+        AgentTaskBoardStore.restore(into: AgentSupervisionRegistry.shared)
         saveSessionSnapshot(includeScrollback: false)
         reconcileOrphanedEscrowedSessions()
         openPendingWorkspaceReference()
@@ -3905,11 +3922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 self?.showNotificationsPopoverFromMenuBar()
             },
             onOpenNotification: { [weak self] notification in
-                _ = self?.openNotification(
-                    tabId: notification.tabId,
-                    surfaceId: notification.surfaceId,
-                    notificationId: notification.id
-                )
+                self?.openNotification(notification)
             },
             onJumpToLatestUnread: { [weak self] in
                 self?.jumpToLatestUnread()
@@ -4213,9 +4226,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         // the window-context registry can lag behind model initialization, so fall back to whatever
         // tab manager currently owns the tab.
         for notification in notificationStore.notifications where !notification.isRead {
-            if openNotification(tabId: notification.tabId, surfaceId: notification.surfaceId, notificationId: notification.id) {
+            if openNotification(notification) {
                 return
             }
+        }
+    }
+
+    /// Opens what a Notifications list item points at: its terminal, or its Browsee chat after a recheck.
+    @discardableResult
+    func openNotification(_ notification: TerminalNotification) -> Bool {
+        switch notification.source {
+        case let .terminal(tabId, surfaceId):
+            return openNotification(tabId: tabId, surfaceId: surfaceId, notificationId: notification.id)
+        case let .browseeChat(request):
+            return BrowseeChatAttentionFeed.shared.beginOpening(request)
         }
     }
 

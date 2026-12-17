@@ -228,6 +228,18 @@ internal static class Utf8Text
     }
 }
 
+/// <summary>Text an agent's terminal may be sent as a follow-up (macOS GlobalWorkspaceAccess.acceptsFollowUp): up to 4 KiB,
+/// no slash command or shell escape, no control character but a line break.</summary>
+internal static class GlobalChatFollowUp
+{
+    internal static bool Accepts(string text)
+    {
+        var input = text.Trim();
+        return input.Length > 0 && Utf8Text.Bytes(input) <= 4 * 1024 && !input.StartsWith('/') && !input.StartsWith('!')
+            && !input.Any(c => char.IsControl(c) && c != '\n');
+    }
+}
+
 internal static class GlobalChatJson
 {
     internal static readonly JsonSerializerOptions Options = new()

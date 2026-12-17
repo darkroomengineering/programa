@@ -12,6 +12,7 @@ mod codex;
 mod detection;
 mod hook;
 mod jobs;
+mod mission;
 mod panels;
 mod panes;
 mod permission;
@@ -137,6 +138,10 @@ Commands:
   layout apply <NAME> [--workspace ID] [--cwd DIR]
   layout list
   markdown [open] <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+  asset [open] <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+                                        Preview an image or 3D model
+  open <FILE> [--surface ID] [--workspace ID] [--window ID] [--direction D] [--focus]
+                                        Choose Markdown, image or 3D model by extension
   review open [--surface ID] [--mode worktree|branch] [--base-branch REF] [--direction D] [--focus]
   review refresh [--surface REVIEW]
   review comment add <FILE> <START>[-<END>] <TEXT> [--surface REVIEW]
@@ -185,6 +190,9 @@ Commands:
   themes [list] | themes set <THEME> | themes set [--light T] [--dark T] [--font NAME] [--font-size N]
   themes clear                          Terminal theme and font in settings.json
   welcome                               The welcome screen and its shortcuts
+  mission < mission.json                Summarize an Engine mission from standard input
+  mission-status --workspace ID < mission.json
+                                        Show that mission as the workspace's engine.mission status
   help                                  Show this help
 
 Global flags:
@@ -241,6 +249,8 @@ enum Command {
     LayoutApply,
     LayoutList,
     MarkdownOpen,
+    AssetOpen,
+    Open,
     ReviewOpen,
     ReviewRefresh,
     ReviewCommentAdd,
@@ -334,7 +344,7 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 118] = [
+    const ALL: [Command; 120] = [
         Command::Ping,
         Command::Identify,
         Command::Tree,
@@ -363,6 +373,8 @@ impl Command {
         Command::LayoutApply,
         Command::LayoutList,
         Command::MarkdownOpen,
+        Command::AssetOpen,
+        Command::Open,
         Command::ReviewOpen,
         Command::ReviewRefresh,
         Command::ReviewCommentAdd,
@@ -489,6 +501,8 @@ impl Command {
             Command::LayoutApply => "layout apply",
             Command::LayoutList => "layout list",
             Command::MarkdownOpen => "markdown open",
+            Command::AssetOpen => "asset open",
+            Command::Open => "open",
             Command::ReviewOpen => "review open",
             Command::ReviewRefresh => "review refresh",
             Command::ReviewCommentAdd => "review comment add",
@@ -612,6 +626,8 @@ impl Command {
             Command::LayoutApply => "layout.apply",
             Command::LayoutList => "layout.list",
             Command::MarkdownOpen => "markdown.open",
+            Command::AssetOpen => "asset.open",
+            Command::Open => unreachable!("open resolves to a panel before dispatch"),
             Command::ReviewOpen => "review.open",
             Command::ReviewRefresh => "review.refresh",
             Command::ReviewCommentAdd => "review.comment.add",
@@ -726,6 +742,16 @@ impl Request {
 enum Invocation {
     Help,
     Version,
+    Mission {
+        json: bool,
+        help: bool,
+    },
+    MissionStatus {
+        json: bool,
+        socket: Option<String>,
+        workspace: String,
+        help: bool,
+    },
     Call {
         json: bool,
         socket: Option<String>,
@@ -848,6 +874,16 @@ fn run(args: &[String], env: Env) -> i32 {
         Invocation::Version => {
             emit(&format!("programa {}\n", env!("CARGO_PKG_VERSION")));
             return 0;
+        }
+        Invocation::Mission { json, help } => return mission::run(json, help),
+        Invocation::MissionStatus {
+            json,
+            socket,
+            workspace,
+            help,
+        } => {
+            let path = resolve_socket_path(socket.as_deref(), env);
+            return mission::run_status(&path, &workspace, json, help);
         }
         Invocation::Call {
             json,
@@ -1456,6 +1492,38 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
             },
         }
     }
+    // Read from stdin and answered locally; it never reaches the pipe.
+    if let Some(("mission", extra)) = rest
+        .split_first()
+        .map(|(name, extra)| (name.as_str(), extra))
+    {
+        if let Some(arg) = extra.first() {
+            return Err(UsageError(format!("mission: unexpected argument '{arg}'")));
+        }
+        return Ok(Invocation::Mission { json, help });
+    }
+    // Names its workspace explicitly: no --workspace fallback to the environment or focus.
+    if let Some(("mission-status", extra)) = rest
+        .split_first()
+        .map(|(name, extra)| (name.as_str(), extra))
+    {
+        let workspace = match extra {
+            _ if help => String::new(),
+            [flag, id] if flag == "--workspace" && mission::is_workspace_id(id) => id.clone(),
+            [flag] => flag
+                .strip_prefix("--workspace=")
+                .filter(|id| mission::is_workspace_id(id))
+                .ok_or_else(|| UsageError(mission::STATUS_TARGET_ERROR.into()))?
+                .to_owned(),
+            _ => return Err(UsageError(mission::STATUS_TARGET_ERROR.into())),
+        };
+        return Ok(Invocation::MissionStatus {
+            json,
+            socket,
+            workspace,
+            help,
+        });
+    }
     if help {
         return Ok(Invocation::Help);
     }
@@ -1491,9 +1559,10 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
                 "review: missing subcommand (open, refresh, comment or send)".into(),
             ))
         }
-        // `markdown <path>` is short for `markdown open <path>`, as on macOS.
-        ("markdown", Some((sub, rest))) if sub == "open" => ("markdown open".to_owned(), rest),
-        ("markdown", _) => ("markdown open".to_owned(), command_args),
+        ("markdown" | "asset", Some((sub, rest))) if sub == "open" => {
+            (format!("{name} open"), rest)
+        }
+        ("markdown" | "asset", _) => (format!("{name} open"), command_args),
         ("worktree", _) => {
             return Err(UsageError(
                 "worktree: missing subcommand (create, open, remove or list)".into(),
@@ -1548,11 +1617,51 @@ fn parse_invocation(args: &[String], env: Env) -> Result<Invocation, UsageError>
         None => return Err(UsageError(format!("unknown command '{name}'"))),
     };
     let params = build_params(command, command_args, env)?;
+    let command = match command {
+        Command::Open | Command::AssetOpen => {
+            panel_command(command, text_param(&params, "path").unwrap_or_default())?
+        }
+        _ => command,
+    };
     Ok(Invocation::Call {
         json,
         socket,
         request: Request { command, params },
     })
+}
+
+fn panel_command(command: Command, path: &str) -> Result<Command, UsageError> {
+    const MARKDOWN: &[&str] = &["md", "markdown"];
+    const ASSETS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "avif", "jxl",
+        "ico", "svg", "glb", "gltf", "stl", "obj", "3mf", "usdz",
+    ];
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ASSETS.contains(&ext.as_str()) {
+        return Ok(Command::AssetOpen);
+    }
+    if command == Command::Open && MARKDOWN.contains(&ext.as_str()) {
+        return Ok(Command::MarkdownOpen);
+    }
+    let supported = if command == Command::Open {
+        [MARKDOWN, ASSETS].concat()
+    } else {
+        ASSETS.to_vec()
+    };
+    Err(UsageError(format!(
+        "{}: unsupported file format '{}'. Supported extensions: .{}",
+        command.name(),
+        if ext.is_empty() {
+            "(none)".into()
+        } else {
+            format!(".{ext}")
+        },
+        supported.join(", .")
+    )))
 }
 
 #[derive(Debug, Default)]
@@ -2448,7 +2557,7 @@ fn build_params(
                 }
             }
         }
-        Command::MarkdownOpen => {
+        Command::MarkdownOpen | Command::AssetOpen | Command::Open => {
             let opts = parse_opts(
                 command,
                 args,
@@ -2628,7 +2737,7 @@ fn render(command: Command, result: &Value) -> String {
             .collect(),
         Command::LayoutSave => format!("OK {}\n", field(result, "path")),
         Command::LayoutApply => format!("OK {}\n", field(result, "workspace_id")),
-        Command::MarkdownOpen => format!(
+        Command::MarkdownOpen | Command::AssetOpen | Command::Open => format!(
             "OK surface={} pane={} path={}\n",
             field(result, "surface_id"),
             field(result, "pane_id"),
@@ -3268,6 +3377,58 @@ mod tests {
 
     fn params(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn mission_is_answered_locally_with_its_own_help() {
+        for (list, json, help) in [
+            (&["mission"][..], false, false),
+            (&["--json", "mission"][..], true, false),
+            (&["mission", "--json"][..], true, false),
+            (&["mission", "--help"][..], false, true),
+        ] {
+            match parse_invocation(&args(list), &no_env) {
+                Ok(Invocation::Mission { json: j, help: h }) => assert_eq!((j, h), (json, help)),
+                other => panic!("expected mission for {list:?}, got {other:?}"),
+            }
+        }
+        assert!(usage_error(&["mission", "unexpected"]).contains("unexpected"));
+    }
+
+    #[test]
+    fn mission_status_needs_one_explicit_workspace_id() {
+        let id = "22222222-2222-2222-2222-222222222222";
+        let focused = |key: &str| (key == "PROGRAMA_WORKSPACE_ID").then(|| id.to_owned());
+        let flag = format!("--workspace={id}");
+        for list in [
+            &["mission-status", "--workspace", id][..],
+            &["--json", "mission-status", flag.as_str()][..],
+        ] {
+            match parse_invocation(&args(list), &no_env) {
+                Ok(Invocation::MissionStatus {
+                    workspace, help, ..
+                }) => assert_eq!((workspace.as_str(), help), (id, false)),
+                other => panic!("expected mission-status for {list:?}, got {other:?}"),
+            }
+        }
+        assert!(matches!(
+            parse_invocation(&args(&["mission-status", "--help"]), &no_env),
+            Ok(Invocation::MissionStatus { help: true, .. })
+        ));
+        for list in [
+            &["mission-status"][..],
+            &["mission-status", "--workspace"][..],
+            &["mission-status", "--workspace", ""][..],
+            &["mission-status", "--workspace", "workspace:1"][..],
+            &["mission-status", "--workspace", "pane:1"][..],
+            &["mission-status", "--workspace=1"][..],
+            &["mission-status", "--workspace", id, "extra"][..],
+        ] {
+            match parse_invocation(&args(list), &focused) {
+                Err(UsageError(message)) => assert_eq!(message, mission::STATUS_TARGET_ERROR),
+                other => panic!("expected a usage error for {list:?}, got {other:?}"),
+            }
+        }
     }
 
     #[test]
@@ -3974,6 +4135,65 @@ mod tests {
                 &json!({"surface_id": "s1", "pane_id": "p1", "path": "C:\\a.md"})
             ),
             "OK surface=s1 pane=p1 path=C:\\a.md\n"
+        );
+    }
+
+    #[test]
+    fn asset_open_and_shorthand_share_panel_options() {
+        let flags = [
+            "--surface",
+            "s1",
+            "--workspace",
+            "w1",
+            "--window",
+            "win1",
+            "--direction",
+            "down",
+            "--focus",
+        ];
+        let mut args = vec!["asset", "open", "part.stl"];
+        args.extend(flags);
+        let explicit = request(&args);
+        assert_eq!(explicit.command.method(), "asset.open");
+        assert_eq!(explicit.params["path"], absolute("part.stl".into()));
+        args.remove(1);
+        let shorthand = request(&args);
+        assert_eq!(shorthand.command, explicit.command);
+        assert_eq!(shorthand.params, explicit.params);
+        args[0] = "markdown";
+        assert_eq!(request(&args).params, explicit.params);
+    }
+
+    #[test]
+    fn open_routes_by_extension_without_changing_the_path() {
+        for ext in ["md", "MARKDOWN"] {
+            let path = format!("notes.{ext}");
+            assert_eq!(request(&["open", &path]).command.method(), "markdown.open");
+        }
+        for ext in [
+            "PNG", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif", "AVIF",
+            "jxl", "ico", "svg", "GlB", "gltf", "stl", "obj", "3mf", "usdz",
+        ] {
+            let path = format!("part.md.{ext}");
+            let opened = request(&["open", "--direction", "down", &path]);
+            assert_eq!(opened.command.method(), "asset.open");
+            assert_eq!(opened.params["path"], absolute(path));
+            assert_eq!(opened.params["direction"], "down");
+        }
+    }
+
+    #[test]
+    fn open_rejects_unsupported_and_missing_paths_before_dispatch() {
+        assert_eq!(
+            usage_error(&["open", "drawing.pdf"]),
+            "open: unsupported file format '.pdf'. Supported extensions: .md, .markdown, .png, .jpg, .jpeg, .gif, .bmp, .tiff, .tif, .webp, .heic, .heif, .avif, .jxl, .ico, .svg, .glb, .gltf, .stl, .obj, .3mf, .usdz"
+        );
+        assert!(usage_error(&["open", "README"]).contains("(none)"));
+        assert!(usage_error(&["asset", "a.md"]).contains("unsupported file format"));
+        assert_eq!(usage_error(&["open"]), "open: missing file path");
+        assert_eq!(
+            usage_error(&["asset", "open"]),
+            "asset open: missing file path"
         );
     }
 

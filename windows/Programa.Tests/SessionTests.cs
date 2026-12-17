@@ -41,7 +41,8 @@ public sealed class SessionTests
             var path = Path.Combine(directory, "session.json");
             var core = JsonDocument.Parse("""{"abi_version":1,"revision":1,"selected_workspace_id":null,"workspaces":[]}""").RootElement;
             var session = new SavedSession(SessionStore.CurrentVersion, core, false, 300, new SessionWindow(10, 20, 800, 600, true),
-                new Dictionary<string, SessionTerminal> { ["s"] = new(@"C:\Work", "line one\nline two", 15) });
+                new Dictionary<string, SessionTerminal> { ["s"] = new(@"C:\Work", "line one\nline two", 15) },
+                AssetPanels: new() { ["image"] = @"C:\Work\shot.png", ["model"] = @"C:\Work\part.stl" });
             SessionStore.Save(session, path);
 
             var loaded = SessionStore.Load(path)!;
@@ -49,6 +50,8 @@ public sealed class SessionTests
             Assert.AreEqual(300, loaded.SidebarWidth);
             Assert.AreEqual(new SessionWindow(10, 20, 800, 600, true), loaded.Window);
             Assert.AreEqual(new SessionTerminal(@"C:\Work", "line one\nline two", 15), loaded.Terminals["s"]);
+            Assert.AreEqual(@"C:\Work\shot.png", loaded.AssetPanels!["image"]);
+            Assert.AreEqual(@"C:\Work\part.stl", loaded.AssetPanels!["model"]);
             Assert.IsNull(loaded.OtherWindows);
 
             // Every other window rides along under the first, each with its own id.

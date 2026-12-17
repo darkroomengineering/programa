@@ -65,10 +65,7 @@ extension Workspace {
             logEntries: logSnapshots,
             progress: progressSnapshot,
             gitBranch: gitBranchSnapshot,
-            worktreeFolderId: worktreeFolderId,
-            worktreeFolderRepoRoot: worktreeFolderRepoRoot,
-            isWorktreeFolder: isWorktreeFolder,
-            isWorktreeFolderCollapsed: isWorktreeFolderCollapsed,
+            worktreeRole: worktreeRole,
             worktreeBranch: worktreeBranch,
             id: id,
             referenceID: referenceID,
@@ -148,10 +145,13 @@ extension Workspace {
         setCustomDescription(snapshot.customDescription)
         setCustomColor(snapshot.customColor)
         isPinned = snapshot.isPinned
-        worktreeFolderId = snapshot.worktreeFolderId
-        worktreeFolderRepoRoot = normalizedSidebarDirectory(snapshot.worktreeFolderRepoRoot ?? "")
-        isWorktreeFolder = snapshot.isWorktreeFolder ?? false
-        isWorktreeFolderCollapsed = snapshot.isWorktreeFolderCollapsed ?? false
+        if case .folder(let folderId, let repoRoot, let collapsed) = snapshot.worktreeRole {
+            worktreeRole = .folder(
+                id: folderId, repoRoot: normalizedSidebarDirectory(repoRoot), collapsed: collapsed
+            )
+        } else {
+            worktreeRole = snapshot.worktreeRole
+        }
         worktreeBranch = normalizedSidebarBranchName(snapshot.worktreeBranch)
         worktreeParentWorkspaceId = nil
 
@@ -288,7 +288,7 @@ extension Workspace {
         let terminalSnapshot: SessionTerminalPanelSnapshot?
         let markdownSnapshot: SessionMarkdownPanelSnapshot?
         let reviewSnapshot: SessionReviewPanelSnapshot?
-        let modelSnapshot: SessionModelPanelSnapshot?
+        let assetSnapshot: SessionAssetPanelSnapshot?
         let raceSnapshot: SessionRacePanelSnapshot?
         switch panel.panelType {
         case .terminal:
@@ -315,14 +315,14 @@ extension Workspace {
             )
             markdownSnapshot = nil
             reviewSnapshot = nil
-            modelSnapshot = nil
+            assetSnapshot = nil
             raceSnapshot = nil
         case .markdown:
             guard let markdownPanel = panel as? MarkdownPanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = SessionMarkdownPanelSnapshot(filePath: markdownPanel.filePath)
             reviewSnapshot = nil
-            modelSnapshot = nil
+            assetSnapshot = nil
             raceSnapshot = nil
         case .review:
             guard let reviewPanel = panel as? ReviewPanel else { return nil }
@@ -334,21 +334,21 @@ extension Workspace {
                 baseBranch: reviewPanel.baseBranch,
                 comments: reviewPanel.comments
             )
-            modelSnapshot = nil
+            assetSnapshot = nil
             raceSnapshot = nil
-        case .model:
-            guard let modelPanel = panel as? ModelPanel else { return nil }
+        case .asset:
+            guard let assetPanel = panel as? AssetPanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = nil
             reviewSnapshot = nil
-            modelSnapshot = SessionModelPanelSnapshot(filePath: modelPanel.filePath)
+            assetSnapshot = SessionAssetPanelSnapshot(filePath: assetPanel.filePath)
             raceSnapshot = nil
         case .race:
             guard let racePanel = panel as? RacePanel else { return nil }
             terminalSnapshot = nil
             markdownSnapshot = nil
             reviewSnapshot = nil
-            modelSnapshot = nil
+            assetSnapshot = nil
             raceSnapshot = SessionRacePanelSnapshot(sessionID: racePanel.sessionID)
         }
 
@@ -367,7 +367,7 @@ extension Workspace {
             terminal: terminalSnapshot,
             markdown: markdownSnapshot,
             review: reviewSnapshot,
-            model: modelSnapshot,
+            asset: assetSnapshot,
             race: raceSnapshot,
             agentResume: panel.panelType == .terminal ? AgentResumeStore.shared.target(panelId: panelId) : nil,
             agentWasRunning: panel.panelType == .terminal ? panelAgentPresence[panelId] != nil : nil,
@@ -615,17 +615,17 @@ extension Workspace {
             }
             applySessionPanelMetadata(snapshot, toPanelId: markdownPanel.id)
             return markdownPanel.id
-        case .model:
-            guard let filePath = snapshot.model?.filePath,
-                  let modelPanel = newModelSurface(
+        case .asset:
+            guard let filePath = snapshot.asset?.filePath ?? snapshot.model?.filePath,
+                  let assetPanel = newAssetSurface(
                     inPane: paneId,
                     filePath: filePath,
                     focus: false
                   ) else {
                 return nil
             }
-            applySessionPanelMetadata(snapshot, toPanelId: modelPanel.id)
-            return modelPanel.id
+            applySessionPanelMetadata(snapshot, toPanelId: assetPanel.id)
+            return assetPanel.id
         case .review:
             // Re-runs `git diff` fresh rather than persisting stale content (see
             // `SessionReviewPanelSnapshot`'s doc comment). `sourceSurfaceId` here is still the

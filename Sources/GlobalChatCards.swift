@@ -7,7 +7,8 @@ typealias GlobalChatAuthorization = @Sendable () async -> Bool
 
 /// Every Ultra card and what became of it: follow-ups, tasks, Ship cards and agents' asks. A card's
 /// state changes only through `settle(_:as:)`, which applies `GlobalChatCard.transition(to:)`.
-/// Cards live in memory only, as the reply leases they depend on do, so a restart drops them.
+/// Non-private cards persist across restarts via `GlobalChatPendingStateStore` and reconcile
+/// against live workspaces on load.
 @MainActor
 final class GlobalChatCards {
     static let shared = GlobalChatCards()
@@ -82,6 +83,10 @@ final class GlobalChatCards {
     ]
 
     private let workspaces = GlobalWorkspaceAccess.shared
+    private let store: GlobalChatPendingStateStore
+    private let isPrivateWorkspace: @MainActor (UUID) -> Bool
+    private let reconcileLiveRuntime: Bool
+    private var suppressPersistence = false
     private var entries: [Entry] = [] {
         didSet { MobileChatChangeSignal.shared.note(.global) }
     }
@@ -92,7 +97,27 @@ final class GlobalChatCards {
     /// When each terminal behind an open Ship card was last asked to refresh its git and pull request state.
     private var lastShipRefreshes: [Terminal: ContinuousClock.Instant] = [:]
 
-    private init() {}
+    init(
+        store: GlobalChatPendingStateStore = .shared,
+        isPrivateWorkspace: (@MainActor (UUID) -> Bool)? = nil,
+        reconcileLiveRuntime: Bool = true
+    ) {
+        self.store = store
+        self.isPrivateWorkspace = isPrivateWorkspace ?? { GlobalWorkspaceAccess.shared.isPrivate(workspaceID: $0) }
+        self.reconcileLiveRuntime = reconcileLiveRuntime
+        let persisted = store.loadCards()
+        var droppedPrivate = false
+        self.entries = persisted.compactMap { item in
+            if let workspaceID = item.card.target?.workspaceID, self.isPrivateWorkspace(workspaceID) {
+                droppedPrivate = true
+                return nil
+            }
+            return Entry(card: item.card, boundSession: item.boundSession, repoSlug: item.repoSlug)
+        }
+        if droppedPrivate {
+            persistEntries()
+        }
+    }
 
     var all: [GlobalChatCard] { entries.map(\.card) }
 
@@ -114,9 +139,20 @@ final class GlobalChatCards {
         return nil
     }
 
-    func add(_ content: GlobalChatCard.Content, id: UUID) {
-        entries.append(Entry(card: GlobalChatCard(id: id, date: Date(), content: content)))
+    func add(
+        _ content: GlobalChatCard.Content,
+        id: UUID,
+        date: Date = Date(),
+        boundSession: AgentSessionKey? = nil,
+        repoSlug: String? = nil
+    ) {
+        let card = GlobalChatCard(id: id, date: date, content: content)
+        if let workspaceID = card.target?.workspaceID, isPrivateWorkspace(workspaceID) {
+            return
+        }
+        entries.append(Entry(card: card, boundSession: boundSession, repoSlug: repoSlug))
         trim()
+        persistEntries()
     }
 
     @discardableResult
@@ -124,16 +160,31 @@ final class GlobalChatCards {
         guard let index = entries.firstIndex(where: { $0.card.id == id }),
               let state = entries[index].card.transition(to: next) else { return false }
         entries[index].card.state = state
+        if !suppressPersistence {
+            persistEntries()
+        }
         return true
+    }
+
+    /// Removes all cards belonging to a workspace marked private from memory and disk.
+    func purgePrivateWorkspace(_ workspaceID: UUID) {
+        let hadMatching = entries.contains { $0.card.target?.workspaceID == workspaceID }
+        if hadMatching {
+            entries.removeAll { $0.card.target?.workspaceID == workspaceID }
+        }
+        store.purgeWorkspace(workspaceID)
+        persistEntries()
     }
 
     /// A new owner turn or provider switch replaces Ultra's open proposals. Ship cards and agents'
     /// asks belong to their workspace, so they stay.
     func supersedeProposals() {
-        for entry in entries where entry.card.state.isPending {
-            switch entry.card.content {
-            case .followUp, .task: settle(entry.card.id, as: .superseded)
-            case .ship, .ask, .unsupported: break
+        withDeferredPersistence {
+            for entry in entries where entry.card.state.isPending {
+                switch entry.card.content {
+                case .followUp, .task: settle(entry.card.id, as: .superseded)
+                case .ship, .ask, .unsupported: break
+                }
             }
         }
     }
@@ -142,12 +193,14 @@ final class GlobalChatCards {
     /// it got its next message some other way, or `endedSession` exited. An ended session without
     /// an id covers every ask from the terminal.
     func supersedeAsk(workspaceID: UUID, surfaceID: UUID, endedSession: AgentSessionKey? = nil) {
-        for entry in entries where entry.card.state.isPending {
-            guard case let .ask(ask) = entry.card.content, ask.workspaceID == workspaceID, ask.surfaceID == surfaceID else { continue }
-            if let ended = endedSession, ended.sessionId != nil, let bound = entry.boundSession, !Self.isSameAgent(bound, ended) {
-                continue
+        withDeferredPersistence {
+            for entry in entries where entry.card.state.isPending {
+                guard case let .ask(ask) = entry.card.content, ask.workspaceID == workspaceID, ask.surfaceID == surfaceID else { continue }
+                if let ended = endedSession, ended.sessionId != nil, let bound = entry.boundSession, !Self.isSameAgent(bound, ended) {
+                    continue
+                }
+                settle(entry.card.id, as: .superseded)
             }
-            settle(entry.card.id, as: .superseded)
         }
     }
 
@@ -174,34 +227,40 @@ final class GlobalChatCards {
     /// settles cards whose terminal, workspace or pull request moved on, and offers Ship for each
     /// pull request that became ready.
     func reconcile(_ current: [GlobalChatWorkspace]) {
-        let isHidden = { (entry: Entry) in entry.card.target.map { self.workspaces.isPrivate(workspaceID: $0.workspaceID) } ?? false }
-        // Building a snapshot calls this, and every write to `entries` tells the phone, so it writes only on a change.
-        if entries.contains(where: isHidden) { entries.removeAll(where: isHidden) }
-        let visible = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for entry in entries {
-            let card = entry.card
-            if case let .ship(ship) = card.content {
-                if let outcome = outcome(of: entry, ship: ship, visible: visible[ship.workspaceID] != nil) {
-                    settle(card.id, as: outcome.state)
-                    if let recheck = outcome.recheck, let index = entries.firstIndex(where: { $0.card.id == card.id }) {
-                        entries[index].recheck = recheck
-                    }
-                } else if card.state == .superseded, Self.wantsShipRefresh(state: card.state, recheck: entry.recheck),
-                          let repoSlug = entry.repoSlug,
-                          Self.endsShipRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
-                          let index = entries.firstIndex(where: { $0.card.id == card.id }) {
-                    entries[index].recheck = nil
+        withDeferredPersistence {
+            let isHidden = { (entry: Entry) in entry.card.target.map { self.isPrivateWorkspace($0.workspaceID) } ?? false }
+            // Building a snapshot calls this, and every write to `entries` tells the phone, so it writes only on a change.
+            if entries.contains(where: isHidden) { entries.removeAll(where: isHidden) }
+            let visible = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for entry in entries {
+                let card = entry.card
+                if card.state.isPending, !shipsInFlight.contains(card.id), let target = card.target,
+                   visible[target.workspaceID]?.surfaces.contains(where: { $0.id == target.surfaceID }) != true {
+                    settle(card.id, as: .superseded)
+                    continue
                 }
-            } else if card.state.isPending, let target = card.target,
-                      visible[target.workspaceID]?.surfaces.contains(where: { $0.id == target.surfaceID }) != true {
-                settle(card.id, as: .superseded)
+                if reconcileLiveRuntime, case let .ship(ship) = card.content {
+                    if let outcome = outcome(of: entry, ship: ship, visible: visible[ship.workspaceID] != nil) {
+                        settle(card.id, as: outcome.state)
+                        if let recheck = outcome.recheck, let index = entries.firstIndex(where: { $0.card.id == card.id }) {
+                            entries[index].recheck = recheck
+                        }
+                    } else if card.state == .superseded, Self.wantsShipRefresh(state: card.state, recheck: entry.recheck),
+                              let repoSlug = entry.repoSlug,
+                              Self.endsShipRefresh(status: workspaces.pullRequest(workspaceID: ship.workspaceID, repoSlug: repoSlug, number: ship.number)?.status),
+                              let index = entries.firstIndex(where: { $0.card.id == card.id }) {
+                        entries[index].recheck = nil
+                    }
+                }
             }
+            if reconcileLiveRuntime {
+                supersedeOrphanedAsks()
+                noteProbedChecksFailing()
+                refreshOpenShipTerminals()
+                for workspace in current { offerShip(in: workspace) }
+            }
+            trim()
         }
-        supersedeOrphanedAsks()
-        noteProbedChecksFailing()
-        refreshOpenShipTerminals()
-        for workspace in current { offerShip(in: workspace) }
-        trim()
     }
 
     /// Whether a terminal behind an open Ship card is due another refresh request, given when it
@@ -467,30 +526,32 @@ final class GlobalChatCards {
         let now = ContinuousClock.now
         lastAsks = lastAsks.filter { now - $0.value < Self.askInterval }
         guard lastAsks[surfaceID] == nil else { return .tooSoon }
-        supersedeOrphanedAsks()
-        func fromTerminal(_ card: GlobalChatCard) -> Bool {
-            guard case let .ask(ask) = card.content else { return false }
-            return ask.workspaceID == workspaceID && ask.surfaceID == surfaceID
+        return withDeferredPersistence {
+            supersedeOrphanedAsks()
+            func fromTerminal(_ card: GlobalChatCard) -> Bool {
+                guard case let .ask(ask) = card.content else { return false }
+                return ask.workspaceID == workspaceID && ask.surfaceID == surfaceID
+            }
+            let openElsewhere = entries.filter { entry in
+                guard case .ask = entry.card.content else { return false }
+                return entry.card.state.isPending && !fromTerminal(entry.card)
+            }
+            guard openElsewhere.count < Self.maximumOpenAsks else { return .tooManyOpen }
+            lastAsks[surfaceID] = now
+            for entry in entries where entry.card.state.isPending && fromTerminal(entry.card) {
+                settle(entry.card.id, as: .replaced)
+            }
+            let earlier = entries.indices.filter { fromTerminal(entries[$0].card) }
+            for index in earlier.dropLast(Self.maximumAsksPerTerminal - 1).reversed() { entries.remove(at: index) }
+            let id = UUID()
+            let ask = GlobalChatAsk(
+                workspaceID: workspaceID, surfaceID: surfaceID, workspaceTitle: target.workspaceTitle,
+                surfaceTitle: target.surfaceTitle, provider: target.provider, question: question, options: options
+            )
+            entries.append(Entry(card: GlobalChatCard(id: id, date: Date(), content: .ask(ask)), boundSession: session))
+            trim()
+            return .opened(id)
         }
-        let openElsewhere = entries.filter { entry in
-            guard case .ask = entry.card.content else { return false }
-            return entry.card.state.isPending && !fromTerminal(entry.card)
-        }
-        guard openElsewhere.count < Self.maximumOpenAsks else { return .tooManyOpen }
-        lastAsks[surfaceID] = now
-        for entry in entries where entry.card.state.isPending && fromTerminal(entry.card) {
-            settle(entry.card.id, as: .replaced)
-        }
-        let earlier = entries.indices.filter { fromTerminal(entries[$0].card) }
-        for index in earlier.dropLast(Self.maximumAsksPerTerminal - 1).reversed() { entries.remove(at: index) }
-        let id = UUID()
-        let ask = GlobalChatAsk(
-            workspaceID: workspaceID, surfaceID: surfaceID, workspaceTitle: target.workspaceTitle,
-            surfaceTitle: target.surfaceTitle, provider: target.provider, question: question, options: options
-        )
-        entries.append(Entry(card: GlobalChatCard(id: id, date: Date(), content: .ask(ask)), boundSession: session))
-        trim()
-        return .opened(id)
     }
 
     /// The agent withdrew its question. Only the terminal that asked can close it. Returns the
@@ -543,6 +604,32 @@ final class GlobalChatCards {
             return .stale
         }
         return .sent
+    }
+
+    private func withDeferredPersistence<T>(_ body: () -> T) -> T {
+        let wasSuppressed = suppressPersistence
+        suppressPersistence = true
+        defer {
+            suppressPersistence = wasSuppressed
+            if !wasSuppressed {
+                persistEntries()
+            }
+        }
+        return body()
+    }
+
+    private func persistEntries() {
+        let persisted = entries.compactMap { entry -> GlobalChatPersistedCard? in
+            if let workspaceID = entry.card.target?.workspaceID, isPrivateWorkspace(workspaceID) {
+                return nil
+            }
+            return GlobalChatPersistedCard(
+                card: entry.card,
+                boundSession: entry.boundSession,
+                repoSlug: entry.repoSlug
+            )
+        }
+        store.saveCards(persisted)
     }
 
     /// Drops the oldest settled cards past the count and size limits. Open cards are never dropped.

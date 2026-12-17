@@ -9,6 +9,14 @@ before checking its peers. The CLI can run while Programa’s main window is clo
 - Store installs require an exact enrolled package family and relative executable path, an active registration for the current Windows user, and Windows' Store signature classification. A running process must match the selected executable and, for a Store package, its full package name. [PackageManager](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager) · [Package identity APIs](https://learn.microsoft.com/en-us/windows/win32/appxpkg/functions)
 - A verified running install takes priority over closed installs. With no verified running install, a verified Store registration wins, then the latest verified direct install. An unsigned or unverifiable registration can surface as `identity_unverified`. Programa can also read the running Browsee instance’s outside-access setting. Installation and policy are reported independently.
 
+## Manage access
+
+Programa can offer **Manage Access…** for one verified direct Mesinyer installation with a known running or closed state. Its signed executable must have the exact version-resource Comments value `DarkroomAppLinkSettings=1`. The single argument `--settings=ai-tools` asks that copy to reveal workspace permissions. Mesinyer must refuse a redirect to a different installation. Opening Settings leaves access choices unchanged.
+
+Settings retains the selected path, file identity and digest in memory. When clicked, Programa locks the path against replacement, checks the same file and marker, and repeats discovery and publisher validation before starting the executable without a shell. If the installation moved or changed, select **Refresh**. Website links for missing apps work independently.
+
+No publisher is enrolled. Before enrollment, verify the signed launcher, the integrity of the code it loads and same-installation activation on Windows. Browsee’s `DarkroomAppLinkVersion=1` only describes its status probe. Store activation, NoteTaker, Browsee and ordinary **Open** lack a verified Windows destination contract.
+
 ## NoteTaker installation
 
 Programa looks for the per-user NSIS installation at `%LOCALAPPDATA%\NoteTaker\NoteTaker.exe`.

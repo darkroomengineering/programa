@@ -14,8 +14,9 @@ internal enum TaskGrantRefusal { Full, Invalid }
 /// app's other data. Everything here runs on the UI thread.</summary>
 internal sealed class TaskAccess(string file)
 {
-    /// <summary>As macOS's MobileChatJobs.maximumWorkspaceRepositories.</summary>
-    internal const int MaximumRepositories = 8;
+    /// <summary>A generous bound that keeps task-access.json and the phone's repository list small; the file format
+    /// is unchanged, so a list saved under a lower bound reads as it was.</summary>
+    internal const int MaximumRepositories = 64;
 
     internal static readonly TaskAccess Shared = new(Path.Combine(BuildIdentity.DataDirectory, $"task-access{BuildIdentity.DevSuffix}.json"));
 

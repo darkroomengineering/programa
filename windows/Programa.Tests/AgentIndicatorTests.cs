@@ -43,12 +43,15 @@ public sealed class AgentIndicatorTests
             ("copilot-cli", "AgentIconCopilot"), ("github-copilot", "AgentIconCopilot"), ("cursor-agent", "AgentIconCursor"),
             ("gemini-cli", "AgentIconGeminiCLI"), ("gemini", "AgentIconGeminiCLI"), (" opencode ", "AgentIconOpenCode"),
             ("antigravity", "AgentIconAntigravity"), ("agy", "AgentIconAntigravity"),
+            ("aider", "AgentIconAider"), ("amp", "AgentIconAmp"), ("cline", "AgentIconCline"), ("droid", "AgentIconDroid"),
+            ("factory-droid", "AgentIconDroid"), ("goose", "AgentIconGoose"), ("grok", "AgentIconGrok"), ("kiro-cli", "AgentIconKiro"),
+            ("letta-code", "AgentIconLetta"), ("pi", "AgentIconPi"), ("qwen-code", "AgentIconQwen"), ("qwen", "AgentIconQwen"),
         })
         {
             Assert.AreEqual(asset, AgentIndicator.LogoAsset(agent), agent);
             Assert.IsTrue(System.Text.Encoding.UTF8.GetString(AgentIndicator.LogoSvg(asset, dark: false)).StartsWith("<svg", StringComparison.Ordinal), asset);
         }
-        Assert.IsNull(AgentIndicator.LogoAsset("aider"));
+        Assert.IsNull(AgentIndicator.LogoAsset("not-an-agent"));
         Assert.IsNull(AgentIndicator.LogoAsset(null));
         // The monochrome logos have a white file for dark mode; the colored ones are the same in both.
         Assert.IsTrue(System.Text.Encoding.UTF8.GetString(AgentIndicator.LogoSvg("AgentIconCursor", dark: true)).Contains("#FFFFFF", StringComparison.Ordinal));

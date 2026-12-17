@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "project": "public-demo",
+  "revision": "rev-2026-01",
+  "profile": "approved-cloud",
+  "asOf": 1797053050000,
+  "expiresAt": 1797056650000,
+  "performance": true,
+  "outcome": "review",
+  "options": [
+    {
+      "stage": "director",
+      "harness": "codex",
+      "model": "gpt-6.3-astra",
+      "account": "current",
+      "pool": "codex",
+      "status": "selected",
+      "capacity": "fresh",
+      "observedAt": 1797052990000,
+      "remaining": 82.5
+    },
+    {
+      "stage": "performance",
+      "harness": "agy",
+      "model": "gemini-4-neon-high",
+      "account": "current",
+      "pool": "agy-gemini",
+      "status": "selected",
+      "capacity": "fresh",
+      "observedAt": 1797052990000,
+      "remaining": 64
+    }
+  ],
+  "blocked": []
+}

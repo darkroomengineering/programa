@@ -221,6 +221,7 @@ const EXPLICIT: &[(&str, Tier)] = {
         ("review_send_comments", C),
         ("review_open", C),
         ("review_comment_remove", F),
+        ("asset_open", C),
         ("model_open", C),
         ("markdown_open", C),
     ]

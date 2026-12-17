@@ -22,6 +22,7 @@ struct SettingsAppearancePane: View {
     @AppStorage(ProgramaGlassSettings.overlaysEnabledKey) private var overlayGlassEnabled = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
+    @State private var isFallbackTintExpanded = false
 
     private var minimalModeBinding: Binding<Bool> {
         Binding(
@@ -114,7 +115,10 @@ struct SettingsAppearancePane: View {
                 }
             } else {
                 Section {
-                    DisclosureGroup(String(localized: "settings.section.sidebarBackgroundFallback", defaultValue: "Fallback Tint (when Liquid Glass is off)")) {
+                    SettingsDisclosureGroup(
+                        title: String(localized: "settings.section.sidebarBackgroundFallback", defaultValue: "Fallback Tint (when Liquid Glass is off)"),
+                        isExpanded: $isFallbackTintExpanded
+                    ) {
                         sidebarBackgroundRows
                             .disabled(true)
                     }

@@ -111,13 +111,20 @@ struct SettingsAgentsPane: View {
 // MARK: - Integrations
 
 struct SettingsIntegrationsPane: View {
+    @State private var isAdvancedSetupExpanded = false
+
     var body: some View {
         SettingsForm {
             SettingsDarkroomApps()
             MobileChatCompanionSettings()
 
             Section {
-                DisclosureGroup {
+                SettingsDisclosureGroup(
+                    title: SettingsItem.installIntegrations.title(),
+                    subtitle: SettingsItem.installIntegrations.help(),
+                    anchor: SettingsItem.installIntegrations.rawValue,
+                    isExpanded: $isAdvancedSetupExpanded
+                ) {
                     installer("Claude Code", actionLabel: String(localized: "integration.installClaude", defaultValue: "Install Claude Code Integration…")) {
                         $0.openClaudeIntegrationInstaller(debugSource: "settings.installClaudeIntegration")
                     }
@@ -134,10 +141,7 @@ struct SettingsIntegrationsPane: View {
                     ) {
                         $0.openBrowseeMCPRegistrationStatus(debugSource: "settings.reviewBrowseeMCP")
                     }
-                } label: {
-                    SettingsItem.installIntegrations.label
                 }
-                .settingsRow(anchor: SettingsItem.installIntegrations.rawValue, managedKeys: [])
             }
         }
     }
