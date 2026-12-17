@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#141010">
-    <title>Programa: a terminal for running many coding agents at once</title>
+    <title>Programa · A terminal for running coding agents in parallel</title>
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -15,16 +15,16 @@
     <meta name="twitter:title" content="Programa">
     <meta property="og:site_name" content="Programa">
     <meta property="og:locale" content="en_US">
-    <meta name="description" content="Programa is an open source terminal for running many coding agents in parallel. Every workspace shows whether its agent is working, blocked or idle, and a waiting agent&#x27;s pane lights up. Native macOS on Ghostty.">
-    <meta property="og:description" content="Run many coding agents in parallel and always know which one needs you.">
-    <meta name="twitter:description" content="Run many coding agents in parallel and always know which one needs you.">
+    <meta name="description" content="Programa is an open source terminal for running coding agents in parallel. See which agents are working, blocked or idle. Available for Mac and in preview for Windows.">
+    <meta property="og:description" content="Run coding agents side by side in Programa. When one needs your input, its tab lights up.">
+    <meta name="twitter:description" content="Run coding agents side by side in Programa. When one needs your input, its tab lights up.">
     <meta property="og:url" content="https://programa.sh/">
     <meta property="og:image" content="https://programa.sh/og.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="The Programa app icon next to the name and the line Run many coding agents at once and always know which one needs you">
+    <meta property="og:image:alt" content="Programa app icon and the words “Run many coding agents at once and always know which one needs you.”">
     <meta name="twitter:card" content="summary_large_image">
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Programa","url":"https://programa.sh/","description":"Programa is an open source terminal for running many coding agents in parallel. Every workspace shows whether its agent is working, blocked or idle, and a waiting agent's pane lights up. Native macOS on Ghostty.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS 14 or later","downloadUrl":"https://github.com/darkroomengineering/programa/releases/latest/download/programa-macos.dmg","image":"https://programa.sh/og.png","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Working, blocked or idle status for every agent workspace","Notifications that point at the agent waiting for you","Vertical workspace sidebar with branch, PR status and ports","Diff review panel that sends comments to the agent","Git worktrees as workspaces","Workspace links that jump to a workspace from a note or chat","Mobile companion for iOS and Android with encrypted remote control, live terminal view, and diff review","Native Swift and AppKit with libghostty rendering"],"publisher":{"@type":"Organization","name":"Darkroom Engineering","url":"https://darkroom.engineering"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Programa","url":"https://programa.sh/","description":"Programa is an open source terminal for running coding agents in parallel. See which agents are working, blocked or idle. Available for Mac and in preview for Windows.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS 14 or later","downloadUrl":"https://github.com/darkroomengineering/programa/releases/latest/download/programa-macos.dmg","image":"https://programa.sh/og.png","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Agent status in each workspace","Notifications that take you to a waiting agent","Vertical workspace sidebar with branch, PR status and ports","Diff review panel that sends comments to the agent","Git worktrees as workspaces","Links to open workspaces from notes or chats","Mobile companion for iOS and Android with encrypted remote control, live terminal view, and diff review","Native Swift and AppKit with libghostty rendering"],"publisher":{"@type":"Organization","name":"Darkroom Engineering","url":"https://darkroom.engineering"}}</script>
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Programa","url":"https://programa.sh/"}</script>
     <link rel="stylesheet" href="/styles.css">
   </head>
@@ -34,22 +34,22 @@
         <div class="hero">
           <picture class="app-icon">
             <source type="image/webp" srcset="/assets/app-icon-ea248d80-640w-Hdgg4pD1.webp 640w" sizes="(min-width: 800px) 112px, 88px">
-            <img src="/assets/app-icon-ea248d80-640w-BYHhZrMS.png" srcset="/assets/app-icon-ea248d80-640w-BYHhZrMS.png 640w" sizes="(min-width: 800px) 112px, 88px" width="1024" height="1024" alt="Programa app icon: a grid of red and orange squares on a dark tile" loading="eager" fetchpriority="auto" decoding="async" draggable="false">
+            <img src="/assets/app-icon-ea248d80-640w-BYHhZrMS.png" srcset="/assets/app-icon-ea248d80-640w-BYHhZrMS.png 640w" sizes="(min-width: 800px) 112px, 88px" width="1024" height="1024" alt="A grid of red and orange squares on the Programa app icon" loading="eager" fetchpriority="auto" decoding="async" draggable="false">
           </picture>
           <h1 class="display">Programa</h1>
-          <p class="pitch">The open source terminal for running many coding agents at once and always knowing which one needs you. Native macOS on Ghostty, native Windows on WinUI.</p>
+          <p class="pitch">Run coding agents side by side in one open source terminal. When an agent needs your input, its tab lights up. On Mac, press ⌘⇧U to jump to the latest unread notification.</p>
           <ul class="downloads">
             <li><a href="https://github.com/darkroomengineering/programa/releases/latest/download/programa-macos.dmg" class="download-primary">Download for Mac</a></li>
             <li><a href="https://github.com/darkroomengineering/programa/releases/latest/download/programa-windows.exe" class="download-secondary">Windows preview</a></li>
             <li><a href="https://github.com/darkroomengineering/programa" class="download-secondary">Source on GitHub</a></li>
           </ul>
-          <p class="requirements">macOS 14 or later. The Mac app updates itself. The Windows app is in development: desktop interaction testing and macOS feature parity are incomplete. New Windows terminals start in the shell and directory you set in settings.json. Free and open source under GPL-3.0.</p>
+          <p class="requirements">The Mac app requires macOS 14 or later and updates itself. The native Windows preview uses WinUI. Some Mac features are missing, and we’re still testing desktop interactions. New Windows terminals start in the shell and directory you set in settings.json. Free and open source under GPL-3.0.</p>
         </div>
       </header>
       <div class="wrap">
         <picture>
           <source type="image/webp" srcset="/assets/workspace-7021d8da-640w-oqVetPTF.webp 640w, /assets/workspace-7021d8da-750w-CatNEmUl.webp 750w, /assets/workspace-7021d8da-828w-DxQej5Ke.webp 828w, /assets/workspace-7021d8da-1080w-CqjQrY0N.webp 1080w, /assets/workspace-7021d8da-1200w-R3PNnTVY.webp 1200w, /assets/workspace-7021d8da-1920w-t3nUUlmd.webp 1920w, /assets/workspace-7021d8da-2048w-DhGaYg6x.webp 2048w, /assets/workspace-7021d8da-2560w-LAAz3Q58.webp 2560w" sizes="(min-width: 800px) min(93.33vw, 1194.67px), 87.2vw">
-          <img src="/assets/workspace-7021d8da-2560w-ICK7-h-q.png" srcset="/assets/workspace-7021d8da-640w-jKFa_ZY8.png 640w, /assets/workspace-7021d8da-750w-Dgiae4W1.png 750w, /assets/workspace-7021d8da-828w-CHmi3GaF.png 828w, /assets/workspace-7021d8da-1080w-ZZMFQlAb.png 1080w, /assets/workspace-7021d8da-1200w-BNAnVSkg.png 1200w, /assets/workspace-7021d8da-1920w-CLsnEk2P.png 1920w, /assets/workspace-7021d8da-2048w-C216gleI.png 2048w, /assets/workspace-7021d8da-2560w-ICK7-h-q.png 2560w" sizes="(min-width: 800px) min(93.33vw, 1194.67px), 87.2vw" width="2560" height="1606" alt="Programa: workspace sidebar with agent status, a Claude Code session waiting for input" loading="eager" fetchpriority="high" decoding="async" draggable="false">
+          <img src="/assets/workspace-7021d8da-2560w-ICK7-h-q.png" srcset="/assets/workspace-7021d8da-640w-jKFa_ZY8.png 640w, /assets/workspace-7021d8da-750w-Dgiae4W1.png 750w, /assets/workspace-7021d8da-828w-CHmi3GaF.png 828w, /assets/workspace-7021d8da-1080w-ZZMFQlAb.png 1080w, /assets/workspace-7021d8da-1200w-BNAnVSkg.png 1200w, /assets/workspace-7021d8da-1920w-CLsnEk2P.png 1920w, /assets/workspace-7021d8da-2048w-C216gleI.png 2048w, /assets/workspace-7021d8da-2560w-ICK7-h-q.png 2560w" sizes="(min-width: 800px) min(93.33vw, 1194.67px), 87.2vw" width="2560" height="1606" alt="Programa’s workspace sidebar shows agent status beside a Claude Code session waiting for input" loading="eager" fetchpriority="high" decoding="async" draggable="false">
         </picture>
       </div>
       <div class="wrap">
@@ -57,34 +57,34 @@
           <section class="feature">
             <h2 class="feature-title">Know which agent needs you</h2>
             <ul class="feature-list">
-              <li>Every workspace shows working, blocked or idle. Claude Code, Codex and OpenCode report it directly; Gemini CLI, Copilot CLI, Cursor Agent and Aider get it from reading the terminal screen.</li>
-              <li>A waiting agent's pane gets a ring, its tab lights up, and ⌘⇧U jumps to the latest unread.</li>
-              <li>A vertical sidebar shows the git branch, PR status, working directory, listening ports and latest notification for every workspace.</li>
+              <li>Each workspace shows whether its agent is working, blocked or idle. Claude Code, Codex and OpenCode report their status directly. For Gemini CLI, Copilot CLI, Cursor Agent and Aider, Programa infers status from the terminal screen.</li>
+              <li>A ring marks the pane where an agent is waiting for you.</li>
+              <li>The sidebar lists each workspace’s Git branch, pull request status, working directory, listening ports and latest notification.</li>
             </ul>
           </section>
           <section class="feature">
-            <h2 class="feature-title">Review and branch</h2>
+            <h2 class="feature-title">Review diffs and compare worktrees</h2>
             <ul class="feature-list">
-              <li>A diff review panel beside an agent's terminal: comment on the diff and send the comments straight into the agent's input.</li>
-              <li><code class="code">programa worktree create</code> checks out a git worktree and opens it as its own workspace.</li>
-              <li><code class="code">programa race</code> fans one prompt across several agents, each in its own worktree, so you can compare approaches.</li>
+              <li>Open the diff beside an agent’s terminal. Comment on the changes and send your notes straight to the agent’s input.</li>
+              <li><code class="code">programa worktree create</code> checks out a Git worktree and opens it in a new workspace.</li>
+              <li><code class="code">programa race</code> gives several agents the same prompt. Each works in a separate worktree so you can compare their changes.</li>
             </ul>
           </section>
           <section class="feature">
             <h2 class="feature-title">Control agents from your phone</h2>
             <ul class="feature-list">
-              <li>Pair an iPhone or Android device by scanning a code in Programa's Integrations settings. Monitor every open workspace, answer agent prompts, and launch tasks in their own git worktree from anywhere.</li>
-              <li>Watch a live terminal stream, review uncommitted diffs, comment on lines, and approve or revert changes right from your phone.</li>
-              <li>The connection is end-to-end encrypted between phone and desktop over Iroh and works over cellular. Tasks keep running after you close the mobile app.</li>
+              <li>Scan the code in Programa’s Integrations settings to pair your iPhone or Android device. With access enabled, you can check open workspaces, answer agent prompts and start tasks in their own Git worktrees.</li>
+              <li>Watch the terminal live and review uncommitted changes. You can comment on individual lines, approve changes or revert them.</li>
+              <li>Iroh encrypts the connection between your phone and computer end to end, even over cellular. Tasks keep running after you close the mobile app.</li>
             </ul>
           </section>
           <section class="feature">
             <h2 class="feature-title">Native and scriptable</h2>
             <ul class="feature-list">
-              <li>Swift and AppKit with libghostty rendering, no Electron. It reads your existing Ghostty config for themes, fonts and colors.</li>
-              <li>Relaunch restores layout, directories and scrollback, and terminal processes survive Programa quitting or crashing.</li>
-              <li>A CLI, a Unix-socket JSON-RPC API and an MCP server, so agents can split panes and read a sibling pane's output.</li>
-              <li>Copy Workspace Link in the sidebar copies the workspace name and a <code class="code">programa://workspace</code> link. Opening the link brings that workspace forward, and the link keeps working after a relaunch.</li>
+              <li>We built Programa for Mac with Swift and AppKit. It runs without Electron, renders the terminal with libghostty and reads themes, fonts and colors from your Ghostty config.</li>
+              <li>Terminal processes keep running if you quit Programa or it crashes. When you reopen it, Programa restores your layout, directories and scrollback.</li>
+              <li>Agents can split panes and read another pane’s output through the CLI, the JSON-RPC API over a Unix socket or the MCP server.</li>
+              <li>Choose Copy Workspace Link in the sidebar to copy the workspace name and a <code class="code">programa://workspace</code> link. Open the link to bring that workspace forward, even after you restart Programa.</li>
             </ul>
           </section>
         </div>
