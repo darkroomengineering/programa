@@ -77,13 +77,20 @@ struct RunSnapshot {
         return result
     }
 
+    private static func timestamp(_ text: String) -> Date? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime]
+        if text.contains(".") { parser.formatOptions.insert(.withFractionalSeconds) }
+        return parser.date(from: text)
+    }
+
     init?(_ text: String, scope: String) {
         guard !scope.isEmpty, text.utf8.count <= 65536,
               let source = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object,
               Set(source.keys) == ["schemaVersion", "updatedAt", "attempts", "truncated", "totals"],
               Self.count(source["schemaVersion"]) == 1,
               let timestamp = source["updatedAt"] as? String,
-              let updated = try? Date(timestamp, strategy: .iso8601.time(includingFractionalSeconds: timestamp.contains("."))),
+              let updated = Self.timestamp(timestamp),
               let truncated = Self.count(source["truncated"]),
               Self.usage(source["totals"]) != nil,
               let rows = source["attempts"] as? [Object], (1...50).contains(rows.count)
