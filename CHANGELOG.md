@@ -11,6 +11,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ### Added
 - **AVIF, JPEG XL, ICO and SVG files open in the asset panel on macOS and Windows:** Cmd-click (Ctrl-click on Windows), `programa open` and the `asset_open` MCP tool now open them beside the terminal instead of handing them to another app. SVGs show at their own size and stay sharp when you zoom in. On Windows, if AVIF or JPEG XL won't decode, the panel names the Microsoft Store extension to install.
 - **See what a 3D model left out:** When the viewer skips part of a model, such as textures it can't decode or point and line shapes, an orange button in the model toolbar lists what was skipped.
+- **Waiting Browsee chats from the signed status feed (macOS):** Programa reads chat status from Browsee's signed local feed, so chats you shared with Programa that are waiting on you show in Notifications. Clicking one focuses that exact request in Browsee without answering or approving it, and the row clears when the chat is withdrawn or Browsee disconnects.
 
 ### Changed
 - **3D viewer in Japanese:** The model viewer's buttons and error messages are translated, and corrupt 3MF files get a specific error message for each kind of damage.
