@@ -635,6 +635,79 @@ final class TerminalSurface: Identifiable, ObservableObject {
     }
     private static var surfacesAwaitingRestoreSettle: [WeakRestoreSettleBox] = []
 
+    /// Staggers multi-pane session-restore `ghostty_surface_new` calls to one per
+    /// main-queue turn so restoring a deep split layout yields to input and socket
+    /// RPCs between spawns instead of pinning the main thread for seconds.
+    private enum RestoredSurfaceCreateQueue {
+        case idle
+        case active(pending: [WeakRestoreSettleBox])
+    }
+
+    private static var restoredSurfaceCreateQueue: RestoredSurfaceCreateQueue = .idle
+
+    private static func enqueueRestoredSurfaceCreation(_ surface: TerminalSurface) -> Bool {
+        switch restoredSurfaceCreateQueue {
+        case .idle:
+            // Let the first restored surface in a turn create synchronously so
+            // single-pane restores stay immediate, then yield subsequent panes
+            // one per main-queue turn.
+            restoredSurfaceCreateQueue = .active(pending: [])
+            DispatchQueue.main.async {
+                drainNextRestoredSurfaceCreation()
+            }
+            return false
+        case .active(var pending):
+            if !pending.contains(where: { $0.surface === surface }) {
+                pending.append(WeakRestoreSettleBox(surface: surface))
+                restoredSurfaceCreateQueue = .active(pending: pending)
+            }
+            return true
+        }
+    }
+
+    private static func drainNextRestoredSurfaceCreation() {
+        guard case .active(var pending) = restoredSurfaceCreateQueue else { return }
+        while !pending.isEmpty {
+            let next = pending.removeFirst().surface
+            guard let surface = next,
+                  surface.surface == nil,
+                  surface.allowsRuntimeSurfaceCreation(),
+                  let view = surface.attachedView,
+                  view.window != nil else {
+                continue
+            }
+            restoredSurfaceCreateQueue = .active(pending: pending)
+            surface.createSurface(for: view)
+            _ = view.updateSurfaceSize()
+            view.applySurfaceBackground()
+            view.applySurfaceColorScheme(force: true)
+            DispatchQueue.main.async {
+                drainNextRestoredSurfaceCreation()
+            }
+            return
+        }
+        restoredSurfaceCreateQueue = .idle
+    }
+
+    private func realizeQueuedRestoredSurfaceIfNeeded() {
+        guard surface == nil,
+              allowsRuntimeSurfaceCreation(),
+              let view = attachedView,
+              view.window != nil else { return }
+        guard case .active(var pending) = Self.restoredSurfaceCreateQueue else { return }
+        pending.removeAll { $0.surface == nil }
+        guard let index = pending.firstIndex(where: { $0.surface === self }) else {
+            Self.restoredSurfaceCreateQueue = .active(pending: pending)
+            return
+        }
+        pending.remove(at: index)
+        Self.restoredSurfaceCreateQueue = .active(pending: pending)
+        createSurface(for: view)
+        _ = view.updateSurfaceSize()
+        view.applySurfaceBackground()
+        view.applySurfaceColorScheme(force: true)
+    }
+
     private static func addAwaitingRestoreSettle(_ surface: TerminalSurface) {
         surfacesAwaitingRestoreSettle.removeAll { $0.surface == nil || $0.surface === surface }
         surfacesAwaitingRestoreSettle.append(WeakRestoreSettleBox(surface: surface))
@@ -1314,6 +1387,14 @@ final class TerminalSurface: Identifiable, ObservableObject {
                     "surface.attach.defer surface=\(id.uuidString.prefix(5)) reason=noWindow " +
                     "bounds=\(String(format: "%.1fx%.1f", view.bounds.width, view.bounds.height))"
                 )
+#endif
+                return
+            }
+            if initializedForSessionRestore,
+               !SessionMachineryGate.isUnitTesting,
+               Self.enqueueRestoredSurfaceCreation(self) {
+#if DEBUG
+                dlog("surface.attach.deferRestore surface=\(id.uuidString.prefix(5))")
 #endif
                 return
             }
@@ -2544,6 +2625,9 @@ final class TerminalSurface: Identifiable, ObservableObject {
     }
 
     func setFocus(_ focused: Bool, force: Bool = false) {
+        if focused {
+            realizeQueuedRestoredSurfaceIfNeeded()
+        }
         // Only send focus events when the state changes to avoid redundant
         // prompt redraws with zsh themes like Powerlevel10k.
         guard force || focused != desiredFocusState else { return }
