@@ -6,6 +6,7 @@ struct RunInspector: View {
     private enum Display {
         case empty
         case unavailable
+        case pending(RunSnapshot)
         case showing(RunSnapshot, Int)
     }
 
@@ -25,6 +26,11 @@ struct RunInspector: View {
                     case .empty: EmptyView()
                     case .unavailable:
                         Text(String(localized: "review.inspector.Invalid", defaultValue: "Snapshot unavailable. Paste a valid Engine export with at least one attempt."))
+                    case let .pending(snapshot):
+                        Text(snapshot.updated.formatted(date: .abbreviated, time: .standard))
+                        Button(String(localized: "review.inspector.Confirm", defaultValue: "I confirm this snapshot is from this project")) {
+                            confirm(snapshot)
+                        }
                     case let .showing(snapshot, index):
                         report(snapshot, index: index)
                     }
@@ -44,6 +50,11 @@ struct RunInspector: View {
             display = .unavailable
             return
         }
+        display = .pending(snapshot)
+    }
+
+    private func confirm(_ snapshot: RunSnapshot) {
+        guard case let .pending(current) = display, current.selectionKey == snapshot.selectionKey else { return }
         let index = snapshot.attempts.firstIndex { selection == "\(snapshot.selectionKey):\($0.order)" }
         display = .showing(snapshot, index ?? snapshot.attempts.count - 1)
     }
@@ -70,6 +81,8 @@ struct RunInspector: View {
             LabeledContent(String(localized: "review.inspector.Earlier", defaultValue: "Earlier attempts omitted"), value: String(snapshot.truncated))
         }
         Picker(String(localized: "review.inspector.Attempt", defaultValue: "Attempt"), selection: Binding(get: { index }, set: { next in
+            guard case let .showing(current, _) = display, current.selectionKey == snapshot.selectionKey,
+                  rows.indices.contains(next) else { return }
             selection = "\(snapshot.selectionKey):\(rows[next].order)"
             display = .showing(snapshot, next)
             copyFeedback = nil
@@ -91,6 +104,8 @@ struct RunInspector: View {
         }
         Text(String(localized: "review.inspector.Reported", defaultValue: "Reported values only. Input includes cache reads and writes. Output includes reasoning. Tool categories, context size and routing reasons are unavailable.")).foregroundStyle(.secondary)
         Button(String(localized: "review.inspector.Copy", defaultValue: "Copy diagnostics")) {
+            guard case let .showing(current, selected) = display, current.selectionKey == snapshot.selectionKey,
+                  selected == index else { return }
             let board = NSPasteboard.general
             board.clearContents()
             copyFeedback = board.setString(snapshot.diagnostics(index: index, at: .now), forType: .string)

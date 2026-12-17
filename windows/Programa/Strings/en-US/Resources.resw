@@ -16,6 +16,7 @@
   <data name="InspectorReported" xml:space="preserve"><value>Reported values only. Input includes cache reads and writes. Output includes reasoning. Tool categories, context size and routing reasons are unavailable.</value></data>
   <data name="InspectorCopy" xml:space="preserve"><value>Copy diagnostics</value></data>
   <data name="InspectorCopied" xml:space="preserve"><value>Diagnostics copied</value></data>
+  <data name="InspectorConfirm" xml:space="preserve"><value>I confirm this snapshot is from this project</value></data>
   <data name="InspectorCopyFailed" xml:space="preserve"><value>Couldn’t copy diagnostics</value></data>
   <data name="InspectorRetries" xml:space="preserve"><value>Retries</value></data>
   <data name="InspectorDuration" xml:space="preserve"><value>Time (ms)</value></data>

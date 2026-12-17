@@ -16,6 +16,7 @@
   <data name="InspectorReported" xml:space="preserve"><value>報告値のみ。入力にはキャッシュの読み書き、出力には推論を含みます。ツール分類、コンテキストサイズ、経路の理由は不明です。</value></data>
   <data name="InspectorCopy" xml:space="preserve"><value>診断情報をコピー</value></data>
   <data name="InspectorCopied" xml:space="preserve"><value>診断情報をコピーしました</value></data>
+  <data name="InspectorConfirm" xml:space="preserve"><value>このプロジェクトのスナップショットであることを確認しました</value></data>
   <data name="InspectorCopyFailed" xml:space="preserve"><value>診断情報をコピーできませんでした</value></data>
   <data name="InspectorRetries" xml:space="preserve"><value>再試行数</value></data>
   <data name="InspectorDuration" xml:space="preserve"><value>時間（ミリ秒）</value></data>

@@ -73,7 +73,17 @@ internal sealed class RunInspector
                 if (run != null && _scope() == scope && View.IsLoaded)
                 {
                     _current = (run, scope);
-                    Show(run);
+                    _report.Children.Add(Label(run.Updated.ToLocalTime().ToString("g")));
+                    var confirm = new Button { Content = Label(Text("Confirm")) };
+                    AutomationProperties.SetName(confirm, Text("Confirm"));
+                    confirm.Click += (_, _) =>
+                    {
+                        CheckScope();
+                        if (!ReferenceEquals(_current?.Run, run) || !confirm.IsLoaded) return;
+                        _report.Children.Clear();
+                        Show(run);
+                    };
+                    _report.Children.Add(confirm);
                     return;
                 }
             }
@@ -135,7 +145,7 @@ internal sealed class RunInspector
             copy.Click += (_, _) =>
             {
                 CheckScope();
-                if (_current?.Run != run) return;
+                if (!ReferenceEquals(_current?.Run, run) || picker.SelectedIndex != i) return;
                 try
                 {
                     var data = new DataPackage();
@@ -152,6 +162,8 @@ internal sealed class RunInspector
         }
         picker.SelectionChanged += (_, _) =>
         {
+            CheckScope();
+            if (!ReferenceEquals(_current?.Run, run)) return;
             int selected = picker.SelectedIndex;
             if (selected < 0) return;
             RenderSelection();

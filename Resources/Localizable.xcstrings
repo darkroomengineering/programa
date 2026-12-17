@@ -23309,6 +23309,23 @@
         }
       }
     },
+    "review.inspector.Confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I confirm this snapshot is from this project"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このプロジェクトのスナップショットであることを確認しました"
+          }
+        }
+      }
+    },
     "review.inspector.CopyFailed": {
       "extractionState": "manual",
       "localizations": {
