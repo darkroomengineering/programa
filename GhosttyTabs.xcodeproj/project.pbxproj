@@ -311,12 +311,16 @@
 		RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000005 /* ReviewDiffParser.swift */; };
 		RVPN00000000000000000008 /* ReviewDiffProber.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000007 /* ReviewDiffProber.swift */; };
 		D8B400000000000000000002 /* ReviewMergeReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B400000000000000000001 /* ReviewMergeReadiness.swift */; };
+		B76100000000000000000002 /* RunInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76100000000000000000001 /* RunInspector.swift */; };
+		A76100000000000000000002 /* RunSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76100000000000000000001 /* RunSnapshot.swift */; };
 		D8C600000000000000000002 /* PendingReviewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000001 /* PendingReviewModels.swift */; };
 		D8C600000000000000000004 /* PendingReviewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000003 /* PendingReviewStore.swift */; };
 		D8C600000000000000000006 /* PendingReviewRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000005 /* PendingReviewRow.swift */; };
 		A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */; };
 		RVPN0000000000000000000A /* ReviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN00000000000000000009 /* ReviewPanel.swift */; };
 		RVPN0000000000000000000C /* ReviewPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000B /* ReviewPanelView.swift */; };
+		F1D2760A0000000000000002 /* ReviewHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D2760A0000000000000001 /* ReviewHistory.swift */; };
+		F1D2760A0000000000000004 /* ReviewHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D2760A0000000000000003 /* ReviewHistoryView.swift */; };
 		RVPN0000000000000000000E /* TerminalController+Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000D /* TerminalController+Review.swift */; };
 		RVPN00000000000000000010 /* CLI+Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVPN0000000000000000000F /* CLI+Review.swift */; };
 		RCAP000001 /* CLI+Recap.swift in Sources */ = {isa = PBXBuildFile; fileRef = RCAP000002 /* CLI+Recap.swift */; };
@@ -534,7 +538,9 @@
 					FA000000A1B2C3D4E5F60718 /* WorkspaceStressProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000001A1B2C3D4E5F60718 /* WorkspaceStressProfileTests.swift */; };
 					A5008383 /* CommandPaletteSearchEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5008382 /* CommandPaletteSearchEngineTests.swift */; };
 					RPVW0002 /* ReviewPanelViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RPVW0001 /* ReviewPanelViewTests.swift */; };
+					F1D2760A0000000000000006 /* ReviewHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D2760A0000000000000005 /* ReviewHistoryTests.swift */; };
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */; };
+					A76100000000000000000004 /* RunSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76100000000000000000003 /* RunSnapshotTests.swift */; };
 					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000007 /* PendingReviewAttentionTests.swift */; };
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */; };
 		DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000001 /* Localizable.xcstrings */; };
@@ -1009,12 +1015,16 @@
 		RVPN00000000000000000005 /* ReviewDiffParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffParser.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000007 /* ReviewDiffProber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDiffProber.swift; sourceTree = "<group>"; };
 		D8B400000000000000000001 /* ReviewMergeReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMergeReadiness.swift; sourceTree = "<group>"; };
+		B76100000000000000000001 /* RunInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunInspector.swift; sourceTree = "<group>"; };
+		A76100000000000000000001 /* RunSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunSnapshot.swift; sourceTree = "<group>"; };
 		D8C600000000000000000001 /* PendingReviewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewModels.swift; sourceTree = "<group>"; };
 		D8C600000000000000000003 /* PendingReviewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewStore.swift; sourceTree = "<group>"; };
 		D8C600000000000000000005 /* PendingReviewRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewRow.swift; sourceTree = "<group>"; };
 		A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStore.swift; sourceTree = "<group>"; };
 		RVPN00000000000000000009 /* ReviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewPanel.swift; sourceTree = "<group>"; };
 		RVPN0000000000000000000B /* ReviewPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewPanelView.swift; sourceTree = "<group>"; };
+		F1D2760A0000000000000001 /* ReviewHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewHistory.swift; sourceTree = "<group>"; };
+		F1D2760A0000000000000003 /* ReviewHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Panels/ReviewHistoryView.swift; sourceTree = "<group>"; };
 		RVPN0000000000000000000D /* TerminalController+Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+Review.swift"; sourceTree = "<group>"; };
 		RVPN0000000000000000000F /* CLI+Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Review.swift"; sourceTree = "<group>"; };
 		RCAP000002 /* CLI+Recap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Recap.swift"; sourceTree = "<group>"; };
@@ -1224,7 +1234,9 @@
 					FA000001A1B2C3D4E5F60718 /* WorkspaceStressProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStressProfileTests.swift; sourceTree = "<group>"; };
 				A5008382 /* CommandPaletteSearchEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSearchEngineTests.swift; sourceTree = "<group>"; };
 				RPVW0001 /* ReviewPanelViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPanelViewTests.swift; sourceTree = "<group>"; };
+				F1D2760A0000000000000005 /* ReviewHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewHistoryTests.swift; sourceTree = "<group>"; };
 				D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMergeReadinessTests.swift; sourceTree = "<group>"; };
+				A76100000000000000000003 /* RunSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunSnapshotTests.swift; sourceTree = "<group>"; };
 				D8C600000000000000000007 /* PendingReviewAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewAttentionTests.swift; sourceTree = "<group>"; };
 				A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStoreTests.swift; sourceTree = "<group>"; };
 		DA7A10CA710E000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -1776,12 +1788,16 @@
 				RVPN00000000000000000005 /* ReviewDiffParser.swift */,
 				RVPN00000000000000000007 /* ReviewDiffProber.swift */,
 				D8B400000000000000000001 /* ReviewMergeReadiness.swift */,
+				B76100000000000000000001 /* RunInspector.swift */,
+				A76100000000000000000001 /* RunSnapshot.swift */,
 				D8C600000000000000000001 /* PendingReviewModels.swift */,
 				D8C600000000000000000003 /* PendingReviewStore.swift */,
 				D8C600000000000000000005 /* PendingReviewRow.swift */,
 				A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */,
 				RVPN00000000000000000009 /* ReviewPanel.swift */,
 				RVPN0000000000000000000B /* ReviewPanelView.swift */,
+				F1D2760A0000000000000001 /* ReviewHistory.swift */,
+				F1D2760A0000000000000003 /* ReviewHistoryView.swift */,
 				RVPN0000000000000000000D /* TerminalController+Review.swift */,
 				A1D000000000000000000001 /* TerminalController+SurfacePaste.swift */,
 				B6F200000000000000000001 /* TerminalController+SurfaceConditionalSend.swift */,
@@ -1988,7 +2004,9 @@
 					FA000001A1B2C3D4E5F60718 /* WorkspaceStressProfileTests.swift */,
 					A5008382 /* CommandPaletteSearchEngineTests.swift */,
 					RPVW0001 /* ReviewPanelViewTests.swift */,
+					F1D2760A0000000000000005 /* ReviewHistoryTests.swift */,
 					D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */,
+					A76100000000000000000003 /* RunSnapshotTests.swift */,
 					D8C600000000000000000007 /* PendingReviewAttentionTests.swift */,
 					A1D00000000000000000000A /* PaneHandoffFormatterTests.swift */,
 					830B00000000000000000006 /* PaneLaunchdSpawnerTests.swift */,
@@ -2557,12 +2575,16 @@
 				RVPN00000000000000000006 /* ReviewDiffParser.swift in Sources */,
 				RVPN00000000000000000008 /* ReviewDiffProber.swift in Sources */,
 				D8B400000000000000000002 /* ReviewMergeReadiness.swift in Sources */,
+				B76100000000000000000002 /* RunInspector.swift in Sources */,
+				A76100000000000000000002 /* RunSnapshot.swift in Sources */,
 				D8C600000000000000000002 /* PendingReviewModels.swift in Sources */,
 				D8C600000000000000000004 /* PendingReviewStore.swift in Sources */,
 				D8C600000000000000000006 /* PendingReviewRow.swift in Sources */,
 				A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */,
 				RVPN0000000000000000000A /* ReviewPanel.swift in Sources */,
 				RVPN0000000000000000000C /* ReviewPanelView.swift in Sources */,
+				F1D2760A0000000000000002 /* ReviewHistory.swift in Sources */,
+				F1D2760A0000000000000004 /* ReviewHistoryView.swift in Sources */,
 				RVPN0000000000000000000E /* TerminalController+Review.swift in Sources */,
 				A1D000000000000000000002 /* TerminalController+SurfacePaste.swift in Sources */,
 				B6F200000000000000000002 /* TerminalController+SurfaceConditionalSend.swift in Sources */,
@@ -2658,7 +2680,9 @@
 					FA000000A1B2C3D4E5F60718 /* WorkspaceStressProfileTests.swift in Sources */,
 					A5008383 /* CommandPaletteSearchEngineTests.swift in Sources */,
 					RPVW0002 /* ReviewPanelViewTests.swift in Sources */,
+					F1D2760A0000000000000006 /* ReviewHistoryTests.swift in Sources */,
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */,
+					A76100000000000000000004 /* RunSnapshotTests.swift in Sources */,
 					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */,
 					A1D00000000000000000000B /* PaneHandoffFormatterTests.swift in Sources */,
 					830B00000000000000000005 /* PaneLaunchdSpawnerTests.swift in Sources */,

@@ -35,10 +35,10 @@ private struct MissionSnapshot: Codable {
         switch phase {
         case .ready: return "Ready. Recommended workers: \(recommended)."
         case .running: return "Work is running. Check again after the active stages finish."
-        case .approval: return "Human approval required. Review the gate in Engine."
-        case .blocked: return "Blocked. Check the failed stage in Engine."
+        case .approval: return "Decide in Engine whether to approve this step. This report grants no access."
+        case .blocked: return "Blocked. Check the run status in Engine to see why."
         case .completed: return "Mission complete."
-        case .retry: return "Review the failed stage before retrying in Engine."
+        case .retry: return "In Engine, check what the failed step already did before retrying."
         case .capacity: return "Waiting for a free worker slot."
         }
     }

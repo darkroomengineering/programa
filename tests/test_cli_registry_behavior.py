@@ -339,10 +339,10 @@ def main() -> int:
             for phase, counts, expected in [
                 ("ready", dict(ready=3, recommended=2), "Recommended workers: 2"),
                 ("running", dict(running=2), "2 running"),
-                ("approval", {}, "Human approval"),
-                ("retry", {}, "before retrying"),
+                ("approval", {}, "Decide in Engine whether to approve this step. This report grants no access."),
+                ("retry", {}, "In Engine, check what the failed step already did before retrying."),
                 ("capacity", dict(ready=3, slots=0), "free worker slot"),
-                ("blocked", {}, "Blocked"),
+                ("blocked", {}, "Blocked. Check the run status in Engine to see why."),
                 ("completed", dict(completed=5), "Mission complete"),
             ]:
                 record = dict(snapshot, phase=phase, ready=0, recommended=0) | counts

@@ -28,12 +28,14 @@ public sealed partial class ReviewPanel : Grid, IPanel
 
     private readonly Func<string?> _directory;
     private readonly Func<string?> _workspaceId;
+    private (string? Workspace, string? Directory) _reviewOwner;
     private readonly Border _headerBorder;
     private readonly TextBlock _titleBlock;
     private readonly Button _revertButton;
     private readonly Button _refreshButton;
     private readonly Button _sendButton;
     private readonly ScrollViewer _scroll;
+    private readonly RunInspector _inspector;
     private readonly StackPanel _contentPanel = new() { Spacing = 0 };
     private readonly HashSet<string> _collapsedFiles = new(StringComparer.Ordinal);
     private LineSelection? _selection;
@@ -86,9 +88,11 @@ public sealed partial class ReviewPanel : Grid, IPanel
         BaseBranch = baseBranch;
         _directory = directory;
         _workspaceId = workspaceId;
+        _reviewOwner = (workspaceId(), directory());
         Snapshot = snapshot;
         GeneratedAt = DateTimeOffset.Now;
 
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -154,6 +158,11 @@ public sealed partial class ReviewPanel : Grid, IPanel
         Children.Add(_headerBorder);
         Grid.SetRow(_headerBorder, 0);
 
+        _inspector = new RunInspector(() => _workspaceId() is { Length: > 0 } id && _directory() is { Length: > 0 } path
+            ? id + ":" + path : null);
+        Children.Add(_inspector.View);
+        Grid.SetRow(_inspector.View, 1);
+
         _scroll = new ScrollViewer
         {
             Content = _contentPanel,
@@ -161,7 +170,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         Children.Add(_scroll);
-        Grid.SetRow(_scroll, 1);
+        Grid.SetRow(_scroll, 2);
 
         ActualThemeChanged += (_, _) => Render();
         if (snapshot is not null) Render();
@@ -214,9 +223,13 @@ public sealed partial class ReviewPanel : Grid, IPanel
     {
         if (_disposed) return;
         var directory = _directory();
+        var workspace = _workspaceId();
         try
         {
-            Snapshot = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), Mode, BaseBranch));
+            var refreshed = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), Mode, BaseBranch));
+            if (_disposed || directory != _directory() || workspace != _workspaceId()) return;
+            _reviewOwner = (workspace, directory);
+            Snapshot = refreshed;
             Error = null;
         }
         catch (ReviewDiff.ReviewException error)
@@ -269,6 +282,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
     private void Render()
     {
         if (_disposed) return;
+        _inspector.CheckScope();
         var palette = CurrentPalette();
         var scrollOffset = _scroll.VerticalOffset;
         var focusComposer = _focusComposerOnRender;
@@ -294,6 +308,16 @@ public sealed partial class ReviewPanel : Grid, IPanel
         _sendButton.IsEnabled = Comments.Count > 0;
 
         _contentPanel.Children.Clear();
+
+        if (Snapshot is { } current && Error is null && _workspaceId() is { } workspace && _directory() is { } directory &&
+            _reviewOwner == (workspace, directory) &&
+            !MainWindow.GlobalAccess.Shared.IsPrivate(workspace))
+        {
+            var history = new ReviewHistoryView(current.Root, Mode == "branch" ? BaseBranch ?? "origin/main" : null,
+                () => !_disposed && ReferenceEquals(Snapshot, current) && _workspaceId() == workspace &&
+                    _directory() == directory && !MainWindow.GlobalAccess.Shared.IsPrivate(workspace));
+            _contentPanel.Children.Add(history.Build());
+        }
 
         var staleBanner = new StackPanel { Spacing = 8, Margin = new Thickness(12, 10, 12, 6), Visibility = Visibility.Collapsed };
         _contentPanel.Children.Add(staleBanner);

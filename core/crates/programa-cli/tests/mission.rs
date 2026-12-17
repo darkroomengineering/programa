@@ -36,9 +36,18 @@ fn reports_every_engine_phase_without_a_running_app() {
     for (record, expected) in [
         (snapshot("ready", 2, 0, 3, 2, 1), "Recommended workers: 1"),
         (snapshot("running", 2, 2, 0, 2, 0), "2 running"),
-        (snapshot("approval", 2, 1, 0, 2, 0), "Human approval"),
-        (snapshot("blocked", 2, 0, 0, 2, 0), "Blocked"),
-        (snapshot("retry", 2, 0, 0, 2, 0), "before retrying"),
+        (
+            snapshot("approval", 2, 1, 0, 2, 0),
+            "Decide in Engine whether to approve this step. This report grants no access.",
+        ),
+        (
+            snapshot("blocked", 2, 0, 0, 2, 0),
+            "Blocked. Check the run status in Engine to see why.",
+        ),
+        (
+            snapshot("retry", 2, 0, 0, 2, 0),
+            "In Engine, check what the failed step already did before retrying.",
+        ),
         (snapshot("capacity", 2, 0, 3, 0, 0), "free worker slot"),
         (snapshot("completed", 5, 0, 0, 2, 0), "Mission complete"),
     ] {

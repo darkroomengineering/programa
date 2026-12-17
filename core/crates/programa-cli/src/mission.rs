@@ -147,10 +147,15 @@ impl Mission {
             Phase::Running => {
                 "Work is running. Check again after the active stages finish.".to_owned()
             }
-            Phase::Approval => "Human approval required. Review the gate in Engine.".to_owned(),
-            Phase::Blocked => "Blocked. Check the failed stage in Engine.".to_owned(),
+            Phase::Approval => {
+                "Decide in Engine whether to approve this step. This report grants no access."
+                    .to_owned()
+            }
+            Phase::Blocked => "Blocked. Check the run status in Engine to see why.".to_owned(),
             Phase::Completed => "Mission complete.".to_owned(),
-            Phase::Retry => "Review the failed stage before retrying in Engine.".to_owned(),
+            Phase::Retry => {
+                "In Engine, check what the failed step already did before retrying.".to_owned()
+            }
             Phase::Capacity => "Waiting for a free worker slot.".to_owned(),
         }
     }
@@ -308,7 +313,7 @@ mod tests {
                 "Recommended workers: 2",
             ),
             ("running", json!({"running": 2}), "2 running"),
-            ("approval", json!({}), "Human approval"),
+            ("approval", json!({}), "Decide in Engine whether to approve"),
             ("retry", json!({}), "before retrying"),
             (
                 "capacity",

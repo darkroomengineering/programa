@@ -604,6 +604,11 @@ struct ReviewPanelView: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if let root = panel.repositoryRoot, panel.lastError == nil, !panel.isRefreshing {
+                        ReviewHistoryView(panel: panel, root: root)
+                            .id("\(panel.workspaceId):\(panel.sourceSurfaceId):\(panel.filesRevision):\(root)")
+                        Divider()
+                    }
                     if let lastError = panel.lastError {
                         errorBanner(for: lastError)
                             .padding(16)
@@ -885,6 +890,9 @@ struct ReviewPanelView: View {
                 .accessibilityLabel(String(localized: "review.timeline.close.help", defaultValue: "Hide turn timeline"))
             }
 
+            let inspectorScope = panel.workspaceId.uuidString + ":" + panel.directory
+            RunInspector(scope: inspectorScope)
+                .id(inspectorScope)
             if entries.isEmpty {
                 Text(String(
                     localized: "review.timeline.empty",
