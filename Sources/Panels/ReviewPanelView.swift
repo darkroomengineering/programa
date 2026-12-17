@@ -604,6 +604,11 @@ struct ReviewPanelView: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if let root = panel.repositoryRoot, panel.lastError == nil, !panel.isRefreshing {
+                        ReviewHistoryView(panel: panel, root: root)
+                            .id("\(panel.workspaceId):\(panel.sourceSurfaceId):\(panel.filesRevision):\(root)")
+                        Divider()
+                    }
                     if let lastError = panel.lastError {
                         errorBanner(for: lastError)
                             .padding(16)
