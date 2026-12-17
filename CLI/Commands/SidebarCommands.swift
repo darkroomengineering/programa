@@ -11,11 +11,11 @@ extension ProgramaCLI {
 
                 Update the named workspace's engine.mission status from one Engine v1
                 snapshot. Run again to refresh it. This never approves or starts work.
-                Use programa mission for an offline preview.
+                Use `programa mission` for an offline preview and `programa clear-status
+                engine.mission --workspace <id|ref>` to remove the entry.
 
                 Example:
                   programa mission-status --workspace workspace:2 < mission.json
-                  programa clear-status engine.mission --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace"], requiredOptions: ["workspace"]),
                 execute: self.runMissionStatus
@@ -41,7 +41,7 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa set-status build "compiling" --icon hammer --color "#ff9500"
+                  programa set-status build "compiling" --icon hammer --color "#ff9500" --workspace workspace:2
                   programa set-status deploy "v1.2.3" --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["icon", "color", "url", "link", "priority", "format", "pid", "workspace"], minPositionals: 2, maxPositionals: nil, validate: { _, parsed in
@@ -100,7 +100,7 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa clear-status build
+                  programa clear-status build --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace"], minPositionals: 1, maxPositionals: 1),
                 execute: { ctx in
@@ -157,8 +157,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa set-progress 0.5 --label "Building..."
-                  programa set-progress 1.0 --label "Done"
+                  programa set-progress 0.5 --label "Building..." --workspace workspace:2
+                  programa set-progress 1.0 --label "Done" --workspace workspace:2
                 """,
                 execute: { ctx in
                     let parsed = self.parseFlagArgs(ctx.commandArgs)
@@ -188,7 +188,7 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa clear-progress
+                  programa clear-progress --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace"]),
                 execute: { ctx in
@@ -213,9 +213,9 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa log "Build started"
-                  programa log --level error --source build "Compilation failed"
-                  programa log --level success -- "All 42 tests passed"
+                  programa log --workspace workspace:2 "Build started"
+                  programa log --workspace workspace:2 --level error --source build "Compilation failed"
+                  programa log --workspace workspace:2 --level success -- "All 42 tests passed"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["level", "source", "workspace"], minPositionals: 1, maxPositionals: nil, validate: { _, parsed in
                     if let level = parsed.options["level"], !["info", "progress", "success", "warning", "error"].contains(level) {
@@ -254,7 +254,7 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa clear-log
+                  programa clear-log --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace"]),
                 execute: { ctx in
@@ -279,8 +279,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa list-log
-                  programa list-log --limit 5
+                  programa list-log --workspace workspace:2
+                  programa list-log --workspace workspace:2 --limit 5
                 """,
                 execute: { ctx in
                     let parsed = self.parseFlagArgs(ctx.commandArgs)

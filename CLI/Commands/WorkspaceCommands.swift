@@ -84,14 +84,13 @@ extension ProgramaCLI {
 
                 Example:
                   programa workspace-action --workspace workspace:2 --action pin
-                  programa workspace-action --action rename --title "infra"
-                  programa workspace-action close-others
-                  programa workspace-action --action set-color --color blue
-                  programa workspace-action --action set-color --color "#C0392B"
-                  programa workspace-action set-color Amber
-                  programa workspace-action --action set-description --description "Ship checklist"
-                  programa workspace-action --action set-description $'Ship checklist\n- verify build\n- post notes'
-                  programa workspace-action clear-color
+                  programa workspace-action --workspace workspace:2 --action rename --title "infra"
+                  programa workspace-action --workspace workspace:2 close-others
+                  programa workspace-action --workspace workspace:2 --action set-color --color blue
+                  programa workspace-action --workspace workspace:2 --action set-color --color "#C0392B"
+                  programa workspace-action --workspace workspace:2 set-color Amber
+                  programa workspace-action --workspace workspace:2 --action set-description --description "Ship checklist"
+                  programa workspace-action --workspace workspace:2 clear-color
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["action", "workspace", "title", "color", "description"], maxPositionals: nil, validate: { _, parsed in
                     guard let rawAction = parsed.options["action"] ?? parsed.positional.first else {
@@ -215,13 +214,16 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa close-workspace --workspace <id|ref>
 
-                Close the specified workspace.
+                Close the specified workspace and its terminal surfaces. Refuses to target
+                the current workspace implicitly. Unlike `send` (typing), `send-key` (pressing
+                a key such as Enter), or `prompt-agent` (submitting a prompt), this closes
+                the workspace itself.
 
                 Flags:
                   --workspace <id|ref>   Workspace to close (required)
 
                 Example:
-                  programa close-workspace --workspace workspace:2
+                  programa close-workspace --workspace workspace:2   # closes the workspace and its terminals
                 """,
                 grammar: explicitWorkspaceGrammar,
                 execute: { ctx in
@@ -251,7 +253,7 @@ extension ProgramaCLI {
 
                 Example:
                   programa select-workspace --workspace workspace:2
-                  programa select-workspace --workspace 0
+                  programa select-workspace --workspace 22222222-2222-2222-2222-222222222222
                 """,
                 grammar: explicitWorkspaceGrammar,
                 execute: { ctx in
@@ -282,7 +284,7 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Workspace to rename (default: current/$PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa rename-workspace "backend logs"
+                  programa rename-workspace --workspace workspace:2 "backend logs"
                   programa rename-window --workspace workspace:2 "agent run"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace"], minPositionals: 1, maxPositionals: nil),
@@ -307,7 +309,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa current-workspace
 
-                Print the currently selected workspace ID.
+                Read and print the currently selected workspace ID.
+
+                Example:
+                  programa current-workspace
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in

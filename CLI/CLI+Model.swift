@@ -187,15 +187,15 @@ extension ProgramaCLI {
             Supported images: \(PanelFileKind.dottedList(PanelFileKind.imageExtensions)).
 
             Options:
-              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
-              --surface <id|ref|index>     Source surface to split from (default: focused surface)
-              --window <id|ref|index>      Target window
+              --workspace <id|ref>         Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --surface <id|ref>           Source surface to split from (default: focused surface)
+              --window <id|ref>            Target window
               --direction <left|right|up|down>  Split direction (default: right)
 
             Examples:
               programa model open scene.glb
               programa model ~/assets/character.gltf
-              programa model open ./parts/bracket.stl --workspace 0
+              programa model open ./parts/bracket.stl --workspace workspace:2
               programa model open mesh.obj --direction down
               programa model open print.3mf
             """
@@ -211,14 +211,14 @@ extension ProgramaCLI {
             Any other extension is an error.
 
             Options:
-              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
-              --surface <id|ref|index>     Source surface to split from (default: focused surface)
-              --window <id|ref|index>      Target window
+              --workspace <id|ref>         Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --surface <id|ref>           Source surface to split from (default: focused surface)
+              --window <id|ref>            Target window
               --direction <left|right|up|down>  Split direction (default: right)
 
             Examples:
-              programa open README.md
-              programa open screenshot.png
+              programa open README.md --workspace workspace:2
+              programa open screenshot.png --workspace workspace:2
               programa open ./parts/bracket.stl --direction down
             """
         default:

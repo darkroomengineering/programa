@@ -215,29 +215,29 @@ extension ProgramaCLI {
         case "review":
             return """
             Usage: programa review open [options]
-                   programa review refresh [--surface <id|ref|index>]
-                   programa review comment add <file> <line|start-end> <text> [--surface <id|ref|index>]
-                   programa review comment remove <comment-id> [--surface <id|ref|index>]
-                   programa review comment list [--surface <id|ref|index>]
-                   programa review send [--surface <id|ref|index>] [--preamble <text>]
+                   programa review refresh [--surface <id|ref>]
+                   programa review comment add <file> <line|start-end> <text> [--surface <id|ref>]
+                   programa review comment remove <comment-id> [--surface <id|ref>]
+                   programa review comment list [--surface <id|ref>]
+                   programa review send [--surface <id|ref>] [--preamble <text>]
 
             Open a diff review panel beside a terminal surface showing its worktree diff
             (uncommitted changes, or the whole branch vs a merge-base), attach line comments,
             and send them back into the agent's input as `path:line — comment`.
 
             Options (review open):
-              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
-              --surface <id|ref|index>     Source surface to review + split from (default: focused surface)
-              --window <id|ref|index>      Target window
+              --workspace <id|ref>         Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --surface <id|ref>           Source surface to review + split from (default: focused surface)
+              --window <id|ref>            Target window
               --direction <left|right|up|down>  Split direction (default: right)
               --mode <uncommitted|branch>  Diff mode (default: uncommitted)
               --base-branch <ref>          Base branch for --mode branch (default: origin/main)
 
             Examples:
-              programa review open
-              programa review open --mode branch --base-branch main
-              programa review comment add src/foo.swift 12-14 "please add a guard here"
-              programa review send
+              programa review open --surface surface:2
+              programa review open --surface surface:2 --mode branch --base-branch main
+              programa review comment add src/foo.swift 12-14 "please add a guard here" --surface surface:2
+              programa review send --surface surface:2
             """
         default:
             return nil

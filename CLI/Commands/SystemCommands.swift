@@ -10,7 +10,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa ping
 
-                Check connectivity to the programa socket server.
+                Check connectivity to the programa socket server without changing state.
+
+                Example:
+                  programa ping
                 """,
                 execute: { ctx in
                     let payload = try ctx.client.sendV2(method: V2MethodNames.systemPing)
@@ -18,7 +21,23 @@ extension ProgramaCLI {
                 }
             ),
 
-            CommandDescriptor(names: ["version"], helpLines: ["version"], connectionPolicy: .local, grammar: CLIArgumentGrammar(), execute: nil),
+            CommandDescriptor(
+                names: ["version"],
+                helpLines: ["version"],
+                connectionPolicy: .local,
+                detailedUsage: """
+                Usage: programa version
+
+                Read and print the programa CLI version, build, and commit without connecting
+                to the socket.
+
+                Examples:
+                  programa version
+                  programa --json version
+                """,
+                grammar: CLIArgumentGrammar(),
+                execute: nil
+            ),
 
             CommandDescriptor(
                 names: ["capabilities"],
@@ -26,7 +45,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa capabilities
 
-                Print server capabilities as JSON.
+                Read and print server capabilities as JSON without changing state.
+
+                Example:
+                  programa capabilities
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in
@@ -41,8 +63,12 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa rpc <method> [json-params]
 
-                Call a raw v2 method with an optional JSON object for params.
-                Example: programa rpc surface.report_tty '{"workspace_id":"...","surface_id":"...","tty_name":"ttys001"}'
+                Call a raw v2 socket method with an optional JSON object for params.
+                Whether this reads or changes state depends on the chosen v2 method.
+
+                Examples:
+                  programa rpc system.ping '{}'
+                  programa rpc surface.report_tty '{"workspace_id":"22222222-2222-2222-2222-222222222222","surface_id":"33333333-3333-3333-3333-333333333333","tty_name":"ttys001"}'
                 """,
                 grammar: CLIArgumentGrammar(minPositionals: 1, maxPositionals: 2, validate: { _, parsed in
                     _ = try self.parseRPCParams(Array(parsed.positional.dropFirst()))
@@ -65,12 +91,16 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa identify [--workspace <id|ref>] [--surface <id|ref>] [--no-caller]
 
-                Print server identity and caller context details.
+                Read and print server identity and caller context details without changing state.
 
                 Flags:
                   --workspace <id|ref>   Caller workspace context (default: $PROGRAMA_WORKSPACE_ID)
                   --surface <id|ref>     Caller surface context (default: $PROGRAMA_SURFACE_ID)
                   --no-caller                  Omit caller context from the request
+
+                Examples:
+                  programa identify --workspace workspace:2 --surface surface:2
+                  programa identify --no-caller
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface"], booleanOptions: ["no-caller"]),
                 execute: { ctx in
@@ -155,6 +185,9 @@ extension ProgramaCLI {
                 Usage: programa simulate-app-active
 
                 Trigger the app-active handler used by notification focus tests.
+
+                Example:
+                  programa simulate-app-active
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in
@@ -190,7 +223,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa help
 
-                Show top-level CLI usage and command list.
+                Read and show top-level CLI usage and the registered command list.
+
+                Example:
+                  programa help
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in

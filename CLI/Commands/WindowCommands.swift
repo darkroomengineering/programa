@@ -19,7 +19,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa list-windows
 
-                List open windows.
+                Read and list open windows.
+
+                Example:
+                  programa list-windows
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in
@@ -59,7 +62,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa current-window
 
-                Print the currently selected window ID.
+                Read and print the currently selected window ID.
+
+                Example:
+                  programa current-window
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in
@@ -103,7 +109,7 @@ extension ProgramaCLI {
                   --window <id|ref>   Window to focus (required)
 
                 Example:
-                  programa focus-window --window <window-uuid>
+                  programa focus-window --window 11111111-1111-1111-1111-111111111111
                   programa focus-window --window window:1
                 """,
                 grammar: windowTargetGrammar,
@@ -137,7 +143,7 @@ extension ProgramaCLI {
                   --window <id|ref>   Window to close (required)
 
                 Example:
-                  programa close-window --window <window-uuid>
+                  programa close-window --window 11111111-1111-1111-1111-111111111111
                   programa close-window --window window:1
                 """,
                 grammar: windowTargetGrammar,

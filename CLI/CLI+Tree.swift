@@ -283,7 +283,8 @@ extension ProgramaCLI {
             Flags:
               --all                         Include all windows (default: current window only)
               --workspace <id|ref>         Show only one workspace
-              --json                        Structured JSON output
+
+            Pass global --json before `tree` for structured JSON output.
 
             Output:
               Text mode prints a box-drawing tree with markers:

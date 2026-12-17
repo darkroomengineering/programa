@@ -17,7 +17,7 @@ extension ProgramaCLI {
                   --panel <id|ref>       Alias for --surface
 
                 Example:
-                  programa new-split right
+                  programa new-split right --surface surface:2
                   programa new-split down --workspace workspace:1
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface", "panel"], minPositionals: 1, maxPositionals: 1, validate: { _, parsed in
@@ -192,8 +192,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>                Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa new-pane
-                  programa new-pane --direction down
+                  programa new-pane --workspace workspace:2
+                  programa new-pane --workspace workspace:2 --direction down
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["type", "direction", "workspace"], validate: { _, parsed in
                     if let type = parsed.options["type"], type.lowercased() != "terminal" {
@@ -230,8 +230,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>        Target workspace (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa new-surface
-                  programa new-surface --pane pane:1
+                  programa new-surface --workspace workspace:2
+                  programa new-surface --pane pane:1 --workspace workspace:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["type", "pane", "workspace"], validate: { _, parsed in
                     if let type = parsed.options["type"], type.lowercased() != "terminal" {
@@ -267,8 +267,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
 
                 Example:
-                  programa close-surface
                   programa close-surface --surface surface:3
+                  programa close-surface --workspace workspace:2 --surface surface:3
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["surface", "panel", "workspace"]),
                 execute: { ctx in
@@ -405,7 +405,7 @@ extension ProgramaCLI {
 
                 Example:
                   programa tab-action --tab tab:3 --action pin
-                  programa tab-action --action close-right
+                  programa tab-action --tab tab:3 --action close-right
                   programa tab-action --tab tab:2 --action rename --title "build logs"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["action", "tab", "surface", "workspace", "title"], maxPositionals: nil, validate: { _, parsed in
@@ -439,7 +439,6 @@ extension ProgramaCLI {
                   --title <text>         Explicit title (or use trailing positional title)
 
                 Examples:
-                  programa rename-tab "build logs"
                   programa rename-tab --tab tab:3 "staging server"
                   programa rename-tab --workspace workspace:2 --surface surface:5 --title "agent run"
                 """,
@@ -507,6 +506,9 @@ extension ProgramaCLI {
                 Usage: programa refresh-surfaces
 
                 Refresh surface snapshots for the focused workspace.
+
+                Example:
+                  programa refresh-surfaces
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in
@@ -590,8 +592,11 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa debug-terminals
 
-                Print live Ghostty terminal runtime metadata across all windows and workspaces.
-                Intended for debugging stray or detached terminal views.
+                Read and print live Ghostty terminal runtime metadata across all windows and
+                workspaces. Intended for debugging stray or detached terminal views.
+
+                Example:
+                  programa debug-terminals
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in

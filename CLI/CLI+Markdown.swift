@@ -104,15 +104,15 @@ extension ProgramaCLI {
             lists, blockquotes) and automatically updates when the file changes on disk.
 
             Options:
-              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
-              --surface <id|ref|index>     Source surface to split from (default: focused surface)
-              --window <id|ref|index>      Target window
+              --workspace <id|ref>         Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --surface <id|ref>           Source surface to split from (default: focused surface)
+              --window <id|ref>            Target window
               --direction <left|right|up|down>  Split direction (default: right)
 
             Examples:
               programa markdown open plan.md
               programa markdown ~/project/CHANGELOG.md
-              programa markdown open ./docs/design.md --workspace 0
+              programa markdown open ./docs/design.md --workspace workspace:2
               programa markdown open plan.md --direction down
             """
         default:

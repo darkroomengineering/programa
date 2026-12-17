@@ -42,6 +42,10 @@ extension ProgramaCLI {
                   --yes       Apply changes without interactive confirmation prompts
                   --dry-run   Inspect detected CLIs and report what setup would change
                   --json      Print structured JSON results
+
+                Examples:
+                  programa setup --dry-run
+                  programa setup --yes --json
                 """,
                 grammar: CLIArgumentGrammar(booleanOptions: ["yes", "dry-run", "json"]),
                 execute: nil

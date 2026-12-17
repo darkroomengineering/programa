@@ -103,11 +103,10 @@ extension ProgramaCLI {
                   --force                Type the command even when the pane is not known to be
                                          at its shell prompt
 
-                Example:
-                  programa resume
-                  programa resume --print
+                Examples:
                   programa resume --surface surface:3
-                  programa resume --session 2f6c1d0e-8f7b-4a51-9c3e-0d4b1a2c3e4f --provider claude
+                  programa resume --surface surface:3 --print
+                  programa resume --surface surface:3 --session 2f6c1d0e-8f7b-4a51-9c3e-0d4b1a2c3e4f --provider claude
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["surface", "workspace", "session", "provider"], booleanOptions: ["print", "force"]),
                 execute: { ctx in try self.runResume(ctx) }

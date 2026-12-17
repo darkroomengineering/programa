@@ -22,8 +22,11 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa welcome
 
-                Show a welcome screen with the programa logo and useful shortcuts.
-                Auto-runs once on first launch.
+                Read shortcut bindings and show a welcome screen with the programa logo and
+                useful shortcuts. Auto-runs once on first launch.
+
+                Example:
+                  programa welcome
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: nil
@@ -37,6 +40,9 @@ extension ProgramaCLI {
                 Usage: programa shortcuts
 
                 Open the Settings window to Keyboard Shortcuts.
+
+                Example:
+                  programa shortcuts
                 """,
                 execute: nil
             ),
@@ -58,6 +64,9 @@ extension ProgramaCLI {
                   --email <email>   Contact email for follow-up (submission disabled)
                   --body <text>     Feedback body (submission disabled)
                   --image <path>    Attach an image file, repeat for multiple images (submission disabled)
+
+                Example:
+                  programa feedback
                 """,
                 execute: nil
             ),
@@ -72,6 +81,10 @@ extension ProgramaCLI {
                 Read one Engine mission snapshot from standard input. Show progress,
                 available worker slots and the next step without launching any agents.
                 Use --json to emit the validated counts and phase.
+
+                Examples:
+                  programa mission < mission.json
+                  programa --json mission < mission.json
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: nil
@@ -91,6 +104,10 @@ extension ProgramaCLI {
                 ~/.codex/hooks.json (or $CODEX_HOME/hooks.json), the
                 `programa` agent skill (SKILL.md) into ~/.agents/skills/programa/,
                 and the bundled programa-mcp server (via `codex mcp add programa`).
+
+                Examples:
+                  programa codex install-integration --yes
+                  programa codex uninstall-integration --yes
                 """,
                 grammar: integrationInstallGrammar,
                 execute: nil
@@ -110,6 +127,10 @@ extension ProgramaCLI {
                 any terminal, not just programa's.
                 --yes (-y) applies without asking; without it a non-interactive
                 stdin exits 1 unchanged.
+
+                Examples:
+                  programa claude install-integration --yes
+                  programa claude uninstall-integration --yes
                 """,
                 grammar: integrationInstallGrammar,
                 execute: nil
@@ -132,6 +153,10 @@ extension ProgramaCLI {
                 The MCP registration is untested against a live OpenCode.
                 --yes (-y) applies without asking; without it a non-interactive
                 stdin exits 1 unchanged.
+
+                Examples:
+                  programa opencode install-integration --yes
+                  programa opencode uninstall-integration --yes
                 """,
                 grammar: integrationInstallGrammar,
                 execute: nil
@@ -140,7 +165,15 @@ extension ProgramaCLI {
                 names: ["apps"],
                 helpLines: ["apps status [--json]"],
                 connectionPolicy: .local,
-                detailedUsage: "Usage: programa apps status [--json]\n\nReport installed Darkroom peers, readiness and access.",
+                detailedUsage: """
+                Usage: programa apps status [--json]
+
+                Read and report installed Darkroom peers, readiness and access.
+
+                Examples:
+                  programa apps status
+                  programa apps status --json
+                """,
                 grammar: CLIArgumentGrammar(valueOptions: ["session"], booleanOptions: ["json"], minPositionals: 1, maxPositionals: 2),
                 execute: nil
             ),
@@ -164,6 +197,10 @@ extension ProgramaCLI {
                 so each pane's agent sees only the tabs it opened. The persistent installer
                 uses a shared session outside Programa. browsee serves these sessions only
                 while "Let other apps control my tabs" is on in its Agents settings.
+
+                Examples:
+                  programa browsee status
+                  programa browsee install-mcp --yes
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["session"], booleanOptions: ["yes", "y"], minPositionals: 1, maxPositionals: 2, shortFlags: ["-y"], validate: { command, parsed in
                     guard parsed.positional.count == 1 || parsed.positional[1] == "-y" else {

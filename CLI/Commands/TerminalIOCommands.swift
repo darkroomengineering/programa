@@ -10,7 +10,7 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa read-screen [flags]
 
-                Read terminal text from a surface as plain text.
+                Read terminal text from a surface as plain text without changing terminal state.
 
                 Flags:
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
@@ -18,8 +18,8 @@ extension ProgramaCLI {
                   --scrollback           Include scrollback (not just visible viewport)
                   --lines <n>            Limit to the last n lines (implies --scrollback)
 
-                Example:
-                  programa read-screen
+                Examples:
+                  programa read-screen --surface surface:2
                   programa read-screen --surface surface:2 --scrollback --lines 200
                 """,
                 execute: { ctx in
@@ -70,9 +70,9 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa wait-surface [flags]
 
-                Block until a surface hits a condition, in one server-owned request -- no
-                polling loop needed. Answers as soon as the condition is met (or is already
-                true when the call arrives) or the timeout elapses.
+                Read and wait until a surface hits a condition without sending input, in one
+                server-owned request -- no polling loop needed. Answers as soon as the condition
+                is met (or is already true when the call arrives) or the timeout elapses.
 
                 Flags:
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
@@ -90,8 +90,8 @@ extension ProgramaCLI {
                 immediately --
                 `waited: false` in JSON output distinguishes that from an actual wait.
 
-                Example:
-                  programa wait-surface --pattern 'BUILD (SUCCEEDED|FAILED)' --timeout 120
+                Examples:
+                  programa wait-surface --surface surface:2 --pattern 'BUILD (SUCCEEDED|FAILED)' --timeout 120
                   programa wait-surface --surface surface:2 --exit --timeout 10
                   programa wait-surface --surface surface:2 --agent-state idle --timeout 300
                 """,
@@ -174,10 +174,13 @@ extension ProgramaCLI {
                 Usage: programa prompt-agent [flags] [--] <text>
 
                 Submit a prompt to an agent surface and wait for it to finish, in one
-                request -- built on surface.wait's agent_state condition (#166). Sends
-                <text> (+ Enter) the same way `send` does, waits up to --working-grace for
-                the agent to report it started working (capped by the remaining --timeout),
-                then waits up to the remaining --timeout for it to report idle again.
+                request -- built on surface.wait's agent_state condition (#166). Unlike `send`
+                (which only types text unless you include \\n or \\r) or `send-key` (which
+                presses one key), this always types <text>, presses Enter to submit the prompt,
+                waits up to --working-grace for the agent to report it started working (capped
+                by the remaining --timeout), then waits up to the remaining --timeout for it to
+                report idle again. It never closes the workspace (use `close-workspace` to
+                close one).
 
                 If the agent never reports "working" before that capped grace expires --
                 including when the overall deadline arrives first -- the call resolves
@@ -204,9 +207,9 @@ extension ProgramaCLI {
                                             surface
                   --answer-prompt           Send even if the agent waits on an approval prompt
 
-                Example:
-                  programa prompt-agent "review this diff for bugs"
-                  programa prompt-agent --surface surface:2 --timeout 300 "run the test suite"
+                Examples:
+                  programa prompt-agent --surface surface:2 "review this diff for bugs"         # submits prompt (+ Enter) and waits for idle
+                  programa prompt-agent --surface surface:2 --timeout 300 "run the test suite"  # submits prompt (+ Enter) with a 300s budget
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface", "timeout", "working-grace"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -278,14 +281,16 @@ extension ProgramaCLI {
                 open indefinitely and prints one JSON event per line until interrupted
                 (Ctrl-C) or the process gives up reconnecting.
 
-                Flags (at least one of --agent-state/--workspace-lifecycle/--needs-input/--output required):
+                Flags (at least one of --agent-state/--workspace-lifecycle/--needs-input/--envelope/--output required):
                   --agent-state                    Agent working/blocked/idle transitions
                   --workspace-lifecycle             Workspace created/closed/renamed
                   --needs-input                     Agent prompts waiting for the user, with the
                                                     prompt text (needs_input events)
+                  --envelope                        Shared Ultron event envelopes
                   --output <surface_id[,surface_id...]>
                                                     Coalesced output for specific surfaces
                                                     (not available for "all surfaces" -- see docs)
+                  --format <ndjson|sse>             Output stream framing (default: ndjson)
                   --no-reconnect                    Exit on disconnect instead of the default
                                                     auto-reconnect (for scripts that want to
                                                     observe and handle drops themselves)
@@ -514,7 +519,16 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa send [flags] [--] <text>
 
-                Send text to a terminal surface. Escape sequences: \\n and \\r send Enter, \\t sends Tab.
+                Type text into a terminal surface. Without \\n or \\r, this only types into
+                the target terminal's input line and does not press Enter or execute anything.
+                Escape sequences: \\n and \\r press Enter (submitting/executing the line), \\t
+                sends Tab. Pass --surface or --workspace to name which terminal receives the
+                text (defaults to $PROGRAMA_SURFACE_ID / $PROGRAMA_WORKSPACE_ID).
+
+                Typing vs submitting: use `send` without \\n to type only, include \\n or use
+                `send-key enter` to press Enter, use `prompt-agent` to submit a prompt to an
+                agent and wait for it to finish, and use `close-workspace` to close a workspace
+                rather than sending terminal input.
 
                 Flags:
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
@@ -525,9 +539,10 @@ extension ProgramaCLI {
                                          sign-in prompt (agent_awaiting_approval). Pass it only
                                          when the person asked you to answer for them
 
-                Example:
-                  programa send "echo hello"
-                  programa send --surface surface:2 "ls -la\\n"
+                Examples:
+                  programa send --surface surface:2 "echo hello"       # types text only; does not press Enter
+                  programa send --surface surface:2 "ls -la\\n"         # types text and presses Enter to execute
+                  programa send --surface surface:2 -- "--help"        # types literal flag-like text; does not press Enter
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -560,7 +575,14 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa send-key [flags] [--] <key>
 
-                Send a key event to a terminal surface.
+                Send one key event to a terminal surface. Pressing `enter` executes or submits
+                the current input line in that terminal, and `ctrl+c` interrupts the foreground
+                process. Pass --surface or --workspace to name which terminal receives the key
+                (defaults to $PROGRAMA_SURFACE_ID / $PROGRAMA_WORKSPACE_ID).
+
+                Unlike `send` (which types text), `send-key` presses a single key; unlike
+                `prompt-agent`, it does not submit a prompt and wait for an agent turn; unlike
+                `close-workspace`, it does not close the workspace.
 
                 Flags:
                   --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
@@ -571,9 +593,9 @@ extension ProgramaCLI {
                                          sign-in prompt (agent_awaiting_approval). Pass it only
                                          when the person asked you to answer for them
 
-                Example:
-                  programa send-key enter
-                  programa send-key --surface surface:2 ctrl+c
+                Examples:
+                  programa send-key --surface surface:2 enter          # presses Enter to submit the current line
+                  programa send-key --surface surface:2 ctrl+c         # interrupts the foreground process
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: 1),
                 execute: { ctx in
@@ -605,7 +627,11 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa send-panel --panel <id|ref> [flags] [--] <text>
 
-                Send text to a specific panel (surface). Escape sequences: \\n and \\r send Enter, \\t sends Tab.
+                Type text into a specific panel (surface). Without \\n or \\r, this only types
+                into the target panel's input line and does not press Enter or execute anything.
+                Escape sequences: \\n and \\r press Enter (submitting/executing the line), \\t
+                sends Tab. Use `send-key-panel` to press a single key, `prompt-agent` to submit
+                a prompt to an agent and wait, or `close-workspace` to close a workspace.
 
                 Flags:
                   --panel <id|ref>       Target panel (required)
@@ -616,8 +642,9 @@ extension ProgramaCLI {
                                          sign-in prompt (agent_awaiting_approval). Pass it only
                                          when the person asked you to answer for them
 
-                Example:
-                  programa send-panel --panel surface:2 "echo hello\\n"
+                Examples:
+                  programa send-panel --panel surface:2 "echo hello"   # types text only; does not press Enter
+                  programa send-panel --panel surface:2 "echo hello\\n" # types text and presses Enter to execute
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["panel", "workspace"], booleanOptions: ["force", "answer-prompt"], requiredOptions: ["panel"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -650,7 +677,11 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa send-key-panel --panel <id|ref> [flags] [--] <key>
 
-                Send a key event to a specific panel (surface).
+                Send one key event to a specific panel (surface). Pressing `enter` executes or
+                submits the current input line, and `ctrl+c` interrupts the foreground process.
+                Unlike `send-panel` (which types text), this presses a single key; unlike
+                `prompt-agent`, it does not wait for an agent turn; unlike `close-workspace`,
+                it does not close the workspace.
 
                 Flags:
                   --panel <id|ref>       Target panel (required)
@@ -661,9 +692,9 @@ extension ProgramaCLI {
                                          sign-in prompt (agent_awaiting_approval). Pass it only
                                          when the person asked you to answer for them
 
-                Example:
-                  programa send-key-panel --panel surface:2 enter
-                  programa send-key-panel --panel surface:2 ctrl+c
+                Examples:
+                  programa send-key-panel --panel surface:2 enter      # presses Enter to submit the current line
+                  programa send-key-panel --panel surface:2 ctrl+c     # interrupts the foreground process
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["panel", "workspace"], booleanOptions: ["force", "answer-prompt"], requiredOptions: ["panel"], minPositionals: 1, maxPositionals: 1),
                 execute: { ctx in
