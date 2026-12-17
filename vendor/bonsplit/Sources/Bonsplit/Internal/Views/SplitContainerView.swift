@@ -99,9 +99,14 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
 
     func updateNSView(_ splitView: NSSplitView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.swiftUIUpdateCount &+= 1
         coordinator.renderTree = { [weak coordinator, weak splitView] in
             guard let coordinator, let splitView else { return }
             self.updateTrackingNestedSplits(splitView, coordinator: coordinator)
+        }
+        coordinator.rearmObservation = { [weak coordinator] in
+            guard let coordinator else { return }
+            self.armNestedSplitObservation(coordinator: coordinator)
         }
         updateTrackingNestedSplits(splitView, coordinator: coordinator)
     }
@@ -119,6 +124,10 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         } else {
             updateSplitView(splitView, coordinator: coordinator)
         }
+        armNestedSplitObservation(coordinator: coordinator)
+    }
+
+    private func armNestedSplitObservation(coordinator: Coordinator) {
         guard coordinator.observedSplitStateID != splitState.id else { return }
         coordinator.observationGeneration += 1
         let generation = coordinator.observationGeneration
@@ -127,9 +136,14 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             _ = controller.isInteractive
             Self.observeNestedSplits(of: splitState)
         } onChange: { [weak coordinator] in
+            let updateCountAtChange = coordinator?.swiftUIUpdateCount
             DispatchQueue.main.async {
                 guard let coordinator, coordinator.observationGeneration == generation else { return }
                 coordinator.observedSplitStateID = nil
+                if let updateCountAtChange, coordinator.swiftUIUpdateCount != updateCountAtChange {
+                    coordinator.rearmObservation?()
+                    return
+                }
                 coordinator.renderTree?()
             }
         }
@@ -563,6 +577,11 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         /// Renders the tree again after a change observed anywhere in it.
         /// Installed by the root's `updateNSView`.
         var renderTree: (() -> Void)?
+        /// Re-arms nested-split observation without re-rendering when a
+        /// SwiftUI `updateNSView` already absorbed the observed change.
+        var rearmObservation: (() -> Void)?
+        /// Monotonic count of SwiftUI `updateNSView` calls on this root.
+        var swiftUIUpdateCount = 0
         /// The split whose subtree has an armed observation, or nil when none
         /// is armed. `observationGeneration` invalidates a superseded one.
         var observedSplitStateID: UUID?
