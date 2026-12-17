@@ -60,10 +60,10 @@ links land in the browser that has your logins.
 
 ## Waiting chats in Notifications
 
-A Browsee chat that waits on you for approval, an answer or a sign-in appears as one item in Programa's
-Notifications list, labeled with Browsee and the kind of wait. It shows the chat's title only when Browsee
-authorizes Programa to see it. Programa raises no banner for it: Browsee asks on the Mac, and Mesinyer handles
-alerts while you are away.
+When you enable chat status sharing for Programa in Browsee on Mac, a chat that needs approval, an answer
+or a sign-in appears once in Programa’s Notifications list. The item shows Browsee and the kind of wait.
+It carries no title, prompt or URL. Programa raises no banner. Sharing is off by default and independent
+of tab access and Mesinyer’s permission.
 
 Choosing the item rechecks that the same request is still waiting in the same Browsee session before it opens the
 chat in Browsee. A request that was answered, withdrawn or replaced, or one kept from before a reconnect, opens
@@ -73,6 +73,5 @@ or out of order cannot bring an item back. A missed update clears every item and
 
 Browsee chat items stay out of `notification.list` on the socket, since agents in Programa terminals can read it.
 
-The rules live in `Sources/BrowseeChatAttention.swift`. Browsee's signed chat status link is not available yet,
-so nothing feeds these items today and Programa behaves as if Browsee were absent. The Windows app has no
-equivalent.
+Programa listens only to a running, signed copy of Browsee that supports chat status. If the app is missing
+or sharing is off, Programa leaves the list alone and never launches Browsee. Windows has no equivalent.
