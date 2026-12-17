@@ -139,7 +139,7 @@ internal sealed class RunInspector
                 try
                 {
                     var data = new DataPackage();
-                    data.SetText(item.Diagnostics());
+                    data.SetText(run.Diagnostics(i, DateTimeOffset.UtcNow));
                     Clipboard.SetContent(data);
                     copy.Content = Text("Copied");
                 }

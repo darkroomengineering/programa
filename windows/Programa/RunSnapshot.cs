@@ -23,6 +23,22 @@ internal sealed record RunSnapshot(DateTimeOffset Updated, RunAttempt[] Attempts
 
     internal bool IsStale(DateTimeOffset now) => (now - Updated).TotalSeconds is < 0 or >= 300;
 
+    internal string Diagnostics(int index, DateTimeOffset now)
+    {
+        var row = Attempts[index];
+        var timestamp = Updated.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var fields = new List<string>
+        {
+            $"capturedAt={timestamp}", IsStale(now) ? "stale=true" : "stale=false",
+            $"statusAtCapture={row.Outcome}", $"reason={row.Reason}",
+            $"evidence={row.Evidence}", $"retries={row.Retry}",
+        };
+        if (row.Duration is long ms) fields.Add($"durationMs={ms}");
+        for (int i = 0; i < row.Counts.Length; i++)
+            if (row.Counts[i] is long value) fields.Add($"{Keys[i]}={value}");
+        return string.Join("\n", fields);
+    }
+
     private static void Require(bool valid)
     {
         if (!valid) throw new JsonException();
@@ -117,12 +133,4 @@ internal sealed record RunAttempt(long Order, long Retry, string Harness, string
 {
     internal string Status => Reason == "running" && Retry > 0 ? "retrying" : Reason;
     internal long?[] Metrics => [Duration, .. Counts];
-    internal string Diagnostics()
-    {
-        var fields = new List<string> { $"status={Outcome}", $"reason={Reason}", $"evidence={Evidence}", $"retries={Retry}" };
-        if (Duration is long ms) fields.Add($"durationMs={ms}");
-        for (int i = 0; i < Counts.Length; i++)
-            if (Counts[i] is long value) fields.Add($"{RunSnapshot.Keys[i]}={value}");
-        return string.Join("\n", fields);
-    }
 }

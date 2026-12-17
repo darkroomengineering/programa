@@ -19,14 +19,6 @@ struct RunSnapshot {
         var status: String {
             reason == "running" && retry > 0 ? "retrying" : reason
         }
-        var diagnostics: String {
-            // Deliberately omit even validated model names and harnesses.
-            var fields = ["status=\(outcome)", "reason=\(reason)", "evidence=\(evidence)", "retries=\(retry)"]
-            for (key, count) in zip(["durationMs"] + RunSnapshot.keys, metrics) {
-                if let count { fields.append("\(key)=\(count)") }
-            }
-            return fields.joined(separator: "\n")
-        }
     }
 
     let updated: Date
@@ -124,5 +116,21 @@ struct RunSnapshot {
 
     func isStale(at now: Date) -> Bool {
         !(0..<300).contains(now.timeIntervalSince(updated))
+    }
+
+    func diagnostics(index: Int, at now: Date) -> String {
+        let row = attempts[index]
+        let timestamp = ISO8601DateFormatter()
+        timestamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        // Project identifiers, model names and the original clipboard text never leave the inspector.
+        var fields = [
+            "capturedAt=\(timestamp.string(from: updated))", "stale=\(isStale(at: now))",
+            "statusAtCapture=\(row.outcome)", "reason=\(row.reason)",
+            "evidence=\(row.evidence)", "retries=\(row.retry)",
+        ]
+        for (key, count) in zip(["durationMs"] + Self.keys, row.metrics) {
+            if let count { fields.append("\(key)=\(count)") }
+        }
+        return fields.joined(separator: "\n")
     }
 }

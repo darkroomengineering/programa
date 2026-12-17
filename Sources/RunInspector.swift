@@ -93,7 +93,7 @@ struct RunInspector: View {
         Button(String(localized: "review.inspector.Copy", defaultValue: "Copy diagnostics")) {
             let board = NSPasteboard.general
             board.clearContents()
-            copyFeedback = board.setString(item.diagnostics, forType: .string)
+            copyFeedback = board.setString(snapshot.diagnostics(index: index, at: .now), forType: .string)
                 ? String(localized: "review.inspector.Copied", defaultValue: "Diagnostics copied")
                 : String(localized: "review.inspector.CopyFailed", defaultValue: "Couldn’t copy diagnostics")
         }
