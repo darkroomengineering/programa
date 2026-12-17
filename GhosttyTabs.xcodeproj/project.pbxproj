@@ -112,6 +112,7 @@
 		A2961F0000000000000000C1 /* PhonePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000C2 /* PhonePushTests.swift */; };
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
+		1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000024 /* TerminalPromptParserTests.swift */; };
 		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
 		2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */; };
 		2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */; };
@@ -618,6 +619,7 @@
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
 			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
+			1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000022 /* TerminalPromptParser.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -812,6 +814,7 @@
 		A2961F0000000000000000C2 /* PhonePushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePushTests.swift; sourceTree = "<group>"; };
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
+		1C2299000000000000000024 /* TerminalPromptParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPromptParserTests.swift; sourceTree = "<group>"; };
 		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
 		2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTriggerTests.swift; sourceTree = "<group>"; };
 		2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionTests.swift; sourceTree = "<group>"; };
@@ -1303,6 +1306,7 @@
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
+			1C2299000000000000000022 /* TerminalPromptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalPromptParser.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1462,6 +1466,7 @@
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
 					1C2299000000000000000012 /* WorkspaceWire.swift */,
+					1C2299000000000000000022 /* TerminalPromptParser.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -2033,6 +2038,7 @@
 				2657DA000000000000000004 /* DurableAttentionStoreTests.swift */,
 				2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
+					1C2299000000000000000024 /* TerminalPromptParserTests.swift */,
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
 					2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */,
@@ -2271,6 +2277,7 @@
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
 					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
+					1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
@@ -2702,6 +2709,7 @@
 				2657DA000000000000000003 /* DurableAttentionStoreTests.swift in Sources */,
 				2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
+					1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */,
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
 					2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */,
