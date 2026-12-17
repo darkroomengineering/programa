@@ -12,25 +12,49 @@ struct RunInspector: View {
 
     @State private var display = Display.empty
     @State private var copyFeedback: String?
-    @AppStorage("review.lastRunSelection") private var selection = ""
+    @AppStorage private var selection: String
+
+    @State private var expanded: Bool
+
+    init(scope: String, store: UserDefaults? = nil, expanded: Bool = false) {
+        self.scope = scope
+        _expanded = State(initialValue: expanded)
+        _selection = AppStorage(wrappedValue: "", "review.lastRunSelection", store: store)
+    }
+
+    func remember(_ snapshot: RunSnapshot, index: Int) {
+        guard snapshot.attempts.indices.contains(index) else { return }
+        selection = "\(snapshot.selectionKey):\(snapshot.attempts[index].order)"
+    }
+
+    func confirmedIndex(_ snapshot: RunSnapshot) -> Int {
+        snapshot.attempts.firstIndex { selection == "\(snapshot.selectionKey):\($0.order)" }
+            ?? snapshot.attempts.count - 1
+    }
     private var missing: String { String(localized: "review.inspector.Missing", defaultValue: "Unavailable") }
 
     var body: some View {
-        DisclosureGroup(String(localized: "review.inspector.Title", defaultValue: "Run Inspector")) {
+        DisclosureGroup(String(localized: "review.inspector.Title", defaultValue: "Run Inspector"), isExpanded: $expanded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(String(localized: "review.inspector.Intro", defaultValue: "Paste this project’s Engine attempt summary. This offline view cannot verify the source or show live activity."))
                         .foregroundStyle(.secondary)
-                    Button(String(localized: "review.inspector.Paste", defaultValue: "Paste snapshot")) { paste() }
+                    let pasteLabel = String(localized: "review.inspector.Paste", defaultValue: "Paste snapshot")
+                    Button(pasteLabel) { paste() }
+                        .accessibilityIdentifier("review.inspector.paste")
+                        .accessibilityLabel(Text(pasteLabel))
                     switch display {
                     case .empty: EmptyView()
                     case .unavailable:
                         Text(String(localized: "review.inspector.Invalid", defaultValue: "Snapshot unavailable. Paste a valid Engine export with at least one attempt."))
                     case let .pending(snapshot):
                         Text(snapshot.updated.formatted(date: .abbreviated, time: .standard))
-                        Button(String(localized: "review.inspector.Confirm", defaultValue: "I confirm this snapshot is from this project")) {
+                        let confirmLabel = String(localized: "review.inspector.Confirm", defaultValue: "I confirm this snapshot is from this project")
+                        Button(confirmLabel) {
                             confirm(snapshot)
                         }
+                        .accessibilityIdentifier("review.inspector.confirm")
+                        .accessibilityLabel(Text(confirmLabel))
                     case let .showing(snapshot, index):
                         report(snapshot, index: index)
                     }
@@ -55,8 +79,7 @@ struct RunInspector: View {
 
     private func confirm(_ snapshot: RunSnapshot) {
         guard case let .pending(current) = display, current.selectionKey == snapshot.selectionKey else { return }
-        let index = snapshot.attempts.firstIndex { selection == "\(snapshot.selectionKey):\($0.order)" }
-        display = .showing(snapshot, index ?? snapshot.attempts.count - 1)
+        display = .showing(snapshot, confirmedIndex(snapshot))
     }
 
     @ViewBuilder
@@ -80,10 +103,11 @@ struct RunInspector: View {
         if snapshot.truncated > 0 {
             LabeledContent(String(localized: "review.inspector.Earlier", defaultValue: "Earlier attempts omitted"), value: String(snapshot.truncated))
         }
-        Picker(String(localized: "review.inspector.Attempt", defaultValue: "Attempt"), selection: Binding(get: { index }, set: { next in
+        let attemptLabel = String(localized: "review.inspector.Attempt", defaultValue: "Attempt")
+        Picker(attemptLabel, selection: Binding(get: { index }, set: { next in
             guard case let .showing(current, _) = display, current.selectionKey == snapshot.selectionKey,
                   rows.indices.contains(next) else { return }
-            selection = "\(snapshot.selectionKey):\(rows[next].order)"
+            remember(snapshot, index: next)
             display = .showing(snapshot, next)
             copyFeedback = nil
         })) {
@@ -91,6 +115,8 @@ struct RunInspector: View {
                 Text(verbatim: "#\(rows[offset].order) · \(rows[offset].harness)").tag(offset)
             }
         }
+        .accessibilityIdentifier("review.inspector.attempt")
+        .accessibilityLabel(Text(attemptLabel))
         if index != rows.count - 1 { Text(status(item)) }
         if let previous {
             Text(String(localized: "review.inspector.Compare", defaultValue: "Previous → selected") + " · #\(previous.order) → #\(item.order)").bold()
@@ -103,19 +129,25 @@ struct RunInspector: View {
                 .accessibilityElement(children: .combine)
         }
         Text(String(localized: "review.inspector.Reported", defaultValue: "Reported values only. Input includes cache reads and writes. Output includes reasoning. Tool categories, context size and routing reasons are unavailable.")).foregroundStyle(.secondary)
-        Button(String(localized: "review.inspector.Copy", defaultValue: "Copy diagnostics")) {
+        let copyLabel = String(localized: "review.inspector.Copy", defaultValue: "Copy diagnostics")
+        Button(copyLabel) {
             guard case let .showing(current, selected) = display, current.selectionKey == snapshot.selectionKey,
                   selected == index else { return }
-            let board = NSPasteboard.general
-            board.clearContents()
-            copyFeedback = board.setString(snapshot.diagnostics(index: index, at: .now), forType: .string)
+            copyFeedback = copyDiagnostics(snapshot, index: index, to: .general)
                 ? String(localized: "review.inspector.Copied", defaultValue: "Diagnostics copied")
                 : String(localized: "review.inspector.CopyFailed", defaultValue: "Couldn’t copy diagnostics")
         }
+        .accessibilityIdentifier("review.inspector.copy")
+        .accessibilityLabel(Text(copyLabel))
         if let copyFeedback { Text(copyFeedback) }
     }
 
-    private func status(_ row: RunSnapshot.Attempt) -> String {
+    func copyDiagnostics(_ snapshot: RunSnapshot, index: Int, to board: NSPasteboard) -> Bool {
+        board.clearContents()
+        return board.setString(snapshot.diagnostics(index: index, at: .now), forType: .string)
+    }
+
+    func status(_ row: RunSnapshot.Attempt) -> String {
         switch row.status {
         case "completed": String(localized: "review.inspector.Completed", defaultValue: "Finished. Review the result.")
         case "running": String(localized: "review.inspector.Running", defaultValue: "Running at capture. Check the workspace.")
