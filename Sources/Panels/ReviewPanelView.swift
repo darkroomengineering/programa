@@ -885,6 +885,8 @@ struct ReviewPanelView: View {
                 .accessibilityLabel(String(localized: "review.timeline.close.help", defaultValue: "Hide turn timeline"))
             }
 
+            RunInspector(scope: panel.workspaceId.uuidString + ":" + panel.directory)
+                .id(panel.workspaceId)
             if entries.isEmpty {
                 Text(String(
                     localized: "review.timeline.empty",

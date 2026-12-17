@@ -3,6 +3,46 @@
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="NewTab" xml:space="preserve"><value>New tab</value></data><data name="SplitVertical" xml:space="preserve"><value>Split vertically</value></data><data name="SplitHorizontal" xml:space="preserve"><value>Split horizontally</value></data><data name="Settings" xml:space="preserve"><value>Settings</value></data><data name="Terminal" xml:space="preserve"><value>Terminal</value></data><data name="Save" xml:space="preserve"><value>Save</value></data><data name="Cancel" xml:space="preserve"><value>Cancel</value></data><data name="ShortcutError" xml:space="preserve"><value>Could not save shortcuts</value></data><data name="CoreError" xml:space="preserve"><value>Programa could not update the workspace</value></data>
   <data name="OK" xml:space="preserve"><value>OK</value></data>
+  <data name="InspectorTitle" xml:space="preserve"><value>Run Inspector</value></data>
+  <data name="InspectorPaste" xml:space="preserve"><value>Paste snapshot</value></data>
+  <data name="InspectorIntro" xml:space="preserve"><value>Paste this project’s Engine attempt summary. This offline view cannot verify the source or show live activity.</value></data>
+  <data name="InspectorInvalid" xml:space="preserve"><value>Snapshot unavailable. Paste a valid Engine export with at least one attempt.</value></data>
+  <data name="InspectorAge" xml:space="preserve"><value>Snapshot age (min)</value></data>
+  <data name="InspectorStale" xml:space="preserve"><value>Outdated or clock mismatch. Get a fresh snapshot.</value></data>
+  <data name="InspectorVerified" xml:space="preserve"><value>Last attempt with passing evidence</value></data>
+  <data name="InspectorEarlier" xml:space="preserve"><value>Earlier attempts omitted</value></data>
+  <data name="InspectorAttempt" xml:space="preserve"><value>Attempt</value></data>
+  <data name="InspectorCompare" xml:space="preserve"><value>Previous → selected</value></data>
+  <data name="InspectorReported" xml:space="preserve"><value>Reported values only. Input includes cache reads and writes. Output includes reasoning. Tool categories, context size and routing reasons are unavailable.</value></data>
+  <data name="InspectorCopy" xml:space="preserve"><value>Copy diagnostics</value></data>
+  <data name="InspectorCopied" xml:space="preserve"><value>Diagnostics copied</value></data>
+  <data name="InspectorCopyFailed" xml:space="preserve"><value>Couldn’t copy diagnostics</value></data>
+  <data name="InspectorRetries" xml:space="preserve"><value>Retries</value></data>
+  <data name="InspectorDuration" xml:space="preserve"><value>Time (ms)</value></data>
+  <data name="InspectorInput" xml:space="preserve"><value>Input tokens</value></data>
+  <data name="InspectorOutput" xml:space="preserve"><value>Output tokens</value></data>
+  <data name="InspectorRead" xml:space="preserve"><value>Cache read</value></data>
+  <data name="InspectorWrite" xml:space="preserve"><value>Cache write</value></data>
+  <data name="InspectorReasoning" xml:space="preserve"><value>Reasoning</value></data>
+  <data name="InspectorTotal" xml:space="preserve"><value>Total tokens</value></data>
+  <data name="InspectorModel" xml:space="preserve"><value>Model</value></data>
+  <data name="InspectorEvidence" xml:space="preserve"><value>Evidence</value></data>
+  <data name="InspectorPass" xml:space="preserve"><value>Passed</value></data>
+  <data name="InspectorFail" xml:space="preserve"><value>Failed</value></data>
+  <data name="InspectorCannotTell" xml:space="preserve"><value>Inconclusive</value></data>
+  <data name="InspectorMissing" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="InspectorCompleted" xml:space="preserve"><value>Finished. Review the result.</value></data>
+  <data name="InspectorRunning" xml:space="preserve"><value>Running at capture. Check the workspace.</value></data>
+  <data name="InspectorRetrying" xml:space="preserve"><value>Retrying at capture. Check the workspace.</value></data>
+  <data name="InspectorCancelled" xml:space="preserve"><value>Canceled. Check any partial work.</value></data>
+  <data name="InspectorApproval" xml:space="preserve"><value>Waiting for approval. Review the request in its workspace.</value></data>
+  <data name="InspectorPolicy" xml:space="preserve"><value>Blocked by policy. Check project permissions.</value></data>
+  <data name="InspectorQuota" xml:space="preserve"><value>Usage limit reached. Check available capacity.</value></data>
+  <data name="InspectorTimeout" xml:space="preserve"><value>Timed out. Check what finished before retrying.</value></data>
+  <data name="InspectorError" xml:space="preserve"><value>Failed. Inspect the error before retrying.</value></data>
+  <data name="InspectorInterrupted" xml:space="preserve"><value>Interrupted. Check for partial results.</value></data>
+  <data name="InspectorUnknown" xml:space="preserve"><value>Status unknown. Check the workspace.</value></data>
+  <data name="InspectorLatest" xml:space="preserve"><value>Latest report</value></data>
   <data name="Shortcut_open_settings" xml:space="preserve"><value>Open Settings</value></data><data name="Shortcut_new_tab" xml:space="preserve"><value>New tab</value></data><data name="Shortcut_close_tab" xml:space="preserve"><value>Close tab</value></data><data name="Shortcut_split_vertical" xml:space="preserve"><value>Split vertically</value></data><data name="Shortcut_split_horizontal" xml:space="preserve"><value>Split horizontally</value></data><data name="Shortcut_select_tab_1" xml:space="preserve"><value>Select tab 1</value></data><data name="Shortcut_select_tab_2" xml:space="preserve"><value>Select tab 2</value></data><data name="Shortcut_select_tab_3" xml:space="preserve"><value>Select tab 3</value></data><data name="Shortcut_select_tab_4" xml:space="preserve"><value>Select tab 4</value></data><data name="Shortcut_select_tab_5" xml:space="preserve"><value>Select tab 5</value></data><data name="Shortcut_select_tab_6" xml:space="preserve"><value>Select tab 6</value></data><data name="Shortcut_select_tab_7" xml:space="preserve"><value>Select tab 7</value></data><data name="Shortcut_select_tab_8" xml:space="preserve"><value>Select tab 8</value></data><data name="Shortcut_select_tab_9" xml:space="preserve"><value>Select tab 9</value></data><data name="Shortcut_copy" xml:space="preserve"><value>Copy</value></data><data name="Shortcut_paste" xml:space="preserve"><value>Paste</value></data><data name="Shortcut_paste_alternate" xml:space="preserve"><value>Paste (alternate)</value></data>
   <data name="TerminalSpawnFailed" xml:space="preserve"><value>The terminal could not start.</value></data><data name="TerminalRetry" xml:space="preserve"><value>Retry</value></data><data name="TerminalCopy" xml:space="preserve"><value>Copy</value></data><data name="TerminalPaste" xml:space="preserve"><value>Paste</value></data><data name="TerminalDropCaption" xml:space="preserve"><value>Insert path</value></data><data name="LongCommandFailed" xml:space="preserve"><value>Failed (exit {0}) after {1}</value></data><data name="LongCommandSucceeded" xml:space="preserve"><value>Finished in {0}</value></data><data name="TerminalAccessibilityName" xml:space="preserve"><value>Terminal</value></data>
   <data name="PasteConfirmTitle" xml:space="preserve"><value>Confirm paste</value></data><data name="PasteConfirmMessage" xml:space="preserve"><value>This text has line breaks or control characters, and the program in this terminal has not turned on bracketed paste, so it can run as soon as it is pasted.</value></data>
