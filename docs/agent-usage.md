@@ -1,6 +1,6 @@
 # Agent token usage
 
-## Automatic provider limits and recommendations for Engine on macOS
+## Automatic provider limits for Engine on macOS
 
 When `~/.engine` exists as a private owner-only directory (`0700`), Programa automatically
 keeps `~/.engine/programa-capacity.json` (`0600`) up to date whenever provider usage refreshes
@@ -11,10 +11,6 @@ button is required, and no provider request is made specifically for Engine.
 `{account, pool, observedAt, remaining}` readings. `account` is always `current`.
 Programa cannot verify which account is signed in; Engine verifies account identity before
 running an audit. No project, transcript, credentials, plan, balance or model list is exported.
-
-When `~/.engine` exists, the sidebar footer also shows the **Engine recommendation** viewer,
-which automatically loads the newest valid saved `--explain` JSON report from `~/.engine/`
-(and defaults the file picker to `~/.engine/` if you want to inspect another file).
 
 - `remaining` is the lowest remaining percentage among active windows for each
   pool. Claude Code and Codex have separate pools. Antigravity's Gemini and

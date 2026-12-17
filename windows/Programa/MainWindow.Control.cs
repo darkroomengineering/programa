@@ -269,56 +269,15 @@ public sealed partial class MainWindow
     };
 
     /// <summary>A new terminal beside <paramref name="surface"/>'s pane; left and up put it first. The selection stays.</summary>
-    private object Split(WorkspaceSnapshot workspace, PaneSnapshot pane, string surface, string requested, string? cwd, string? initialCommand,
-        EngineAccountProbe.SplitLaunch? engine = null)
+    private object Split(WorkspaceSnapshot workspace, PaneSnapshot pane, string surface, string requested, string? cwd, string? initialCommand)
     {
         var (direction, insertFirst) = SplitPlacement(requested);
         var newPaneId = Id("pane");
         var surfaceId = Id("surface");
         var directory = cwd ?? _terminals.GetValueOrDefault(surface)?.WorkingDirectory;
-        if (engine is not null) _pendingTerminals[surfaceId] = new TerminalSpec(directory, null, null, engine);
-        try
-        {
-            CreateKeepingSelection(new { command = "split_pane", workspace_id = workspace.Id, pane_id = pane.Id, split_id = Id("split"), new_pane_id = newPaneId, new_surface_id = surfaceId, session_id = Id("session"), direction, ratio = 0.5, insert_first = insertFirst },
-                workspace.Id, surfaceId, directory, initialCommand);
-            // CreateKeepingSelection calls EnsureStarted synchronously, even before Loaded.
-            if (engine is not null && !TerminalFor(workspace.Id, surfaceId).HasTerminalSession)
-                throw new ControlException("unavailable", "Engine terminal could not start.");
-        }
-        catch when (engine is not null)
-        {
-            if (_snapshot.Workspaces.Any(item => item.Id == workspace.Id && item.Panes.Any(created =>
-                created.Id == newPaneId && created.Surfaces.Any(tab => tab.Id == surfaceId))))
-                ApplyOrThrow(new { command = "close_surface", workspace_id = workspace.Id, pane_id = newPaneId, surface_id = surfaceId });
-            throw;
-        }
-        finally { if (engine is not null) _pendingTerminals.Remove(surfaceId); }
+        CreateKeepingSelection(new { command = "split_pane", workspace_id = workspace.Id, pane_id = pane.Id, split_id = Id("split"), new_pane_id = newPaneId, new_surface_id = surfaceId, session_id = Id("session"), direction, ratio = 0.5, insert_first = insertFirst },
+            workspace.Id, surfaceId, directory, initialCommand);
         return new { surface_id = surfaceId, pane_id = newPaneId, workspace_id = workspace.Id, window_id = WindowId, type = "terminal" };
-    }
-
-    internal sealed record EngineTarget(string Workspace, string Pane, string Surface, string Directory);
-
-    internal EngineTarget? CaptureEngineTarget()
-    {
-        if (SelectedWorkspace() is not { SelectedPane: { } pane } workspace ||
-            _terminals.GetValueOrDefault(pane.SelectedSurfaceId)?.WorkingDirectory is not { } cwd ||
-            !Path.IsPathFullyQualified(cwd)) return null;
-        return new(workspace.Id, pane.Id, pane.SelectedSurfaceId, cwd);
-    }
-
-    internal bool OpenEngineSplit(EngineTarget target, EngineVerifiedSeat director)
-    {
-        if (target != CaptureEngineTarget() || SelectedWorkspace() is not { SelectedPane: { } pane } workspace)
-            return false;
-        try
-        {
-            var launch = EngineAccountProbe.Command(director.ExecutablePath, "--model", director.Seat.Model);
-            Split(workspace, pane, target.Surface, "right", target.Directory, null,
-                new EngineAccountProbe.SplitLaunch(launch, director.Binding.ObservedAt));
-            return true;
-        }
-        catch (Exception error) when (error is ControlException or InvalidOperationException or IOException or ArgumentException
-            or System.Runtime.InteropServices.COMException) { return false; }
     }
 
     private void FocusSurfaceFromControl(JsonElement p)

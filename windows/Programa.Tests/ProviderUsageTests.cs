@@ -310,4 +310,14 @@ public sealed class ProviderUsageTests
         cache.Merge(first, UsageResult.Unavailable("codex"));
         Assert.AreEqual(current, cache.Results![1]);
     }
+
+    [TestMethod]
+    public void EngineCapacityExportSkipsCloudPlaceholdersAndLinks()
+    {
+        Assert.IsTrue(EngineCapacityExport.Resident(FileAttributes.Archive));
+        Assert.IsTrue(EngineCapacityExport.Resident(FileAttributes.Directory));
+        foreach (var attribute in new[] { FileAttributes.Offline, FileAttributes.ReparsePoint, FileAttributes.Device,
+            (FileAttributes)0x00040000, (FileAttributes)0x00100000, (FileAttributes)0x00400000 })
+            Assert.IsFalse(EngineCapacityExport.Resident(FileAttributes.Archive | attribute));
+    }
 }
