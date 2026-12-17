@@ -30,7 +30,12 @@ class TabManager: ObservableObject {
 
     /// The window that owns this TabManager. Set by AppDelegate.registerMainWindow().
     /// Used to apply title updates to the correct window instead of NSApp.keyWindow.
-    weak var window: NSWindow?
+    weak var window: NSWindow? {
+        didSet {
+            guard let window else { return }
+            attachPaneChromePortalBridge(for: window)
+        }
+    }
     var onWindowCloseTeardown: (() -> Void)?
 
     /// Kept in sidebar hierarchy order (see `canonicalizeHierarchyOrderIfNeeded`).
@@ -406,8 +411,29 @@ class TabManager: ObservableObject {
         }
     }
 
+    /// Pre-binds the window's native pane-chrome portal bridge onto every workspace
+    /// before its first layout pass so Bonsplit mounts lightweight portal anchors
+    /// directly instead of building and immediately tearing down fallback SwiftUI tab bars.
+    private func attachPaneChromePortalBridge(for window: NSWindow) {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let bridge = WindowPaneChromePortalRegistry.bridge(for: window)
+            for workspace in tabs {
+                workspace.bonsplitController.setPaneChromePortalBridge(bridge)
+            }
+        }
+        #endif
+    }
+
     /// Wires the terminal close-undo callback for `workspace`.
     func wireTerminalCloseTracking(for workspace: Workspace) {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let window {
+            workspace.bonsplitController.setPaneChromePortalBridge(
+                WindowPaneChromePortalRegistry.bridge(for: window)
+            )
+        }
+        #endif
         workspace.onTerminalCloseStagedForUndo = { [weak self, weak workspace] transfer, paneId, index in
             guard let self, let workspace else {
                 transfer.finalizePermanently()
