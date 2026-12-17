@@ -87,6 +87,24 @@
   <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>Local quota readings sync automatically to ~/.engine/programa-capacity.json. Engine verifies accounts before running audits.</value></data>
   <data name="UsageEngineSyncFailed" xml:space="preserve"><value>Could not save. Check that ~/.engine is a private directory.</value></data>
   <data name="UsageEngineSyncRetry" xml:space="preserve"><value>Retry</value></data>
+  <data name="UsageFleetTitle" xml:space="preserve"><value>Fleet</value></data>
+  <data name="UsageFleetSlots" xml:space="preserve"><value>{0}/{1} slots</value></data>
+  <data name="UsageFleetOneBox" xml:space="preserve"><value>1 box</value></data>
+  <data name="UsageFleetManyBoxes" xml:space="preserve"><value>{0} boxes</value></data>
+  <data name="UsageFleetOneWarm" xml:space="preserve"><value>1 warm</value></data>
+  <data name="UsageFleetManyWarm" xml:space="preserve"><value>{0} warm</value></data>
+  <data name="UsageFleetNoBoxes" xml:space="preserve"><value>No boxes running</value></data>
+  <data name="UsageFleetWarmWipesIn" xml:space="preserve"><value>Warm · wipes in {0}</value></data>
+  <data name="UsageFleetQueueWaiting" xml:space="preserve"><value>{0} waiting</value></data>
+  <data name="UsageFleetQueueWaitingWithMax" xml:space="preserve"><value>{0} waiting ({1} max)</value></data>
+  <data name="UsageFleetQueueRefused" xml:space="preserve"><value>{0} refused</value></data>
+  <data name="UsageFleetSeconds" xml:space="preserve"><value>{0}s</value></data>
+  <data name="UsageFleetScopeReady" xml:space="preserve"><value>ready</value></data>
+  <data name="UsageFleetScopeBusy" xml:space="preserve"><value>busy</value></data>
+  <data name="UsageFleetScopeCold" xml:space="preserve"><value>no boxes running</value></data>
+  <data name="UsageFleetErrorUnreachable" xml:space="preserve"><value>Could not reach Fleet.</value></data>
+  <data name="UsageFleetErrorUnauthorized" xml:space="preserve"><value>Fleet key was rejected.</value></data>
+  <data name="UsageFleetErrorInvalid" xml:space="preserve"><value>Fleet status is invalid.</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>Sidebar</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>Show Provider Usage</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>Show on-demand usage for providers with available usage data in the sidebar footer.</value></data>

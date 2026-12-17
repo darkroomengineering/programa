@@ -44,9 +44,14 @@ public sealed partial class MainWindow
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel.Body, MaxHeight = 480 } };
         Closed += UsageWindowClosed;
         flyout.Closed += (_, _) => { if (_usagePanel == panel) StopUsageRefresh(); };
+        Usage.BeginFleet(panel.Refresh);
         RenderUsage(panel.Body, refreshing: true);
         ShowFooterFlyout(flyout, _usageButton);
-        if (_usagePanel == panel) _ = RefreshUsageAsync(panel);
+        if (_usagePanel == panel)
+        {
+            _ = RefreshFleetAsync(panel);
+            _ = RefreshUsageAsync(panel);
+        }
     }
 
     private void UsageWindowClosed(object sender, WindowEventArgs args) => StopUsageRefresh();
@@ -57,6 +62,28 @@ public sealed partial class MainWindow
         Closed -= UsageWindowClosed;
         _usagePanel = null;
         panel.Refresh.Cancel();
+        Usage.CancelFleet(panel.Refresh);
+        RenderOpenUsagePanels();
+    }
+
+    /// <summary>The refresh ring stays while a provider or Fleet is still reading.</summary>
+    private static bool UsageRefreshing(UsagePanel panel) => panel.Pending.Count > 0 || Usage.Fleet.IsLoading;
+
+    private static void RenderOpenUsagePanels()
+    {
+        foreach (var window in WindowRegistry.Windows)
+        {
+            if (window._usagePanel is { } open) RenderUsage(open.Body, UsageRefreshing(open));
+        }
+    }
+
+    /// <summary>Fleet's boxes, read beside the providers so a slow Fleet never holds them up.</summary>
+    private async Task RefreshFleetAsync(UsagePanel panel)
+    {
+        FleetResult result;
+        try { result = await Task.Run(() => FleetStatus.FetchAsync(panel.Refresh.Token), panel.Refresh.Token); }
+        catch (OperationCanceledException) { return; }
+        if (Usage.MergeFleet(panel.Refresh, result)) RenderOpenUsagePanels();
     }
 
     /// <summary>Each provider's answer replaces its last one as it comes, so a slow Antigravity read never holds
@@ -79,7 +106,7 @@ public sealed partial class MainWindow
             foreach (var window in WindowRegistry.Windows)
             {
                 if (window._usagePanel is { } open && (accepted || open == panel))
-                    RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
+                    RenderUsage(open.Body, UsageRefreshing(open));
             }
         }
     }
@@ -92,18 +119,16 @@ public sealed partial class MainWindow
         var now = DateTimeOffset.UtcNow;
         var outcome = await Task.Run(() => new EngineCapacityExport(snapshot, now).SaveIfConfigured());
         if (!Usage.RecordEngineSync(order, outcome, now)) return;
-        foreach (var window in WindowRegistry.Windows)
-        {
-            if (window._usagePanel is { } open)
-                RenderUsage(open.Body, refreshing: open.Pending.Count > 0);
-        }
+        RenderOpenUsagePanels();
     }
 
     private static void RenderUsage(StackPanel body, bool refreshing)
     {
         body.Children.Clear();
         // Until something has usage to show or an error, a read still running shows as loading, not as empty.
-        if (Usage.Results is not { } results || (refreshing && results.All(result => result.State == "unavailable")))
+        var results = Usage.Results ?? [];
+        var fleet = Usage.Fleet;
+        if (!fleet.IsVisible && (Usage.Results is null || (refreshing && results.All(result => result.State == "unavailable"))))
         {
             var loading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 80 };
             loading.Children.Add(new ProgressRing { IsActive = true, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center });
@@ -119,7 +144,7 @@ public sealed partial class MainWindow
         }
         var available = results.Where(result => result.State == "available").ToList();
         var failed = results.Where(result => result.State == "failed").ToList();
-        if (available.Count == 0 && failed.Count == 0)
+        if (available.Count == 0 && failed.Count == 0 && !fleet.IsVisible)
         {
             var empty = new StackPanel { Spacing = 4 };
             empty.Children.Add(new TextBlock { Text = Localizer.Get("UsageEmptyTitle"), FontSize = 12, FontWeight = FontWeights.SemiBold });
@@ -157,6 +182,11 @@ public sealed partial class MainWindow
             }), FontSize = 11, TextWrapping = TextWrapping.Wrap });
             section.Children.Add(line);
             body.Children.Add(section);
+        }
+        if (fleet.IsVisible)
+        {
+            if (available.Count > 0 || failed.Count > 0) body.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            body.Children.Add(FleetSection(fleet));
         }
         if (available.Count > 0 && Usage.EngineSyncState != EngineSyncStatus.Idle)
         {
@@ -221,17 +251,20 @@ public sealed partial class MainWindow
         row.Children.Add(new ProgressBar
         {
             Minimum = 0, Maximum = 100, Value = 100 - window.UsedPercent, Height = 4, MinHeight = 4,
-            Foreground = window.UsedPercent switch
-            {
-                < 60 => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                < 85 => new SolidColorBrush(Colors.Orange),
-                _ => new SolidColorBrush(Colors.Red),
-            },
+            Foreground = UsageBarBrush(window.UsedPercent),
         });
         if (reset is not null) row.Children.Add(Secondary(reset, 10));
         AutomationProperties.SetName(row, reset is null ? $"{label}, {left}" : $"{label}, {left}, {reset}");
         return row;
     }
+
+    /// <summary>Secondary below 60% used, orange from 60%, red from 85%.</summary>
+    private static Brush UsageBarBrush(int usedPercent) => usedPercent switch
+    {
+        < 60 => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        < 85 => new SolidColorBrush(Colors.Orange),
+        _ => new SolidColorBrush(Colors.Red),
+    };
 
     private static string ProviderName(string provider) => Localizer.Get(provider switch
     {

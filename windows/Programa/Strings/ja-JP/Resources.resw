@@ -87,6 +87,24 @@
   <data name="UsageEngineAutoSyncHelp" xml:space="preserve"><value>ローカルの使用量データは ~/.engine/programa-capacity.json に自動同期されます。Engine は監査を実行する前にアカウントを検証します。</value></data>
   <data name="UsageEngineSyncFailed" xml:space="preserve"><value>保存できませんでした。~/.engine が非公開ディレクトリか確認してください。</value></data>
   <data name="UsageEngineSyncRetry" xml:space="preserve"><value>再試行</value></data>
+  <data name="UsageFleetTitle" xml:space="preserve"><value>Fleet</value></data>
+  <data name="UsageFleetSlots" xml:space="preserve"><value>{0}/{1} スロット</value></data>
+  <data name="UsageFleetOneBox" xml:space="preserve"><value>1 台のボックス</value></data>
+  <data name="UsageFleetManyBoxes" xml:space="preserve"><value>{0} 台のボックス</value></data>
+  <data name="UsageFleetOneWarm" xml:space="preserve"><value>ウォーム 1 台</value></data>
+  <data name="UsageFleetManyWarm" xml:space="preserve"><value>ウォーム {0} 台</value></data>
+  <data name="UsageFleetNoBoxes" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetWarmWipesIn" xml:space="preserve"><value>ウォーム · {0} 後に消去</value></data>
+  <data name="UsageFleetQueueWaiting" xml:space="preserve"><value>{0} 件待機中</value></data>
+  <data name="UsageFleetQueueWaitingWithMax" xml:space="preserve"><value>{0} 件待機中 (最大 {1})</value></data>
+  <data name="UsageFleetQueueRefused" xml:space="preserve"><value>{0} 件拒否</value></data>
+  <data name="UsageFleetSeconds" xml:space="preserve"><value>{0}秒</value></data>
+  <data name="UsageFleetScopeReady" xml:space="preserve"><value>準備完了</value></data>
+  <data name="UsageFleetScopeBusy" xml:space="preserve"><value>混雑</value></data>
+  <data name="UsageFleetScopeCold" xml:space="preserve"><value>稼働中のボックスなし</value></data>
+  <data name="UsageFleetErrorUnreachable" xml:space="preserve"><value>Fleet に接続できませんでした。</value></data>
+  <data name="UsageFleetErrorUnauthorized" xml:space="preserve"><value>Fleet キーが拒否されました。</value></data>
+  <data name="UsageFleetErrorInvalid" xml:space="preserve"><value>Fleet のステータスデータが無効です。</value></data>
   <data name="SettingsSidebar" xml:space="preserve"><value>サイドバー</value></data>
   <data name="ShowProviderUsage" xml:space="preserve"><value>プロバイダーの使用量を表示</value></data>
   <data name="ShowProviderUsageSubtitle" xml:space="preserve"><value>サイドバーのフッターに、利用データがあるプロバイダーの使用量を必要なときだけ表示します。</value></data>
