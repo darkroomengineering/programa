@@ -218,7 +218,7 @@ struct ProgramaConfigExecutor {
             )
             messageFormat = String(
                 localized: "dialog.programaConfig.confirmCommand.messageWithCommand",
-                defaultValue: "This will run the following command:\n\n%@"
+                defaultValue: "Run starts this command now. Cancel leaves the terminal unchanged.\n\n%@"
             )
             affirmativeButtonTitle = String(
                 localized: "dialog.programaConfig.confirmCommand.run",
@@ -233,7 +233,7 @@ struct ProgramaConfigExecutor {
             // `String.LocalizationValue`, which only accepts a literal.
             messageFormat = String(
                 localized: "dialog.programaConfig.confirmRecipe.messageWithPrompt",
-                defaultValue: "This will insert the following prompt into the focused terminal (it will not be sent until you press Return):\n\n%@"
+                defaultValue: "Insert types this prompt in the focused terminal. Press Return there to submit it. Cancel leaves your draft unchanged.\n\n%@"
             )
             affirmativeButtonTitle = String(
                 localized: "dialog.programaConfig.confirmRecipe.insert",

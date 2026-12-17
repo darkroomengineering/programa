@@ -8841,13 +8841,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This will run the following command:\n\n%@"
+            "value": "Run starts this command now. Cancel leaves the terminal unchanged.\n\n%@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "次のコマンドを実行します:\n\n%@"
+            "value": "「実行」を選ぶと、このコマンドをすぐに実行します。「キャンセル」を選ぶと、ターミナルはそのままです。\n\n%@"
           }
         }
       }
@@ -8960,13 +8960,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This will insert the following prompt into the focused terminal (it will not be sent until you press Return):\n\n%@"
+            "value": "Insert types this prompt in the focused terminal. Press Return there to submit it. Cancel leaves your draft unchanged.\n\n%@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フォーカスされたターミナルに次のプロンプトを挿入します(Returnキーを押すまで送信されません):\n\n%@"
+            "value": "「挿入」を選ぶと、現在のターミナルに次のプロンプトが入ります。送信するにはそこで Return キーを押します。「キャンセル」を選ぶと、下書きはそのままです。\n\n%@"
           }
         }
       }
@@ -19357,13 +19357,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Needs your input"
+            "value": "Work paused. Open the terminal to see what’s needed."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "入力が必要です"
+            "value": "作業が一時停止しました。ターミナルで必要な操作を確認してください。"
           }
         }
       }
@@ -19374,13 +19374,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Needs you to sign in"
+            "value": "Sign in to continue. Open the terminal for instructions."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "サインインが必要です"
+            "value": "続けるにはサインインが必要です。ターミナルで手順を確認してください。"
           }
         }
       }
@@ -19391,13 +19391,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Needs your permission"
+            "value": "Review the request in the terminal. Opening it grants no access."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "許可が必要です"
+            "value": "ターミナルでリクエストを確認してください。開くだけでは許可されません。"
           }
         }
       }
@@ -19476,13 +19476,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Failed"
+            "value": "Action failed. Check the terminal for details before you retry."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "失敗しました"
+            "value": "操作に失敗しました。再試行する前にターミナルで詳細を確認してください。"
           }
         }
       }
