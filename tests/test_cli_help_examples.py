@@ -23,6 +23,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -154,9 +155,10 @@ def run_piped(args: list[str], env: dict[str, str]) -> subprocess.CompletedProce
     )
 
 
-def run_terminal(args: list[str], env: dict[str, str]) -> tuple[int, str]:
+def run_terminal(args: list[str], env: dict[str, str], timeout: float = 5.0) -> tuple[int, str]:
     """Run CLI attached to a PTY without writing any terminal input."""
     master, slave = os.openpty()
+    proc: subprocess.Popen[bytes] | None = None
     try:
         proc = subprocess.Popen(
             [CLI_PATH, *args],
@@ -171,8 +173,14 @@ def run_terminal(args: list[str], env: dict[str, str]) -> tuple[int, str]:
 
         chunks: list[bytes] = []
         os.set_blocking(master, False)
+        deadline = time.monotonic() + timeout
         while True:
-            ready, _, _ = select.select([master], [], [], 0.2)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.kill()
+                proc.wait(timeout=2.0)
+                raise subprocess.TimeoutExpired([CLI_PATH, *args], timeout)
+            ready, _, _ = select.select([master], [], [], min(0.2, remaining))
             if ready:
                 try:
                     data = os.read(master, 8192)
@@ -194,7 +202,13 @@ def run_terminal(args: list[str], env: dict[str, str]) -> tuple[int, str]:
                         break
                     chunks.append(data)
                 break
-        returncode = proc.wait(timeout=5.0)
+        remaining = max(0.1, deadline - time.monotonic())
+        returncode = proc.wait(timeout=remaining)
+    except BaseException:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2.0)
+        raise
     finally:
         if slave >= 0:
             os.close(slave)
@@ -224,28 +238,60 @@ def audit_parse(argv: list[str], env: dict[str, str]) -> dict[str, Any]:
     return payload
 
 
-def extract_example_lines(help_text: str) -> list[tuple[str, str]]:
-    """Extract (command_part, inline_comment) pairs from Example:/Examples: blocks."""
+def extract_example_lines(help_text: str) -> list[tuple[str, str, bool]]:
+    """Extract (command_part, label, has_inline_comment) tuples from Example:/Examples: blocks.
+
+    Descriptive labels sit on their own preceding line ending with `:` so examples remain
+    safe to copy into interactive zsh (where INTERACTIVE_COMMENTS is off by default).
+    """
     lines = help_text.splitlines()
-    examples: list[tuple[str, str]] = []
+    examples: list[tuple[str, str, bool]] = []
     in_examples = False
+    pending_label = ""
     for line in lines:
         stripped = line.strip()
         if re.match(r"^Examples?:\s*$", stripped):
             in_examples = True
+            pending_label = ""
             continue
         if in_examples:
             if not stripped:
                 in_examples = False
+                pending_label = ""
                 continue
             if not line.startswith(" ") and not line.startswith("\t"):
                 in_examples = False
+                pending_label = ""
                 continue
-            # Split inline shell comment outside quotes.
-            cmd_part, comment = split_command_and_comment(stripped)
+            if stripped.endswith(":") and not stripped.startswith("programa "):
+                pending_label = stripped[:-1].strip()
+                continue
+            cmd_part, inline_comment = split_command_and_comment(stripped)
             if cmd_part:
-                examples.append((cmd_part, comment))
+                label = " ".join(part for part in (pending_label, inline_comment) if part)
+                examples.append((cmd_part, label, bool(inline_comment)))
+                pending_label = ""
     return examples
+
+
+def extract_top_level_command_names(commands_section: str) -> set[str]:
+    """Extract exact command names declared in the `Commands:` help section."""
+    names: set[str] = set()
+    for line in commands_section.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        # Handle pipe-separated combo lines such as:
+        #   next-window | previous-window | last-window
+        #   race list | race compare [session_id] ...
+        for segment in stripped.split("|"):
+            seg = segment.strip()
+            if not seg:
+                continue
+            match = re.match(r"^([a-z0-9][a-z0-9-]*)\b", seg)
+            if match:
+                names.add(match.group(1))
+    return names
 
 
 def split_command_and_comment(line: str) -> tuple[str, str]:
@@ -383,7 +429,12 @@ def audit_command_help(
     saw_typing_only_send = False
     saw_enter_send = False
 
-    for cmd_part, comment in examples:
+    for cmd_part, comment, has_inline_comment in examples:
+        if has_inline_comment:
+            errors.append(
+                f"{canonical}: example {cmd_part!r} has an inline `#` comment "
+                "(put descriptions on a separate line so examples copy safely into default zsh)"
+            )
         try:
             argv = extract_programa_argv(cmd_part)
         except ValueError as exc:
@@ -512,6 +563,7 @@ def main() -> int:
 
         # 2. Hidden commands stay hidden; visible commands stay visible; passthrough stays passthrough.
         commands_section = top_piped_help.stdout.split("Commands:", 1)[-1].split("Environment:", 1)[0]
+        listed_command_names = extract_top_level_command_names(commands_section)
         visible_commands = [d for d in descriptors if not d["hidden"]]
         hidden_commands = [d for d in descriptors if d["hidden"]]
         passthrough_commands = [d for d in descriptors if d["help_policy"] == "passthrough"]
@@ -524,13 +576,13 @@ def main() -> int:
         for desc in hidden_commands:
             for name in desc["names"]:
                 check(
-                    re.search(rf"(?m)^\s+{re.escape(name)}\b", commands_section) is None,
+                    name not in listed_command_names,
                     f"hidden command {name!r} leaked into top-level `programa help`",
                 )
         for desc in visible_commands:
             for name in desc["names"]:
                 check(
-                    re.search(rf"\b{re.escape(name)}\b", commands_section) is not None,
+                    name in listed_command_names,
                     f"visible command {name!r} missing from top-level `programa help`",
                 )
 
@@ -563,8 +615,11 @@ def main() -> int:
         for argv, expected_canonical in passthrough_checks:
             parsed = parse_fn(argv)
             check(
-                parsed.get("ok") is True and parsed.get("passthrough") is True and parsed.get("canonical") == expected_canonical,
-                f"passthrough command {argv!r} was not preserved: {parsed!r}",
+                parsed.get("ok") is True
+                and parsed.get("passthrough") is True
+                and parsed.get("canonical") == expected_canonical
+                and parsed.get("positionals") == argv[1:],
+                f"passthrough command {argv!r} was not preserved verbatim: {parsed!r}",
             )
 
         literal_force = parse_fn(["send", "--surface", "surface:2", "--", "--force"])
@@ -625,8 +680,10 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Examples:
-                  programa send --surface surface:2 --legacy-newline "echo hello"   # types text only; does not press Enter
-                  programa send --surface surface:2 "ls -la\\n"                     # presses Enter
+                  Type text only (does not press Enter):
+                    programa send --surface surface:2 --legacy-newline "echo hello"
+                  Press Enter:
+                    programa send --surface surface:2 "ls -la\\n"
                 """,
                 "unknown option --legacy-newline",
             ),
@@ -710,8 +767,10 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Examples:
-                  programa send "echo hello"                                       # types text only; does not press Enter
-                  programa send --surface surface:2 "ls -la\\n"                    # types text and presses Enter
+                  Type text only (does not press Enter):
+                    programa send "echo hello"
+                  Type text and press Enter:
+                    programa send --surface surface:2 "ls -la\\n"
                 """,
                 "implicit target",
             ),
@@ -725,7 +784,8 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Example:
-                  programa send-key enter                                          # presses Enter to submit
+                  Press Enter to submit:
+                    programa send-key enter
                 """,
                 "implicit target",
             ),
@@ -739,8 +799,10 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Examples:
-                  programa send --surface surface:2 "echo hello"                   # executes the command
-                  programa send --surface surface:2 "ls -la\\n"                    # presses Enter
+                  Executes the command:
+                    programa send --surface surface:2 "echo hello"
+                  Presses Enter:
+                    programa send --surface surface:2 "ls -la\\n"
                 """,
                 "mislabeled submission",
             ),
@@ -754,8 +816,10 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Examples:
-                  programa send --surface surface:2 "echo hello"                   # types text only; does not press Enter
-                  programa send --surface surface:2 "ls -la\\n"                    # types text only; does not press Enter
+                  Type text only (does not press Enter):
+                    programa send --surface surface:2 "echo hello"
+                  Type text only (does not press Enter):
+                    programa send --surface surface:2 "ls -la\\n"
                 """,
                 "mislabeled submission",
             ),
@@ -769,7 +833,8 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Example:
-                  programa send-key --surface surface:2 enter                      # types text only; does not submit
+                  Types text only; does not submit:
+                    programa send-key --surface surface:2 enter
                 """,
                 "mislabeled submission",
             ),
@@ -783,7 +848,8 @@ def main() -> int:
                 Guards: --force (draft_in_progress), --answer-prompt (agent_awaiting_approval).
 
                 Example:
-                  programa prompt-agent --surface surface:2 "review diff"          # types only; does not press Enter
+                  Types only; does not press Enter:
+                    programa prompt-agent --surface surface:2 "review diff"
                 """,
                 "mislabeled submission",
             ),

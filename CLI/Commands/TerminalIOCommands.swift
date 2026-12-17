@@ -208,8 +208,10 @@ extension ProgramaCLI {
                   --answer-prompt           Send even if the agent waits on an approval prompt
 
                 Examples:
-                  programa prompt-agent --surface surface:2 "review this diff for bugs"         # submits prompt (+ Enter) and waits for idle
-                  programa prompt-agent --surface surface:2 --timeout 300 "run the test suite"  # submits prompt (+ Enter) with a 300s budget
+                  Submit a prompt (+ Enter) and wait for the agent to return idle:
+                    programa prompt-agent --surface surface:2 "review this diff for bugs"
+                  Submit a prompt (+ Enter) with a 300-second timeout budget:
+                    programa prompt-agent --surface surface:2 --timeout 300 "run the test suite"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface", "timeout", "working-grace"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -540,9 +542,12 @@ extension ProgramaCLI {
                                          when the person asked you to answer for them
 
                 Examples:
-                  programa send --surface surface:2 "echo hello"       # types text only; does not press Enter
-                  programa send --surface surface:2 "ls -la\\n"         # types text and presses Enter to execute
-                  programa send --surface surface:2 -- "--help"        # types literal flag-like text; does not press Enter
+                  Type text only (does not press Enter):
+                    programa send --surface surface:2 "echo hello"
+                  Type text and press Enter to execute:
+                    programa send --surface surface:2 "ls -la\\n"
+                  Type literal flag-like text (does not press Enter):
+                    programa send --surface surface:2 -- "--help"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -594,8 +599,10 @@ extension ProgramaCLI {
                                          when the person asked you to answer for them
 
                 Examples:
-                  programa send-key --surface surface:2 enter          # presses Enter to submit the current line
-                  programa send-key --surface surface:2 ctrl+c         # interrupts the foreground process
+                  Press Enter to submit the current line:
+                    programa send-key --surface surface:2 enter
+                  Interrupt the foreground process:
+                    programa send-key --surface surface:2 ctrl+c
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["workspace", "surface"], booleanOptions: ["force", "answer-prompt"], minPositionals: 1, maxPositionals: 1),
                 execute: { ctx in
@@ -643,8 +650,10 @@ extension ProgramaCLI {
                                          when the person asked you to answer for them
 
                 Examples:
-                  programa send-panel --panel surface:2 "echo hello"   # types text only; does not press Enter
-                  programa send-panel --panel surface:2 "echo hello\\n" # types text and presses Enter to execute
+                  Type text only (does not press Enter):
+                    programa send-panel --panel surface:2 "echo hello"
+                  Type text and press Enter to execute:
+                    programa send-panel --panel surface:2 "echo hello\\n"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["panel", "workspace"], booleanOptions: ["force", "answer-prompt"], requiredOptions: ["panel"], minPositionals: 1, maxPositionals: nil),
                 execute: { ctx in
@@ -693,8 +702,10 @@ extension ProgramaCLI {
                                          when the person asked you to answer for them
 
                 Examples:
-                  programa send-key-panel --panel surface:2 enter      # presses Enter to submit the current line
-                  programa send-key-panel --panel surface:2 ctrl+c     # interrupts the foreground process
+                  Press Enter to submit the current line:
+                    programa send-key-panel --panel surface:2 enter
+                  Interrupt the foreground process:
+                    programa send-key-panel --panel surface:2 ctrl+c
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["panel", "workspace"], booleanOptions: ["force", "answer-prompt"], requiredOptions: ["panel"], minPositionals: 1, maxPositionals: 1),
                 execute: { ctx in

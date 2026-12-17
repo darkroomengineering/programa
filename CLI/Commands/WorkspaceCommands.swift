@@ -223,7 +223,8 @@ extension ProgramaCLI {
                   --workspace <id|ref>   Workspace to close (required)
 
                 Example:
-                  programa close-workspace --workspace workspace:2   # closes the workspace and its terminals
+                  Close the workspace and its terminals:
+                    programa close-workspace --workspace workspace:2
                 """,
                 grammar: explicitWorkspaceGrammar,
                 execute: { ctx in
