@@ -277,6 +277,83 @@ extension SettingsItem {
     }
 }
 
+/// A disclosure group for macOS grouped `Form`s whose entire header row toggles expansion and
+/// whose expanded children render as direct grouped-form rows instead of inside a single clipped cell.
+struct SettingsDisclosureGroup<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var anchor: String? = nil
+    @Binding var isExpanded: Bool
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.settingsHighlightedAnchor) private var highlightedAnchor
+
+    var body: some View {
+        headerRow
+            .onAppear {
+                expandIfHighlighted(highlightedAnchor)
+            }
+            .onChange(of: highlightedAnchor) { _, newValue in
+                expandIfHighlighted(newValue)
+            }
+
+        if isExpanded {
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private var headerRow: some View {
+        let button = Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(
+            isExpanded
+                ? String(localized: "settings.disclosure.expanded", defaultValue: "Expanded")
+                : String(localized: "settings.disclosure.collapsed", defaultValue: "Collapsed")
+        )
+
+        if let anchor {
+            button.settingsRow(anchor: anchor, managedKeys: [])
+        } else {
+            button
+        }
+    }
+
+    private func expandIfHighlighted(_ current: String?) {
+        guard let anchor, current == anchor, !isExpanded else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+            isExpanded = true
+        }
+    }
+}
+
 extension View {
     /// Marks a form row as `item`'s: deep links and search scroll to it, and while settings.json
     /// sets the value the row is disabled and a note under it names the key.
