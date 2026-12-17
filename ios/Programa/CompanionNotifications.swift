@@ -20,8 +20,6 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
 
 /// The phone's side of remote notifications: the permission, the APNs device token and the tapped notification.
 @MainActor @Observable final class NotificationBridge {
-    static let shared = NotificationBridge()
-
     private(set) var deviceToken: String?
     private(set) var route: NotificationRoute?
 
@@ -36,9 +34,12 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
 
     /// Asks for permission the first time it is called after pairing, then registers with APNs. A phone that
     /// declined stays quiet, and one that allowed registers again at each launch so the token stays current.
-    func enable() async {
+    func enable(for store: CompanionStore) async {
+        guard store.connection.mac != nil else { return }
+        let generation = store.pairingGeneration
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
+        guard !Task.isCancelled, generation == store.pairingGeneration else { return }
         switch settings.authorizationStatus {
         case .notDetermined:
             guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
@@ -49,6 +50,7 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
         @unknown default:
             return
         }
+        guard !Task.isCancelled, generation == store.pairingGeneration else { return }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -65,30 +67,33 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
     }
 }
 
-@MainActor final class ProgramaAppDelegate: NSObject, UIApplicationDelegate {
-    private let responder = NotificationResponder()
+@MainActor final class ProgramaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    let store = CompanionStore()
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        UNUserNotificationCenter.current().delegate = responder
+        UNUserNotificationCenter.current().delegate = self
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        NotificationBridge.shared.receive(deviceToken: deviceToken)
+        guard store.connection.mac != nil else { return }
+        store.notifications.receive(deviceToken: deviceToken)
     }
-}
 
-final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, Sendable {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
         let route = NotificationRoute(userInfo: response.notification.request.content.userInfo)
         Task { @MainActor in
-            if let route { NotificationBridge.shared.open(route) }
-            completionHandler()
+            defer { completionHandler() }
+            guard let route else { return }
+            let generation = store.pairingGeneration
+            if case .loading = store.connection { await store.launch() }
+            guard generation == store.pairingGeneration, store.connection.mac != nil else { return }
+            store.notifications.open(route)
         }
     }
 
@@ -96,6 +101,8 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, S
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        Task { @MainActor in
+            completionHandler(store.connection.mac == nil ? [] : [.banner, .sound])
+        }
     }
 }

@@ -2,6 +2,25 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+struct CompanionHelpSection: View {
+    var body: some View {
+        Section(String(localized: "help.title", defaultValue: "Help")) {
+            if let support = URL(string: "https://programa.sh/support") {
+                Link(destination: support) {
+                    Label(String(localized: "help.support", defaultValue: "Support"), systemImage: "questionmark.circle")
+                        .frame(minHeight: 44)
+                }
+            }
+            if let privacy = URL(string: "https://programa.sh/privacy") {
+                Link(destination: privacy) {
+                    Label(String(localized: "help.privacy", defaultValue: "Privacy Policy"), systemImage: "hand.raised")
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     let store: CompanionStore
     let mac: PairedMac
@@ -39,7 +58,7 @@ struct SettingsView: View {
                 return (String(localized: "settings.connection.live", defaultValue: "Live"), .green)
             }
             return (String(localized: "settings.connection.online", defaultValue: "Online"), .green)
-        case .offline:
+        case .offline, .sample:
             return (String(localized: "settings.connection.offline", defaultValue: "Offline"), .orange)
         case .loading, .pairing, .forgetting, .unpaired:
             return (String(localized: "settings.connection.reconnecting", defaultValue: "Reconnecting…"), .secondary)
@@ -173,6 +192,8 @@ struct SettingsView: View {
                         )
                     }
                 }
+
+                CompanionHelpSection()
 
                 Section(String(localized: "settings.about", defaultValue: "About")) {
                     LabeledContent(

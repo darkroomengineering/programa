@@ -75,7 +75,7 @@ struct ConnectionBanner: View {
 
     var body: some Scene {
         WindowGroup {
-            ProgramaHome()
+            ProgramaHome(store: delegate.store)
         }
     }
 }
@@ -108,7 +108,7 @@ private struct ProgramaHome: View {
     }
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store = CompanionStore()
+    let store: CompanionStore
     @State private var selectedTab: AppTab = .workspaces
     @State private var path: [Route] = []
     @State private var showNewWorkspace = false
@@ -119,7 +119,7 @@ private struct ProgramaHome: View {
     @State private var workspaceCreatedTrigger = 0
     @State private var destructiveWarningTrigger = 0
     @State private var pendingExternalPairPayload: String?
-    private let notifications = NotificationBridge.shared
+    private var notifications: NotificationBridge { store.notifications }
 
     private var isConnectionPairing: Bool {
         if case .pairing = store.connection { return true }
@@ -141,6 +141,8 @@ private struct ProgramaHome: View {
                     PairMacView(store: store)
                         .navigationTitle(String(localized: "thread.role.programa", defaultValue: "Programa"))
                 }
+            case .sample:
+                OfflineSampleView(exit: store.exitSample)
             case let .online(mac), let .offline(mac, _):
                 if store.canUseGlobalChat {
                     TabView(selection: $selectedTab) {
@@ -186,7 +188,7 @@ private struct ProgramaHome: View {
         }
         .task(id: store.connection.mac != nil) {
             if store.connection.mac != nil {
-                await notifications.enable()
+                await notifications.enable(for: store)
             }
         }
         .task(id: NotificationActivity(
@@ -197,6 +199,9 @@ private struct ProgramaHome: View {
             if scenePhase == .active, store.connection.mac != nil, let token = notifications.deviceToken {
                 await store.registerPushToken(token)
             }
+        }
+        .onChange(of: store.pairingGeneration) { _, _ in
+            pendingExternalPairPayload = nil
         }
         .onChange(of: notifications.route, initial: true) { _, route in
             handleNotificationRoute(route)
@@ -259,9 +264,10 @@ private struct ProgramaHome: View {
             Button(String(localized: "pair.external.connect", defaultValue: "Connect")) {
                 guard let payload = pendingExternalPairPayload else { return }
                 pendingExternalPairPayload = nil
+                let generation = store.pairingGeneration
                 Task {
                     await store.launch()
-                    guard case .unpaired = store.connection else { return }
+                    guard generation == store.pairingGeneration, case .unpaired = store.connection else { return }
                     _ = await store.pair(payload, deviceName: UIDevice.current.name)
                 }
             }
@@ -377,7 +383,7 @@ private struct ProgramaHome: View {
     // MARK: - Routing
 
     private func handleNotificationRoute(_ route: NotificationRoute?) {
-        guard let route else { return }
+        guard let route, route == notifications.route else { return }
         if store.workspaceIssue == .disabled || (!store.supportsWorkspaces && store.globalIssue == .disabled) {
             notifications.clearRoute()
             return
@@ -392,12 +398,14 @@ private struct ProgramaHome: View {
 
     private func handleOpenURL(_ url: URL) {
         guard url.scheme?.lowercased() == "programa" else { return }
+        if case .sample = store.connection { return }
+        let generation = store.pairingGeneration
         switch url.host?.lowercased() {
         case "pair":
             let payload = url.absoluteString
             Task {
                 await store.launch()
-                guard case .unpaired = store.connection else { return }
+                guard generation == store.pairingGeneration, case .unpaired = store.connection else { return }
                 pendingExternalPairPayload = payload
             }
         case "workspace":
@@ -405,9 +413,10 @@ private struct ProgramaHome: View {
             guard let rawID = components.first, let uuid = UUID(uuidString: rawID) else { return }
             Task {
                 await store.launch()
-                guard store.connection.mac != nil else { return }
+                guard generation == store.pairingGeneration, store.connection.mac != nil else { return }
                 if store.workspaces.isEmpty {
                     await store.refreshAll()
+                    guard generation == store.pairingGeneration else { return }
                 }
                 if let matched = store.workspace(matchingLinkID: uuid) {
                     selectedTab = .workspaces

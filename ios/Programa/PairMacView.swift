@@ -49,15 +49,30 @@ struct PairMacView: View {
                 }
                 .disabled(pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } header: {
-                Text(String(localized: "pair.title", defaultValue: "Pair Your Mac"))
+                Text(String(localized: "pair.title", defaultValue: "Pair Your Computer"))
             } footer: {
-                Text(String(localized: "pair.instructions", defaultValue: "Open Programa on your Mac to display a pairing code. Scan it or paste it here."))
+                Text(String(localized: "pair.instructions", defaultValue: "On your computer, open Programa Settings → Integrations → Mobile Access. Turn it on and choose Pair a Phone. Scan or paste the code here."))
             }
             .disabled(isPairing)
 
             if case let .unpaired(issue?) = store.connection {
                 Text(issue.label).foregroundStyle(.secondary)
             }
+
+            Section {
+                Button(action: store.startSample) {
+                    Label(
+                        String(localized: "sample.try", defaultValue: "Try Offline Sample"),
+                        systemImage: "bubble.left.and.bubble.right"
+                    )
+                    .frame(minHeight: 44)
+                }
+            } footer: {
+                Text(String(localized: "sample.intro", defaultValue: "Explore fictional workspaces and answer a question without connecting to a computer."))
+            }
+            .disabled(isPairing)
+
+            CompanionHelpSection()
         }
         .sheet(isPresented: $scanner) {
             PairingScanner { code in
@@ -102,7 +117,7 @@ private struct PairingScanner: View {
                         String(localized: "pair.cameraUnavailable", defaultValue: "Camera Unavailable"),
                         systemImage: "camera",
                         description: Text(
-                            String(localized: "pair.pasteInstead", defaultValue: "Paste the pairing code from your Mac instead.")
+                            String(localized: "pair.pasteInstead", defaultValue: "Paste the pairing code from your computer instead.")
                         )
                     )
                 }
