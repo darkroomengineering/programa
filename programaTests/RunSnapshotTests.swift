@@ -16,7 +16,10 @@ final class RunSnapshotTests: XCTestCase {
         XCTAssertEqual(RunSnapshot(offset, scope: "a")?.updated, run.updated)
         XCTAssertEqual(run.attempts.map(\.model), ["claude-opus-5-5", "gpt-6.3-astra"])
         XCTAssertEqual(run.attempts[1].metrics, [412, 80, 5, 20, nil, 2, 85])
-        XCTAssertEqual(run.attempts[1].diagnostics, "status=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85")
+        XCTAssertEqual(run.diagnostics(index: 1, at: run.updated), "capturedAt=2026-12-17T12:00:00.000Z\nstale=false\nstatusAtCapture=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85")
+        XCTAssertTrue(run.diagnostics(index: 1, at: run.updated.addingTimeInterval(300)).contains("stale=true"))
+        XCTAssertTrue(run.diagnostics(index: 1, at: run.updated.addingTimeInterval(-1)).contains("stale=true"))
+        XCTAssertNotEqual(run.selectionKey, RunSnapshot(offset, scope: "a")?.selectionKey)
         XCTAssertTrue(run.isStale(at: run.updated.addingTimeInterval(300)))
         XCTAssertTrue(run.isStale(at: run.updated.addingTimeInterval(-1)))
         XCTAssertFalse(run.isStale(at: run.updated))
@@ -32,10 +35,13 @@ final class RunSnapshotTests: XCTestCase {
                 .replacingOccurrences(of: "failed", with: outcome)
                 .replacingOccurrences(of: "\"retry\":0", with: "\"retry\":2")
                 .replacingOccurrences(of: "\"durationMs\":2100", with: "\"durationMs\":null")
-            let row = try XCTUnwrap(RunSnapshot(text, scope: "a")?.attempts.first)
+            let run = try XCTUnwrap(RunSnapshot(text, scope: "a"))
+            let row = try XCTUnwrap(run.attempts.first)
             XCTAssertNil(row.duration)
             XCTAssertEqual(row.status, reason == "running" ? "retrying" : reason)
-            XCTAssertFalse(row.diagnostics.contains("durationMs"))
+            let report = run.diagnostics(index: 0, at: run.updated.addingTimeInterval(301))
+            XCTAssertFalse(report.contains("durationMs"))
+            XCTAssertTrue(report.contains("stale=true\nstatusAtCapture=\(outcome)"))
         }
     }
 

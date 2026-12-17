@@ -16,7 +16,10 @@ public sealed class RunSnapshotTests
         Assert.AreEqual(run.Updated, RunSnapshot.Parse(Fixture.Replace("12:00:00.000Z", "13:00:00+01:00"), "a")?.Updated);
         Assert.AreEqual("claude-opus-5-5", run.Attempts[0].Model);
         Assert.AreEqual("gpt-6.3-astra", run.Attempts[1].Model);
-        Assert.AreEqual("status=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85", run.Attempts[1].Diagnostics());
+        Assert.AreEqual("capturedAt=2026-12-17T12:00:00.000Z\nstale=false\nstatusAtCapture=succeeded\nreason=completed\nevidence=pass\nretries=1\ndurationMs=412\ninputTokens=80\noutputTokens=5\ncacheReadTokens=20\nreasoningTokens=2\ntotalTokens=85", run.Diagnostics(1, run.Updated));
+        StringAssert.Contains(run.Diagnostics(1, run.Updated.AddMinutes(5)), "stale=true");
+        StringAssert.Contains(run.Diagnostics(1, run.Updated.AddSeconds(-1)), "stale=true");
+        Assert.AreNotEqual(run.SelectionKey, RunSnapshot.Parse(Fixture + " ", "a")?.SelectionKey);
         Assert.IsTrue(run.IsStale(run.Updated.AddMinutes(5)));
         Assert.IsTrue(run.IsStale(run.Updated.AddSeconds(-1)));
         Assert.IsFalse(run.IsStale(run.Updated));
@@ -37,7 +40,9 @@ public sealed class RunSnapshotTests
             var row = run.Attempts[0];
             Assert.IsNull(row.Duration);
             Assert.AreEqual(reason == "running" ? "retrying" : reason, row.Status);
-            Assert.IsFalse(row.Diagnostics().Contains("durationMs"));
+            var report = run.Diagnostics(0, run.Updated.AddSeconds(301));
+            Assert.IsFalse(report.Contains("durationMs"));
+            StringAssert.Contains(report, $"stale=true\nstatusAtCapture={outcome}");
         }
     }
 
