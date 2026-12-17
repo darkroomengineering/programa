@@ -353,7 +353,8 @@ final class Workspace: Identifiable, ObservableObject {
         portOrdinal: Int = 0,
         configTemplate: ProgramaSurfaceConfigTemplate? = nil,
         initialTerminalCommand: String? = nil,
-        initialTerminalEnvironment: [String: String] = [:]
+        initialTerminalEnvironment: [String: String] = [:],
+        createInitialTerminal: Bool = true
     ) {
         self.id = UUID()
         self.portOrdinal = portOrdinal
@@ -372,16 +373,20 @@ final class Workspace: Identifiable, ObservableObject {
         // runs for socket/CLI workspace creation and can cause visible typing lag.
         self.bonsplitController = Self.makeBonsplitController()
 
-        let terminalPanel = TerminalPanel(
-            workspaceId: id,
-            context: GHOSTTY_SURFACE_CONTEXT_TAB,
-            configTemplate: configTemplate,
-            workingDirectory: hasWorkingDirectory ? trimmedWorkingDirectory : nil,
-            portOrdinal: portOrdinal,
-            initialCommand: initialTerminalCommand,
-            initialEnvironmentOverrides: initialTerminalEnvironment
-        )
-        installInitialTerminalPanel(terminalPanel, title: title, configTemplate: configTemplate)
+        if createInitialTerminal {
+            let terminalPanel = TerminalPanel(
+                workspaceId: id,
+                context: GHOSTTY_SURFACE_CONTEXT_TAB,
+                configTemplate: configTemplate,
+                workingDirectory: hasWorkingDirectory ? trimmedWorkingDirectory : nil,
+                portOrdinal: portOrdinal,
+                initialCommand: initialTerminalCommand,
+                initialEnvironmentOverrides: initialTerminalEnvironment
+            )
+            installInitialTerminalPanel(terminalPanel, title: title, configTemplate: configTemplate)
+        } else {
+            wireBonsplitController()
+        }
     }
 
     /// Initialize a workspace using a pre-warmed terminal panel from the surface pool.
@@ -412,6 +417,21 @@ final class Workspace: Identifiable, ObservableObject {
         installInitialTerminalPanel(claimedPanel, title: title, configTemplate: configTemplate)
     }
 
+    private func wireBonsplitController() {
+        bonsplitController.onExternalTabDrop = { [weak self] request in
+            self?.handleExternalTabDrop(request) ?? false
+        }
+        bonsplitController.onTabDroppedOutside = { tabId, screenPoint in
+            TabTearOff.handleDragEnded(bonsplitTabId: tabId.uuid, at: screenPoint)
+        }
+        bonsplitController.onTabCloseRequest = { [weak self] tabId, _ in
+            self?.markExplicitClose(surfaceId: tabId)
+        }
+
+        bonsplitController.delegate = self
+        bonsplitController.tabColorPaletteProvider = { WorkspaceTabColorSettings.tabColorSwatches() }
+    }
+
     /// Registers `terminalPanel` as the first tab and closes the default "Welcome" tab(s)
     /// bonsplit creates.
     private func installInitialTerminalPanel(
@@ -439,18 +459,7 @@ final class Workspace: Identifiable, ObservableObject {
             bonsplitController.closeTab(welcomeTabId)
         }
 
-        bonsplitController.onExternalTabDrop = { [weak self] request in
-            self?.handleExternalTabDrop(request) ?? false
-        }
-        bonsplitController.onTabDroppedOutside = { tabId, screenPoint in
-            TabTearOff.handleDragEnded(bonsplitTabId: tabId.uuid, at: screenPoint)
-        }
-        bonsplitController.onTabCloseRequest = { [weak self] tabId, _ in
-            self?.markExplicitClose(surfaceId: tabId)
-        }
-
-        bonsplitController.delegate = self
-        bonsplitController.tabColorPaletteProvider = { WorkspaceTabColorSettings.tabColorSwatches() }
+        wireBonsplitController()
 
         // Ensure bonsplit has a focused pane and our didSelectTab handler runs for the
         // initial terminal. bonsplit's createTab selects internally but does not emit

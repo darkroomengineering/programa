@@ -167,6 +167,7 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
                 MainActor.assumeIsolated {
                     guard let self,
                           !self.descriptors.isEmpty,
+                          !(self.syncAllScheduled && self.window?.inLiveResize != true),
                           let view = note.object as? NSView,
                           !(view is NSClipView),
                           view.window === self.window else { return }

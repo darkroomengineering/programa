@@ -845,9 +845,11 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         // Only auto-create a terminal if the split came from bonsplit UI.
         // Programmatic splits via newTerminalSplit() set isProgrammaticSplit and handle their own panels.
         guard !isProgrammaticSplit else {
-            normalizePinnedTabs(in: originalPane)
-            normalizePinnedTabs(in: newPane)
-            scheduleTerminalGeometryReconcile()
+            if !isRestoringSessionLayout {
+                normalizePinnedTabs(in: originalPane)
+                normalizePinnedTabs(in: newPane)
+                scheduleTerminalGeometryReconcile()
+            }
             return
         }
 
@@ -1065,6 +1067,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
     }
 
     func splitTabBar(_ controller: BonsplitController, didChangeGeometry snapshot: LayoutSnapshot) {
+        guard !isRestoringSessionLayout else { return }
         GhosttyNSView.flushAllWithheldSurfaceSizes()
         scheduleTerminalGeometryReconcile()
         if !isDetachingCloseTransaction {

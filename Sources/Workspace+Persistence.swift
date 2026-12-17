@@ -102,7 +102,9 @@ extension Workspace {
             panelSnapshotsById[panelSnapshot.id] = panelSnapshot
         }
         isRestoringSessionLayout = true
+        isProgrammaticSplit = true
         let leafEntries = restoreSessionLayout(snapshot.layout)
+        isProgrammaticSplit = false
         isRestoringSessionLayout = false
         var oldToNewPanelIds: [UUID: UUID] = [:]
 
@@ -452,23 +454,10 @@ extension Workspace {
         case .pane(let pane):
             leaves.append(SessionPaneRestoreEntry(paneId: paneId, snapshot: pane))
         case .split(let split):
-            var anchorPanelId = bonsplitController
-                .tabs(inPane: paneId)
-                .compactMap { panelIdFromSurfaceId($0.id) }
-                .first
-
-            if anchorPanelId == nil {
-                anchorPanelId = newTerminalSurface(inPane: paneId, focus: false)?.id
-            }
-
-            guard let anchorPanelId,
-                  let newSplitPanel = newTerminalSplit(
-                    from: anchorPanelId,
-                    orientation: split.orientation.splitOrientation,
-                    insertFirst: false,
-                    focus: false
-                  ),
-                  let secondPaneId = self.paneId(forPanelId: newSplitPanel.id) else {
+            guard let secondPaneId = bonsplitController.splitPane(
+                paneId,
+                orientation: split.orientation.splitOrientation
+            ) else {
                 leaves.append(
                     SessionPaneRestoreEntry(
                         paneId: paneId,
@@ -489,9 +478,11 @@ extension Workspace {
         panelSnapshotsById: [UUID: SessionPanelSnapshot],
         oldToNewPanelIds: inout [UUID: UUID]
     ) {
-        let existingPanelIds = bonsplitController
-            .tabs(inPane: paneId)
-            .compactMap { panelIdFromSurfaceId($0.id) }
+        let existingTabs = bonsplitController.tabs(inPane: paneId)
+        let existingPanelIds = existingTabs.compactMap { panelIdFromSurfaceId($0.id) }
+        let placeholderTabIds = existingTabs
+            .filter { panelIdFromSurfaceId($0.id) == nil }
+            .map(\.id)
         let desiredOldPanelIds = snapshot.panelIds.filter { panelSnapshotsById[$0] != nil }
 
         var createdPanelIds: [UUID] = []
@@ -502,14 +493,32 @@ extension Workspace {
             oldToNewPanelIds[oldPanelId] = createdPanelId
         }
 
-        guard !createdPanelIds.isEmpty else { return }
+        if createdPanelIds.isEmpty {
+            if existingPanelIds.isEmpty,
+               let fallbackPanel = newTerminalSurface(inPane: paneId, focus: false) {
+                for tabId in placeholderTabIds {
+                    bonsplitController.closeTab(tabId)
+                }
+                if let fallbackTabId = surfaceIdFromPanelId(fallbackPanel.id) {
+                    bonsplitController.focusPane(paneId)
+                    bonsplitController.selectTab(fallbackTabId)
+                }
+            }
+            return
+        }
 
         for oldPanelId in existingPanelIds where !createdPanelIds.contains(oldPanelId) {
             _ = closePanel(oldPanelId, force: true)
         }
 
-        for (index, panelId) in createdPanelIds.enumerated() {
-            _ = reorderSurface(panelId: panelId, toIndex: index)
+        for tabId in placeholderTabIds {
+            bonsplitController.closeTab(tabId)
+        }
+
+        if createdPanelIds.count > 1 {
+            for (index, panelId) in createdPanelIds.enumerated() {
+                _ = reorderSurface(panelId: panelId, toIndex: index)
+            }
         }
 
         let selectedPanelId: UUID? = {

@@ -3655,7 +3655,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         activates: Bool = true
     ) -> UUID {
         let windowId = UUID()
-        let tabManager = TabManager(initialWorkingDirectory: initialWorkingDirectory)
+        let tabManager = TabManager(
+            initialWorkingDirectory: initialWorkingDirectory,
+            createInitialWorkspace: sessionWindowSnapshot == nil
+        )
         if let tabManagerSnapshot = sessionWindowSnapshot?.tabManager {
             tabManager.restoreSessionSnapshot(tabManagerSnapshot)
         }

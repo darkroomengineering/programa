@@ -324,8 +324,10 @@ class TabManager: ObservableObject {
         )
     }
 
-    init(initialWorkingDirectory: String? = nil) {
-        addWorkspace(workingDirectory: initialWorkingDirectory)
+    init(initialWorkingDirectory: String? = nil, createInitialWorkspace: Bool = true) {
+        if createInitialWorkspace {
+            addWorkspace(workingDirectory: initialWorkingDirectory)
+        }
         observers.append(NotificationCenter.default.addObserver(
             forName: .ghosttyDidSetTitle,
             object: nil,
