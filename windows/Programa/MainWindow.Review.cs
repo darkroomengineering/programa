@@ -148,12 +148,17 @@ public sealed partial class MainWindow
     private async Task OpenReviewFromUiAsync(TerminalView? source = null)
     {
         if ((source ?? ActiveTerminal()) is not { } terminal || !AppSettings.Load().ReviewPanel.AllowsUserOpen()) return;
+        var sourceId = terminal.SurfaceId;
+        var sourceWorkspace = terminal.WorkspaceId;
         var directory = terminal.WorkingDirectory;
         try
         {
             var snapshot = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), "uncommitted", null));
-            var target = JsonSerializer.SerializeToElement(new { surface_id = terminal.SurfaceId });
-            var (_, _, workspaceId) = SplitPanel(target, CreateReviewPanel(terminal.SurfaceId, "uncommitted", null, snapshot), focus: true);
+            if (!ReferenceEquals(_terminals.GetValueOrDefault(sourceId), terminal) ||
+                terminal.WorkspaceId != sourceWorkspace || terminal.WorkingDirectory != directory)
+                throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewHistoryStale"));
+            var target = JsonSerializer.SerializeToElement(new { surface_id = sourceId });
+            var (_, _, workspaceId) = SplitPanel(target, CreateReviewPanel(sourceId, "uncommitted", null, snapshot), focus: true);
             ClearReviewNudges(workspaceId);
         }
         catch (ReviewDiff.ReviewException error)

@@ -17,7 +17,7 @@ struct ReviewHistoryView: View {
     private var canRead: Bool {
         guard let workspace = Workspace.workspaceOwning(surfaceId: panel.sourceSurfaceId),
               workspace.id == panel.workspaceId, root == panel.repositoryRoot,
-              (workspace.panelDirectories[panel.sourceSurfaceId] ?? workspace.currentDirectory) == panel.directory,
+              workspace.sidebarResolvedDirectory(for: panel.sourceSurfaceId) == panel.directory,
               !panel.isRefreshing, panel.lastError == nil else { return false }
         return !GlobalWorkspaceAccess.shared.isPrivate(workspaceID: workspace.id)
     }
