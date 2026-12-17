@@ -344,6 +344,7 @@ struct ProgramaCLI {
     let descriptorCache = CommandDescriptorCache()
 
     func run() throws {
+        if try runHelpAuditIfRequested() { return }
         try CLICommandDispatcher(cli: self).run()
     }
     /// Single source of truth for command existence, help text, and dispatch.
@@ -2069,10 +2070,18 @@ struct ProgramaCLI {
     /// Validates a `.registered` command from its descriptor grammar. A command
     /// without a grammar fails closed before socket acquisition.
     private func validateRegisteredArguments(_ args: [String], for command: String) throws {
+        _ = try validateRegisteredArgumentsReturningParsed(args, for: command, enforceAlways: false)
+    }
+
+    func validateRegisteredArgumentsReturningParsed(
+        _ args: [String],
+        for command: String,
+        enforceAlways: Bool
+    ) throws -> (positional: [String], options: [String: String]) {
         guard let grammar = commandDescriptor(named: command)?.grammar else {
             throw CLIError(message: "Internal CLI registry error: no argument contract for \(command)")
         }
-        if let isEnforced = grammar.isEnforced, !isEnforced() { return }
+        if !enforceAlways, let isEnforced = grammar.isEnforced, !isEnforced() { return ([], [:]) }
         // Unbounded positionals are free text (`send`, `log`), where `-x` is a word.
         let parsed = try preflightFlagArguments(
             args,
@@ -2093,6 +2102,7 @@ struct ProgramaCLI {
             throw CLIError(message: "\(command): --\(name) is required")
         }
         try grammar.validate?(command, parsed)
+        return parsed
     }
 
     func validateArguments(

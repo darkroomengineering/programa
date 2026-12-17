@@ -27,6 +27,12 @@ extension ProgramaCLI {
             Programa environment. Wait returns every dependency's final state, defaulting
             to a 30-second timeout. Claim with --if-ready succeeds only when every
             prerequisite completed, and otherwise lists the blocking tasks. Use global --json for machine-readable results.
+
+            Examples:
+              programa agent-task start "Review PR diff" --workspace workspace:2
+              programa agent-task list --workspace workspace:2 --active
+              programa agent-task claim 77777777-7777-7777-7777-777777777777 --surface surface:2 --if-ready
+              programa agent-task finish 77777777-7777-7777-7777-777777777777 --surface surface:2 --state completed
             """,
             grammar: CLIArgumentGrammar(
                 valueOptions: Set(flags), booleanOptions: Set(booleanFlags), minPositionals: 1, maxPositionals: 2,

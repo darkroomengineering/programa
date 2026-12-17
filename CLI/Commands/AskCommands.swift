@@ -19,11 +19,11 @@ extension ProgramaCLI {
                 distinct options, each one line of at most 200 bytes that starts with a
                 letter or digit and is not one of Ultra's own button labels (Ship, Hold,
                 Allow, Deny, Send It, Start, Dismiss, Cancel, Don't Send, Show Me, Open
-                Workspace). A terminal can ask once per second.
+                Workspace). A terminal can ask once per second. Close an open ask with
+                `programa close-ask <ask-id>`.
 
                 Example:
                   programa ask "Merge the migration now?" "Merge it" "Wait for review"
-                  programa close-ask <ask-id>
                 """,
                 grammar: CLIArgumentGrammar(minPositionals: 3, maxPositionals: 6),
                 execute: { ctx in

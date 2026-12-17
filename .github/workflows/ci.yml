@@ -641,6 +641,19 @@ jobs:
 
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_argument_grammar.py
 
+      - name: Run offline CLI help and examples regression
+        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+
+          CLI_BIN="$RUNNER_TEMP/programa-cli-regression/Debug/programa"
+          if [ -z "${CLI_BIN:-}" ] || [ ! -x "$CLI_BIN" ]; then
+            echo "programa CLI binary not found in DerivedData" >&2
+            exit 1
+          fi
+
+          PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_help_examples.py
+
       - name: Run Codex hook trust regression
         if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
         run: |

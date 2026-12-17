@@ -139,6 +139,10 @@ extension ProgramaCLI {
 
                 Flags:
                   --json    Print structured JSON diagnostics
+
+                Examples:
+                  programa doctor
+                  programa doctor --json
                 """,
                 grammar: CLIArgumentGrammar(booleanOptions: ["json"]),
                 execute: nil

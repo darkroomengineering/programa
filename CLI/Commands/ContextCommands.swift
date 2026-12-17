@@ -98,6 +98,10 @@ extension ProgramaCLI {
 
                 Flags:
                   --json    Print structured JSON instead of Markdown
+
+                Examples:
+                  programa context
+                  programa context --json
                 """,
                 grammar: CLIArgumentGrammar(booleanOptions: ["json"]),
                 execute: nil

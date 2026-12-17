@@ -148,9 +148,9 @@ extension ProgramaCLI {
 
                 Example:
                   programa agent-detection list
-                  programa agent-detection scaffold my-agent
-                  programa agent-detection test my-agent
-                  programa agent-detection test
+                  programa agent-detection scaffold my-agent --surface surface:2
+                  programa agent-detection test my-agent --surface surface:2
+                  programa agent-detection test --surface surface:2
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["surface", "workspace"], booleanOptions: ["force", "json"], minPositionals: 1, maxPositionals: 2, validate: { _, parsed in
                     let subcommand = parsed.positional[0].lowercased()
@@ -216,7 +216,7 @@ extension ProgramaCLI {
                   programa race "add dark mode" --n 5 --agent codex
                   programa race "refactor the parser" --n 2 --base main --prefix spike
                   programa race compare --open
-                  programa race open --direction down
+                  programa race open --workspace workspace:2 --direction down
                 """,
                 grammar: CLIArgumentGrammar(
                     valueOptions: ["n", "agent", "base", "prefix", "layout", "workspace", "direction"],

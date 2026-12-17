@@ -2321,7 +2321,8 @@ extension ProgramaCLI {
             return """
             Usage: programa capture-pane [--workspace <id|ref>] [--surface <id|ref>] [--scrollback] [--lines <n>]
 
-            tmux-compatible alias for reading terminal text from a pane.
+            Read terminal text from a pane without changing terminal state (tmux-compatible
+            alias for `read-screen`).
 
             Flags:
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
@@ -2334,26 +2335,32 @@ extension ProgramaCLI {
             """
         case "resize-pane":
             return """
-            Usage: programa resize-pane [--pane <id|ref>] [--workspace <id|ref>] [-L|-R|-U|-D] [--amount <cells>]
+            Usage: programa resize-pane --pane <id|ref> [--workspace <id|ref>] (-L|-R|-U|-D) [--amount <cells>]
 
-            tmux-compatible pane resize command.
+            Resize a pane border (tmux-compatible pane resize command).
 
             Flags:
-              --pane <id|ref>        Pane to resize (default: focused pane)
+              --pane <id|ref>        Pane to resize (required)
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
-              -L|-R|-U|-D            Direction (default: -R)
+              -L|-R|-U|-D            Direction to move the border (required)
               --amount <cells>       Cells to move the border (default: 1)
+
+            Example:
+              programa resize-pane --pane pane:1 --workspace workspace:2 -R --amount 5
             """
         case "pipe-pane":
             return """
             Usage: programa pipe-pane [--workspace <id|ref>] [--surface <id|ref>] [--command <shell-command> | <shell-command>]
 
-            Capture pane text and pipe it to a shell command via stdin.
+            Read pane text and pipe it to a shell command via stdin.
 
             Flags:
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Surface context (default: focused surface)
               --command <command>    Shell command to run (or pass as trailing text)
+
+            Example:
+              programa pipe-pane --workspace workspace:2 --surface surface:2 --command "cat >/dev/null"
             """
         case "wait-for":
             return """
@@ -2364,17 +2371,24 @@ extension ProgramaCLI {
             Flags:
               -S, --signal           Signal the token instead of waiting
               --timeout <seconds>    Wait timeout (default: 30)
+
+            Examples:
+              programa wait-for build-done --timeout 10
+              programa wait-for -S build-done
             """
         case "swap-pane":
             return """
             Usage: programa swap-pane --pane <id|ref> --target-pane <id|ref> [--workspace <id|ref>]
 
-            Swap two panes.
+            Swap two panes in a workspace.
 
             Flags:
               --pane <id|ref>         Source pane (required)
               --target-pane <id|ref>  Target pane (required)
               --workspace <id|ref>    Workspace context (default: $PROGRAMA_WORKSPACE_ID)
+
+            Example:
+              programa swap-pane --pane pane:1 --target-pane pane:2 --workspace workspace:2
             """
         case "break-pane":
             return """
@@ -2387,6 +2401,9 @@ extension ProgramaCLI {
               --pane <id|ref>        Source pane
               --surface <id|ref>     Source surface
               --no-focus             Do not focus the result
+
+            Example:
+              programa break-pane --workspace workspace:2 --pane pane:1 --no-focus
             """
         case "join-pane":
             return """
@@ -2400,12 +2417,18 @@ extension ProgramaCLI {
               --pane <id|ref>         Source pane
               --surface <id|ref>      Source surface
               --no-focus              Do not focus the result
+
+            Example:
+              programa join-pane --target-pane pane:2 --workspace workspace:2 --pane pane:1
             """
         case "next-window", "previous-window", "last-window":
             return """
             Usage: programa \(command)
 
             Switch workspace selection (next/previous/last) in the current window.
+
+            Example:
+              programa \(command)
             """
         case "last-pane":
             return """
@@ -2415,73 +2438,99 @@ extension ProgramaCLI {
 
             Flags:
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
+
+            Example:
+              programa last-pane --workspace workspace:2
             """
         case "find-window":
             return """
-            Usage: programa find-window [--content] [--select] [query]
+            Usage: programa find-window [--content] [--select] <query>
 
-            Find workspaces by title (and optionally terminal content).
+            Read and search workspaces by title (and optionally terminal content); pass
+            --select to switch to the first match.
 
             Flags:
               --content   Search terminal content in addition to workspace titles
               --select    Select the first match
+
+            Example:
+              programa find-window --content build
             """
         case "clear-history":
             return """
             Usage: programa clear-history [--workspace <id|ref>] [--surface <id|ref>]
 
-            Clear terminal scrollback history.
+            Clear terminal scrollback history for a surface.
 
             Flags:
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Surface context (default: focused surface)
+
+            Example:
+              programa clear-history --workspace workspace:2 --surface surface:2
             """
         case "set-hook":
             return """
             Usage: programa set-hook [--list] [--unset <event>] | <event> <command>
 
-            Manage tmux-compat hook definitions.
+            Read or update tmux-compat hook definitions.
 
             Flags:
               --list            List configured hooks
               --unset <event>   Remove a hook by event name
+
+            Examples:
+              programa set-hook --list
+              programa set-hook after-new-window "programa ping"
             """
         case "set-buffer":
             return """
             Usage: programa set-buffer [--name <name>] [--] <text>
 
-            Save text into a named tmux-compat buffer.
+            Save text into a named tmux-compat buffer without sending it to a terminal.
 
             Flags:
               --name <name>   Buffer name (default: default)
+
+            Example:
+              programa set-buffer --name snippet "echo hello"
             """
         case "paste-buffer":
             return """
             Usage: programa paste-buffer [--name <name>] [--workspace <id|ref>] [--surface <id|ref>]
 
-            Paste a named tmux-compat buffer into a surface.
+            Paste a named tmux-compat buffer into a terminal surface.
 
             Flags:
               --name <name>         Buffer name (default: default)
               --workspace <id|ref>  Workspace context (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>    Surface context (default: focused surface)
+
+            Example:
+              programa paste-buffer --name snippet --workspace workspace:2 --surface surface:2
             """
         case "list-buffers":
             return """
             Usage: programa list-buffers
 
-            List tmux-compat buffers.
+            Read and list tmux-compat buffers.
+
+            Example:
+              programa list-buffers
             """
         case "respawn-pane":
             return """
-            Usage: programa respawn-pane [--workspace <id|ref>] [--surface <id|ref>] [--command <cmd> | <cmd>]
+            Usage: programa respawn-pane [--workspace <id|ref>] [--surface <id|ref>] [--command <cmd>]
 
-            Send a command (or default shell restart command) to a surface.
+            Restart a surface by sending a command (or default shell restart) and pressing Enter.
 
             Flags:
               --workspace <id|ref>   Workspace context (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Surface context (default: focused surface)
-              --command <cmd>        Command text (or pass trailing command text)
+              --command <cmd>        Command text to run
+
+            Example:
+              programa respawn-pane --workspace workspace:2 --surface surface:2 --command "zsh"
             """
         case "display-message":
             return """
@@ -2491,6 +2540,9 @@ extension ProgramaCLI {
 
             Flags:
               -p, --print   Print to stdout only
+
+            Example:
+              programa display-message -p "hello"
             """
         default:
             return nil

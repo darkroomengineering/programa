@@ -106,9 +106,9 @@ extension ProgramaCLI {
                   programa ultron enqueue --title "Fix CI" --repo programa --linear https://linear.app/...
                   echo '{"title":"Triage thread","source":"mesinyer","links":{"slack":"https://..."}}' | programa ultron dispatch --stdin --json
                   programa ultron list --state working --limit 20
-                  programa ultron update <task_id> --state done --detail "Merged PR"
+                  programa ultron update task-001 --state done --detail "Merged PR"
                   programa ultron seats --include-terminal
-                  programa ultron receipt record --kind test --exit-code 0 --command "cargo test" --summary "42 tests passed"
+                  programa ultron receipt record --workspace 22222222-2222-2222-2222-222222222222 --kind test --exit-code 0 --command "cargo test" --summary "42 tests passed"
                   programa ultron receipt list --limit 10
                   programa ultron memory show
                   programa ultron memory recall "release pipeline" --limit 5

@@ -5,85 +5,63 @@ extension ProgramaCLI {
         switch command {
         case "claude-hook":
             return """
-            Usage: programa claude-hook <session-start|stop|session-end|notification|prompt-submit|pre-tool-use|subagent-start|subagent-stop> [flags]
+            Usage: programa claude-hook <session-start|stop|session-end|notification|prompt-submit|pre-tool-use|post-tool-use|permission-request|subagent-start|subagent-stop> [flags]
 
-            Hook for Claude Code integration. Reads JSON from stdin.
+            Hook for Claude Code integration. Reads JSON from stdin and updates the target
+            surface's agent activity state and notifications.
 
             Subcommands:
-              session-start   Signal that a Claude session has started
-              active          Alias for session-start
-              stop            Signal that a Claude session has stopped
-              idle            Alias for stop
-              notification    Forward a Claude notification
-              notify          Alias for notification
-              prompt-submit   Clear notification and set Running on user prompt
-              session-end     Clean up a Claude session when it exits
-              pre-tool-use    Update the current task before a tool runs
-              subagent-start  Track a helper when it starts
-              subagent-stop   Mark a helper as finished
+              session-start      Signal that a Claude session has started
+              active             Alias for session-start
+              stop               Signal that a Claude session has stopped
+              idle               Alias for stop
+              notification       Forward a Claude notification
+              notify             Alias for notification
+              prompt-submit      Clear notification and set Running on user prompt
+              session-end        Clean up a Claude session when it exits
+              pre-tool-use       Update the current task before a tool runs
+              post-tool-use      Mark a tool call finished and resume activity when unblocked
+              permission-request Record an open permission request for an agent
+              subagent-start     Track a helper when it starts
+              subagent-stop      Mark a helper as finished
 
             Flags:
               --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Target surface (default: $PROGRAMA_SURFACE_ID)
 
-            Example:
-              echo '{"session_id":"abc"}' | programa claude-hook session-start
-              echo '{}' | programa claude-hook stop
-            """
-        case "codex":
-            return """
-            Usage: programa codex <install-integration|uninstall-integration> [--yes]
-
-            Manage Codex CLI hooks integration.
-
-            Subcommands:
-              install-integration     Install programa hooks into ~/.codex/hooks.json,
-                                       plus the agent skill into ~/.agents/skills/programa/
-                                       and the programa-mcp server (codex mcp add programa)
-              uninstall-integration   Remove programa hooks from ~/.codex/hooks.json,
-                                       plus the agent skill if programa-managed
-                                       and the MCP server if it runs programa-mcp
+            Examples:
+              echo '{"session_id":"abc"}' | programa claude-hook session-start --workspace workspace:2 --surface surface:2
+              echo '{}' | programa claude-hook stop --workspace workspace:2 --surface surface:2
             """
         case "codex-hook":
             return """
-            Usage: programa codex-hook <session-start|prompt-submit|stop|notification|session-end> [flags]
+            Usage: programa codex-hook <session-start|prompt-submit|stop|notification|post-tool-use|session-end> [flags]
 
-            Hook for Codex CLI integration. Reads JSON from stdin.
-            Gracefully no-ops when not running inside programa.
+            Hook for Codex CLI integration. Reads JSON from stdin and updates the target
+            surface's agent activity state. Gracefully no-ops when not running inside programa.
 
             Subcommands:
               session-start   Register a Codex session
               prompt-submit   Set Running status on user prompt
               stop            Send completion notification, set Idle
               notification    Send an attention-classified notification, set Needs input
+              post-tool-use   Mark a tool call finished
               session-end     Final cleanup when the Codex process exits (Ctrl+C/kill)
 
             Flags:
               --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Target surface (default: $PROGRAMA_SURFACE_ID)
-            """
-        case "opencode":
-            return """
-            Usage: programa opencode <install-integration|uninstall-integration>
 
-            Manage Programa's OpenCode plugin integration.
-
-            Subcommands:
-              install-integration     Install programa's plugin into ~/.config/opencode/plugins/programa.js,
-                                       plus the agent skill into ~/.config/opencode/skills/programa/
-                                       and the programa-mcp server (mcp.programa in opencode.json)
-              uninstall-integration   Remove programa's plugin (refuses if you've customized the file),
-                                       plus the agent skill if programa-managed
-                                       and the MCP server if it runs programa-mcp
-            The OpenCode MCP registration is untested against a live OpenCode.
+            Example:
+              echo '{"session_id":"session-1"}' | programa codex-hook session-start --workspace workspace:2 --surface surface:2
             """
         case "opencode-hook":
             return """
             Usage: programa opencode-hook <session-start|prompt-submit|stop|notification|session-end> [flags]
 
             Hook for the OpenCode plugin integration. Reads --cwd/--session flags passed
-            by the plugin (stdin JSON is tolerated but not required). Gracefully no-ops
-            when not running inside programa.
+            by the plugin (stdin JSON is tolerated but not required) and updates the target
+            surface's agent activity state. Gracefully no-ops when not running inside programa.
 
             Subcommands:
               session-start   Register an OpenCode session (plugin boot)
@@ -97,6 +75,9 @@ extension ProgramaCLI {
               --session <id>         OpenCode session id, when available
               --workspace <id|ref>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
               --surface <id|ref>     Target surface (default: $PROGRAMA_SURFACE_ID)
+
+            Example:
+              programa opencode-hook session-start --workspace workspace:2 --surface surface:2
             """
         default:
             return nil
@@ -188,8 +169,8 @@ extension ProgramaCLI {
                   --surface <id|ref>     Target surface (default: $PROGRAMA_SURFACE_ID)
 
                 Example:
-                  programa agent-event --provider codex --event turn.started
-                  programa agent-event --provider codex --event session.exited
+                  programa agent-event --workspace workspace:2 --surface surface:2 --provider codex --event turn.started
+                  programa agent-event --workspace workspace:2 --surface surface:2 --provider codex --event session.exited
                 """,
                 grammar: CLIArgumentGrammar(
                     valueOptions: [

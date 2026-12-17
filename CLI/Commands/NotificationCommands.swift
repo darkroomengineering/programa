@@ -19,8 +19,8 @@ extension ProgramaCLI {
                   --surface <id|ref>     Target surface (default: $PROGRAMA_SURFACE_ID)
 
                 Example:
-                  programa notify --title "Build done" --body "All tests passed"
-                  programa notify --title "Error" --subtitle "test.swift" --body "Line 42: syntax error"
+                  programa notify --workspace workspace:2 --surface surface:2 --title "Build done" --body "All tests passed"
+                  programa notify --workspace workspace:2 --surface surface:2 --title "Error" --subtitle "test.swift" --body "Line 42: syntax error"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["title", "subtitle", "body", "workspace", "surface"]),
                 execute: { ctx in
@@ -78,7 +78,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa list-notifications
 
-                List queued notifications.
+                Read and list queued notifications.
+
+                Example:
+                  programa list-notifications
                 """,
                 grammar: CLIArgumentGrammar(),
                 execute: { ctx in

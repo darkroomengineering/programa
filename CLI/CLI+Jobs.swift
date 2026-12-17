@@ -17,10 +17,10 @@ extension ProgramaCLI {
                 names: ["run-job"],
                 helpLines: ["run-job <name> -- <command> [args...]"],
                 argumentContract: .handlerParsed,
-                detailedUsage: usage + "\n\n" + String(
+                detailedUsage: "Usage: " + usage + "\n\n" + String(
                     localized: "cli.runJob.description",
                     defaultValue: "Run a build or test in this terminal and show its result in the sidebar."
-                ),
+                ) + "\n\nExample:\n  programa run-job tests -- swift test",
                 execute: { ctx in
                     try self.runTrackedCommand(ctx, usage: usage)
                 }

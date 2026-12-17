@@ -387,8 +387,8 @@ extension ProgramaCLI {
             markdown viewer panel. Repo root is resolved via 'git rev-parse --show-toplevel'.
 
             Options (recap open / publish --open):
-              --workspace <id|ref|index>   Target workspace (default: $PROGRAMA_WORKSPACE_ID)
-              --window <id|ref|index>      Target window
+              --workspace <id|ref>         Target workspace (default: $PROGRAMA_WORKSPACE_ID)
+              --window <id|ref>            Target window
 
             Options (recap publish):
               --title <title>              Human-readable artifact title
@@ -401,7 +401,7 @@ extension ProgramaCLI {
               --json                       Structured JSON output
 
             Examples:
-              programa recap open demo
+              programa recap open demo --workspace workspace:2
               programa recap list
               programa recap publish demo --file ./summary.md --summary "Added benchmarks" --open
               cat recap.md | programa recap publish demo --title "Phase 4 Recap"

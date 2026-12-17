@@ -23,9 +23,11 @@ extension ProgramaCLI {
                   --to <id|ref>     Pane to paste into (default: $PROGRAMA_SURFACE_ID)
                   --force           Paste even if the target pane has unsent typed input
 
-                Example:
-                  programa handoff --from surface:3
-                  programa handoff --from surface:3 --lines 50 --note "Why does this test fail?"
+                Examples:
+                  Paste recent output without pressing Enter:
+                    programa handoff --from surface:3 --to surface:2
+                  Paste the last 50 lines with a note (without pressing Enter):
+                    programa handoff --from surface:3 --to surface:2 --lines 50 --note "Why does this test fail?"
                 """,
                 grammar: CLIArgumentGrammar(valueOptions: ["from", "lines", "note", "to"], booleanOptions: ["force"], requiredOptions: ["from"]),
                 execute: { ctx in

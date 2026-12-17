@@ -160,6 +160,7 @@
 			A1D00000000000000000000B /* PaneHandoffFormatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D00000000000000000000A /* PaneHandoffFormatterTests.swift */; };
 			A1D000000000000000000009 /* CommandPaletteView+PaneHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000008 /* CommandPaletteView+PaneHandoff.swift */; };
 			A1D000000000000000000007 /* CLI+Handoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000006 /* CLI+Handoff.swift */; };
+			A1HLP0000000000000000002 /* CLI+HelpAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1HLP0000000000000000001 /* CLI+HelpAudit.swift */; };
 			A1D000000000000000000005 /* PaneHandoffFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000003 /* PaneHandoffFormatter.swift */; };
 			A1D000000000000000000004 /* PaneHandoffFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000003 /* PaneHandoffFormatter.swift */; };
 			TPEV00000000000000000002 /* TerminalPathEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = TPEV00000000000000000001 /* TerminalPathEnvironment.swift */; };
@@ -887,6 +888,7 @@
 			RIGS000006 /* CommandPaletteView+Rigs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandPaletteView+Rigs.swift"; sourceTree = "<group>"; };
 			WTIS000002 /* WorktreeWorkspaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeWorkspaceSheet.swift; sourceTree = "<group>"; };
 			A1D000000000000000000006 /* CLI+Handoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+Handoff.swift"; sourceTree = "<group>"; };
+			A1HLP0000000000000000001 /* CLI+HelpAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+HelpAudit.swift"; sourceTree = "<group>"; };
 			A1D000000000000000000003 /* PaneHandoffFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneHandoffFormatter.swift; sourceTree = "<group>"; };
 			TPEV00000000000000000001 /* TerminalPathEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPathEnvironment.swift; sourceTree = "<group>"; };
 			A1D000000000000000000001 /* TerminalController+SurfacePaste.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+SurfacePaste.swift"; sourceTree = "<group>"; };
@@ -1807,6 +1809,7 @@
 				WTST000006 /* CLI+Storage.swift */,
 				SFCK00000000000000000006 /* CLI+ConfigCheck.swift */,
 				A1D000000000000000000006 /* CLI+Handoff.swift */,
+				A1HLP0000000000000000001 /* CLI+HelpAudit.swift */,
 				A2E500000000000000000006 /* CLI+AgentResume.swift */,
 				F1D600000000000000000001 /* CLI+Usage.swift */,
 				B900003AA1B2C3D4E5F60719 /* CLI+TmuxCompat.swift */,
@@ -2780,6 +2783,7 @@
 				WTST000005 /* CLI+Storage.swift in Sources */,
 				SFCK00000000000000000005 /* CLI+ConfigCheck.swift in Sources */,
 				A1D000000000000000000007 /* CLI+Handoff.swift in Sources */,
+				A1HLP0000000000000000002 /* CLI+HelpAudit.swift in Sources */,
 				A2E500000000000000000007 /* CLI+AgentResume.swift in Sources */,
 				F1D600000000000000000002 /* CLI+Usage.swift in Sources */,
 				A2E500000000000000000003 /* AgentResumeCommand.swift in Sources */,
