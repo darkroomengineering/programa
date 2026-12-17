@@ -435,6 +435,8 @@ fn welcome(bindings: &[(String, String)], dark: bool) -> String {
     );
     out += &format!("{r3}\u{2592}\u{2592} \u{2593}\u{2593} \u{2588}\u{2588} \u{2588}\u{2588}{reset}        {tagline}the open source terminal{reset}\n");
     out += &format!("{r4}\u{2593}\u{2593} \u{2588}\u{2588} \u{2588}\u{2588} {cursor}\u{2588}\u{2588}{reset}        {tagline}built for coding agents{reset}\n");
+    out += "\n  Type your agent’s command. Press Enter to run it.\n";
+    out += "  With programa send, \\n and \\r also press Enter.\n";
     out += &format!("\n  {bold}Shortcuts{reset}\n\n");
     for (action, fallback, label) in WELCOME_SHORTCUTS {
         let keys = bindings
