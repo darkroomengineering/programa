@@ -1,0 +1,10 @@
+{
+  "locale": "en-US",
+  "name": "Programa Remote",
+  "subtitle": "SSH terminal for your server",
+  "description": "Open an SSH terminal on a server you have permission to use. Enter the host, port and username, then provide the server’s SHA256 host key fingerprint from a trusted source.\n\nPrograma Remote checks the fingerprint before authentication. Use a password or select an unencrypted OpenSSH Ed25519 private key file. If the fingerprint does not match, the connection stops.\n\nType into the remote terminal or paste text. The app asks before sending a paste that includes a line break or an escape character.\n\nYou need a reachable SSH server and an account on it. Programa Remote does not run a local shell or pair with the iPhone companion.",
+  "keywords": "shell,console,command line,network,connection,developer,hostname,port,fingerprint",
+  "supportUrl": "https://programa.sh/support",
+  "privacyPolicyUrl": "https://programa.sh/privacy",
+  "marketingUrl": "https://programa.sh/"
+}

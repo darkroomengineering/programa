@@ -46,19 +46,18 @@ Use Activity Monitor's Sandbox column to confirm the app and its shell actually 
 
 To isolate the launch environment without AppKit, run `bash scripts/app-sandbox-spike/probe-boundary.sh` from a writable, non-container directory. It signs two headless app bundles and observes parent and child reads, system shell startup and the external executable. The probe creates its own synthetic file and tool and removes them at exit.
 
-## Remote-session Store preview
+## Programa Remote for the Mac App Store
 
-The separate Mac Store preview target opens a single remote-terminal window. The user supplies a host, account, credential and a trusted OpenSSH SHA256 host-key fingerprint. SwiftNIO SSH handles authentication and opens the remote PTY. Ghostty manual I/O draws the screen and encodes keystrokes without spawning a local terminal process. The preview requests App Sandbox and outgoing network access. It uses its own bundle identity. The Mac App Store bundle, signing and Shipit lane come after the sandboxed remote-session check.
+Programa Remote (`com.darkroom.programa.store`) opens one SSH terminal on Apple silicon running macOS 15 or later. The user supplies a host, account and trusted OpenSSH SHA256 host-key fingerprint. SwiftNIO SSH verifies the fingerprint, then authenticates with a password or one unencrypted OpenSSH Ed25519 private key. App Sandbox allows outgoing connections and read-only access to the selected key file. Ghostty handles the display and keyboard through manual I/O. The direct Programa download provides local shells, command-line tools, agents, phone pairing and Sparkle updates.
 
-The preview project is `MacStore/ProgramaStorePreview.xcodeproj`. Use the pinned
-GhosttyKit from `scripts/ensure-ghosttykit.sh` and select the
-`ProgramaStorePreview` scheme. The preview currently targets macOS 15 and
-supports password authentication with an out-of-band host key fingerprint.
+Use `ship.macstore-preview.json` with a Shipit version that signs nested Mac App Store libraries. The `ProgramaStorePreview` scheme in `MacStore/ProgramaStorePreview.xcodeproj` uses the pinned GhosttyKit. The unsigned archive includes the app icon, English and Japanese strings, privacy manifest and third-party notices. Keep the provisioning profile outside the checkout at `~/.appstoreconnect/programa/com.darkroom.programa.store.provisionprofile`.
+
+Before submitting a signed build, run the following checks.
 
 1. Connect to a disposable SSH server with a verified key, run a remote command, and inspect its output. Try the wrong key before entering an authenticated session.
 2. Exercise keyboard navigation, text input and terminal resizing. Verify that the server receives the selected grid size and the window renders the result.
 3. Drop the transport, cancel a pending connection, and close the window. Confirm the remote session closes and a later connection starts cleanly.
-4. Verify the packaged preview has App Sandbox, outgoing network access and no local shell entry point or Sparkle linkage. Use the signed application on a real Mac before assessing a submission.
-5. Validate a reviewer pairing or SSH session with access to a disposable host. Then verify the prior direct edition still installs and updates through its existing Sparkle feed.
+4. On a real Mac, verify the signed package has App Sandbox, outgoing network access and read-only access to a selected key. Confirm the bundle contains no local shell entry point, helper or Sparkle linkage.
+5. Validate an independent SSH session for App Review on a disposable host. Install both editions side by side and verify the direct edition still updates through its existing Sparkle feed.
 
 App Review guidance requires sandboxing and consent for processes that continue after quit. Do not assume a successful local build establishes eligibility. [App Review Guideline 2.4.5](https://developer.apple.com/app-store/review/guidelines/#hardware-compatibility)

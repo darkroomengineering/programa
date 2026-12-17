@@ -8,10 +8,14 @@ public enum RemoteSSHPrivateKeyError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unreadable: "The selected SSH key file could not be read."
-        case .malformed: "The selected file is not a valid OpenSSH private key."
-        case .encrypted: "This preview cannot open encrypted SSH keys. Choose a supported lab key or use password sign-in if the server allows it."
-        case .unsupported: "This preview supports one unencrypted OpenSSH Ed25519 private key."
+        case .unreadable:
+            String(localized: "remote.key.unreadable", defaultValue: "The selected SSH key file could not be read.")
+        case .malformed:
+            String(localized: "remote.key.malformed", defaultValue: "The selected file is not a valid OpenSSH private key.")
+        case .encrypted:
+            String(localized: "remote.key.encrypted", defaultValue: "Encrypted SSH keys are unsupported. Use password sign-in if the server allows it.")
+        case .unsupported:
+            String(localized: "remote.key.unsupported", defaultValue: "Choose a file containing one unencrypted OpenSSH Ed25519 private key.")
         }
     }
 }

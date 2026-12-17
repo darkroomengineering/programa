@@ -42,19 +42,32 @@ public enum RemoteSSHError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: "Enter a host and a port from 1 through 65535."
-        case .invalidCredentials: "Enter a username and the selected credential for the remote host."
-        case .invalidFingerprint: "Enter the server’s OpenSSH SHA256 host key fingerprint."
-        case .hostKeyMismatch: "The server’s SSH host key does not match the fingerprint you entered."
-        case .invalidSize: "The remote terminal needs at least one row and one column."
-        case .passwordRejected: "The SSH server rejected or does not support password authentication."
-        case .keyRejected: "The SSH server rejected or does not support authentication with this key."
-        case .handshakeTimeout: "The SSH server did not open the terminal in time."
-        case .terminalRefused: "The SSH server refused the terminal or shell request."
-        case .disconnected: "The SSH connection closed."
-        case .inputTooLarge: "The input is too large for one terminal write."
-        case .inputBackpressure: "The remote terminal cannot receive more input yet."
-        case .outputBackpressure: "The terminal could not keep up with the remote output."
+        case .invalidEndpoint:
+            String(localized: "remote.ssh.invalidEndpoint", defaultValue: "Enter a host and a port from 1 through 65535.")
+        case .invalidCredentials:
+            String(localized: "remote.ssh.invalidCredentials", defaultValue: "Enter a username and the selected credential for the remote host.")
+        case .invalidFingerprint:
+            String(localized: "remote.ssh.invalidFingerprint", defaultValue: "Enter the server’s OpenSSH SHA256 host key fingerprint.")
+        case .hostKeyMismatch:
+            String(localized: "remote.ssh.hostKeyMismatch", defaultValue: "The server’s SSH host key does not match the fingerprint you entered.")
+        case .invalidSize:
+            String(localized: "remote.ssh.invalidSize", defaultValue: "The remote terminal needs at least one row and one column.")
+        case .passwordRejected:
+            String(localized: "remote.ssh.passwordRejected", defaultValue: "The SSH server rejected or does not support password authentication.")
+        case .keyRejected:
+            String(localized: "remote.ssh.keyRejected", defaultValue: "The SSH server rejected or does not support authentication with this key.")
+        case .handshakeTimeout:
+            String(localized: "remote.ssh.handshakeTimeout", defaultValue: "The SSH server did not open the terminal in time.")
+        case .terminalRefused:
+            String(localized: "remote.ssh.terminalRefused", defaultValue: "The SSH server refused the terminal or shell request.")
+        case .disconnected:
+            String(localized: "remote.ssh.disconnected", defaultValue: "The SSH connection closed.")
+        case .inputTooLarge:
+            String(localized: "remote.ssh.inputTooLarge", defaultValue: "The input is too large for one terminal write.")
+        case .inputBackpressure:
+            String(localized: "remote.ssh.inputBackpressure", defaultValue: "The remote terminal cannot receive more input yet.")
+        case .outputBackpressure:
+            String(localized: "remote.ssh.outputBackpressure", defaultValue: "The terminal could not keep up with the remote output.")
         }
     }
 }

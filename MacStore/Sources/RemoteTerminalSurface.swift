@@ -59,14 +59,14 @@ final class RemoteTerminalSurface: NSView, NSUserInterfaceValidations {
         var runtime = ghostty_runtime_config_s(
             userdata: context,
             supports_selection_clipboard: false,
-            wakeup_cb: { pointer in
+            wakeup_cb: { @Sendable pointer in
                 guard let pointer else { return }
                 Unmanaged<Callbacks>.fromOpaque(pointer).takeUnretainedValue().wake.add(data: 1)
             },
-            action_cb: { _, _, _ in false },
-            read_clipboard_cb: { _, _, _, _, _, _ in GHOSTTY_CLIPBOARD_READ_UNSUPPORTED },
-            confirm_read_clipboard_cb: { _, _, _, _ in },
-            write_clipboard_cb: { _, _, _, _, _ in },
+            action_cb: { @Sendable _, _, _ in false },
+            read_clipboard_cb: { @Sendable _, _, _, _, _, _ in GHOSTTY_CLIPBOARD_READ_UNSUPPORTED },
+            confirm_read_clipboard_cb: { @Sendable _, _, _, _ in },
+            write_clipboard_cb: { @Sendable _, _, _, _, _ in },
             close_surface_cb: nil,
             tmux_control_cb: nil
         )
@@ -78,7 +78,7 @@ final class RemoteTerminalSurface: NSView, NSUserInterfaceValidations {
         options.scale_factor = Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
         options.io_mode = GHOSTTY_SURFACE_IO_MANUAL
         options.io_write_userdata = context
-        options.io_write_cb = { pointer, bytes, length in
+        options.io_write_cb = { @Sendable pointer, bytes, length in
             guard let pointer, length > 0 else { return }
             let callbacks = Unmanaged<Callbacks>.fromOpaque(pointer).takeUnretainedValue()
             callbacks.input(Data(bytes: bytes, count: Int(length)))
@@ -145,10 +145,10 @@ final class RemoteTerminalSurface: NSView, NSUserInterfaceValidations {
               let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
         if Self.pasteRequiresConfirmation(text) {
             let alert = NSAlert()
-            alert.messageText = "Paste text into the remote terminal?"
-            alert.informativeText = "This text could run commands on the connected host."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Paste")
+            alert.messageText = String(localized: "remote.confirmPaste", defaultValue: "Paste text into the remote terminal?")
+            alert.informativeText = String(localized: "remote.pasteWarning", defaultValue: "This text could run commands on the connected host.")
+            alert.addButton(withTitle: String(localized: "remote.cancel", defaultValue: "Cancel"))
+            alert.addButton(withTitle: String(localized: "remote.paste", defaultValue: "Paste"))
             alert.beginSheetModal(for: window) { [weak self] response in
                 if response == .alertSecondButtonReturn { self?.sendPaste(text) }
             }
