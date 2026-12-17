@@ -294,16 +294,16 @@ final class ProgramStatusDispatcher: @unchecked Sendable {
         case .blocked:
             switch root.kind {
             case .permission:
-                return String(localized: "notification.programStatus.blockedPermission", defaultValue: "Needs your permission")
+                return String(localized: "notification.programStatus.blockedPermission", defaultValue: "Review the request in the terminal. Opening it grants no access.")
             case .question:
                 return String(localized: "notification.programStatus.blockedQuestion", defaultValue: "Has a question for you")
             case .auth:
-                return String(localized: "notification.programStatus.blockedAuth", defaultValue: "Needs you to sign in")
+                return String(localized: "notification.programStatus.blockedAuth", defaultValue: "Sign in to continue. Open the terminal for instructions.")
             case nil:
-                return String(localized: "notification.programStatus.blocked", defaultValue: "Needs your input")
+                return String(localized: "notification.programStatus.blocked", defaultValue: "Work paused. Open the terminal to see what’s needed.")
             }
         case .error:
-            return String(localized: "notification.programStatus.error", defaultValue: "Failed")
+            return String(localized: "notification.programStatus.error", defaultValue: "Action failed. Check the terminal for details before you retry.")
         default:
             return String(localized: "notification.programStatus.done", defaultValue: "Finished")
         }
