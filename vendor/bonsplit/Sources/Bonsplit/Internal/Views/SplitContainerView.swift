@@ -128,10 +128,13 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             Self.observeNestedSplits(of: splitState)
         } onChange: { [weak coordinator] in
             // Observation is one-shot and now disarmed. Clearing observedSplitStateID
-            // synchronously lets an intervening SwiftUI updateNSView in the same turn
-            // re-arm observation and bump observationGeneration (cancelling this async
-            // fallback) without missing subsequent mutations before the next turn.
-            coordinator?.observedSplitStateID = nil
+            // synchronously (only for the matching generation) lets an intervening
+            // SwiftUI updateNSView in the same turn re-arm observation and bump
+            // observationGeneration (cancelling this async fallback) without missing
+            // subsequent mutations before the next turn.
+            if coordinator?.observationGeneration == generation {
+                coordinator?.observedSplitStateID = nil
+            }
             DispatchQueue.main.async {
                 guard let coordinator, coordinator.observationGeneration == generation else { return }
                 coordinator.renderTree?()

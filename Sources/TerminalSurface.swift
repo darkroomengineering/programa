@@ -644,15 +644,16 @@ final class TerminalSurface: Identifiable, ObservableObject {
     }
 
     private static var restoredSurfaceCreateQueue: RestoredSurfaceCreateQueue = .idle
+    private static let restoredSurfaceDrainInterval: DispatchTimeInterval = .milliseconds(16)
 
     private static func enqueueRestoredSurfaceCreation(_ surface: TerminalSurface) -> Bool {
         switch restoredSurfaceCreateQueue {
         case .idle:
             // Let the first restored surface in a turn create synchronously so
-            // single-pane restores stay immediate, then yield subsequent panes
-            // one per main-queue turn.
+            // single-pane restores stay immediate, then yield one frame between
+            // subsequent panes so input and socket RPCs interleave cleanly.
             restoredSurfaceCreateQueue = .active(pending: [])
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoredSurfaceDrainInterval) {
                 drainNextRestoredSurfaceCreation()
             }
             return false
@@ -681,7 +682,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
             _ = view.updateSurfaceSize()
             view.applySurfaceBackground()
             view.applySurfaceColorScheme(force: true)
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoredSurfaceDrainInterval) {
                 drainNextRestoredSurfaceCreation()
             }
             return
