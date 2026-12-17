@@ -517,6 +517,11 @@ extension Workspace {
     }
 
     func flushWorkspaceWindowLayouts() {
+        if let window = AppDelegate.shared?.mainWindowContainingWorkspace(id) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.contentView?.displayIfNeeded()
+            return
+        }
         for window in NSApp.windows {
             window.contentView?.layoutSubtreeIfNeeded()
             window.contentView?.displayIfNeeded()

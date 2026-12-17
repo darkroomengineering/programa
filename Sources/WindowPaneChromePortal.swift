@@ -31,11 +31,15 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
     private weak var window: NSWindow?
     private let hostView = PaneChromePortalHostView(frame: .zero)
     private var bars: [PaneID: NativePaneTabBarView] = [:]
+    private var reusableBars: [NativePaneTabBarView] = []
+    private static let maxReusableBars = 16
     private var descriptors: [PaneID: BonsplitPaneChromeDescriptor] = [:]
     private var observers: [NSObjectProtocol] = []
     private var anchorObservers: [PaneID: (anchor: NSView, tokens: [NSObjectProtocol])] = [:]
     private weak var cachedTerminalHost: WindowTerminalHostView?
     private var isTornDown = false
+    private var lastCanSplit: Bool?
+    private var reassertScheduled = false
 
     private init(window: NSWindow) {
         self.window = window
@@ -81,9 +85,14 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         )
 #endif
         let bar = bars[descriptor.paneID] ?? {
-            let newBar = NativePaneTabBarView(frame: .zero)
+            let newBar = reusableBars.popLast() ?? NativePaneTabBarView(frame: .zero)
+            if let lastCanSplit {
+                newBar.setCanSplit(lastCanSplit)
+            }
             bars[descriptor.paneID] = newBar
-            hostView.addSubview(newBar)
+            if newBar.superview !== hostView {
+                hostView.addSubview(newBar)
+            }
             return newBar
         }()
         bar.update(descriptor)
@@ -103,6 +112,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
     private func refreshSplitAvailability() {
         let paneCount = descriptors.values.filter { $0.anchorView?.window === window }.count
         let canSplit = paneCount < SplitPolicy.maxPanesPerWorkspace
+        guard canSplit != lastCanSplit else { return }
+        lastCanSplit = canSplit
         for bar in bars.values { bar.setCanSplit(canSplit) }
     }
 
@@ -116,7 +127,13 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
 #endif
         guard matches else { return }
         descriptors.removeValue(forKey: paneID)
-        bars.removeValue(forKey: paneID)?.removeFromSuperview()
+        if let bar = bars.removeValue(forKey: paneID) {
+            bar.resetForPoolReuse()
+            bar.removeFromSuperview()
+            if reusableBars.count < Self.maxReusableBars {
+                reusableBars.append(bar)
+            }
+        }
         if let entry = anchorObservers.removeValue(forKey: paneID) {
             for token in entry.tokens { NotificationCenter.default.removeObserver(token) }
         }
@@ -129,12 +146,17 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         // Capture the window itself: posting with a nil object would be an
         // app-wide broadcast (the storm this scoping exists to prevent), and a
         // window that died before the post has no anchors left to reassert.
-        DispatchQueue.main.async { [weak window = self.window] in
-            guard let window else { return }
-            NotificationCenter.default.post(
-                name: BonsplitPaneChromeAnchorNotifications.reassertRequest,
-                object: window
-            )
+        if !reassertScheduled {
+            reassertScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.reassertScheduled = false
+                guard let window = self.window else { return }
+                NotificationCenter.default.post(
+                    name: BonsplitPaneChromeAnchorNotifications.reassertRequest,
+                    object: window
+                )
+            }
         }
     }
 
@@ -167,6 +189,7 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
                 MainActor.assumeIsolated {
                     guard let self,
                           !self.descriptors.isEmpty,
+                          !(self.syncAllScheduled && self.window?.inLiveResize != true),
                           let view = note.object as? NSView,
                           !(view is NSClipView),
                           view.window === self.window else { return }
@@ -388,8 +411,12 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
         }
         anchorObservers.removeAll()
         cachedTerminalHost = nil
+        lastCanSplit = nil
+        reassertScheduled = false
         bars.values.forEach { $0.removeFromSuperview() }
         bars.removeAll()
+        reusableBars.forEach { $0.removeFromSuperview() }
+        reusableBars.removeAll()
         hostView.removeFromSuperview()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
@@ -590,6 +617,16 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
     }
 
     func setCanSplit(_ canSplit: Bool) { controls.setCanSplit(canSplit) }
+
+    func resetForPoolReuse() {
+        descriptor = nil
+        lastSelectedTabID = nil
+        pendingRevealTabID = nil
+        clearDropIndicator()
+        for pill in pillViews.values { pill.removeFromSuperview() }
+        pillViews.removeAll(keepingCapacity: true)
+        isHidden = true
+    }
 
     private func showOverflowMenu() {
         guard let descriptor else { return }

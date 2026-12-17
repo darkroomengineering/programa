@@ -175,7 +175,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
     func synchronizeAllEntriesFromExternalGeometryChange() {
         guard ensureInstalled() else { return }
         synchronizeLayoutHierarchy()
-        synchronizeAllHostedViews(excluding: nil)
+        synchronizeAllHostedViews(excluding: nil, synchronizeLayout: false)
         reconcileVisibleHostedViewsAfterGeometrySync(reason: "portal.externalGeometrySync")
         // This fires on NSSplitView.didResizeSubviewsNotification (split add/remove),
         // which can change divider geometry without changing the host frame — so the
@@ -185,18 +185,24 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
         hostView.window?.invalidateCursorRects(for: hostView)
     }
 
-    private func ensureDividerOverlayOnTop() {
+    private func ensureDividerOverlayOnTop(markNeedsDisplay: Bool = false) {
+        var didChange = false
         if dividerOverlayView.superview !== hostView {
             dividerOverlayView.frame = hostView.bounds
             hostView.addSubview(dividerOverlayView, positioned: .above, relativeTo: nil)
+            didChange = true
         } else if hostView.subviews.last !== dividerOverlayView {
             hostView.addSubview(dividerOverlayView, positioned: .above, relativeTo: nil)
+            didChange = true
         }
 
         if !Self.rectApproximatelyEqual(dividerOverlayView.frame, hostView.bounds) {
             dividerOverlayView.frame = hostView.bounds
+            didChange = true
         }
-        dividerOverlayView.needsDisplay = true
+        if didChange || markNeedsDisplay {
+            dividerOverlayView.needsDisplay = true
+        }
     }
 
     @discardableResult
@@ -205,6 +211,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
         guard let (container, reference) = installedTargetIfStillValid(for: window) ?? installationTarget(for: window)
         else { return false }
 
+        var didModifyHierarchy = false
         if hostView.superview !== container ||
             installedContainerView !== container ||
             installedReferenceView !== reference {
@@ -223,8 +230,10 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             NSLayoutConstraint.activate(installConstraints)
             installedContainerView = container
             installedReferenceView = reference
+            didModifyHierarchy = true
         } else if !Self.isView(hostView, above: reference, in: container) {
             container.addSubview(hostView, positioned: .above, relativeTo: reference)
+            didModifyHierarchy = true
         }
 
         // Keep the drag/mouse forwarding overlay above portal-hosted terminal views.
@@ -232,11 +241,15 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
            overlay.superview === container,
            !Self.isView(overlay, above: hostView, in: container) {
             container.addSubview(overlay, positioned: .above, relativeTo: hostView)
+            didModifyHierarchy = true
         }
 
-        synchronizeLayoutHierarchy()
-        _ = synchronizeHostFrameToReference()
-        ensureDividerOverlayOnTop()
+        if didModifyHierarchy {
+            synchronizeLayoutHierarchy()
+        } else {
+            _ = synchronizeHostFrameToReference()
+        }
+        ensureDividerOverlayOnTop(markNeedsDisplay: didModifyHierarchy)
 
         return true
     }
@@ -301,7 +314,6 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
 #endif
 
     private func seededFrameInHost(for anchorView: NSView) -> NSRect? {
-        _ = synchronizeHostFrameToReference()
         let frameInWindow = effectiveAnchorFrameInWindow(for: anchorView)
         let frameInHostRaw = hostView.convert(frameInWindow, from: nil)
         let frameInHost = Self.pixelSnappedRect(frameInHostRaw, in: hostView)
@@ -483,9 +495,9 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             hostView.addSubview(hostedView, positioned: .above, relativeTo: nil)
         }
 
-        ensureDividerOverlayOnTop()
+        ensureDividerOverlayOnTop(markNeedsDisplay: true)
 
-        synchronizeHostedView(withId: hostedId)
+        synchronizeHostedViewAssumingInstalled(withId: hostedId)
         scheduleDeferredFullSynchronizeAll()
         pruneDeadEntries()
     }
@@ -497,13 +509,13 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
         let anchorId = ObjectIdentifier(anchorView)
         let primaryHostedId = hostedByAnchorId[anchorId]
         if let primaryHostedId {
-            synchronizeHostedView(withId: primaryHostedId)
+            synchronizeHostedViewAssumingInstalled(withId: primaryHostedId)
         }
 
         // Failsafe: during aggressive divider drags/structural churn, one anchor can miss a
         // geometry callback while another fires. Reconcile all mapped hosted views so no stale
         // frame remains "stuck" onscreen until the next interaction.
-        synchronizeAllHostedViews(excluding: primaryHostedId)
+        synchronizeAllHostedViews(excluding: primaryHostedId, synchronizeLayout: false)
         reconcileVisibleHostedViewsAfterGeometrySync(reason: "portal.anchorGeometrySync")
         scheduleDeferredFullSynchronizeAll()
     }
@@ -530,15 +542,21 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
         }
     }
 
-    private func synchronizeAllHostedViews(excluding hostedIdToSkip: ObjectIdentifier?) {
+    private func synchronizeAllHostedViews(
+        excluding hostedIdToSkip: ObjectIdentifier?,
+        synchronizeLayout: Bool = true
+    ) {
         guard ensureInstalled() else { return }
-        synchronizeLayoutHierarchy()
+        if synchronizeLayout {
+            synchronizeLayoutHierarchy()
+        }
         pruneDeadEntries()
         let hostedIds = Array(entriesByHostedId.keys)
         for hostedId in hostedIds {
             if hostedId == hostedIdToSkip { continue }
-            synchronizeHostedView(withId: hostedId)
+            synchronizeHostedViewAssumingInstalled(withId: hostedId)
         }
+        ensureDividerOverlayOnTop(markNeedsDisplay: true)
     }
 
     private func resetTransientRecoveryRetryIfNeeded(forHostedId hostedId: ObjectIdentifier, entry: inout Entry) {
@@ -635,8 +653,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
         return false
     }
 
-    private func synchronizeHostedView(withId hostedId: ObjectIdentifier) {
-        guard ensureInstalled() else { return }
+    private func synchronizeHostedViewAssumingInstalled(withId hostedId: ObjectIdentifier) {
         guard var entry = entriesByHostedId[hostedId] else { return }
         guard let hostedView = entry.hostedView else {
             entriesByHostedId.removeValue(forKey: hostedId)
@@ -669,7 +686,6 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             return
         }
 
-        _ = synchronizeHostFrameToReference()
         let frameInWindow = effectiveAnchorFrameInWindow(for: anchorView)
         let frameInHostRaw = hostView.convert(frameInWindow, from: nil)
         let frameInHost = Self.pixelSnappedRect(frameInHostRaw, in: hostView)
@@ -790,6 +806,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             )
 #endif
             hostedView.isHidden = true
+            dividerOverlayView.needsDisplay = true
         }
         if shouldPreserveVisibleOnTransientGeometry {
 #if DEBUG
@@ -817,6 +834,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             if geometryChanged {
                 hostedView.reconcileGeometryNow()
                 hostedView.refreshSurfaceNow(reason: "portal.frameChange")
+                dividerOverlayView.needsDisplay = true
                 // Window-level chrome (pane tab pills) anchors inside this hosted
                 // subtree; a portal reposition moves those anchors without any
                 // frame change of their own, so tell chrome to re-derive geometry.
@@ -849,6 +867,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             )
 #endif
             hostedView.isHidden = false
+            dividerOverlayView.needsDisplay = true
             // A reveal can happen without any frame delta (same targetFrame), which means the
             // normal frame-change refresh path won't run. Nudge geometry + redraw so newly
             // revealed terminals don't sit on a stale/blank IOSurface until later focus churn.
@@ -878,8 +897,6 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
             "hostBounds=\(portalDebugFrame(hostBounds))"
         )
 #endif
-
-        ensureDividerOverlayOnTop()
     }
 
     private func pruneDeadEntries() {

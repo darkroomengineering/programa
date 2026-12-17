@@ -68,13 +68,24 @@ extension TabManager {
         for workspaceSnapshot in workspaceSnapshots {
             let ordinal = Self.nextPortOrdinal
             Self.nextPortOrdinal += 1
-            let workspace = Workspace(
+            var workspace = Workspace(
                 title: workspaceSnapshot.processTitle,
                 workingDirectory: workspaceSnapshot.currentDirectory,
-                portOrdinal: ordinal
+                portOrdinal: ordinal,
+                createInitialTerminal: false
             )
             workspace.owningTabManager = self
             workspace.restoreSessionSnapshot(workspaceSnapshot)
+            if workspace.panels.isEmpty {
+                workspace.teardownAllPanels()
+                workspace.owningTabManager = nil
+                workspace = Workspace(
+                    title: workspaceSnapshot.processTitle,
+                    workingDirectory: workspaceSnapshot.currentDirectory,
+                    portOrdinal: ordinal
+                )
+                workspace.owningTabManager = self
+            }
             wireTerminalCloseTracking(for: workspace)
             newTabs.append(workspace)
         }

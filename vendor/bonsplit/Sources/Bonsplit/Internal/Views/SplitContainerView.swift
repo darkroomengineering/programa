@@ -92,7 +92,9 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     }
 
     func makeNSView(context: Context) -> NSSplitView {
-        makeSplitView(coordinator: context.coordinator)
+        let splitView = makeSplitView(coordinator: context.coordinator)
+        context.coordinator.skipNextInitialUpdate = true
+        return splitView
     }
 
     func updateNSView(_ splitView: NSSplitView, context: Context) {
@@ -112,7 +114,11 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     /// time, and it fires once before the render re-arms it, so repeated SwiftUI
     /// updates cannot stack observers that each queue a full render.
     private func updateTrackingNestedSplits(_ splitView: NSSplitView, coordinator: Coordinator) {
-        updateSplitView(splitView, coordinator: coordinator)
+        if coordinator.skipNextInitialUpdate {
+            coordinator.skipNextInitialUpdate = false
+        } else {
+            updateSplitView(splitView, coordinator: coordinator)
+        }
         guard coordinator.observedSplitStateID != splitState.id else { return }
         coordinator.observationGeneration += 1
         let generation = coordinator.observationGeneration
@@ -121,9 +127,16 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             _ = controller.isInteractive
             Self.observeNestedSplits(of: splitState)
         } onChange: { [weak coordinator] in
+            // Observation is one-shot and now disarmed. Clearing observedSplitStateID
+            // synchronously (only for the matching generation) lets an intervening
+            // SwiftUI updateNSView in the same turn re-arm observation and bump
+            // observationGeneration (cancelling this async fallback) without missing
+            // subsequent mutations before the next turn.
+            if coordinator?.observationGeneration == generation {
+                coordinator?.observedSplitStateID = nil
+            }
             DispatchQueue.main.async {
                 guard let coordinator, coordinator.observationGeneration == generation else { return }
-                coordinator.observedSplitStateID = nil
                 coordinator.renderTree?()
             }
         }
@@ -152,6 +165,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         splitView.isVertical = splitState.orientation == .horizontal
         splitView.dividerStyle = .thin
         splitView.delegate = coordinator
+        splitView.isHidden = !controller.isInteractive
         splitView.wantsLayer = true
         splitView.layer?.backgroundColor = NSColor.clear.cgColor
         splitView.layer?.isOpaque = false
@@ -416,7 +430,6 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             splitView.frame = container.bounds
             splitView.autoresizingMask = [.width, .height]
             container.addSubview(splitView)
-            nested.updateSplitView(splitView, coordinator: coordinator)
             slot = .split(splitView, coordinator)
         }
     }
@@ -561,6 +574,9 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         /// is armed. `observationGeneration` invalidates a superseded one.
         var observedSplitStateID: UUID?
         var observationGeneration = 0
+        /// `makeNSView` builds the full tree with current state; skip the immediate
+        /// back-to-back `updateSplitView` pass from SwiftUI's initial `updateNSView`.
+        var skipNextInitialUpdate = false
         /// Answers whether the BonsplitController behind this tree is gone.
         /// Deferred divider work checks it before laying out: a torn-down
         /// tree's pane hosts can no longer read the controller from their

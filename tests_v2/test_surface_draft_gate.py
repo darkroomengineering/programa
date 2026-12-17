@@ -446,10 +446,14 @@ def main() -> int:
             _send_text_ok_and_visible(c, pane_a, f"AFTERREPLIES{STAMP}")
             print("  PASS: terminal replies do not start a draft")
 
-            # 10. Keys typed while the agent waits on an approval answer it and leave no draft.
+            # 10. Keys typed while the agent waits on a permission approval answer it and leave no draft.
             _focus(c, pane_b)
-            _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "blocked")
-            c.settle()
+            _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "working")
+            c._call(
+                "agent.needs_input",
+                {"workspace_id": workspace_id, "surface_id": pane_b, "provider": "claude-code", "body": f"approve? {STAMP}", "kind": "permission"},
+            )
+            _wait_for(lambda: _surface_agent_state(c, workspace_id, pane_b) == "blocked", timeout_s=5.0)
             _type_keys(c, "y")
             _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "working")
             c.settle()
@@ -460,11 +464,26 @@ def main() -> int:
             _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "idle")
             c.settle()
             _type_keys(c, "qzx")
-            _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "blocked")
+            c._call(
+                "agent.needs_input",
+                {"workspace_id": workspace_id, "surface_id": pane_b, "provider": "claude-code", "body": f"approve2? {STAMP}", "kind": "permission"},
+            )
+            _wait_for(lambda: _surface_agent_state(c, workspace_id, pane_b) == "blocked", timeout_s=5.0)
             _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "working")
             c.settle()
             _expect_draft_rejection("surface.send_text", {"surface_id": pane_b, "text": "x"}, pane_b)
             print("  PASS: approval answers leave no draft, and an earlier draft survives the prompt")
+
+            # 10a. Typing at a kindless blocked prompt starts a draft so socket writes cannot race
+            #      into the person's answer (INC-1248).
+            _press(c, "ctrl+u")
+            _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "blocked")
+            c.settle()
+            _type_keys(c, "qzx")
+            _report_agent_state(SOCKET_PATH, workspace_id, pane_b, "working")
+            c.settle()
+            _expect_draft_rejection("surface.send_text", {"surface_id": pane_b, "text": "x"}, pane_b)
+            print("  PASS: typing at a kindless blocked prompt starts a draft")
 
             # 10b. A permission prompt refuses writes until the person's first key answers it;
             #      keys after that are a draft again (INC-695).
