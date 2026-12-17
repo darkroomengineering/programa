@@ -187,7 +187,6 @@ public sealed partial class MainWindow
             [SettingsCategory.Appearance] =
             [
                 Row("app.appearance", appearance), SubHeading("SettingsSidebar"), Row("sidebarAppearance.showClaudeQuota", showUsage), showUsageNote,
-                SubHeading("EngineRecommendation"), new EngineRecommendationView(this),
             ],
             [SettingsCategory.Terminal] = [Row("app.terminalTheme", themeLight), themeDark, Row("app.terminalFont", fontFamily), fontSize, Row("app.saveScrollbackOnQuit", saveScrollback)],
             [SettingsCategory.Shortcuts] = [shortcutPanel],

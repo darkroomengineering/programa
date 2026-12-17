@@ -33,7 +33,7 @@ internal sealed class EngineCapacityExport
         {
             if (!Directory.Exists(directory)) return false;
             var attributes = File.GetAttributes(directory);
-            return (attributes & FileAttributes.Directory) != 0 && EngineRecommendation.Resident(attributes);
+            return (attributes & FileAttributes.Directory) != 0 && Resident(attributes);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or System.Security.SecurityException)
@@ -111,7 +111,7 @@ internal sealed class EngineCapacityExport
             Directory.CreateDirectory(directory);
 
         var dirAttributes = File.GetAttributes(directory);
-        if ((dirAttributes & FileAttributes.Directory) == 0 || !EngineRecommendation.Resident(dirAttributes))
+        if ((dirAttributes & FileAttributes.Directory) == 0 || !Resident(dirAttributes))
             throw new UnauthorizedAccessException("Refusing to write capacity export into a non-directory or reparse point.");
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(this, Json);
@@ -127,12 +127,12 @@ internal sealed class EngineCapacityExport
 
             // Re-verify directory and destination right before atomic replace.
             var verifiedDir = File.GetAttributes(directory);
-            if ((verifiedDir & FileAttributes.Directory) == 0 || !EngineRecommendation.Resident(verifiedDir))
+            if ((verifiedDir & FileAttributes.Directory) == 0 || !Resident(verifiedDir))
                 throw new UnauthorizedAccessException("Refusing to publish capacity export into a reparse point.");
             if (Path.Exists(targetPath))
             {
                 var targetAttributes = File.GetAttributes(targetPath);
-                if ((targetAttributes & FileAttributes.Directory) != 0 || !EngineRecommendation.Resident(targetAttributes))
+                if ((targetAttributes & FileAttributes.Directory) != 0 || !Resident(targetAttributes))
                     throw new UnauthorizedAccessException("Refusing to replace a directory or reparse point.");
             }
 
@@ -146,5 +146,15 @@ internal sealed class EngineCapacityExport
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>Whether a path is a plain local file or folder: not a link, device, offline file or a cloud
+    /// placeholder that opening would download.</summary>
+    internal static bool Resident(FileAttributes attributes)
+    {
+        const FileAttributes recallOnOpen = (FileAttributes)0x00040000, unpinned = (FileAttributes)0x00100000,
+            recallOnRead = (FileAttributes)0x00400000;
+        return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.Device
+            | recallOnOpen | unpinned | recallOnRead)) == 0;
     }
 }

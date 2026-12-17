@@ -8,8 +8,7 @@ namespace Programa;
 /// Save current layout…, Apply/Rename/Delete layout: &lt;name&gt; and the built-in presets.</summary>
 public sealed partial class MainWindow
 {
-    internal sealed record TerminalSpec(string? Cwd, string? Command, IReadOnlyDictionary<string, string>? Env,
-        EngineAccountProbe.SplitLaunch? EngineProgram = null);
+    internal sealed record TerminalSpec(string? Cwd, string? Command, IReadOnlyDictionary<string, string>? Env);
 
     /// <summary>What a layout asked of each surface it created, consumed when its terminal starts.</summary>
     private readonly Dictionary<string, TerminalSpec> _pendingTerminals = new(StringComparer.Ordinal);
