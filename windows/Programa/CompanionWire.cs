@@ -304,6 +304,41 @@ internal static partial class CompanionWire
         var node = new JsonObject { ["surfaceID"] = Uuid(screen.SurfaceId), ["title"] = screen.Title, ["text"] = screen.Text };
         if (screen.Columns is { } columns) node["columns"] = columns;
         if (screen.Rows is { } rows) node["rows"] = rows;
+        if (screen.Styled is { } styled) node["styled"] = StyledNode(styled);
+        return node;
+    }
+
+    /// <summary>A styled screen (LiveTerminalStyledScreen) as Swift's coders write it: nil optionals left out, and
+    /// <c>flags</c>, <c>t</c> and <c>s</c> always present.</summary>
+    internal static JsonObject StyledNode(LiveTerminalStyledScreen styled)
+    {
+        var node = new JsonObject { ["altScreen"] = styled.AltScreen };
+        if (styled.Fg is { } fg) node["fg"] = fg;
+        if (styled.Bg is { } bg) node["bg"] = bg;
+        if (styled.Cursor is { } cursor) node["cursor"] = new JsonObject { ["row"] = cursor.Row, ["column"] = cursor.Column, ["visible"] = true };
+        var palette = new JsonArray();
+        foreach (var style in styled.Palette)
+        {
+            var entry = new JsonObject { ["flags"] = style.Flags };
+            if (style.Fg is { } styleFg) entry["fg"] = styleFg;
+            if (style.Bg is { } styleBg) entry["bg"] = styleBg;
+            palette.Add(entry);
+        }
+        node["palette"] = palette;
+        var lines = new JsonArray();
+        foreach (var line in styled.Lines)
+        {
+            var runs = new JsonArray();
+            foreach (var run in line)
+            {
+                var entry = new JsonObject { ["t"] = run.T, ["s"] = run.S };
+                if (run.C is { } column) entry["c"] = column;
+                if (run.W is { } width) entry["w"] = width;
+                runs.Add(entry);
+            }
+            lines.Add(runs);
+        }
+        node["lines"] = lines;
         return node;
     }
 

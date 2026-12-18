@@ -366,7 +366,7 @@ public sealed partial class MainWindow
             if (terminal.ScreenText() is not { } text) return new LiveTerminalFrame.End(LiveTerminalEnd.Unavailable);
             var grid = terminal.GridMetrics;
             return new LiveTerminalFrame.Screen(new LiveTerminalScreen(GlobalIds.For(terminal.SurfaceId), Utf8Text.Bounded(window.TabTitle(terminal), 256),
-                Utf8Text.Suffix(text, 48 * 1024), grid?.Columns, grid?.Rows));
+                Utf8Text.Suffix(text, 48 * 1024), grid?.Columns, grid?.Rows, terminal.StyledScreen()));
         }
 
         private (MainWindow Window, TerminalView Terminal)? LiveTarget(Guid workspaceId, Guid? surfaceId)
