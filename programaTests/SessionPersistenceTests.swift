@@ -1208,6 +1208,16 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertFalse(shouldRestore)
     }
 
+    func testWorkspaceReferenceRequiresRestoreUnlessAnotherTargetIsRequested() {
+        let link = AppReference.workspace.string(for: UUID())
+        let arguments = ["programa", "-psn_0_12345", link]
+        XCTAssertTrue(SessionRestorePolicy.shouldAttemptRestore(arguments: arguments, environment: [:]))
+        XCTAssertFalse(SessionRestorePolicy.shouldAttemptRestore(arguments: arguments + ["/tmp/project"], environment: [:]))
+        XCTAssertFalse(SessionRestorePolicy.shouldAttemptRestore(
+            arguments: arguments, environment: ["PROGRAMA_DISABLE_SESSION_RESTORE": "1"]
+        ))
+    }
+
     func testRestorePolicyAllowsFinderStyleLaunchArgumentsOnly() {
         let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa", "-psn_0_12345"],
