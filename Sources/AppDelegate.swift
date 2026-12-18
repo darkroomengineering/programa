@@ -463,6 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         default: return
         }
         pendingWorkspaceReference = nil
+        dilog("workspace.link", "pid=\(getpid()) bundle=\(Bundle.main.bundleIdentifier ?? "unknown") windows=\(mainWindowContexts.count)")
         for context in mainWindowContexts.values {
             if let workspace = context.tabManager.tabs.first(where: { $0.referenceID == reference }) {
                 context.tabManager.selectWorkspace(workspace)
@@ -473,7 +474,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let alert = NSAlert()
         alert.messageText = String(localized: "workspaceLink.missing", defaultValue: "Workspace unavailable")
         alert.informativeText = String(localized: "workspaceLink.missing.detail", defaultValue: "This workspace is no longer open in this copy of Programa.")
-        presentReferenceAlert(alert)
+        if let owner = preferredMainWindowContextForWorkspaceCreation(debugSource: "workspace.link"),
+           let window = resolvedWindow(for: owner) {
+            alert.beginSheetModal(for: window)
+        } else {
+            presentReferenceAlert(alert)
+        }
     }
 
     func openBrowseeChatFromClipboard() {
@@ -875,9 +881,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 SessionPersistenceStore.rotateIntoHistory(includeScrollback: false, data: liveData)
             }
             guard case .preparing(let currentToken) = startupSessionState, currentToken == token else { return }
-            let snapshot = SessionRestorePolicy.shouldAttemptRestore()
-                ? core.sessionSnapshots.loadWithHistoryFallback(data: liveData)
-                : nil
+            let snapshot: AppSessionSnapshot?
+            switch SessionRestorePolicy.launch() {
+            case .skip:
+                snapshot = nil
+            case .restore(let workspace):
+                pendingWorkspaceReference = pendingWorkspaceReference ?? workspace
+                snapshot = core.sessionSnapshots.loadWithHistoryFallback(data: liveData)
+            }
             guard case .preparing(let preparedToken) = startupSessionState, preparedToken == token else { return }
             startupSessionState = .prepared(snapshot)
         }
@@ -5156,7 +5167,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         if let bundleURL = existing.bundleURL {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
-            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, _ in exit(0) }
+            if case .restore(let reference?) = SessionRestorePolicy.launch(),
+               let url = URL(string: AppReference.workspace.string(for: reference)) {
+                NSWorkspace.shared.open([url], withApplicationAt: bundleURL, configuration: configuration) { _, error in
+                    if error != nil { dilog("workspace.link", "pid=\(ownPid) outcome=handoff_failed") }
+                    exit(error == nil ? 0 : 1)
+                }
+            } else {
+                NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, _ in exit(0) }
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(2))
         } else {
             existing.activate()

@@ -135,22 +135,25 @@ enum SessionRestorePolicy {
 #endif
     }
 
-    static func shouldAttemptRestore(
+    enum Launch: Equatable {
+        case skip
+        case restore(workspace: UUID?)
+    }
+
+    static func launch(
         arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
+    ) -> Launch {
         if environment["PROGRAMA_DISABLE_SESSION_RESTORE"] == "1" {
-            return false
+            return .skip
         }
         if isRunningUnderAutomatedTests(environment: environment) {
-            return false
+            return .skip
         }
 
-        // Any explicit launch argument is treated as an explicit open intent, except
-        // launch-services process serial numbers and NSUserDefaults argument-domain
-        // pairs (single-dash `-key value`), which configure preferences rather than
-        // open anything. Double-dash options remain explicit intents.
-        var extraArgs: [String] = []
+        // Workspace references select from the restored session. A separate open
+        // target still takes precedence. Ignore Finder PSNs and defaults pairs.
+        var workspace: UUID?
         var skipValue = false
         for argument in arguments.dropFirst() {
             if skipValue {
@@ -162,9 +165,11 @@ enum SessionRestorePolicy {
                 skipValue = true
                 continue
             }
-            extraArgs.append(argument)
+            // Even a malformed link must not suppress recovery or select a workspace.
+            guard argument.lowercased().hasPrefix(AppReference.workspace.rawValue) else { return .skip }
+            if let reference = AppReference.workspace.id(from: argument) { workspace = reference }
         }
-        return extraArgs.isEmpty
+        return .restore(workspace: workspace)
     }
 }
 
