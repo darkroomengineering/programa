@@ -2,7 +2,11 @@ import AppKit
 import Foundation
 
 enum AppReference: String {
+    #if DEBUG
+    case workspace = "programa-dev://workspace/"
+    #else
     case workspace = "programa://workspace/"
+    #endif
     case chat = "browsee://chat/"
 
     func id(from text: String) -> UUID? {
