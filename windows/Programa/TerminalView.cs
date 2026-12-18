@@ -543,6 +543,25 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// terminal starts.</summary>
     internal string? ScreenText() => _session is null ? null : NativeTerminal.ScreenText(_session);
 
+    private (ulong Generation, Color Foreground, Color Background, LiveTerminalStyledScreen? Screen)? _styled;
+
+    /// <summary>The visible rows with their colors for the phone's live view, rebuilt only when the screen or the
+    /// default colors changed; null before the terminal starts, while scrolled back, or when the screen is too big.</summary>
+    internal LiveTerminalStyledScreen? StyledScreen()
+    {
+        if (_session is null) return null;
+        var generation = NativeTerminal.Generation(_session);
+        var (foreground, background) = DefaultColors();
+        if (_styled is { } cached && cached.Generation == generation && cached.Foreground.Equals(foreground) && cached.Background.Equals(background))
+            return cached.Screen;
+        LiveTerminalStyledScreen? screen = null;
+        if (NativeTerminal.TrySnapshot(_session, out var json) && JsonSerializer.Deserialize<TerminalSnapshot>(json, TerminalJson.Options) is { } snapshot)
+            screen = LiveTerminalStyle.From(snapshot, new TerminalColor(foreground.R, foreground.G, foreground.B, 255),
+                new TerminalColor(background.R, background.G, background.B, 255), (NativeTerminal.Mode(_session) & NativeTerminal.ModeAltScreen) != 0);
+        _styled = (generation, foreground, background, screen);
+        return screen;
+    }
+
     /// <summary>Saved output not shown yet because this terminal has not started (its tab was never
     /// selected since launch); kept so the next save does not lose it.</summary>
     internal string? PendingRestoreText => _restoreText;
@@ -1522,7 +1541,7 @@ internal static class NativeTerminal
     [DllImport(Dll, EntryPoint = "programa_terminal_generation")] internal static extern ulong Generation(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_program_status_generation")] internal static extern ulong ProgramStatusGeneration(SafeSessionHandle session);
     [DllImport(Dll, EntryPoint = "programa_terminal_program_status_json")] private static extern int ProgramStatusJson(SafeSessionHandle session, out Buffer buffer);
-    internal const uint ModeAppCursor = 1, ModeKittyDisambiguate = 8, ModeWin32Input = 32, ModeModifyOtherKeys2 = 64, ModeMouseShiftCapture = 128;
+    internal const uint ModeAppCursor = 1, ModeKittyDisambiguate = 8, ModeAltScreen = 16, ModeWin32Input = 32, ModeModifyOtherKeys2 = 64, ModeMouseShiftCapture = 128;
     internal const uint MousePress = 0, MouseRelease = 1, MouseMotion = 2;
     internal const uint MouseModShift = 1, MouseModAlt = 2, MouseModCtrl = 4;
     [DllImport(Dll, EntryPoint = "programa_terminal_mode")] internal static extern uint Mode(SafeSessionHandle session);

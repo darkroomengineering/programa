@@ -336,7 +336,8 @@ internal abstract record LiveTerminalFrame
     internal sealed record End(LiveTerminalEnd Reason) : LiveTerminalFrame;
 }
 
-/// <summary>A terminal's visible rows as plain text, with the terminal the stream resolved.</summary>
-internal sealed record LiveTerminalScreen(Guid SurfaceId, string Title, string Text, int? Columns, int? Rows);
+/// <summary>A terminal's visible rows as plain text, with the terminal the stream resolved, and the same rows with
+/// their colors when the terminal could give them.</summary>
+internal sealed record LiveTerminalScreen(Guid SurfaceId, string Title, string Text, int? Columns, int? Rows, LiveTerminalStyledScreen? Styled = null);
 
 internal enum LiveTerminalEnd { Unavailable, AuthPrompt }
