@@ -198,3 +198,34 @@ internal sealed class ReviewHistoryReader(string root, string? baseBranch, strin
             .Select(i => $"{(i == line ? "›" : " ")} {i}  {lines[i - 1][..Math.Min(lines[i - 1].Length, 300)]}"));
     }
 }
+
+/// <summary>Which finding the review history shows, as macOS's ReviewHistoryView.Selection: the findings list stays
+/// on screen in every state, so the finding just activated keeps keyboard focus while its details load.</summary>
+internal abstract record ReviewHistorySelection
+{
+    internal sealed record None : ReviewHistorySelection;
+    internal sealed record Loading(string Id, int Request) : ReviewHistorySelection;
+    /// <summary>The finding's details no longer match the review; only that finding says so.</summary>
+    internal sealed record Stale(string Id) : ReviewHistorySelection;
+    internal sealed record Loaded(ReviewHistory.Detail Detail, string? Snippet) : ReviewHistorySelection;
+
+    /// <summary>The selection once request <paramref name="request"/> for <paramref name="id"/> finished, or null when
+    /// another request replaced it and its result must be dropped.</summary>
+    internal static ReviewHistorySelection? Settle(ReviewHistorySelection current, string id, int request,
+        ReviewHistory.Detail? detail, string? snippet) =>
+        current is Loading loading && loading.Id == id && loading.Request == request
+            ? detail is null ? new Stale(id) : new Loaded(detail, snippet)
+            : null;
+
+    /// <summary>What a finding's button reads: its status, id, line and flags, or, when its details are stale, its id
+    /// and the stale message in place of a decision that may no longer hold (macOS's spokenLabel).</summary>
+    internal static string Label(ReviewHistory.Finding item, bool stale, Func<string, string> text)
+    {
+        if (stale) return $"#{item.Id[..8]} · {text("ReviewHistoryStale")}";
+        var parts = new List<string> { text(ReviewHistory.StatusKey(item.Status)!), "#" + item.Id[..8], $"{text("ReviewHistoryLine")} {item.Line}" };
+        if (item.Blocking) parts.Insert(0, text("ReviewHistoryBlocker"));
+        if (item.Regression) parts.Add(text("ReviewHistoryRegression"));
+        if (item.Moves > 0) parts.Add(text("ReviewHistoryMoved"));
+        return string.Join(" · ", parts);
+    }
+}

@@ -10,7 +10,10 @@ internal sealed class ReviewHistoryView(string root, string? baseBranch, Func<bo
     private readonly StackPanel _content = new() { Spacing = 8 };
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcher =
         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+    private readonly Dictionary<string, (Button Button, StackPanel Details)> _findings = [];
+    private ReviewHistorySelection _selection = new ReviewHistorySelection.None();
     private int _request;
+    private int _detailRequest;
 
     private static string Label(string key) => Localizer.Get("ReviewHistory" + key);
 
@@ -34,7 +37,11 @@ internal sealed class ReviewHistoryView(string root, string? baseBranch, Func<bo
         stack.Children.Add(Text(Label("Intro")));
         var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         foreach (var family in new[] { "Claude", "Codex", "Gemini" })
-            choices.Children.Add(ActionButton(Label(family), () => _ = Select(family)));
+        {
+            var choice = ActionButton(Label(family), () => _ = Select(family));
+            AutomationProperties.SetAutomationId(choice, "ReviewHistoryAuthor" + family);
+            choices.Children.Add(choice);
+        }
         stack.Children.Add(choices);
         stack.Children.Add(_content);
         var expander = new Expander
@@ -69,10 +76,18 @@ internal sealed class ReviewHistoryView(string root, string? baseBranch, Func<bo
     private void Clear()
     {
         _request++;
+        _selection = new ReviewHistorySelection.None();
+        _findings.Clear();
         _content.Children.Clear();
     }
 
-    private async Task Select(string family, ReviewHistory? previous = null, ReviewHistory.Finding? selected = null)
+    private void ShowOnly(string key)
+    {
+        Clear();
+        _content.Children.Add(Text(Label(key)));
+    }
+
+    private async Task Select(string family)
     {
         Clear();
         var request = _request;
@@ -82,49 +97,86 @@ internal sealed class ReviewHistoryView(string root, string? baseBranch, Func<bo
             return;
         }
         _content.Children.Add(Text(Label("Loading")));
+        ReviewHistory? summary = null;
+        var reader = new ReviewHistoryReader(root, baseBranch, family.ToLowerInvariant());
         try
         {
-            var reader = new ReviewHistoryReader(root, baseBranch, family.ToLowerInvariant());
-            var summary = previous ?? await Task.Run(reader.Summary);
-            if (request != _request) return;
-            if (summary == null || !authorized()) throw new InvalidDataException();
-            ReviewHistory.Detail? detail = null;
-            string? snippet = null;
-            if (selected != null)
-            {
-                detail = await Task.Run(() => reader.Details(summary, selected));
-                if (request != _request) return;
-                if (detail == null || !authorized()) throw new InvalidDataException();
-                if (detail.History.LastOrDefault(e => e.Kind == "observed") is { } location)
-                    snippet = await Task.Run(() => reader.Source(location, detail));
-            }
-            if (request != _request) return;
-            if (!authorized()) throw new InvalidDataException();
-            _content.Children.Clear();
-            _content.Children.Add(Text($"{Label("Loaded")} · {Label(family)} · {summary.Revision[..10]} · {summary.GeneratedAt:g}"));
-            _content.Children.Add(Text(Label("Older")));
-            if (summary.Findings.Length == 0) _content.Children.Add(Text(Label("None")));
-            foreach (var item in summary.Findings)
-            {
-                var parts = new List<string> { Localizer.Get(ReviewHistory.StatusKey(item.Status)!), "#" + item.Id[..8], $"{Label("Line")} {item.Line}" };
-                if (item.Blocking) parts.Insert(0, Label("Blocker"));
-                if (item.Regression) parts.Add(Label("Regression"));
-                if (item.Moves > 0) parts.Add(Label("Moved"));
-                _content.Children.Add(ActionButton(string.Join(" · ", parts), () => _ = Select(family, summary, item)));
-                if (item.Blocking || item.Status == "fix-claimed") _content.Children.Add(Text(Label("Verify")));
-                if (detail?.Id == item.Id) RenderHistory(detail, snippet);
-            }
-            if (summary.Truncated > 0) _content.Children.Add(Text(Label("More")));
+            summary = await Task.Run(reader.Summary);
         }
         catch (Exception)
         {
-            if (request != _request) return;
-            _content.Children.Clear();
-            _content.Children.Add(Text(Label(selected == null ? "Unavailable" : "Stale")));
+            // An unreadable history reads as unavailable below.
         }
+        if (request != _request) return;
+        if (summary == null || !authorized())
+        {
+            ShowOnly("Unavailable");
+            return;
+        }
+        _content.Children.Clear();
+        _content.Children.Add(Text($"{Label("Loaded")} · {Label(family)} · {summary.Revision[..10]} · {summary.GeneratedAt:g}"));
+        _content.Children.Add(Text(Label("Older")));
+        if (summary.Findings.Length == 0) _content.Children.Add(Text(Label("None")));
+        foreach (var item in summary.Findings)
+        {
+            var button = ActionButton(ReviewHistorySelection.Label(item, false, Localizer.Get), () => _ = Inspect(reader, summary, item));
+            AutomationProperties.SetAutomationId(button, "ReviewHistoryFinding" + item.Id[..8]);
+            _content.Children.Add(button);
+            if (item.Blocking || item.Status == "fix-claimed") _content.Children.Add(Text(Label("Verify")));
+            var details = new StackPanel { Spacing = 8 };
+            _content.Children.Add(details);
+            _findings[item.Id] = (button, details);
+        }
+        if (summary.Truncated > 0) _content.Children.Add(Text(Label("More")));
     }
 
-    private void RenderHistory(ReviewHistory.Detail detail, string? snippet)
+    /// <summary>Reads one finding's details below its button. The list stays as it is, so the button keeps focus.</summary>
+    private async Task Inspect(ReviewHistoryReader reader, ReviewHistory summary, ReviewHistory.Finding item)
+    {
+        if (!authorized())
+        {
+            ShowOnly("Stale");
+            return;
+        }
+        if (!_findings.TryGetValue(item.Id, out var shown)) return;
+        foreach (var (id, (button, details)) in _findings)
+        {
+            details.Children.Clear();
+            AutomationProperties.SetItemStatus(button, "");
+            if (id != item.Id) AutomationProperties.SetName(button, ReviewHistorySelection.Label(summary.Findings.First(f => f.Id == id), false, Localizer.Get));
+        }
+        var request = ++_detailRequest;
+        _selection = new ReviewHistorySelection.Loading(item.Id, request);
+        shown.Details.Children.Add(Text(Label("Loading")));
+        AutomationProperties.SetItemStatus(shown.Button, Label("Loading"));
+        ReviewHistory.Detail? detail = null;
+        string? snippet = null;
+        try
+        {
+            detail = await Task.Run(() => reader.Details(summary, item));
+            if (detail?.History.LastOrDefault(e => e.Kind == "observed") is { } location)
+                snippet = await Task.Run(() => reader.Source(location, detail));
+        }
+        catch (Exception)
+        {
+            detail = null;
+        }
+        if (ReviewHistorySelection.Settle(_selection, item.Id, request, detail, snippet) is not { } next) return;
+        if (!authorized())
+        {
+            ShowOnly("Stale");
+            return;
+        }
+        _selection = next;
+        shown.Details.Children.Clear();
+        var stale = next is ReviewHistorySelection.Stale;
+        AutomationProperties.SetName(shown.Button, ReviewHistorySelection.Label(item, stale, Localizer.Get));
+        AutomationProperties.SetItemStatus(shown.Button, stale ? Label("Stale") : "");
+        if (next is ReviewHistorySelection.Loaded loaded) RenderHistory(loaded.Detail, loaded.Snippet, shown.Details);
+        else shown.Details.Children.Add(Text(Label("Stale")));
+    }
+
+    private static void RenderHistory(ReviewHistory.Detail detail, string? snippet, StackPanel target)
     {
         var latest = detail.History.LastOrDefault(e => e.Kind == "observed");
         foreach (var item in detail.History.Reverse())
@@ -132,25 +184,25 @@ internal sealed class ReviewHistoryView(string root, string? baseBranch, Func<bo
             var action = item.Kind == "observed" ? Label("Observed") :
                 Localizer.Get(ReviewHistory.StatusKey(item.Kind == "verdict" ? item.Verdict! : item.Kind)!);
             var actor = Label(char.ToUpperInvariant(item.Family[0]) + item.Family[1..]);
-            _content.Children.Add(Text($"{action} · {actor} · {item.Revision[..10]} · {item.At:g}"));
+            target.Children.Add(Text($"{action} · {actor} · {item.Revision[..10]} · {item.At:g}"));
             if (item.Revision != detail.Revision || item.DiffDigest != detail.DiffDigest)
-                _content.Children.Add(Text(Label("Historical")));
-            if (item.Reason != null) _content.Children.Add(Text(item.Reason));
-            if (item.SupersededBy != null) _content.Children.Add(Text("→ #" + item.SupersededBy[..8]));
+                target.Children.Add(Text(Label("Historical")));
+            if (item.Reason != null) target.Children.Add(Text(item.Reason));
+            if (item.SupersededBy != null) target.Children.Add(Text("→ #" + item.SupersededBy[..8]));
             if (item.Refs.Length > 0)
-                _content.Children.Add(Text(Label("Evidence") + "\n" + string.Join("\n", item.Refs)));
+                target.Children.Add(Text(Label("Evidence") + "\n" + string.Join("\n", item.Refs)));
             if (item.Path == null) continue;
-            _content.Children.Add(Text($"{item.Path}:{item.Line}"));
+            target.Children.Add(Text($"{item.Path}:{item.Line}"));
             if (!ReferenceEquals(latest, item) || snippet == null)
-                _content.Children.Add(Text(Label("Inaccessible")));
+                target.Children.Add(Text(Label("Inaccessible")));
             else
             {
-                _content.Children.Add(Text(Label("Source")));
+                target.Children.Add(Text(Label("Source")));
                 var code = Text(snippet);
                 code.FontFamily = new FontFamily("Cascadia Mono, Consolas");
-                _content.Children.Add(code);
+                target.Children.Add(code);
             }
         }
-        if (detail.Truncated > 0) _content.Children.Add(Text(Label("More")));
+        if (detail.Truncated > 0) target.Children.Add(Text(Label("More")));
     }
 }

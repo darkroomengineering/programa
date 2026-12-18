@@ -55,4 +55,34 @@ public sealed class ReviewHistoryTests
         string[] statuses = ["disputed", "confirmed", "stale-clearance", "refuted", "superseded", "fix-verified", "fix-claimed"];
         Assert.AreEqual(statuses.Length, statuses.Select(ReviewHistory.StatusKey).Distinct().Count());
     }
+
+    [TestMethod]
+    public void FindingDetailsSettleOnlyTheRequestStillShown()
+    {
+        var finding = new ReviewHistory.Finding(new string('1', 64), "disputed", true, false, 14, 0, Head, 1);
+        var other = new string('2', 64);
+        var detail = new ReviewHistory.Detail(1, Project, Head, Diff, finding.Id, finding.Status, true, [], 0);
+        ReviewHistorySelection loading = new ReviewHistorySelection.Loading(finding.Id, 3);
+
+        var loaded = ReviewHistorySelection.Settle(loading, finding.Id, 3, detail, "› 14  code");
+        Assert.AreEqual(new ReviewHistorySelection.Loaded(detail, "› 14  code"), loaded);
+        Assert.AreEqual(new ReviewHistorySelection.Stale(finding.Id), ReviewHistorySelection.Settle(loading, finding.Id, 3, null, null));
+        // A newer click, another finding, or a reloaded list drops the older answer.
+        Assert.IsNull(ReviewHistorySelection.Settle(loading, finding.Id, 2, detail, null));
+        Assert.IsNull(ReviewHistorySelection.Settle(new ReviewHistorySelection.Loading(other, 3), finding.Id, 3, detail, null));
+        Assert.IsNull(ReviewHistorySelection.Settle(new ReviewHistorySelection.None(), finding.Id, 3, detail, null));
+        Assert.IsNull(ReviewHistorySelection.Settle(loaded!, finding.Id, 3, detail, null));
+    }
+
+    [TestMethod]
+    public void StaleFindingLabelReplacesItsDecision()
+    {
+        static string Text(string key) => key;
+        var finding = new ReviewHistory.Finding(new string('1', 64), "fix-verified", true, true, 22, 2, Head, 3);
+        Assert.AreEqual("ReviewHistoryBlocker · ReviewHistoryVerified · #11111111 · ReviewHistoryLine 22 · ReviewHistoryRegression · ReviewHistoryMoved",
+            ReviewHistorySelection.Label(finding, false, Text));
+        var stale = ReviewHistorySelection.Label(finding, true, Text);
+        Assert.AreEqual("#11111111 · ReviewHistoryStale", stale);
+        Assert.IsFalse(stale.Contains("ReviewHistoryVerified"));
+    }
 }
