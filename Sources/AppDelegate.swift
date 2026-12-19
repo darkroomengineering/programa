@@ -366,6 +366,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+#if DEBUG
+        dilog("workspace.delivery", "pid=\(getpid()) urls=\(urls.count)")
+#endif
         let directories = externalOpenDirectories(from: urls)
         if !directories.isEmpty { prepareForExplicitOpenIntentAtStartup() }
         for directory in directories {
@@ -384,6 +387,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             settings.show()
         }
         if let reference = urls.compactMap({ AppReference.workspace.id(from: $0.absoluteString) }).last {
+#if DEBUG
+            dilog("workspace.delivery", "pid=\(getpid()) parsed=true")
+#endif
             pendingWorkspaceReference = reference
         }
         openPendingWorkspaceReference()
