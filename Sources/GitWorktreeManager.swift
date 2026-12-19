@@ -224,10 +224,55 @@ struct GitWorktreeManager {
         return result?.exitStatus == 0 && result?.timedOut == false
     }
 
-    /// The subset of `relativePaths` git ignores in the worktree at `worktreePath`, asked in one
-    /// `git check-ignore --stdin -z` run. nil when git cannot answer.
-    nonisolated static func ignoredPaths(_ relativePaths: [String], worktreePath: String) -> Set<String>? {
-        guard !relativePaths.isEmpty else { return [] }
+    struct IgnoreCheck {
+        let ignored: Set<String>
+        let insideSubmodule: Set<String>
+    }
+
+    /// Git can emit partial results before a path beneath a gitlink aborts the batch.
+    /// Only trust the output of a complete check against the destination index.
+    nonisolated static func ignoredPaths(_ relativePaths: [String], worktreePath: String) -> IgnoreCheck? {
+        guard !relativePaths.isEmpty else { return IgnoreCheck(ignored: [], insideSubmodule: []) }
+        guard var result = checkIgnore(relativePaths, worktreePath: worktreePath) else { return nil }
+        var skipped = Set<String>()
+        if result.exitStatus == 128 {
+            guard let roots = submoduleRoots(worktreePath: worktreePath) else { return nil }
+            skipped = Set(relativePaths.filter { path in
+                path.indices.contains { path[$0] == "/" && roots.contains(String(path[..<$0])) }
+            })
+            guard !skipped.isEmpty else { return nil }
+            let remaining = relativePaths.filter { !skipped.contains($0) }
+            guard let retry = checkIgnore(remaining, worktreePath: worktreePath) else { return nil }
+            result = retry
+        }
+        switch result.exitStatus {
+        case 0:
+            guard let output = result.stdout, output.hasSuffix("\0") else { return nil }
+            return IgnoreCheck(ignored: Set(output.split(separator: "\0").map(String.init)), insideSubmodule: skipped)
+        case 1: return IgnoreCheck(ignored: [], insideSubmodule: skipped)
+        default: return nil
+        }
+    }
+
+    private nonisolated static func submoduleRoots(worktreePath: String) -> Set<String>? {
+        guard let index = runGitCommand(directory: worktreePath, arguments: ["ls-files", "--stage", "-z"]),
+              index.outcome == .exited, index.exitStatus == 0,
+              let output = index.stdout, output.hasSuffix("\0") else { return nil }
+        var roots = Set<String>()
+        for entry in output.dropLast().split(separator: "\0", omittingEmptySubsequences: false) {
+            guard let tab = entry.firstIndex(of: "\t"), entry.index(after: tab) != entry.endIndex else { return nil }
+            let fields = entry[..<tab].split(separator: " ", omittingEmptySubsequences: false)
+            guard fields.count == 3, ["100644", "100755", "120000", "160000"].contains(fields[0]),
+                  [40, 64].contains(fields[1].utf8.count), fields[1].allSatisfy(\.isHexDigit),
+                  fields[2] == "0" else { return nil }
+            if fields[0] == "160000" {
+                roots.insert(String(entry[entry.index(after: tab)...]))
+            }
+        }
+        return roots
+    }
+
+    private nonisolated static func checkIgnore(_ relativePaths: [String], worktreePath: String) -> CanonicalSubprocessResult? {
         let input = FileManager.default.temporaryDirectory
             .appendingPathComponent("programa-check-ignore-\(UUID().uuidString)")
         let joined = relativePaths.map { $0 + "\0" }.joined()
@@ -240,11 +285,7 @@ struct GitWorktreeManager {
             arguments: ["check-ignore", "--stdin", "-z"],
             stdinPath: input.path
         ), result.outcome == .exited else { return nil }
-        switch result.exitStatus {
-        case 0: return Set((result.stdout ?? "").split(separator: "\0").map(String.init))
-        case 1: return []
-        default: return nil
-        }
+        return result
     }
 
     /// Absolute path of the repository's shared git directory (`--git-common-dir`), which holds

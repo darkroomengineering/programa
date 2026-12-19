@@ -126,7 +126,7 @@ final class WorktreeProvisioningTests: XCTestCase {
             entries: ["kept.txt", "loose.txt"],
             sourceRoot: source.path,
             destinationRoot: destination.path,
-            ignoredPaths: { Set($0.filter { $0 == "kept.txt" }) }
+            ignoredPaths: { .init(ignored: Set($0.filter { $0 == "kept.txt" }), insideSubmodule: []) }
         )
         XCTAssertEqual(report.copiedFileCount, 1)
         XCTAssertEqual(report.problems.map(\.path), ["loose.txt"])
@@ -175,7 +175,7 @@ final class WorktreeProvisioningTests: XCTestCase {
             destinationRoot: destination.path,
             ignoredPaths: { paths in
                 asked = paths
-                return Set(paths)
+                return .init(ignored: Set(paths), insideSubmodule: [])
             }
         )
         XCTAssertEqual(asked, ["plain.txt"])
