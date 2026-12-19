@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shlex
 import signal
 import socket
@@ -86,6 +87,7 @@ def main():
         env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), PROGRAMA_TAG=tag,
                    PROGRAMA_DIAGNOSTICS_LOG=str(log))
         current = None
+        window_id = None
         heartbeats = {}
         pane_roots = {}
         owned = {}
@@ -108,10 +110,10 @@ def main():
         def registered():
             windows = call("window.list")["windows"]
             require(len(windows) <= 1, "Unexpected extra window at startup")
-            return len(windows) == 1
+            return windows[0]["id"] if windows else None
 
         def launch(reference=None):
-            nonlocal current
+            nonlocal current, window_id
             listener = f"socket.listener start path={control} "
             previous_starts = log.read_text().count(listener) if log.exists() else 0
             command = [str(executable), "-socketControlMode", "full",
@@ -124,7 +126,7 @@ def main():
             identity = call("system.identify")
             require(identity["socket_path"] == str(control) and
                     identity["build"]["source_fingerprint"] == fingerprint, "Wrong instance")
-            eventually("registered fixture window", registered)
+            window_id = eventually("registered fixture window", registered)
             eventually("fixture diagnostics active", lambda: log.read_text().count(listener) > previous_starts,
                        timeout=5)
 
@@ -133,9 +135,14 @@ def main():
                 current.kill()
                 current.wait(timeout=10)
 
+        def workspace_rows():
+            result = call("workspace.list", {"window_id": window_id})
+            require(result["window_id"] == window_id, "Workspace manager changed windows")
+            return result["workspaces"]
+
         def live():
-            require(len(call("window.list")["windows"]) == 1, "Unexpected window count")
-            rows = call("workspace.list")["workspaces"]
+            require(registered() == window_id, "Original window missing or replaced")
+            rows = workspace_rows()
             ids = [r["id"].lower() for r in rows]
             panels = [[s["id"].lower() for s in call("surface.list", {"workspace_id": w})["surfaces"]]
                       for w in ids]
@@ -153,7 +160,19 @@ def main():
                     [[p["id"].lower() for p in r["panels"]] for r in rows],
                     [manager["selectedWorkspaceIndex"]])
 
+        def ready_for_link():
+            windows = call("window.list")["windows"]
+            require(len(windows) == 1 and windows[0]["id"] == window_id, "Original window missing before URL")
+            require(windows[0]["workspace_count"] == 3, "Workspace count changed before URL")
+            if not windows[0]["visible"]:
+                return False
+            selected, = [row["id"] for row in workspace_rows() if row["selected"]]
+            surfaces = call("surface.health", {"workspace_id": selected})["surfaces"]
+            return len(surfaces) == 1 and surfaces[0]["type"] == "terminal" and surfaces[0]["in_window"] is True
+
         def open_reference(reference):
+            verify_children()
+            eventually("visible fixture window and attached terminal before URL", ready_for_link, timeout=15)
             marker = f"workspace.link pid={current.pid} bundle={bundle} windows=1"
             delivery = f"workspace.delivery pid={current.pid} "
             before = log.read_text()
@@ -162,7 +181,7 @@ def main():
                            check=True, timeout=10, env=env)
             try:
                 eventually("link received by original process",
-                           lambda: log.read_text().count(marker) > before.count(marker), timeout=15)
+                           lambda: log.read_text().count(marker + "\n") > before.count(marker + "\n"), timeout=15)
             except RuntimeError:
                 print(f"Link probe pid={current.pid} exit={current.poll()}", file=sys.stderr)
                 try:
@@ -175,10 +194,12 @@ def main():
                 try:
                     print(f"Original socket owner={peer(control) == current.pid}", file=sys.stderr)
                     check_server()
-                    rows = call("workspace.list")["workspaces"]
+                    result = call("workspace.list")
+                    rows = result["workspaces"]
                     selected = any(r["selected"] and r["id"].lower() == str(reference) for r in rows)
                     print(f"Original socket live, windows={len(call('window.list')['windows'])} "
-                          f"workspaces={len(rows)} target_selected={selected}", file=sys.stderr)
+                          f"workspaces={len(rows)} original_window={result['window_id'] == window_id} "
+                          f"target_selected={selected}", file=sys.stderr)
                 except Exception as error:
                     print(f"Socket diagnostics unavailable: {type(error).__name__}", file=sys.stderr)
                 raise
@@ -224,12 +245,13 @@ def main():
         signal.alarm(600)
         try:
             launch()
-            eventually("bootstrap workspace", lambda: len(call("workspace.list")["workspaces"]) == 1)
+            eventually("bootstrap workspace", lambda: len(workspace_rows()) == 1)
             for _ in range(2):
                 nonce = uuid.uuid4().hex
                 work = root / nonce
                 work.mkdir()
                 created = call("workspace.create", {
+                    "window_id": window_id,
                     "initial_command": shlex.join([sys.executable, "-u", str(child), str(work), nonce]),
                     "working_directory": str(work),
                 })
@@ -271,7 +293,7 @@ def main():
             def restored_target():
                 ids, _, chosen = live()
                 return len(ids) == 3 and chosen == [target] and log.exists() and (
-                    f"workspace.link pid={current.pid} bundle={bundle} windows=1" in log.read_text())
+                    f"workspace.link pid={current.pid} bundle={bundle} windows=1\n" in log.read_text())
             eventually("cold link selects from the restored session", restored_target)
             restored, new_panels, selection = live()
             require(selection == [target] and all(len(p) == 1 for p in new_panels)
@@ -293,6 +315,19 @@ def main():
             signal.alarm(0)
             original_error = sys.exc_info()[0] is not None
             errors = []
+
+            if original_error and current is not None:
+                # Only expose fixed event names and counters from this process.
+                trace = re.compile(
+                    rf"^\S+ workspace\.(?:window|link) pid={current.pid} "
+                    rf"(event=(?:register|reindex|orphan|displace|willClose|configure|delivery|dispose) "
+                    rf"windows=\d+ workspaces=\d+ socketTabs=\d+ registered=(?:true|false)"
+                    rf"|bundle={re.escape(bundle)} windows=\d+)$", re.MULTILINE)
+                try:
+                    for event in trace.findall(log.read_text())[-30:]:
+                        print(f"Window trace {event}", file=sys.stderr)
+                except (OSError, UnicodeError) as error:
+                    print(f"Window trace unavailable: {type(error).__name__}", file=sys.stderr)
 
             def cleanup(label, operation, *args):
                 try:
