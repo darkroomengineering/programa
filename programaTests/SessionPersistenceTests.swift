@@ -1200,50 +1200,65 @@ final class SessionPersistenceTests: XCTestCase {
     }
 
     func testRestorePolicySkipsWhenLaunchHasExplicitArguments() {
-        let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
+        let launch = SessionRestorePolicy.launch(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa", "--window", "window:1"],
             environment: [:]
         )
 
-        XCTAssertFalse(shouldRestore)
+        XCTAssertEqual(launch, .skip)
+    }
+
+    func testWorkspaceReferenceRequiresRestoreUnlessAnotherTargetIsRequested() {
+        let id = UUID()
+        let link = AppReference.workspace.string(for: id)
+        let arguments = ["programa", "-psn_0_12345", link]
+        XCTAssertEqual(SessionRestorePolicy.launch(arguments: arguments, environment: [:]), .restore(workspace: id))
+        XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", link + "?invalid"], environment: [:]),
+                       .restore(workspace: nil))
+        XCTAssertEqual(SessionRestorePolicy.launch(arguments: arguments + ["/tmp/project"], environment: [:]), .skip)
+        XCTAssertEqual(SessionRestorePolicy.launch(
+            arguments: arguments, environment: ["PROGRAMA_DISABLE_SESSION_RESTORE": "1"]
+        ), .skip)
+        XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", "-key", link], environment: [:]),
+                       .restore(workspace: nil))
     }
 
     func testRestorePolicyAllowsFinderStyleLaunchArgumentsOnly() {
-        let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
+        let launch = SessionRestorePolicy.launch(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa", "-psn_0_12345"],
             environment: [:]
         )
 
-        XCTAssertTrue(shouldRestore)
+        XCTAssertEqual(launch, .restore(workspace: nil))
     }
 
     func testRestorePolicyAllowsUserDefaultsArgumentDomainPairs() {
-        let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
+        let launch = SessionRestorePolicy.launch(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa",
                         "-socketControlMode", "full", "-sessionPersistScrollback", "NO"],
             environment: [:]
         )
 
-        XCTAssertTrue(shouldRestore, "NSUserDefaults -key value pairs configure preferences; they are not an open intent")
+        XCTAssertEqual(launch, .restore(workspace: nil), "NSUserDefaults -key value pairs configure preferences; they are not an open intent")
     }
 
     func testRestorePolicySkipsWhenArgumentDomainPairsPrecedeAnOpenTarget() {
-        let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
+        let launch = SessionRestorePolicy.launch(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa",
                         "-socketControlMode", "full", "/tmp/project"],
             environment: [:]
         )
 
-        XCTAssertFalse(shouldRestore)
+        XCTAssertEqual(launch, .skip)
     }
 
     func testRestorePolicySkipsWhenRunningUnderXCTest() {
-        let shouldRestore = SessionRestorePolicy.shouldAttemptRestore(
+        let launch = SessionRestorePolicy.launch(
             arguments: ["/Applications/programa.app/Contents/MacOS/programa"],
             environment: ["XCTestConfigurationFilePath": "/tmp/xctest.xctestconfiguration"]
         )
 
-        XCTAssertFalse(shouldRestore)
+        XCTAssertEqual(launch, .skip)
     }
 
     func testSidebarWidthSanitizationClampsToPolicyRange() {
