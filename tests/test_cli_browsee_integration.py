@@ -386,6 +386,24 @@ class BrowseeIntegrationTests(unittest.TestCase):
             self.assertNotIn("browsee", proc.stdout)
             self.assertEqual(box.servers(client)["browsee"], custom)
 
+    def test_codex_scopes_the_direct_helper_without_changing_its_registration(self) -> None:
+        box = self.sandbox()
+        helper = str(box.home / "Applications/browsee.app/Contents/Helpers/browsee-mcp")
+        direct = {"type": "stdio", "command": helper, "args": [], "env": {}}
+        for overrides in ({}, {"args": ["--session", "custom"]}, {"env": {"CUSTOM": "1"}},
+                          {"env_vars": ["CUSTOM"]}, {"cwd": str(box.home)}):
+            with self.subTest(overrides=overrides):
+                registration = {**direct, **overrides}
+                box.write_servers("codex", {"browsee": registration})
+                proc = box.run("agent-config", "codex", surface=SURFACE_ID, command="apps")
+                self.assertOK(proc)
+                if overrides:
+                    self.assertNotIn("mcp_servers.browsee", proc.stdout)
+                else:
+                    self.assertIn(f'mcp_servers.browsee.args=["--session","programa-{SURFACE_ID}"]', proc.stdout.splitlines())
+                    self.assertNotIn("mcp_servers.browsee.command", proc.stdout)
+                self.assertEqual(box.servers("codex")["browsee"], registration)
+
     def test_explicit_browsee_surface_is_reused_after_endpoint_restart(self) -> None:
         box = self.sandbox()
         box.start_browsee()
