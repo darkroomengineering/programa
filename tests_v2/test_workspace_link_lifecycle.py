@@ -112,6 +112,8 @@ def main():
 
         def launch(reference=None):
             nonlocal current
+            listener = f"socket.listener start path={control} "
+            previous_starts = log.read_text().count(listener) if log.exists() else 0
             command = [str(executable), "-socketControlMode", "full",
                        "-sessionPersistScrollback", "YES", "-programaWelcomeShown", "YES"]
             if reference is not None:
@@ -123,6 +125,8 @@ def main():
             require(identity["socket_path"] == str(control) and
                     identity["build"]["source_fingerprint"] == fingerprint, "Wrong instance")
             eventually("registered fixture window", registered)
+            eventually("fixture diagnostics active", lambda: log.read_text().count(listener) > previous_starts,
+                       timeout=5)
 
         def stop():
             if current is not None and current.poll() is None:
@@ -151,13 +155,33 @@ def main():
 
         def open_reference(reference):
             marker = f"workspace.link pid={current.pid} bundle={bundle} windows=1"
-            def count():
-                return log.read_text().count(marker) if log.exists() else 0
-            before = count()
+            delivery = f"workspace.delivery pid={current.pid} "
+            before = log.read_text()
             check_server()
             subprocess.run(["/usr/bin/open", "-a", str(app), f"programa-dev://workspace/{reference}"],
                            check=True, timeout=10, env=env)
-            eventually("link received by original process", lambda: count() > before, timeout=15)
+            try:
+                eventually("link received by original process",
+                           lambda: log.read_text().count(marker) > before.count(marker), timeout=15)
+            except RuntimeError:
+                print(f"Link probe pid={current.pid} exit={current.poll()}", file=sys.stderr)
+                try:
+                    after = log.read_text()
+                    for stage in (delivery + "urls=", delivery + "parsed=true",
+                                  f"workspace.link pid={current.pid} bundle={bundle} windows="):
+                        print(f"{stage} records={after.count(stage) - before.count(stage)}", file=sys.stderr)
+                except (OSError, UnicodeError) as error:
+                    print(f"Delivery log unavailable: {type(error).__name__}", file=sys.stderr)
+                try:
+                    print(f"Original socket owner={peer(control) == current.pid}", file=sys.stderr)
+                    check_server()
+                    rows = call("workspace.list")["workspaces"]
+                    selected = any(r["selected"] and r["id"].lower() == str(reference) for r in rows)
+                    print(f"Original socket live, windows={len(call('window.list')['windows'])} "
+                          f"workspaces={len(rows)} target_selected={selected}", file=sys.stderr)
+                except Exception as error:
+                    print(f"Socket diagnostics unavailable: {type(error).__name__}", file=sys.stderr)
+                raise
             check_server()
 
         def verify_children():
@@ -300,9 +324,14 @@ def main():
                     except ProcessLookupError:
                         pass
 
+            survivors = set()
+
             def stopped():
                 table = processes()
-                return all(table.get(pid, (None, None))[1] != started for pid, started in owned.items())
+                survivors.clear()
+                survivors.update(pid for pid, started in owned.items()
+                                 if table.get(pid, (None, None))[1] == started)
+                return not survivors
 
             def remove_socket(path):
                 if path.is_socket():
@@ -313,6 +342,9 @@ def main():
             for pid, started in owned.items():
                 cleanup(f"terminate {pid}", terminate, pid, started)
             cleanup("wait for exit", eventually, "fixture child and holder cleanup", stopped, 10)
+            for pid in sorted(survivors):
+                role = "child" if any(pid == beat[1] for beat in heartbeats.values()) else "holder"
+                print(f"Fixture {role} pid={pid} still present", file=sys.stderr)
             for path in (control, holder):
                 cleanup(f"remove {path.name}", remove_socket, path)
             if errors:
