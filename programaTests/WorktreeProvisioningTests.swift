@@ -126,7 +126,7 @@ final class WorktreeProvisioningTests: XCTestCase {
             entries: ["kept.txt", "loose.txt"],
             sourceRoot: source.path,
             destinationRoot: destination.path,
-            ignoredPaths: { Set($0.filter { $0 == "kept.txt" }) }
+            ignoredPaths: { .init(ignored: Set($0.filter { $0 == "kept.txt" }), insideSubmodule: []) }
         )
         XCTAssertEqual(report.copiedFileCount, 1)
         XCTAssertEqual(report.problems.map(\.path), ["loose.txt"])
@@ -175,7 +175,7 @@ final class WorktreeProvisioningTests: XCTestCase {
             destinationRoot: destination.path,
             ignoredPaths: { paths in
                 asked = paths
-                return Set(paths)
+                return .init(ignored: Set(paths), insideSubmodule: [])
             }
         )
         XCTAssertEqual(asked, ["plain.txt"])
@@ -415,6 +415,34 @@ final class WorktreeProvisioningTests: XCTestCase {
         asked.lock()
         XCTAssertEqual(askCount, 1)
         asked.unlock()
+    }
+
+    func testSubmoduleEntryDoesNotPreventCopyingIgnoredSibling() throws {
+        let trust = makeTrustStore()
+        let repo = try makeRepository(trust: trust)
+        let head = try configFixtureGit(["rev-parse", "HEAD"], in: repo).trimmingCharacters(in: .whitespacesAndNewlines)
+        try configFixtureGit(["update-index", "--add", "--cacheinfo", "160000,\(head),lib/demo"], in: repo)
+        let nested = "lib/demo/" + Self.secretFile
+        let sibling = "lib/demo-local/" + Self.secretFile
+        try write("NESTED=1", to: repo.appendingPathComponent(nested))
+        try write("SIBLING=1", to: repo.appendingPathComponent(sibling))
+        let config = ["worktreeSetup": ["copyIgnored": [Self.secretFile, nested, sibling]]]
+        try JSONSerialization.data(withJSONObject: config).write(to: repo.appendingPathComponent("programa.json"))
+        try configFixtureGit(["add", "programa.json"], in: repo)
+        try configFixtureGit(["commit", "-q", "-m", "mixed setup"], in: repo)
+        guard case .needsApproval(let plan) = WorktreeProvisionPlanLoad.load(sourceRoot: repo.path, trust: trust) else {
+            return XCTFail("expected updated setup to require approval")
+        }
+        trust.approveWorktreeSetup(configPath: plan.configPath, digest: plan.digest)
+
+        let result = try runUnattended(repo: repo, branch: "mixed", base: "main", trust: trust)
+        guard case .done(let copy, _) = result.phase else { return XCTFail("setup failed: \(result.phase)") }
+        XCTAssertEqual(copy.copiedPaths, [Self.secretFile, sibling])
+        XCTAssertEqual(try String(contentsOf: result.worktree.appendingPathComponent(Self.secretFile)), "SECRET=1")
+        XCTAssertEqual(try String(contentsOf: result.worktree.appendingPathComponent(sibling)), "SIBLING=1")
+        XCTAssertFalse(fm.fileExists(atPath: result.worktree.appendingPathComponent(nested).path))
+        XCTAssertEqual(copy.problems.map(\.path), [nested])
+        XCTAssertTrue(try XCTUnwrap(copy.problems.first).reason.contains("submodule"))
     }
 
     func testCopiedPathsLandInInfoExclude() throws {

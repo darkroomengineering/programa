@@ -92,7 +92,7 @@ enum WorktreeIgnoredFileCopier {
         sourceRoot: String,
         destinationRoot: String,
         limits: Limits = Limits(),
-        ignoredPaths: (([String]) -> Set<String>?)? = nil
+        ignoredPaths: (([String]) -> GitWorktreeManager.IgnoreCheck?)? = nil
     ) -> Report {
         var report = Report()
         guard let realSource = realPath(sourceRoot), let realDestination = realPath(destinationRoot) else {
@@ -129,12 +129,16 @@ enum WorktreeIgnoredFileCopier {
             }
         }
         if let ignoredPaths, !candidates.isEmpty {
-            guard let ignored = ignoredPaths(candidates.map(\.relative)) else {
+            guard let check = ignoredPaths(candidates.map(\.relative)) else {
                 report.ignoreCheckFailed = true
                 return report
             }
             candidates.removeAll { file in
-                guard !ignored.contains(file.relative) else { return false }
+                if check.insideSubmodule.contains(file.relative) {
+                    report.problems.append(Problem(path: file.relative, reason: "the path is inside a submodule"))
+                    return true
+                }
+                guard !check.ignored.contains(file.relative) else { return false }
                 report.problems.append(Problem(path: file.relative, reason: "the new worktree's branch does not git-ignore it"))
                 return true
             }
