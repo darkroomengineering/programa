@@ -367,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     func application(_ application: NSApplication, open urls: [URL]) {
 #if DEBUG
+        traceWindowLifecycle("delivery")
         dilog("workspace.delivery", "pid=\(getpid()) urls=\(urls.count)")
 #endif
         let directories = externalOpenDirectories(from: urls)
@@ -823,6 +824,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func configure(tabManager: TabManager, notificationStore: TerminalNotificationStore, sidebarState: SidebarState) {
+#if DEBUG
+        traceWindowLifecycle("configure")
+#endif
         self.tabManager = tabManager
         self.notificationStore = notificationStore
         self.sidebarState = sidebarState
@@ -2766,6 +2770,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     /// Closing a main window frees it: its workspaces and sessions end with it.
     func disposeMainWindow(_ window: NSWindow) {
+#if DEBUG
+        traceWindowLifecycle("dispose")
+#endif
         window.close()
     }
 
