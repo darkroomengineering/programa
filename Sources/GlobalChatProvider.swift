@@ -83,16 +83,26 @@ nonisolated enum GlobalChatProviderRunner {
         }
     }
 
-    /// Registers the quit handler that ends running providers. Call it before any provider can start.
-    static func endProvidersOnQuit() {
-        GlobalProviderProcesses.observeQuit()
+    /// Ends running providers and refuses new ones. The app's quit handler calls it, so a chat created after the quit
+    /// began still finds providers refused.
+    static func endProvidersForQuit() {
+        GlobalProviderProcesses.quit()
     }
+
+    /// False once Programa is quitting: a provider requested now never starts.
+    static var admitsProviders: Bool { GlobalProviderProcesses.admitsNewProcesses }
+
+    #if DEBUG
+    /// Lets a test undo `endProvidersForQuit()`; the quit state is process-wide.
+    static func resetQuitForTesting() { GlobalProviderProcesses.resetQuit() }
+    #endif
 
     /// `readable` are the folders a read-only turn may read besides `directory`.
     static func run(
         provider: GlobalChatProvider, access: GlobalProviderAccess, prompt: String, sessionID: String?, directory: URL,
         readable: [URL] = [], systemPrompt: String? = nil, browserScope: BrowserScope? = nil
     ) async throws -> GlobalProviderReply {
+        guard admitsProviders else { throw GlobalProviderRunError.failed }
         let socketPath: String? = access == .operatorMode ? await resolveOperatorSocketPath() : nil
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
@@ -1091,22 +1101,23 @@ nonisolated private enum GlobalProviderProcesses {
     }
 
     private static let registry = OSAllocatedUnfairLock(initialState: Registry())
-    private static let quitObserver: Void = {
-        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            let owned = registry.withLock { registry in
-                registry.quitting = true
-                defer { registry.owned.removeAll() }
-                return registry.owned
-            }
-            for (root, descendants) in owned { terminate(root, descendants: descendants) }
+    /// Ends every provider a turn still owns and refuses new ones; the app's quit handler is the only caller.
+    static func quit() {
+        let owned = registry.withLock { registry in
+            registry.quitting = true
+            defer { registry.owned.removeAll() }
+            return registry.owned
         }
-    }()
-
-    /// False once Programa is quitting, so nothing new is spawned. `track` still ends a process that started anyway.
-    static func observeQuit() {
-        _ = quitObserver
+        for (root, descendants) in owned { terminate(root, descendants: descendants) }
     }
 
+    #if DEBUG
+    static func resetQuit() {
+        registry.withLock { $0.quitting = false }
+    }
+    #endif
+
+    /// False once Programa is quitting, so nothing new is spawned. `track` still ends a process that started anyway.
     static var admitsNewProcesses: Bool {
         registry.withLock { !$0.quitting }
     }
