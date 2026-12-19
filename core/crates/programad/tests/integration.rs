@@ -87,6 +87,21 @@ impl Client {
     }
 }
 
+fn read_chunk(read: &Value) -> (u64, Vec<u8>) {
+    let chunk = B64.decode(read["data"].as_str().unwrap()).unwrap();
+    // The tail can advance after the read or extend beyond a partial chunk.
+    let next = read["offset"].as_u64().unwrap() + chunk.len() as u64;
+    (next, chunk)
+}
+
+#[test]
+fn replay_cursor_tracks_consumed_bytes() {
+    let partial = json!({"offset": 12, "data": B64.encode(b"MARK"), "tail_offset": 47});
+    assert_eq!(read_chunk(&partial), (16, b"MARK".to_vec()));
+    let empty = json!({"offset": 16, "data": "", "tail_offset": 47});
+    assert_eq!(read_chunk(&empty), (16, Vec::new()));
+}
+
 fn spawn_daemon(
     socket_path: std::path::PathBuf,
 ) -> (
@@ -286,8 +301,8 @@ async fn full_session_lifecycle_survives_client_disconnect() {
         let read = client
             .call("session.read", json!({"id": session_id, "offset": offset}))
             .await;
-        let chunk = B64.decode(read["data"].as_str().unwrap()).unwrap();
-        offset = read["tail_offset"].as_u64().unwrap();
+        let (next, chunk) = read_chunk(&read);
+        offset = next;
         seen.push_str(&String::from_utf8_lossy(&chunk));
         if seen.contains("hello from client A") {
             break;
@@ -303,7 +318,7 @@ async fn full_session_lifecycle_survives_client_disconnect() {
         "expected our write to be echoed back into the WAL, got: {seen:?}"
     );
 
-    let tail_before_detach = offset;
+    let consumed_before_detach = offset;
 
     client
         .call(
@@ -353,18 +368,22 @@ async fn full_session_lifecycle_survives_client_disconnect() {
     let _second_fd = client2.recv_fd().await;
     let replay_from = attach2["replay_from"].as_u64().unwrap();
     assert!(
-        replay_from <= tail_before_detach,
+        replay_from <= consumed_before_detach,
         "replay_from should cover prior output"
     );
 
     let mut replayed = String::new();
     let mut offset2 = replay_from;
+    // Force a partial read even when the entire replay is already available.
     for _ in 0..100 {
         let read = client2
-            .call("session.read", json!({"id": session_id, "offset": offset2}))
+            .call(
+                "session.read",
+                json!({"id": session_id, "offset": offset2, "max_len": 4}),
+            )
             .await;
-        let chunk = B64.decode(read["data"].as_str().unwrap()).unwrap();
-        offset2 = read["tail_offset"].as_u64().unwrap();
+        let (next, chunk) = read_chunk(&read);
+        offset2 = next;
         replayed.push_str(&String::from_utf8_lossy(&chunk));
         if replayed.contains("second write while detached") {
             break;
