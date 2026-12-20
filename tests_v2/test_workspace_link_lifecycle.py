@@ -78,6 +78,10 @@ def main():
         command = arguments(pid)
         return None if command is None else "--session-escrow-holder" in command.split()
 
+    def runs_app(command):
+        # ps prints the bare executable path for a copy started without arguments.
+        return command is not None and (command == str(executable) or command.startswith(str(executable) + " "))
+
     matches = subprocess.run(["/usr/bin/pgrep", "-x", "Programa( DEV.*)?"],
                              capture_output=True, text=True, timeout=5)
     require(matches.returncode in (0, 1) and all(is_holder(int(pid)) is not False for pid in matches.stdout.split()),
@@ -210,8 +214,7 @@ def main():
             def launched():
                 pid = peer(control)
                 command = arguments(pid)
-                require(pid > 1 and pid not in previous and command is not None
-                        and command.startswith(str(executable) + " ")
+                require(pid > 1 and pid not in previous and runs_app(command)
                         and "--session-escrow-holder" not in command.split(), "Unexpected socket owner")
                 return pid
 
@@ -517,8 +520,8 @@ def main():
                     return
                 started = started_at(pid)
                 command = arguments(pid)
-                require(pid not in previous and started is not None and command is not None
-                        and command.startswith(str(executable) + " "), "Unknown process on fixture socket")
+                require(pid not in previous and started is not None and runs_app(command),
+                        "Unknown process on fixture socket")
                 send(pid, started, signal.SIGKILL)
                 eventually("unattached app exit", lambda: started_at(pid) != started, 10)
 
