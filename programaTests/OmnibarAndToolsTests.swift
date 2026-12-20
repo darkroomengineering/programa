@@ -169,6 +169,19 @@ final class CanonicalSubprocessRunnerTests: XCTestCase {
     func testAutomaticGitFindsHomebrewHelpers() throws {
         // A Finder-launched app inherits a PATH without Homebrew, where git-lfs lives; the LFS
         // filter then fails every checkout. The alias prints the PATH git hands its helpers.
+        // Start from launchd's minimal PATH so the test fails without the fallback folders, even
+        // on a host whose own PATH already has Homebrew.
+        let originalPath = ProcessInfo.processInfo.environment["PATH"]
+        defer {
+            if let originalPath {
+                setenv("PATH", originalPath, 1)
+            } else {
+                unsetenv("PATH")
+            }
+        }
+        XCTAssertEqual(setenv("PATH", "/usr/bin:/bin", 1), 0)
+        XCTAssertEqual(ProcessInfo.processInfo.environment["PATH"], "/usr/bin:/bin")
+
         let result = CanonicalSubprocessRunner.runAutomaticGit(
             arguments: ["-c", "alias.printpath=!printf %s \"$PATH\"", "printpath"],
             currentDirectory: FileManager.default.temporaryDirectory.path,
