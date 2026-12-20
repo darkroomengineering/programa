@@ -35,7 +35,7 @@
 			<key>CFBundleURLName</key>
 			<string>Programa Workspace</string>
 			<key>CFBundleURLSchemes</key>
-			<array><string>programa</string></array>
+			<array><string>$(PROGRAMA_URL_SCHEME)</string></array>
 		</dict>
 	</array>
 	<key>CFBundleName</key>

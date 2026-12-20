@@ -3008,6 +3008,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa.debug;
 				PRODUCT_NAME = "Programa DEV";
+				PROGRAMA_URL_SCHEME = "programa-dev";
 				SPARKLE_PUBLIC_KEY = "avjcgKibf1FTvhIjLBxhd+0HSpsXU4D0IGlVk8cgqRc=";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "programa-Bridging-Header.h";
@@ -3049,6 +3050,7 @@
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.darkroom.programa;
 				PRODUCT_NAME = Programa;
+				PROGRAMA_URL_SCHEME = programa;
 				SPARKLE_PUBLIC_KEY = "avjcgKibf1FTvhIjLBxhd+0HSpsXU4D0IGlVk8cgqRc=";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "programa-Bridging-Header.h";
