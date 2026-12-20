@@ -150,7 +150,12 @@ enum SessionRestorePolicy {
         if isRunningUnderAutomatedTests(environment: environment) {
             return .skip
         }
+        return launchTarget(arguments: arguments)
+    }
 
+    /// What the launch arguments ask for, whether or not restore is enabled. A second
+    /// launch forwards its workspace link to the running instance from this.
+    static func launchTarget(arguments: [String] = CommandLine.arguments) -> Launch {
         // Workspace references select from the restored session. A separate open
         // target still takes precedence. Ignore Finder PSNs and defaults pairs.
         var workspace: UUID?
@@ -165,8 +170,9 @@ enum SessionRestorePolicy {
                 skipValue = true
                 continue
             }
-            // Even a malformed link must not suppress recovery or select a workspace.
-            guard argument.lowercased().hasPrefix(AppReference.workspace.rawValue) else { return .skip }
+            // A link in the app's own scheme, even a malformed one, never suppresses
+            // recovery. Only a valid workspace link selects a workspace.
+            guard AppReference.isAppLink(argument) else { return .skip }
             if let reference = AppReference.workspace.id(from: argument) { workspace = reference }
         }
         return .restore(workspace: workspace)

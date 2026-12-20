@@ -1219,8 +1219,15 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(SessionRestorePolicy.launch(
             arguments: arguments, environment: ["PROGRAMA_DISABLE_SESSION_RESTORE": "1"]
         ), .skip)
+        XCTAssertEqual(SessionRestorePolicy.launchTarget(arguments: arguments), .restore(workspace: id),
+                       "A second launch forwards its link even when restore is off")
         XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", "-key", link], environment: [:]),
                        .restore(workspace: nil))
+        for malformed in [link.replacingOccurrences(of: "://workspace/", with: "://workspace:9/"),
+                          link.replacingOccurrences(of: "://workspace/", with: "://user@WORKSPACE/")] {
+            XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", malformed], environment: [:]),
+                           .restore(workspace: nil), "A malformed link still restores the session")
+        }
     }
 
     func testRestorePolicyAllowsFinderStyleLaunchArgumentsOnly() {

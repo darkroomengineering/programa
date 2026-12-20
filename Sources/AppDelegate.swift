@@ -5180,7 +5180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         if let bundleURL = existing.bundleURL {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
-            if case .restore(let reference?) = SessionRestorePolicy.launch(),
+            if case .restore(let reference?) = SessionRestorePolicy.launchTarget(),
                let url = URL(string: AppReference.workspace.string(for: reference)) {
                 NSWorkspace.shared.open([url], withApplicationAt: bundleURL, configuration: configuration) { _, error in
                     if error != nil { dilog("workspace.link", "pid=\(ownPid) outcome=handoff_failed") }
