@@ -2,7 +2,11 @@ import AppKit
 import Foundation
 
 enum AppReference: String {
+    #if DEBUG
+    case workspace = "programa-dev://workspace/"
+    #else
     case workspace = "programa://workspace/"
+    #endif
     case chat = "browsee://chat/"
 
     func id(from text: String) -> UUID? {
@@ -16,6 +20,13 @@ enum AppReference: String {
 
     func string(for id: UUID) -> String {
         rawValue + id.uuidString.lowercased()
+    }
+
+    /// Whether text is a link in a scheme this build handles, such as a workspace link,
+    /// valid or not. Such a link never names a file or folder to open.
+    static func isAppLink(_ text: String) -> Bool {
+        guard let colon = text.firstIndex(of: ":") else { return false }
+        return isProgramaScheme(String(text[..<colon]))
     }
 
     static func workspacePasteboardItem(id: UUID, name: String) -> NSPasteboardItem {

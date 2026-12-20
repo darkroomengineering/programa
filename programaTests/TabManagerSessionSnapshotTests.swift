@@ -9,6 +9,18 @@ import XCTest
 
 @MainActor
 final class TabManagerSessionSnapshotTests: XCTestCase {
+    func testAppRegistersOnlyItsOwnURLScheme() throws {
+        let types = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        let link = try XCTUnwrap(URL(string: AppReference.workspace.string(for: UUID())))
+        XCTAssertEqual(link.scheme, schemes.first)
+        #if DEBUG
+        XCTAssertEqual(schemes, ["programa-dev"])
+        #else
+        XCTAssertEqual(schemes, ["programa"])
+        #endif
+    }
+
     func testWorkspaceClipboardIncludesDisplayNameAndNativeURL() {
         let id = UUID()
         let link = AppReference.workspace.string(for: id)
@@ -42,8 +54,10 @@ final class TabManagerSessionSnapshotTests: XCTestCase {
         let id = UUID()
         let link = AppReference.workspace.string(for: id)
         XCTAssertEqual(AppReference.workspace.id(from: link), id)
-        for value in [link + "/", link + "?shell=true", link + "#x", "programa://workspace:9/" + id.uuidString,
-                      "programa://user@workspace/" + id.uuidString, "programa://workspace/%2F" + id.uuidString,
+        for value in [link + "/", link + "?shell=true", link + "#x",
+                      link.replacingOccurrences(of: "workspace/", with: "workspace:9/"),
+                      link.replacingOccurrences(of: "workspace/", with: "user@workspace/"),
+                      link.replacingOccurrences(of: "workspace/", with: "workspace/%2F"),
                       "file:///tmp/example", AppReference.chat.string(for: id)] {
             XCTAssertNil(AppReference.workspace.id(from: value), value)
         }
