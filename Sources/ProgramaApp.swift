@@ -253,10 +253,6 @@ struct programaApp: App {
                 .environmentObject(sidebarState)
                 .environmentObject(sidebarSelectionState)
                 .environmentObject(programaConfigStore)
-                // AppDelegate.application(_:open:) handles every link and file. Unless an open
-                // window claims the event, SwiftUI also builds another window for it with this
-                // window's id and TabManager, and closing that copy ends every workspace.
-                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onAppear {
 #if DEBUG
                     if ProcessInfo.processInfo.environment["PROGRAMA_UI_TEST_MODE"] == "1" {

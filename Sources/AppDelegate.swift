@@ -365,6 +365,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
     }
 
+    /// SwiftUI answers a link with another window from the app's only WindowGroup, even while the
+    /// main window is open. That window reuses the main window's id and TabManager, and closing it
+    /// ends every workspace. Called once launch finishes: a link that launches the app is still
+    /// left to SwiftUI, which opens the first window for it; later links skip SwiftUI.
+    private func takeLinkEventsFromSwiftUI() {
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+#if DEBUG
+        traceWindowLifecycle("urlEvent")
+#endif
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text) else { return }
+        application(NSApplication.shared, open: [url])
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
 #if DEBUG
         traceWindowLifecycle("delivery")
@@ -549,6 +571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        takeLinkEventsFromSwiftUI()
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()
