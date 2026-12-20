@@ -22,11 +22,11 @@ enum AppReference: String {
         rawValue + id.uuidString.lowercased()
     }
 
-    /// Whether text is a link in this build's own scheme, such as a workspace link, valid
-    /// or not. Such a link never names a file or folder to open.
+    /// Whether text is a link in a scheme this build handles, such as a workspace link,
+    /// valid or not. Such a link never names a file or folder to open.
     static func isAppLink(_ text: String) -> Bool {
-        guard let end = workspace.rawValue.range(of: "://") else { return false }
-        return text.lowercased().hasPrefix(String(workspace.rawValue[..<end.upperBound]))
+        guard let colon = text.firstIndex(of: ":") else { return false }
+        return isProgramaScheme(String(text[..<colon]))
     }
 
     static func workspacePasteboardItem(id: UUID, name: String) -> NSPasteboardItem {

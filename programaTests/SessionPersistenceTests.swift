@@ -1224,7 +1224,8 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", "-key", link], environment: [:]),
                        .restore(workspace: nil))
         for malformed in [link.replacingOccurrences(of: "://workspace/", with: "://workspace:9/"),
-                          link.replacingOccurrences(of: "://workspace/", with: "://user@WORKSPACE/")] {
+                          link.replacingOccurrences(of: "://workspace/", with: "://user@WORKSPACE/"),
+                          link.replacingOccurrences(of: "://", with: ":/")] {
             XCTAssertEqual(SessionRestorePolicy.launch(arguments: ["programa", malformed], environment: [:]),
                            .restore(workspace: nil), "A malformed link still restores the session")
         }
