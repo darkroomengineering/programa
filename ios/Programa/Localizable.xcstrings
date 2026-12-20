@@ -4899,6 +4899,54 @@
         }
       }
     },
+    "settings.connection.macAwake.canSleep": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac can sleep"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac はスリープできます"
+          }
+        }
+      }
+    },
+    "settings.connection.macAwake.keepingAwake": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programa is keeping your Mac awake"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programa が Mac のスリープを防いでいます"
+          }
+        }
+      }
+    },
+    "settings.connection.macAwake.off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Mac Awake While Agents Run is off on your Mac"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac で「エージェント実行中は Mac をスリープさせない」がオフです"
+          }
+        }
+      }
+    },
     "settings.connection.offline": {
       "localizations": {
         "en": {
