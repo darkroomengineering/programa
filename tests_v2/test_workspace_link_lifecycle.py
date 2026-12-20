@@ -2,6 +2,11 @@
 
 Use --app <absolute path to Programa DEV.app> --disposable-vm. Run last,
 before the display is removed and the VM is discarded.
+
+Three workspaces each run a synthetic agent. Workspace links arrive while the
+app runs (LaunchServices and a forwarding second launch) and at cold launch
+after a crash (LaunchServices and launch arguments), valid and missing. Every
+step keeps the same window, the workspaces, the saved session and the agents.
 """
 
 import argparse
@@ -19,6 +24,8 @@ import sys
 import tempfile
 import time
 import uuid
+
+DEFAULTS = ["-socketControlMode", "full", "-sessionPersistScrollback", "YES", "-programaWelcomeShown", "YES"]
 
 
 def main():
@@ -51,15 +58,25 @@ def main():
     fingerprint = subprocess.check_output([str(repo / "scripts/source-fingerprint.sh"), str(repo)],
                                           text=True, timeout=30).strip()
     require(fingerprint and fingerprint == info.get("ProgramaSourceFingerprint"), "Stale build")
-    # Another lifecycle fixture may have left a detached escrow holder.
-    # It shares the executable but never registers a UI with LaunchServices.
-    def is_holder(pid):
+
+    def arguments(pid):
         result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "args="],
                                 capture_output=True, text=True, timeout=5)
         if result.returncode == 1 and pid not in processes():
             return None
         result.check_returncode()
-        return "--session-escrow-holder" in result.stdout.split()
+        return result.stdout.strip()
+
+    def started_at(pid):
+        result = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "lstart="],
+                                capture_output=True, text=True, timeout=5)
+        return " ".join(result.stdout.split()) or None
+
+    # Another lifecycle fixture may have left a detached escrow holder.
+    # It shares the executable but never registers a UI with LaunchServices.
+    def is_holder(pid):
+        command = arguments(pid)
+        return None if command is None else "--session-escrow-holder" in command.split()
 
     matches = subprocess.run(["/usr/bin/pgrep", "-x", "Programa( DEV.*)?"],
                              capture_output=True, text=True, timeout=5)
@@ -86,11 +103,16 @@ def main():
             "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "SHELL", "__CF_USER_TEXT_ENCODING")}
         env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), PROGRAMA_TAG=tag,
                    PROGRAMA_DIAGNOSTICS_LOG=str(log))
+        listener = f"socket.listener start path={control} "
+        # The app under test: pid, start time, and the Popen handle when this script spawned it.
         current = None
         window_id = None
         heartbeats = {}
-        pane_roots = {}
+        roots = []
         owned = {}
+
+        def link(reference):
+            return f"programa-dev://workspace/{reference}"
 
         def peer(path):
             with socket.socket(socket.AF_UNIX) as conn:
@@ -98,9 +120,15 @@ def main():
                 conn.connect(str(path))
                 return struct.unpack("i", conn.getsockopt(0, 2, 4))[0]
 
+        def alive():
+            pid, started, process = current
+            if process is not None and process.poll() is not None:
+                return False
+            return started_at(pid) == started
+
         def check_server():
-            require(current.poll() is None, "Fixture app exited")
-            require(peer(control) == current.pid, "Socket belongs to another process")
+            require(alive(), "Fixture app exited")
+            require(peer(control) == current[0], "Socket belongs to another process")
             return True
 
         def call(method, params=None):
@@ -109,44 +137,119 @@ def main():
 
         def registered():
             windows = call("window.list")["windows"]
-            require(len(windows) <= 1, "Unexpected extra window at startup")
+            require(len(windows) <= 1, f"Unexpected extra window: workspaces={[w['workspace_count'] for w in windows]}")
             return windows[0]["id"] if windows else None
 
-        def launch(reference=None):
+        def log_text():
+            # The app rotates the log once it passes 2 MiB.
+            return "".join(path.read_text() for path in (log.with_name(log.name + ".1"), log) if path.exists())
+
+        def listener_starts():
+            return log_text().count(listener)
+
+        def link_marker():
+            return f"workspace.link pid={current[0]} bundle={bundle} windows=1\n"
+
+        def require_single_window():
+            # A window built for a link would take over this window's id and workspaces.
+            reindex = rf"^\S+ workspace\.window pid={current[0]} event=reindex "
+            require(re.search(reindex, log_text(), re.MULTILINE) is None, "A link opened a second main window")
+
+        def attach(pid, process, starts):
             nonlocal current, window_id
-            listener = f"socket.listener start path={control} "
-            previous_starts = log.read_text().count(listener) if log.exists() else 0
-            command = [str(executable), "-socketControlMode", "full",
-                       "-sessionPersistScrollback", "YES", "-programaWelcomeShown", "YES"]
-            if reference is not None:
-                command.append(f"programa-dev://workspace/{reference}")
-            current = subprocess.Popen(command,
-                                       env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            started = started_at(pid)
+            require(started is not None, "Fixture app exited during launch")
+            current = (pid, started, process)
             eventually("socket owned by fixture", check_server)
             identity = call("system.identify")
             require(identity["socket_path"] == str(control) and
                     identity["build"]["source_fingerprint"] == fingerprint, "Wrong instance")
             window_id = eventually("registered fixture window", registered)
-            eventually("fixture diagnostics active", lambda: log.read_text().count(listener) > previous_starts,
-                       timeout=5)
+            eventually("fixture diagnostics active", lambda: listener_starts() > starts, timeout=5)
+
+        def launch(reference=None):
+            starts = listener_starts()
+            command = [str(executable), *DEFAULTS]
+            if reference is not None:
+                command.append(link(reference))
+            process = subprocess.Popen(command, env=env, cwd=root,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            attach(process.pid, process, starts)
+
+        def ls_instances():
+            # LaunchServices sends a link to one of these processes instead of launching the app.
+            found = subprocess.run(["/usr/bin/lsappinfo", "find", f"bundleid={bundle}"],
+                                   capture_output=True, text=True, timeout=5, check=True).stdout
+            instances = []
+            for asn in re.findall(r"ASN:0x[0-9a-f]+-0x[0-9a-f]+", found):
+                info = subprocess.run(["/usr/bin/lsappinfo", "info", "-only", "pid", asn],
+                                      capture_output=True, text=True, timeout=5).stdout
+                pid = re.search(r"\bpid\s*=\s*(\d+)", info)
+                instances.append(int(pid.group(1)) if pid else None)
+            return instances
+
+        def report_ls_instances():
+            instances = ls_instances()
+            holders = sum(1 for pid in instances if pid is not None and is_holder(pid))
+            print(f"LaunchServices instances={len(instances)} holders={holders}", file=sys.stderr)
+
+        def launch_through_launchservices(reference):
+            # A link opened while no copy runs launches the app and delivers the URL as an event.
+            try:
+                eventually("LaunchServices released the stopped app", lambda: not ls_instances(), timeout=10)
+            except RuntimeError:
+                report_ls_instances()
+                raise
+            starts = listener_starts()
+            command = ["/usr/bin/open", "-a", str(app)]
+            for key, value in env.items():
+                command += ["--env", f"{key}={value}"]
+            subprocess.run([*command, link(reference), "--args", *DEFAULTS],
+                           check=True, timeout=30, env=env, cwd=root)
+
+            def launched():
+                pid = peer(control)
+                command = arguments(pid)
+                require(pid > 1 and pid not in previous and command is not None
+                        and command.startswith(str(executable) + " ")
+                        and "--session-escrow-holder" not in command.split(), "Unexpected socket owner")
+                return pid
+
+            try:
+                pid = eventually("app launched by LaunchServices", launched)
+            except RuntimeError:
+                report_ls_instances()
+                raise
+            attach(pid, None, starts)
 
         def stop():
-            if current is not None and current.poll() is None:
-                current.kill()
-                current.wait(timeout=10)
+            if current is None:
+                return
+            pid, started, process = current
+            if process is not None:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=10)
+            elif started_at(pid) == started:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            eventually("fixture app exit", lambda: started_at(pid) != started, timeout=10)
 
         def workspace_rows():
             result = call("workspace.list", {"window_id": window_id})
             require(result["window_id"] == window_id, "Workspace manager changed windows")
             return result["workspaces"]
 
+        def surfaces(workspace):
+            return [s["id"].lower() for s in call("surface.list", {"workspace_id": workspace})["surfaces"]]
+
         def live():
             require(registered() == window_id, "Original window missing or replaced")
             rows = workspace_rows()
             ids = [r["id"].lower() for r in rows]
-            panels = [[s["id"].lower() for s in call("surface.list", {"workspace_id": w})["surfaces"]]
-                      for w in ids]
-            return ids, panels, [i for i, row in enumerate(rows) if row["selected"]]
+            return ids, [surfaces(w) for w in ids], [i for i, row in enumerate(rows) if row["selected"]]
 
         def saved(marker=None):
             windows = json.loads(snapshot.read_text())["windows"]
@@ -167,32 +270,32 @@ def main():
             if not windows[0]["visible"]:
                 return False
             selected, = [row["id"] for row in workspace_rows() if row["selected"]]
-            surfaces = call("surface.health", {"workspace_id": selected})["surfaces"]
-            return len(surfaces) == 1 and surfaces[0]["type"] == "terminal" and surfaces[0]["in_window"] is True
+            health = call("surface.health", {"workspace_id": selected})["surfaces"]
+            return len(health) == 1 and health[0]["type"] == "terminal" and health[0]["in_window"] is True
 
         def open_reference(reference):
             verify_children()
             eventually("visible fixture window and attached terminal before URL", ready_for_link, timeout=15)
-            marker = f"workspace.link pid={current.pid} bundle={bundle} windows=1"
-            delivery = f"workspace.delivery pid={current.pid} "
-            before = log.read_text()
+            marker = link_marker()
+            delivery = f"workspace.delivery pid={current[0]} "
+            before = log_text()
             check_server()
-            subprocess.run(["/usr/bin/open", "-a", str(app), f"programa-dev://workspace/{reference}"],
+            subprocess.run(["/usr/bin/open", "-a", str(app), link(reference)],
                            check=True, timeout=10, env=env)
             try:
                 eventually("link received by original process",
-                           lambda: log.read_text().count(marker + "\n") > before.count(marker + "\n"), timeout=15)
+                           lambda: log_text().count(marker) > before.count(marker), timeout=15)
             except RuntimeError:
-                print(f"Link probe pid={current.pid} exit={current.poll()}", file=sys.stderr)
+                print(f"Link probe pid={current[0]} alive={alive()}", file=sys.stderr)
                 try:
-                    after = log.read_text()
+                    after = log_text()
                     for stage in (delivery + "urls=", delivery + "parsed=true",
-                                  f"workspace.link pid={current.pid} bundle={bundle} windows="):
+                                  f"workspace.link pid={current[0]} bundle={bundle} windows="):
                         print(f"{stage} records={after.count(stage) - before.count(stage)}", file=sys.stderr)
                 except (OSError, UnicodeError) as error:
                     print(f"Delivery log unavailable: {type(error).__name__}", file=sys.stderr)
                 try:
-                    print(f"Original socket owner={peer(control) == current.pid}", file=sys.stderr)
+                    print(f"Original socket owner={peer(control) == current[0]}", file=sys.stderr)
                     check_server()
                     result = call("workspace.list")
                     rows = result["workspaces"]
@@ -204,6 +307,7 @@ def main():
                     print(f"Socket diagnostics unavailable: {type(error).__name__}", file=sys.stderr)
                 raise
             check_server()
+            require_single_window()
 
         def verify_children():
             after = time.time()
@@ -222,19 +326,68 @@ def main():
                 return meta.get("childPID")
             return None
 
-        def check_missing(expected, references):
+        def adopt_child(surface, work, nonce):
+            # The child is a descendant of the pane's escrowed root, so it outlives the app.
+            path = work / "heartbeat.json"
+            beat = eventually("synthetic child", lambda: json.loads(path.read_text()))
+            require(beat["nonce"] == nonce, "Unknown heartbeat")
+            pid = beat["pid"]
+            root_pid = eventually("isolated escrow", lambda: escrow(surface))
+            table = processes()
+            parent = table[pid][0]
+            while parent > 1 and parent != root_pid:
+                parent = table.get(parent, (1, None))[0]
+            require(root_pid > 1 and parent == root_pid, "Heartbeat outside this pane")
+            heartbeats[path] = (nonce, pid, table[pid][1])
+            owned[pid] = table[pid][1]
+            return root_pid
+
+        def child_command():
+            nonce = uuid.uuid4().hex
+            work = root / nonce
+            work.mkdir()
+            return shlex.join([sys.executable, "-u", str(child), str(work), nonce]), work, nonce
+
+        def check_missing(expected):
             ids, panels, selection = expected
-            selected, = selection
             open_reference(uuid.uuid4())
             # Keep the nonblocking sheet open until the controlled crash.
             # Never send desktop-wide keystrokes to dismiss it.
             require(live() == expected, "Missing link changed live state")
             # Require an autosave that cannot have come from before the URL.
             marker = "Link check " + uuid.uuid4().hex
-            call("workspace.rename", {"workspace_id": ids[selected], "title": marker})
+            call("workspace.rename", {"workspace_id": ids[selection[0]], "title": marker})
             actual = eventually("post-link autosave", lambda: saved(marker), timeout=100)
-            require(actual == (references, panels, selection), "Missing link changed saved state")
+            require(actual == (refs, panels, selection), "Missing link changed saved state")
             require(live() == expected, "Workspace tree changed while saving")
+            require_single_window()
+            verify_children()
+
+        def relaunch(start, selection):
+            # A controlled crash, then a cold launch that carries a link.
+            stop()
+            verify_children()
+            start()
+
+            def restored():
+                ids, panels, chosen = live()
+                return (len(ids) == 3 and chosen == [selection] and link_marker() in log_text()
+                        and (ids, panels, chosen))
+            ids, panels, _ = eventually("link handled after the restored session", restored)
+            require(all(len(p) == 1 for p in panels) and not set(ids) & set(refs),
+                    "Expected restored workspace instances")
+            # Restore revives each pane under a new id, bound to the same escrowed shell.
+            for workspace, (pane,), root_pid in zip(ids, panels, roots):
+                call("workspace.select", {"workspace_id": workspace})
+                eventually("restored pane bound to original child", lambda: escrow(pane) == root_pid)
+            call("workspace.select", {"workspace_id": ids[selection]})
+            # Require an autosave by the restored instance itself.
+            marker = "Relaunch check " + uuid.uuid4().hex
+            call("workspace.rename", {"workspace_id": ids[selection], "title": marker})
+            actual = eventually("restored session autosave", lambda: saved(marker), timeout=100)
+            require(actual == (refs, panels, [selection]), "Restored session saved incorrectly")
+            require(live() == (ids, panels, [selection]), "Restored tree changed while saving")
+            require_single_window()
             verify_children()
 
         def deadline_reached(_signum, _frame):
@@ -243,74 +396,55 @@ def main():
         # Reserve time for teardown even when multiple autosaves are slow.
         signal.signal(signal.SIGALRM, deadline_reached)
         signal.alarm(600)
+        refs = []
         try:
             launch()
-            eventually("bootstrap workspace", lambda: len(workspace_rows()) == 1)
+
+            def bootstrap():
+                rows = workspace_rows()
+                return rows[0]["id"].lower() if len(rows) == 1 else None
+            first = eventually("bootstrap workspace", bootstrap)
+            first_surface = eventually("bootstrap terminal",
+                                       lambda: (found := surfaces(first)) and len(found) == 1 and found[0])
+            command, work, nonce = child_command()
+            call("surface.send_text", {"workspace_id": first, "surface_id": first_surface, "text": command + "\n"})
+            pane_roots = {first_surface: adopt_child(first_surface, work, nonce)}
             for _ in range(2):
-                nonce = uuid.uuid4().hex
-                work = root / nonce
-                work.mkdir()
+                command, work, nonce = child_command()
                 created = call("workspace.create", {
-                    "window_id": window_id,
-                    "initial_command": shlex.join([sys.executable, "-u", str(child), str(work), nonce]),
-                    "working_directory": str(work),
+                    "window_id": window_id, "initial_command": command, "working_directory": str(work),
                 })
-                path = work / "heartbeat.json"
-                beat = eventually("synthetic child", lambda: json.loads(path.read_text()))
-                require(beat["nonce"] == nonce, "Unknown heartbeat")
-                pid = beat["pid"]
                 surface = created["surface_id"].lower()
-                root_pid = eventually("isolated escrow", lambda: escrow(surface))
-                table = processes()
-                parent = table[pid][0]
-                while parent > 1 and parent != root_pid:
-                    parent = table.get(parent, (1, None))[0]
-                require(root_pid > 1 and parent == root_pid, "Heartbeat outside this pane")
-                heartbeats[path] = (nonce, pid, table[pid][1])
-                owned[pid] = table[pid][1]
-                pane_roots[surface] = root_pid
+                pane_roots[surface] = adopt_child(surface, work, nonce)
             refs, panels, selected = live()
-            require(len(set(refs)) == 3 and all(len(p) == 1 for p in panels)
-                    and len(selected) == 1, "Expected three single-pane workspaces")
+            require(len(set(refs)) == 3 and all(len(p) == 1 for p in panels) and len(selected) == 1
+                    and sorted(pane_roots) == sorted(p[0] for p in panels), "Expected three agent workspaces")
+            roots = [pane_roots[pane] for pane, in panels]
+
+            # A valid link while running selects the workspace in the original window.
             target = (selected[0] + 1) % 3
             expected = (refs, panels, [target])
             open_reference(refs[target])
             eventually("valid link selects the existing workspace", lambda: live() == expected)
-            # A second launch must forward its own target and leave the first PID alive.
+            verify_children()
+            # A second launch forwards its own target and leaves the first process alive.
             target = (target + 1) % 3
             expected = (refs, panels, [target])
-            subprocess.run([str(executable), f"programa-dev://workspace/{refs[target]}"],
+            subprocess.run([str(executable), link(refs[target])],
                            check=True, timeout=15, env=env, cwd=root)
             eventually("second launch forwards the target", lambda: live() == expected)
+            require_single_window()
             eventually("autosaved three workspaces", lambda: saved() == expected, timeout=100)
             verify_children()
-            check_missing(expected, refs)
-            stop()
-            verify_children()
+            check_missing(expected)
+            # Cold launches through LaunchServices restore the session before handling the link.
+            relaunch(lambda: launch_through_launchservices(uuid.uuid4()), target)
             # Choose a different reference so restoring only the saved selection fails.
             target = (target + 1) % 3
-            launch(refs[target])
-            def restored_target():
-                ids, _, chosen = live()
-                return len(ids) == 3 and chosen == [target] and log.exists() and (
-                    f"workspace.link pid={current.pid} bundle={bundle} windows=1\n" in log.read_text())
-            eventually("cold link selects from the restored session", restored_target)
-            restored, new_panels, selection = live()
-            require(selection == [target] and all(len(p) == 1 for p in new_panels)
-                    and restored != refs, "Expected restored workspace instances")
-            eventually("restored references and panes",
-                       lambda: saved() == (refs, new_panels, [target]), timeout=100)
-            require(len(pane_roots) == 2 and set(pane_roots) <= {p[0] for p in panels},
-                    "Missing synthetic panes")
-            for workspace, old, new in zip(restored, panels, new_panels):
-                if old[0] in pane_roots:
-                    call("workspace.select", {"workspace_id": workspace})
-                    eventually("restored pane bound to original child",
-                               lambda: escrow(new[0]) == pane_roots[old[0]])
-            call("workspace.select", {"workspace_id": restored[target]})
-            eventually("restored selection saved",
-                       lambda: saved() == (refs, new_panels, [target]), timeout=100)
-            check_missing((restored, new_panels, selection), refs)
+            relaunch(lambda: launch_through_launchservices(refs[target]), target)
+            # A link in the launch arguments restores first too.
+            target = (target + 1) % 3
+            relaunch(lambda: launch(refs[target]), target)
         finally:
             signal.alarm(0)
             original_error = sys.exc_info()[0] is not None
@@ -319,12 +453,12 @@ def main():
             if original_error and current is not None:
                 # Only expose fixed event names and counters from this process.
                 trace = re.compile(
-                    rf"^\S+ workspace\.(?:window|link) pid={current.pid} "
+                    rf"^\S+ workspace\.(?:window|link) pid={current[0]} "
                     rf"(event=(?:register|reindex|orphan|displace|willClose|configure|delivery|dispose) "
                     rf"windows=\d+ workspaces=\d+ socketTabs=\d+ registered=(?:true|false)"
                     rf"|bundle={re.escape(bundle)} windows=\d+)$", re.MULTILINE)
                 try:
-                    for event in trace.findall(log.read_text())[-30:]:
+                    for event in trace.findall(log_text())[-30:]:
                         print(f"Window trace {event}", file=sys.stderr)
                 except (OSError, UnicodeError) as error:
                     print(f"Window trace unavailable: {type(error).__name__}", file=sys.stderr)
@@ -352,10 +486,10 @@ def main():
                 require(verified, "Unexpected process on escrow socket")
                 owned[pid] = entry[1]
 
-            def terminate(pid, started):
+            def send(pid, started, signum):
                 if processes().get(pid, (None, None))[1] == started:
                     try:
-                        os.kill(pid, signal.SIGTERM)
+                        os.kill(pid, signum)
                     except ProcessLookupError:
                         pass
 
@@ -372,14 +506,26 @@ def main():
                 if path.is_socket():
                     path.unlink(missing_ok=True)
 
+            def role(pid):
+                return "child" if any(pid == beat[1] for beat in heartbeats.values()) else "holder"
+
+            def wait_or_kill():
+                try:
+                    eventually("fixture child and holder exit", stopped, 5)
+                except RuntimeError:
+                    # The holder can start with SIGTERM blocked, inherited from the app thread that spawned it.
+                    for pid in sorted(survivors):
+                        print(f"Fixture {role(pid)} pid={pid} ignored SIGTERM", file=sys.stderr)
+                        send(pid, owned[pid], signal.SIGKILL)
+                    eventually("fixture child and holder cleanup", stopped, 10)
+
             cleanup("stop app", stop)
             cleanup("identify holder", remember_holder)
             for pid, started in owned.items():
-                cleanup(f"terminate {pid}", terminate, pid, started)
-            cleanup("wait for exit", eventually, "fixture child and holder cleanup", stopped, 10)
+                cleanup(f"terminate {pid}", send, pid, started, signal.SIGTERM)
+            cleanup("wait for exit", wait_or_kill)
             for pid in sorted(survivors):
-                role = "child" if any(pid == beat[1] for beat in heartbeats.values()) else "holder"
-                print(f"Fixture {role} pid={pid} still present", file=sys.stderr)
+                print(f"Fixture {role(pid)} pid={pid} still present", file=sys.stderr)
             for path in (control, holder):
                 cleanup(f"remove {path.name}", remove_socket, path)
             if errors:
@@ -389,7 +535,7 @@ def main():
                 else:
                     raise RuntimeError(message)
 
-    print("PASS: valid and missing links, three workspaces, two live children, crash recovery")
+    print("PASS: three agent workspaces survive valid and missing links while running and at cold launch")
 
 
 if __name__ == "__main__":
