@@ -374,14 +374,17 @@ async fn full_session_lifecycle_survives_client_disconnect() {
 
     let mut replayed = String::new();
     let mut offset2 = replay_from;
-    // Force a partial read even when the entire replay is already available.
+    // Cap only the first read: it forces a partial read even when the whole
+    // replay is already available, and later reads drain the rest quickly.
+    let mut max_len = 4;
     for _ in 0..100 {
         let read = client2
             .call(
                 "session.read",
-                json!({"id": session_id, "offset": offset2, "max_len": 4}),
+                json!({"id": session_id, "offset": offset2, "max_len": max_len}),
             )
             .await;
+        max_len = 65536;
         let (next, chunk) = read_chunk(&read);
         offset2 = next;
         replayed.push_str(&String::from_utf8_lossy(&chunk));
