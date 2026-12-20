@@ -60,8 +60,9 @@ Connect API key, so there are no distribution certificate or profile secrets.
   and deletes that keychain when it ends.
 - **Build number.** The run id followed by a three-digit attempt, so each run and rerun
   uploads a higher build. The version comes from `MARKETING_VERSION` in `ios/project.yml`.
-- **Internal only.** Builds are exported with `testFlightInternalTestingOnly`. They reach
-  internal testers without Beta App Review and can never be submitted to the App Store.
+- **Internal and external.** Builds are exported without `testFlightInternalTestingOnly`.
+  Internal testers get each build without review; the external group behind the public
+  link gets a build after Beta App Review approves it.
 
 When an external TestFlight group has a build available and an active public link, set
 `TESTFLIGHT_PUBLIC_LINK` under Settings > Secrets and variables > Actions > Variables as a

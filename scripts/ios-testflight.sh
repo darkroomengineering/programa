@@ -58,8 +58,9 @@ xcodebuild \
   -allowProvisioningUpdates "${AUTH[@]}" \
   archive
 
-# testFlightInternalTestingOnly keeps the build to internal testers: no Beta App
-# Review wait, and it can never be submitted to the App Store by accident.
+# testFlightInternalTestingOnly is off so a build can go to the external group behind
+# the public TestFlight link once Beta App Review approves it. Internal testers still
+# get each build without review.
 cat > "$OPTIONS" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,7 +71,7 @@ cat > "$OPTIONS" <<EOF
   <key>teamID</key><string>$TEAM_ID</string>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
-  <key>testFlightInternalTestingOnly</key><true/>
+  <key>testFlightInternalTestingOnly</key><false/>
 </dict></plist>
 EOF
 
