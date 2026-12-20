@@ -15,6 +15,8 @@ Programa's native iOS and Android companion apps let you manage both **open work
 2. Scan the QR code (or paste the pairing code) in Programa on iOS or Android.
 3. Every new pairing starts with **all permissions off** so you explicitly grant only what that phone should do.
 
+While an agent works and a phone is paired, Programa stops the Mac from sleeping on its own so the phone can still reach it. The Mac can sleep again two minutes after the last agent goes idle. On iPhone, **Settings → Connected Computer** shows whether the Mac is being kept awake, can sleep, or has this turned off. To turn it off, use **Keep Mac Awake While Agents Run** in **Settings → Agents** on the Mac.
+
 ## Choose what to share
 
 Each switch applies to the currently paired phone. Reconnecting or quitting normally preserves your choices. **Remove Access** forgets that phone, and **Turn Off** closes the mobile connection. Pairing again starts with every switch off.
