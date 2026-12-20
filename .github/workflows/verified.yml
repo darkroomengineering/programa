@@ -1,0 +1,42 @@
+name: Tab order advisory
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'core/crates/programa-domain/src/**'
+      - '.github/verified/**'
+      - '.github/workflows/verified.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verified-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - name: Compare tab order with the verified cases
+        id: replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          result=$(python3 -B .github/verified/check.py)
+          test "$result" = "programa-tab-order matched 21929 cases"
+          echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report incomplete comparison
+        if: ${{ !cancelled() && steps.replay.outcome != 'success' }}
+        run: |
+          echo "::warning::Tab order advisory failed. Inspect the first mismatch or setup error."
+          echo "Tab order comparison failed or did not run. See the log for details." >> "$GITHUB_STEP_SUMMARY"
