@@ -506,6 +506,22 @@ def main():
                 if path.is_socket():
                     path.unlink(missing_ok=True)
 
+            def stop_unattached():
+                # LaunchServices may have started a copy the fixture never attached to. Only a
+                # copy on the fixture's private socket is the fixture's; any other is reported.
+                try:
+                    pid = peer(control)
+                except OSError:
+                    return
+                if current is not None and pid == current[0]:
+                    return
+                started = started_at(pid)
+                command = arguments(pid)
+                require(pid not in previous and started is not None and command is not None
+                        and command.startswith(str(executable) + " "), "Unknown process on fixture socket")
+                send(pid, started, signal.SIGKILL)
+                eventually("unattached app exit", lambda: started_at(pid) != started, 10)
+
             def role(pid):
                 return "child" if any(pid == beat[1] for beat in heartbeats.values()) else "holder"
 
@@ -520,6 +536,7 @@ def main():
                     eventually("fixture child and holder cleanup", stopped, 10)
 
             cleanup("stop app", stop)
+            cleanup("stop unattached app", stop_unattached)
             cleanup("identify holder", remember_holder)
             for pid, started in owned.items():
                 cleanup(f"terminate {pid}", send, pid, started, signal.SIGTERM)
