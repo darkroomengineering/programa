@@ -448,6 +448,8 @@ def main():
             # A link in the launch arguments restores first too.
             target = (target + 1) % 3
             relaunch(lambda: launch(refs[target]), target)
+            # Reports whether a cold launch waited for the app's 3-second window fallback.
+            print(f"Launch window fallbacks={log_text().count(' launch default window missing ')}", file=sys.stderr)
         finally:
             signal.alarm(0)
             original_error = sys.exc_info()[0] is not None
@@ -457,7 +459,7 @@ def main():
                 # Only expose fixed event names and counters from this process.
                 trace = re.compile(
                     rf"^\S+ workspace\.(?:window|link) pid={current[0]} "
-                    rf"(event=(?:register|reindex|orphan|displace|willClose|configure|delivery|dispose) "
+                    rf"(event=(?:register|reindex|orphan|displace|willClose|configure|urlEvent|delivery|dispose) "
                     rf"windows=\d+ workspaces=\d+ socketTabs=\d+ registered=(?:true|false)"
                     rf"|bundle={re.escape(bundle)} windows=\d+)$", re.MULTILINE)
                 try:
