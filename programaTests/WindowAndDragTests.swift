@@ -965,6 +965,45 @@ final class AppDelegateWindowContextRoutingTests: XCTestCase {
         XCTAssertEqual(second.tabs.count, 2)
     }
 
+    func testMissingWorkspaceLinkPreservesLiveWorkspacesAndSessionSnapshot() throws {
+        let app = AppDelegate()
+        let id = UUID()
+        let window = makeMainWindow(id: id)
+        let manager = TabManager()
+        defer {
+            window.orderOut(nil)
+            manager.teardownForWindowClose(notifyOwner: false)
+        }
+        app.registerMainWindow(window, windowId: id, tabManager: manager, sidebarState: SidebarState(),
+                               sidebarSelectionState: SidebarSelectionState())
+        let selected = manager.addWorkspace(select: true)
+        _ = manager.addWorkspace(select: false)
+        window.orderFront(nil)
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(manager.tabs.count, 3)
+        XCTAssertEqual(manager.selectedTabId, selected.id)
+        let references = manager.tabs.map(\.referenceID)
+        let panelIDs = manager.tabs.map { Set($0.panels.keys) }
+        XCTAssertTrue(panelIDs.allSatisfy { !$0.isEmpty })
+
+        let missing = try XCTUnwrap(URL(string: AppReference.workspace.string(for: UUID())))
+        app.application(.shared, open: [missing])
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        window.endSheet(sheet)
+
+        XCTAssertTrue(app.tabManagerFor(windowId: id) === manager)
+        XCTAssertFalse(manager.isStopped)
+        XCTAssertEqual(manager.selectedTabId, selected.id)
+        XCTAssertEqual(manager.tabs.map(\.referenceID), references)
+        XCTAssertEqual(manager.tabs.map { Set($0.panels.keys) }, panelIDs)
+        let snapshot = try XCTUnwrap(app.buildSessionSnapshot(includeScrollback: false))
+        XCTAssertEqual(snapshot.windows.count, 1)
+        let saved = try XCTUnwrap(snapshot.windows.first?.tabManager)
+        XCTAssertEqual(saved.workspaces.compactMap(\.referenceID), references)
+        XCTAssertEqual(saved.workspaces.map { Set($0.panels.map(\.id)) }, panelIDs)
+        XCTAssertEqual(saved.selectedWorkspaceIndex, references.firstIndex(of: selected.referenceID))
+    }
+
     func testApplicationOpenURLsAddsWorkspaceForDroppedFolderURL() throws {
         _ = NSApplication.shared
         let app = AppDelegate()

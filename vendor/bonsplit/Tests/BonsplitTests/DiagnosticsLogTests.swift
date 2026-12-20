@@ -74,6 +74,27 @@ final class DiagnosticsLogTests: XCTestCase {
         XCTAssertTrue(lines[4].contains("line 4"))
     }
 
+    func testSeparateWritersOfOneFileKeepEachOthersRecords() throws {
+        // The app and its session escrow holder log to one file, each through its own handle.
+        let url = tempFileURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let holder = DiagnosticsLog(fileURL: url)
+        let app = DiagnosticsLog(fileURL: url)
+
+        holder.log("test.holder", "first")
+        waitForQueue(holder)
+        app.log("test.app", "first")
+        waitForQueue(app)
+        holder.log("test.holder", "second")
+        waitForQueue(holder)
+
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertTrue(lines.first?.hasSuffix(" test.holder first") == true)
+        XCTAssertTrue(lines.dropFirst().first?.hasSuffix(" test.app first") == true)
+        XCTAssertTrue(lines.last?.hasSuffix(" test.holder second") == true)
+    }
+
     func testExceedingCapRotatesToDotOneFile() {
         let url = tempFileURL()
         let rotatedURL = url.deletingPathExtension().appendingPathExtension("log.1")

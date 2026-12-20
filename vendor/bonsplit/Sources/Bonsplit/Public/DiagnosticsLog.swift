@@ -58,9 +58,19 @@ public final class DiagnosticsLog: @unchecked Sendable {
     public convenience init(fileURL: URL) {
         self.init(
             fileURL: fileURL,
-            fileHandleOpener: { FileHandle(forWritingAtPath: $0.path) },
+            fileHandleOpener: Self.openForAppending,
             fileRotator: Self.replaceFileAtomically
         )
+    }
+
+    /// The app and its session escrow holder log to one file, each through its own handle.
+    /// O_APPEND puts every record at the end of the file as it is written, so a handle opened
+    /// earlier never writes over records the other process appended since.
+    private static func openForAppending(_ url: URL) -> FileHandle? {
+        let descriptor = url.withUnsafeFileSystemRepresentation { path in
+            path.map { Darwin.open($0, O_WRONLY | O_APPEND | O_CLOEXEC) } ?? -1
+        }
+        return descriptor < 0 ? nil : FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
     init(

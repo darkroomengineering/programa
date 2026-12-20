@@ -365,7 +365,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // SwiftUI answers a link with another window from the app's only WindowGroup, even while
+        // the main window is open, and at launch on top of the window it opens anyway. That window
+        // reuses the main window's id and TabManager, and closing it ends every workspace.
+        // Registered before launch finishes so the link that launches the app skips SwiftUI too.
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+#if DEBUG
+        traceWindowLifecycle("urlEvent")
+#endif
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text) else { return }
+        application(NSApplication.shared, open: [url])
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
+#if DEBUG
+        traceWindowLifecycle("delivery")
+        dilog("workspace.delivery", "pid=\(getpid()) urls=\(urls.count)")
+#endif
         let directories = externalOpenDirectories(from: urls)
         if !directories.isEmpty { prepareForExplicitOpenIntentAtStartup() }
         for directory in directories {
@@ -384,6 +410,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             settings.show()
         }
         if let reference = urls.compactMap({ AppReference.workspace.id(from: $0.absoluteString) }).last {
+#if DEBUG
+            dilog("workspace.delivery", "pid=\(getpid()) parsed=true")
+#endif
             pendingWorkspaceReference = reference
         }
         openPendingWorkspaceReference()
@@ -463,6 +492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         default: return
         }
         pendingWorkspaceReference = nil
+        dilog("workspace.link", "pid=\(getpid()) bundle=\(Bundle.main.bundleIdentifier ?? "unknown") windows=\(mainWindowContexts.count)")
         for context in mainWindowContexts.values {
             if let workspace = context.tabManager.tabs.first(where: { $0.referenceID == reference }) {
                 context.tabManager.selectWorkspace(workspace)
@@ -473,7 +503,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         let alert = NSAlert()
         alert.messageText = String(localized: "workspaceLink.missing", defaultValue: "Workspace unavailable")
         alert.informativeText = String(localized: "workspaceLink.missing.detail", defaultValue: "This workspace is no longer open in this copy of Programa.")
-        presentReferenceAlert(alert)
+        if let owner = preferredMainWindowContextForWorkspaceCreation(debugSource: "workspace.link"),
+           let window = resolvedWindow(for: owner) {
+            alert.beginSheetModal(for: window)
+        } else {
+            presentReferenceAlert(alert)
+        }
     }
 
     func openBrowseeChatFromClipboard() {
@@ -812,6 +847,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func configure(tabManager: TabManager, notificationStore: TerminalNotificationStore, sidebarState: SidebarState) {
+#if DEBUG
+        traceWindowLifecycle("configure")
+#endif
         self.tabManager = tabManager
         self.notificationStore = notificationStore
         self.sidebarState = sidebarState
@@ -876,9 +914,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
                 SessionPersistenceStore.rotateIntoHistory(includeScrollback: false, data: liveData)
             }
             guard case .preparing(let currentToken) = startupSessionState, currentToken == token else { return }
-            let snapshot = SessionRestorePolicy.shouldAttemptRestore()
-                ? core.sessionSnapshots.loadWithHistoryFallback(data: liveData)
-                : nil
+            let snapshot: AppSessionSnapshot?
+            switch SessionRestorePolicy.launch() {
+            case .skip:
+                snapshot = nil
+            case .restore(let workspace):
+                pendingWorkspaceReference = pendingWorkspaceReference ?? workspace
+                snapshot = core.sessionSnapshots.loadWithHistoryFallback(data: liveData)
+            }
             guard case .preparing(let preparedToken) = startupSessionState, preparedToken == token else { return }
             startupSessionState = .prepared(snapshot)
         }
@@ -2750,6 +2793,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     /// Closing a main window frees it: its workspaces and sessions end with it.
     func disposeMainWindow(_ window: NSWindow) {
+#if DEBUG
+        traceWindowLifecycle("dispose")
+#endif
         window.close()
     }
 
@@ -5157,7 +5203,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         if let bundleURL = existing.bundleURL {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
-            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, _ in exit(0) }
+            if case .restore(let reference?) = SessionRestorePolicy.launchTarget(),
+               let url = URL(string: AppReference.workspace.string(for: reference)) {
+                NSWorkspace.shared.open([url], withApplicationAt: bundleURL, configuration: configuration) { _, error in
+                    if error != nil { dilog("workspace.link", "pid=\(ownPid) outcome=handoff_failed") }
+                    exit(error == nil ? 0 : 1)
+                }
+            } else {
+                NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, _ in exit(0) }
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(2))
         } else {
             existing.activate()
