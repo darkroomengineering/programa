@@ -107,7 +107,6 @@ def main():
             "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "SHELL", "__CF_USER_TEXT_ENCODING")}
         env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), PROGRAMA_TAG=tag,
                    PROGRAMA_DIAGNOSTICS_LOG=str(log))
-        listener = f"socket.listener start path={control} "
         # The app under test: pid, start time, and the Popen handle when this script spawned it.
         current = None
         window_id = None
@@ -148,9 +147,6 @@ def main():
             # The app rotates the log once it passes 2 MiB.
             return "".join(path.read_text() for path in (log.with_name(log.name + ".1"), log) if path.exists())
 
-        def listener_starts():
-            return log_text().count(listener)
-
         def link_marker():
             return f"workspace.link pid={current[0]} bundle={bundle} windows=1\n"
 
@@ -159,7 +155,7 @@ def main():
             reindex = rf"^\S+ workspace\.window pid={current[0]} event=reindex "
             require(re.search(reindex, log_text(), re.MULTILINE) is None, "A link opened a second main window")
 
-        def attach(pid, process, starts):
+        def attach(pid, process):
             nonlocal current, window_id
             started = started_at(pid)
             require(started is not None, "Fixture app exited during launch")
@@ -169,16 +165,17 @@ def main():
             require(identity["socket_path"] == str(control) and
                     identity["build"]["source_fingerprint"] == fingerprint, "Wrong instance")
             window_id = eventually("registered fixture window", registered)
-            eventually("fixture diagnostics active", lambda: listener_starts() > starts, timeout=5)
+            # Later checks read this log, so this process must be writing to it.
+            registration = f"workspace.window pid={pid} event=register "
+            eventually("fixture diagnostics active", lambda: registration in log_text(), timeout=5)
 
         def launch(reference=None):
-            starts = listener_starts()
             command = [str(executable), *DEFAULTS]
             if reference is not None:
                 command.append(link(reference))
             process = subprocess.Popen(command, env=env, cwd=root,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            attach(process.pid, process, starts)
+            attach(process.pid, process)
 
         def ls_instances():
             # LaunchServices sends a link to one of these processes instead of launching the app.
@@ -204,7 +201,6 @@ def main():
             except RuntimeError:
                 report_ls_instances()
                 raise
-            starts = listener_starts()
             command = ["/usr/bin/open", "-a", str(app)]
             for key, value in env.items():
                 command += ["--env", f"{key}={value}"]
@@ -223,7 +219,7 @@ def main():
             except RuntimeError:
                 report_ls_instances()
                 raise
-            attach(pid, None, starts)
+            attach(pid, None)
 
         def stop():
             if current is None:
@@ -465,6 +461,9 @@ def main():
                 try:
                     for event in trace.findall(log_text())[-30:]:
                         print(f"Window trace {event}", file=sys.stderr)
+                    rotated, active = (p.stat().st_size if p.exists() else 0
+                                       for p in (log.with_name(log.name + ".1"), log))
+                    print(f"Diagnostics log bytes rotated={rotated} active={active}", file=sys.stderr)
                 except (OSError, UnicodeError) as error:
                     print(f"Window trace unavailable: {type(error).__name__}", file=sys.stderr)
 
