@@ -343,7 +343,9 @@ actor MobileChatHost: MobileChatHosting {
             return .global(result)
         }
         if case .list = request {
-            let workspaces = await openWorkspaces(pairing.id)
+            let (workspaces, awakeStatus) = await MainActor.run { [openWorkspaces] in
+                (openWorkspaces(pairing.id), MacAwakeKeeper.shared.status)
+            }
             guard isCurrent(pairing) else { return .failure(.unauthorized) }
             return .snapshot(MobileChatSnapshot(
                 repositories: [],
@@ -352,7 +354,8 @@ actor MobileChatHost: MobileChatHosting {
                 supportsGlobalChat: true,
                 supportsPush: true,
                 supportsLiveTerminal: true,
-                supportsWorkspaces: true
+                supportsWorkspaces: true,
+                macAwakeStatus: awakeStatus
             ))
         }
         return .failure(.unavailable)

@@ -10,14 +10,34 @@ final class MacAwakeKeeper {
     static let shared = MacAwakeKeeper()
     static let releaseDelay: Duration = .seconds(120)
 
-    private enum State {
+    enum State {
+        case off
         case idle
         case holding(IOPMAssertionID)
         case releasing(IOPMAssertionID, Task<Void, Never>)
+
+        init(enabled: Bool) {
+            self = enabled ? .idle : .off
+        }
+
+        var status: MacAwakeStatus {
+            switch self {
+            case .off: .off
+            case .idle: .canSleep
+            case .holding, .releasing: .keepingAwake
+            }
+        }
     }
 
     private static let log = Logger(subsystem: "com.darkroom.programa", category: "keepAwake")
-    private var state = State.idle
+    private var state = State(enabled: KeepAwakeSettings.isEnabled()) {
+        didSet {
+            if state.status != oldValue.status {
+                MobileChatChangeSignal.shared.note(.list)
+            }
+        }
+    }
+    var status: MacAwakeStatus { state.status }
     private var evaluationQueued = false
     private var observers: [NSObjectProtocol] = []
 
@@ -55,9 +75,10 @@ final class MacAwakeKeeper {
 
     private func evaluate() {
         guard KeepAwakeSettings.isEnabled() else {
-            release()
+            release(enabled: false)
             return
         }
+        if case .off = state { state = .idle }
         if MobileChatCompanionModel.shared.hasPairedPhone, agentIsActive() {
             hold()
         } else {
@@ -79,7 +100,7 @@ final class MacAwakeKeeper {
 
     private func hold() {
         switch state {
-        case .holding:
+        case .off, .holding:
             return
         case .releasing(let id, let task):
             task.cancel()
@@ -105,28 +126,30 @@ final class MacAwakeKeeper {
         let task = Task { [weak self] in
             try? await Task.sleep(for: Self.releaseDelay)
             guard !Task.isCancelled else { return }
-            self?.release()
+            self?.release(enabled: KeepAwakeSettings.isEnabled())
         }
         state = .releasing(id, task)
     }
 
-    private func release() {
+    private func release(enabled: Bool) {
         switch state {
-        case .idle:
+        case .off:
             return
+        case .idle:
+            break
         case .holding(let id):
             IOPMAssertionRelease(id)
         case .releasing(let id, let task):
             task.cancel()
             IOPMAssertionRelease(id)
         }
-        state = .idle
+        state = State(enabled: enabled)
     }
 
     /// Logged only. The companion wire has no sleep notice yet, so the phone learns of it when the connection drops.
     private func systemWillSleep() {
         switch state {
-        case .idle: return
+        case .off, .idle: return
         case .holding, .releasing:
             Self.log.notice("system sleeping while holding the assertion (lid closed or forced sleep)")
         }
