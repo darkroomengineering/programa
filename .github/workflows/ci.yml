@@ -967,6 +967,16 @@ jobs:
           path: ${{ runner.temp }}/renderer-allocations/
           retention-days: 7
 
+      - name: Verify workspace links through LaunchServices and crash recovery
+        if: github.repository == 'darkroomengineering/programa'
+        timeout-minutes: 12
+        env:
+          FIXTURE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          APP="$(./scripts/locate-built-app.sh --configuration Debug --primary 'Programa DEV' --derived-data-root "$PROGRAMA_DERIVED_DATA_DIR")"
+          python3 tests_v2/test_workspace_link_lifecycle.py --app "$APP" --disposable-vm
+
       - name: Cleanup virtual display
         if: always()
         run: |

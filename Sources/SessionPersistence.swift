@@ -135,22 +135,30 @@ enum SessionRestorePolicy {
 #endif
     }
 
-    static func shouldAttemptRestore(
+    enum Launch: Equatable {
+        case skip
+        case restore(workspace: UUID?)
+    }
+
+    static func launch(
         arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
+    ) -> Launch {
         if environment["PROGRAMA_DISABLE_SESSION_RESTORE"] == "1" {
-            return false
+            return .skip
         }
         if isRunningUnderAutomatedTests(environment: environment) {
-            return false
+            return .skip
         }
+        return launchTarget(arguments: arguments)
+    }
 
-        // Any explicit launch argument is treated as an explicit open intent, except
-        // launch-services process serial numbers and NSUserDefaults argument-domain
-        // pairs (single-dash `-key value`), which configure preferences rather than
-        // open anything. Double-dash options remain explicit intents.
-        var extraArgs: [String] = []
+    /// What the launch arguments ask for, whether or not restore is enabled. A second
+    /// launch forwards its workspace link to the running instance from this.
+    static func launchTarget(arguments: [String] = CommandLine.arguments) -> Launch {
+        // Workspace references select from the restored session. A separate open
+        // target still takes precedence. Ignore Finder PSNs and defaults pairs.
+        var workspace: UUID?
         var skipValue = false
         for argument in arguments.dropFirst() {
             if skipValue {
@@ -162,9 +170,12 @@ enum SessionRestorePolicy {
                 skipValue = true
                 continue
             }
-            extraArgs.append(argument)
+            // A link in the app's own scheme, even a malformed one, never suppresses
+            // recovery. Only a valid workspace link selects a workspace.
+            guard AppReference.isAppLink(argument) else { return .skip }
+            if let reference = AppReference.workspace.id(from: argument) { workspace = reference }
         }
-        return extraArgs.isEmpty
+        return .restore(workspace: workspace)
     }
 }
 

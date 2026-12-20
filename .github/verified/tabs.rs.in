@@ -1,0 +1,38 @@
+use std::io::{self, BufRead};
+
+struct Surface { id: String, is_pinned: bool }
+struct Pane { surfaces: Vec<Surface> }
+struct DomainError { code: &'static str }
+
+impl DomainError {
+    fn new(code: &'static str, _: String) -> Self {
+        Self { code }
+    }
+}
+
+@ORDER_FUNCTIONS@
+
+fn main() {
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let fields: Vec<_> = line.split('\t').collect();
+        let pinned_prefix: usize = fields[1].parse().unwrap();
+        let surfaces = fields[0]
+            .split(',')
+            .filter(|id| !id.is_empty())
+            .enumerate()
+            .map(|(index, id)| Surface { id: id.into(), is_pinned: index < pinned_prefix })
+            .collect();
+        let mut pane = Pane { surfaces };
+        let before = (fields[3] != "-").then_some(fields[3]);
+        let result = reorder_surface(&mut pane, fields[2], before);
+        for (index, tab) in pane.surfaces.iter().enumerate() {
+            assert_eq!(tab.is_pinned, index < pinned_prefix, "broken pin prefix for {line}");
+        }
+        let order = pane.surfaces.iter().map(|tab| tab.id.as_str()).collect::<Vec<_>>().join(",");
+        match result {
+            Ok(changed) => println!("{order}\t{changed}\t-"),
+            Err(error) => println!("{order}\t-\t{}", error.code),
+        }
+    }
+}

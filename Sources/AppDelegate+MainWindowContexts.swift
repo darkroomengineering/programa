@@ -35,6 +35,16 @@ extension AppDelegate {
         }
     }
 
+#if DEBUG
+    func traceWindowLifecycle(_ event: StaticString) {
+        let socket = TerminalController.shared.tabManager
+        let registered = mainWindowContexts.values.contains { $0.tabManager === socket }
+        let count = mainWindowContexts.values.reduce(0) { $0 + $1.tabManager.tabs.count }
+        dilog("workspace.window", "pid=\(getpid()) event=\(event) windows=\(mainWindowContexts.count) "
+              + "workspaces=\(count) socketTabs=\(socket?.tabs.count ?? 0) registered=\(registered)")
+    }
+#endif
+
     private func notifyMainWindowContextsDidChange() {
         NotificationCenter.default.post(name: .mainWindowContextsDidChange, object: self)
     }
@@ -131,6 +141,7 @@ extension AppDelegate {
         CommandPaletteController.windowLifecycle.reset(windowId: windowId)
 
 #if DEBUG
+        traceWindowLifecycle("register")
         dlog(
             "mainWindow.register windowId=\(String(windowId.uuidString.prefix(8))) window={\(debugWindowToken(window))} manager=\(debugManagerToken(tabManager)) priorActiveMgr=\(priorManagerToken) \(debugShortcutRouteSnapshot())"
         )
@@ -196,6 +207,9 @@ extension AppDelegate {
         mainWindowContexts[desiredKey] = context
         context.window = window
         installMainWindowCloseObserver(for: context, window: window)
+#if DEBUG
+        traceWindowLifecycle("reindex")
+#endif
         notifyMainWindowContextsDidChange()
     }
 
@@ -256,6 +270,9 @@ extension AppDelegate {
     }
 
     func discardOrphanedMainWindowContext(_ context: MainWindowContext) {
+#if DEBUG
+        traceWindowLifecycle(context.window == nil ? "orphan" : "displace")
+#endif
         let contextKeys = mainWindowContexts.compactMap { key, value in
             value === context ? key : nil
         }
@@ -340,6 +357,9 @@ extension AppDelegate {
     }
 
     private func unregisterMainWindow(_ window: NSWindow) {
+#if DEBUG
+        traceWindowLifecycle("willClose")
+#endif
         // Reset cascade point so the next new window appears near the closing
         // window's position, matching upstream Ghostty behavior.
         let frame = window.frame
