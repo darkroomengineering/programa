@@ -314,6 +314,46 @@ final class MobileChatPushTests: XCTestCase {
         guard case .reviewRequired = empty.service else { return XCTFail("mismatched settings resumed") }
     }
 
+    @MainActor
+    func testMacAwakeStatusTracksTheSettingAndHeldAssertion() {
+        let releaseTask = Task<Void, Never> {}
+        XCTAssertEqual(MacAwakeKeeper.State(enabled: false).status, .off)
+        XCTAssertEqual(MacAwakeKeeper.State(enabled: true).status, .canSleep)
+        XCTAssertEqual(MacAwakeKeeper.State.holding(1).status, .keepingAwake)
+        XCTAssertEqual(MacAwakeKeeper.State.releasing(1, releaseTask).status, .keepingAwake)
+    }
+
+    func testMacAwakeStatusRoundTripsInListPushes() throws {
+        for status in [MacAwakeStatus.keepingAwake, .canSleep, .off] {
+            let snapshot = MobileChatSnapshot(repositories: [], jobs: [], macAwakeStatus: status)
+            let push = MobileChatPush(epoch: UUID(), sequence: 1, topic: .list, response: .snapshot(snapshot))
+            let data = try JSONEncoder().encode(push)
+            let decoded = try JSONDecoder().decode(MobileChatPush.self, from: data)
+            guard case let .snapshot(value)? = decoded.response else { return XCTFail("Missing list snapshot") }
+            XCTAssertEqual(value.macAwakeStatus, status)
+        }
+    }
+
+    func testListSnapshotWithoutMacAwakeStatusLeavesItUnknown() throws {
+        let data = Data(#"{"snapshot":{"_0":{"repositories":[],"jobs":[],"supportsPush":true}}}"#.utf8)
+        let response = try JSONDecoder().decode(MobileChatResponse.self, from: data)
+        guard case let .snapshot(snapshot) = response else { return XCTFail("Missing list snapshot") }
+        XCTAssertNil(snapshot.macAwakeStatus)
+        XCTAssertEqual(snapshot.supportsPush, true)
+    }
+
+    func testOlderPhoneCanReadListSnapshotWithMacAwakeStatus() throws {
+        struct LegacySnapshot: Decodable {
+            let repositories: [MobileChatRepository]
+            let jobs: [MobileChatJob]
+            let supportsPush: Bool?
+        }
+        let snapshot = MobileChatSnapshot(repositories: [], jobs: [], supportsPush: true, macAwakeStatus: .off)
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(LegacySnapshot.self, from: data)
+        XCTAssertEqual(decoded.supportsPush, true)
+    }
+
     private func ring(recording batches: [Set<MobileChatPush.Topic>]) -> MobileChatChangeRing {
         var ring = MobileChatChangeRing()
         for batch in batches { _ = ring.record(batch) }

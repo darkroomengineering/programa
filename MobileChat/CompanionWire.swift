@@ -58,6 +58,10 @@ nonisolated enum MobileChatFailure: String, Codable, Sendable {
     case unauthorized, invalidRequest, notFound, busy, unavailable, storage
 }
 
+nonisolated enum MacAwakeStatus: String, Codable, Sendable {
+    case keepingAwake, canSleep, off
+}
+
 nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let repositories: [MobileChatRepository]
     let jobs: [MobileChatJob]
@@ -71,12 +75,14 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     var supportsLiveTerminal: Bool? = nil
     /// Whether this host answers `.workspace(...)` requests and `.workspaces` push frames. Nil from older hosts.
     var supportsWorkspaces: Bool? = nil
+    /// Nil for older Macs and hosts without a Mac sleep assertion.
+    let macAwakeStatus: MacAwakeStatus?
 
     init(
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
         supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
         supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil, supportsLiveTerminal: Bool? = nil,
-        supportsWorkspaces: Bool? = nil
+        supportsWorkspaces: Bool? = nil, macAwakeStatus: MacAwakeStatus? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
@@ -87,6 +93,7 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         self.supportsPush = supportsPush
         self.supportsLiveTerminal = supportsLiveTerminal
         self.supportsWorkspaces = supportsWorkspaces
+        self.macAwakeStatus = macAwakeStatus
     }
 }
 

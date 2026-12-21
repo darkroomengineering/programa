@@ -65,6 +65,17 @@ struct SettingsView: View {
         }
     }
 
+    private func awakeStatusLabel(_ status: MacAwakeStatus) -> String {
+        switch status {
+        case .keepingAwake:
+            String(localized: "settings.connection.macAwake.keepingAwake", defaultValue: "Programa is keeping your Mac awake")
+        case .canSleep:
+            String(localized: "settings.connection.macAwake.canSleep", defaultValue: "Your Mac can sleep")
+        case .off:
+            String(localized: "settings.connection.macAwake.off", defaultValue: "Keep Mac Awake While Agents Run is off on your Mac")
+        }
+    }
+
     private var offlineIssue: CompanionIssue? {
         if case let .offline(_, issue) = store.connection {
             return issue
@@ -108,6 +119,12 @@ struct SettingsView: View {
                         String(localized: "settings.platform", defaultValue: "Platform"),
                         value: platformInfo.label
                     )
+
+                    if case .online = store.connection, !isReconnecting, let status = store.macAwakeStatus {
+                        Text(awakeStatusLabel(status))
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     if let issue = offlineIssue {
                         Label(issue.label, systemImage: "exclamationmark.triangle")

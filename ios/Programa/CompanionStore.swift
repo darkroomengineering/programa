@@ -71,6 +71,7 @@ nonisolated enum WorkspaceCache: Sendable {
         didSet { UserDefaults.standard.set(supportsGlobalChat, forKey: Self.globalChatKey) }
     }
     private(set) var supportsPush = false
+    private(set) var macAwakeStatus: MacAwakeStatus?
     private(set) var streaming = false
     private(set) var globalPush: GlobalChatPushed?
 
@@ -398,6 +399,7 @@ nonisolated enum WorkspaceCache: Sendable {
 
     private func applyListSnapshot(_ snapshot: MobileChatSnapshot) {
         legacyRepositories = snapshot.repositories
+        macAwakeStatus = snapshot.macAwakeStatus
         supportsGlobalChat = snapshot.supportsGlobalChat == true
         supportsPush = snapshot.supportsPush == true
         listSupportsLiveTerminal = snapshot.supportsLiveTerminal == true
@@ -427,6 +429,7 @@ nonisolated enum WorkspaceCache: Sendable {
             do { try await Task.sleep(for: delay) } catch { return }
             guard !Task.isCancelled, connection.mac != nil else { return }
             if supportsWorkspaces {
+                if !streaming, macAwakeStatus != nil { await refresh() }
                 await refreshWorkspaces()
             } else {
                 await refresh()
@@ -857,6 +860,7 @@ nonisolated enum WorkspaceCache: Sendable {
         workspaceGeneration += 1
         globalGeneration += 1
         legacyRepositories = []
+        macAwakeStatus = nil
         supportsPush = false
         listSupportsLiveTerminal = false
         workspaceCache = WorkspaceCache()
