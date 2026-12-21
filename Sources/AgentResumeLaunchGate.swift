@@ -11,6 +11,8 @@ import Bonsplit
 ///
 /// A held line goes out at once when its pane is the focused terminal of the key window, so
 /// what a person types into that pane always follows the resume line and never interleaves.
+/// That is checked when the line is held, on every heartbeat, and on the focus and key-window
+/// notifications. A closed pane drops its held or pending line (`cancel(panelId:)`).
 @MainActor
 final class AgentResumeLaunchGate {
     private struct Hold {
@@ -19,6 +21,8 @@ final class AgentResumeLaunchGate {
     }
 
     private static var current: AgentResumeLaunchGate?
+    /// Released lines waiting for a pane that has not started yet, by panel id.
+    private static var pendingDeliveries: [UUID: NSObjectProtocol] = [:]
 
     private var inputs: AgentResumeGateInputs
     private var holds: [Hold] = []
@@ -37,6 +41,15 @@ final class AgentResumeLaunchGate {
         let gate = current ?? AgentResumeLaunchGate()
         current = gate
         gate.holds.append(Hold(panel: panel, line: line))
+        gate.releaseKeyFocused()
+    }
+
+    /// Drops a closed pane's held line, or its released line still waiting for the pane to start.
+    static func cancel(panelId: UUID) {
+        current?.holds.removeAll { $0.panel == nil || $0.panel?.id == panelId }
+        if let token = pendingDeliveries.removeValue(forKey: panelId) {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     static func startupRestoreDidComplete() {
@@ -74,6 +87,7 @@ final class AgentResumeLaunchGate {
         inputs = AgentResumeGatePolicy.recordingBeat(inputs, previousBeat: lastBeat, now: now)
         inputs.restoredSurfacesPending = TerminalSurface.hasPendingRestoredSurfaceCreations
         lastBeat = now
+        releaseKeyFocused()
         evaluate(now: now)
     }
 
@@ -129,6 +143,12 @@ final class AgentResumeLaunchGate {
         release { panel in panel.surface.id == surfaceId && panel.surface.hostedView.window?.isKeyWindow == true }
     }
 
+    /// The pane that has keyboard focus right now, if its line is held.
+    private func releaseKeyFocused() {
+        guard let window = NSApp.keyWindow else { return }
+        releaseFirstResponder(of: window)
+    }
+
     /// A window that just became key: release the pane holding its keyboard focus.
     private func releaseFirstResponder(of window: NSWindow) {
         guard let responder = window.firstResponder as? NSView else { return }
@@ -158,22 +178,16 @@ final class AgentResumeLaunchGate {
             return
         }
         let line = hold.line
-        let pending = PendingResumeObserver()
-        pending.token = NotificationCenter.default.addObserver(
+        let panelId = panel.id
+        pendingDeliveries[panelId] = NotificationCenter.default.addObserver(
             forName: .terminalSurfaceDidBecomeReady, object: panel.surface, queue: .main
-        ) { [weak panel, pending] _ in
+        ) { [weak panel] _ in
             MainActor.assumeIsolated {
-                if let token = pending.token {
+                if let token = pendingDeliveries.removeValue(forKey: panelId) {
                     NotificationCenter.default.removeObserver(token)
                 }
-                pending.token = nil
                 panel?.sendInput(line)
             }
         }
     }
-}
-
-@MainActor
-private final class PendingResumeObserver {
-    var token: NSObjectProtocol?
 }
