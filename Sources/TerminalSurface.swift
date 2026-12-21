@@ -435,6 +435,10 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// surface, if it was revived from escrow. Held so teardown can withdraw
     /// the authorization again — see #286.
     private var authorizedRevivedRootPID: pid_t?
+    /// The terminal's own process, pinned with its start time when Programa first learns its pid
+    /// after spawning or reviving it. `browsee.trust_key` vouches only for processes under it, so a
+    /// process that later reuses the pid does not pass for it.
+    private(set) var pinnedRoot: TerminalController.PinnedProcess?
     /// The desired focus state for the Ghostty C surface. May be set before the
     /// C surface exists (e.g. during layout restoration); `createSurface`
     /// reapplies this value once the runtime surface exists, then keeps using it
@@ -1164,6 +1168,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
             TerminalController.unregisterRevivedRoot(authorizedRoot)
             authorizedRevivedRootPID = nil
         }
+        pinnedRoot = nil
         if Self.shouldReleaseEscrowOnTeardown(reason: reason, isApplicationTerminating: isApplicationTerminating) {
             SessionEscrowClient.shared.release(surfaceId: id.uuidString)
         }
@@ -1756,6 +1761,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
             if consumedReviveDescriptor.childPID > 0 {
                 let root = pid_t(consumedReviveDescriptor.childPID)
                 authorizedRevivedRootPID = root
+                pinnedRoot = TerminalController.PinnedProcess(pid: root)
                 TerminalController.registerRevivedRoot(root)
                 PaneLaunchdSpawner.monitorRevivedRoot(root, surfaceID: id)
             }
@@ -1785,6 +1791,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
                 TerminalController.unregisterRevivedRoot(root)
                 authorizedRevivedRootPID = nil
             }
+            pinnedRoot = nil
             GhosttySurfaceUserdataRegistry.release(surfaceCallbackContext)
             surfaceCallbackContext = nil
             NSLog("Failed to create ghostty surface")
@@ -2058,6 +2065,10 @@ final class TerminalSurface: Identifiable, ObservableObject {
     private func resolveSessionWALIdentity(surfaceId: String, attempt: Int) {
         guard let surface else { return }
         let identity = SessionWALStore.resolveSurfaceIdentity(surface: surface)
+        // The first sighting of a spawned child: still this terminal's, as Programa just started it.
+        if let childPID = identity.childPID, pinnedRoot?.pid != childPID {
+            pinnedRoot = TerminalController.PinnedProcess(pid: childPID)
+        }
         if identity.childPID != nil || identity.ptyPath != nil {
             SessionWALStore.shared.updateSurfaceIdentity(
                 surfaceId: surfaceId,

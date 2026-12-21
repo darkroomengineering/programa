@@ -105,8 +105,9 @@ extension TerminalController {
 
     private nonisolated static let socketPeerThreadKey = "com.darkroom.programa.socket-peer"
 
-    /// The process that opened a socket connection, as it was when the connection was set up.
-    struct SocketPeer: Equatable {
+    /// A process as Programa saw it once: its pid and when it started. The pair keeps naming that
+    /// process, while its pid alone may name another process once it exits.
+    struct PinnedProcess: Equatable {
         let pid: pid_t
         let started: ProcessStart
     }
@@ -115,15 +116,13 @@ extension TerminalController {
     /// so a request can tell the process that connected from a later one that reused its pid.
     nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32, peerPid: pid_t?) {
         Thread.current.threadDictionary[socketClientFDThreadKey] = NSNumber(value: fd)
-        Thread.current.threadDictionary[socketPeerThreadKey] = peerPid.flatMap { pid in
-            processStart(pid).map { SocketPeer(pid: pid, started: $0) }
-        }
+        Thread.current.threadDictionary[socketPeerThreadKey] = peerPid.flatMap(PinnedProcess.init(pid:))
     }
 
     /// The process that opened the current request's socket, as recorded when the connection was
     /// set up; nil off a socket thread or when that process was already gone.
-    nonisolated static func v2SocketPeerAtConnect() -> SocketPeer? {
-        Thread.current.threadDictionary[Self.socketPeerThreadKey] as? SocketPeer
+    nonisolated static func v2SocketPeerAtConnect() -> PinnedProcess? {
+        Thread.current.threadDictionary[Self.socketPeerThreadKey] as? PinnedProcess
     }
 
     /// True when the client that issued the current request has hung up. Peeks without
@@ -182,5 +181,13 @@ extension TerminalController {
 
     nonisolated var v2ClientGoneError: V2CallResult {
         .err(code: "client_disconnected", message: "Client disconnected while waiting", data: nil)
+    }
+}
+
+extension TerminalController.PinnedProcess {
+    /// `pid` with the start time it has now; nil when no process has it.
+    init?(pid: pid_t) {
+        guard let started = TerminalController.processStart(pid) else { return nil }
+        self.init(pid: pid, started: started)
     }
 }
