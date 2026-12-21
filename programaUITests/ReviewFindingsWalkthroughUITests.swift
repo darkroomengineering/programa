@@ -48,15 +48,11 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         requireText("An independent reviewer must check the fix.")
 
         // Keyboard: from the author button, Tab reaches the blocker; Space opens its evidence.
-        XCTAssertTrue(hasKeyboardFocus(codex), "the chosen author keeps keyboard focus")
-        guard let order = tab(to: rows[0]) else {
-            attachHierarchy("tab order")
-            return XCTFail("Tab never reached the blocker finding")
-        }
-        attach(order.joined(separator: "\n"), named: "focus order to the blocker")
-        app.typeKey(" ", modifierFlags: [])
+        expectFocus(codex, "the chosen author keeps keyboard focus")
+        let byKeyboard = requireKeyboardReach(rows[0], "the blocker finding")
+        if byKeyboard { app.typeKey(" ", modifierFlags: []) } else { rows[0].click() }
         let excerpt = require(element(containing: "› 14  // alpha 14"), "committed excerpt for line 14")
-        XCTAssertTrue(hasKeyboardFocus(rows[0]), "focus stays on the finding while its evidence loads")
+        if byKeyboard { expectFocus(rows[0], "focus stays on the finding while its evidence loads") }
         XCTAssertEqual(rows[0].value as? String, "Expanded")
         requireText("src/example.swift:14")
         requireText("Committed source")

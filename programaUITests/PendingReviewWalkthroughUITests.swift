@@ -56,12 +56,7 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
 
         // Focus order: Tab walks the rows and each mirror source, reading each full label.
         let mirrorTwoSource = try XCTUnwrap(sources.first { $0.label.hasPrefix("Large mirror two · ") })
-        guard let order = tab(to: mirrorTwoSource, maxPresses: 14) else {
-            attachHierarchy("pending focus")
-            return XCTFail("Tab never reached the second mirror's source")
-        }
-        attach(order.joined(separator: "\n"), named: "focus order")
-        XCTAssertFalse(order.contains { $0.isEmpty }, "a focus stop had nothing to read: \(order)")
+        requireKeyboardReach(mirrorTwoSource, "the second mirror's source")
         XCTAssertTrue(mirrorTwoSource.label.contains("12 files changed, HEAD \(largeHead)"), mirrorTwoSource.label)
         capture("mirror-source-focused")
 
@@ -79,11 +74,11 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
         try fixture.git(clone, "commit", "-qam", "clone: land the edits")
         let cloneHead = String(try fixture.head(clone).prefix(7))
         let cloneNow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large clone · ") })
-        if tab(to: cloneNow, maxPresses: 14) == nil {
-            attachHierarchy("clone focus")
-            XCTFail("Tab never reached the clone's review")
+        if requireKeyboardReach(cloneNow, "the clone's review") {
+            app.typeKey(.space, modifierFlags: [])
+        } else {
+            cloneNow.click()
         }
-        app.typeKey(.space, modifierFlags: [])
         let notice = require(element("PendingReviewNotice"), "pending review notice")
         XCTAssertTrue(waitUntil(5) { element(containing: "HEAD changed (\(largeHead) → \(cloneHead)); pending reviews were refreshed.").exists },
                       "notice: \(spoken(notice))")

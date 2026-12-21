@@ -96,12 +96,9 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
 
         // Keyboard: Tab reaches the approval request; Space opens its workspace.
         let approvalRow = try XCTUnwrap(notificationRows().first { spoken($0).contains(approvalBody) })
-        if let order = tab(to: approvalRow, maxPresses: 16) {
-            attach(order.joined(separator: "\n"), named: "popover focus order")
+        if requireKeyboardReach(approvalRow, "the approval request", maxPresses: 16) {
             app.typeKey(" ", modifierFlags: [])
         } else {
-            attachHierarchy("popover focus")
-            XCTFail("Tab never reached the approval request")
             approvalRow.click()
         }
         XCTAssertTrue(waitUntil(5) {

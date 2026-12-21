@@ -127,7 +127,7 @@ class WalkthroughUITestCase: XCTestCase {
         return visible(app.descendants(matching: .any).matching(predicate))
     }
 
-    private func visible(_ query: XCUIElementQuery) -> XCUIElement {
+    func visible(_ query: XCUIElementQuery) -> XCUIElement {
         let matches = query.allElementsBoundByIndex
         if matches.count > 1, let reachable = matches.first(where: { $0.isHittable }) { return reachable }
         return query.firstMatch
@@ -173,37 +173,53 @@ class WalkthroughUITestCase: XCTestCase {
         (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
     }
 
-    /// Presses Tab until `target` holds keyboard focus; returns the spoken labels passed on the way.
-    func tab(to target: XCUIElement, maxPresses: Int = 12, reverse: Bool = false) -> [String]? {
-        var order: [String] = []
-        for _ in 0..<maxPresses {
-            if hasKeyboardFocus(target) { return order }
-            app.typeKey(.tab, modifierFlags: reverse ? .shift : [])
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-            if let focused = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "hasKeyboardFocus == true")).allElementsBoundByIndex.last {
-                order.append(spoken(focused))
-            }
-        }
-        return hasKeyboardFocus(target) ? order : nil
+    /// Records a focus miss without stopping, so one keyboard gap does not hide the later steps.
+    func expectFocus(_ element: XCUIElement, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard !hasKeyboardFocus(element) else { return }
+        let keepGoing = continueAfterFailure
+        continueAfterFailure = true
+        XCTFail("\(message): focus is not on \(spoken(element))", file: file, line: line)
+        continueAfterFailure = keepGoing
     }
 
-    /// Opens a SwiftUI `DisclosureGroup` titled `title` and waits for `child` to appear.
+    /// Opens a SwiftUI `DisclosureGroup` titled `title` and waits for `child` to appear. Its
+    /// accessibility element spans the whole title, but only the chevron at its leading edge
+    /// toggles it, so the click lands there.
     func expandDisclosure(_ title: String, revealing child: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         if child.exists { return }
-        let label = element(containing: title)
-        _ = require(label, "disclosure “\(title)”", file: file, line: line)
-        let triangles = app.disclosureTriangles.allElementsBoundByIndex
-        let named = triangles.first { $0.label == title }
-        let nearest = triangles
-            .filter { abs($0.frame.midY - label.frame.midY) < 14 && $0.frame.minX <= label.frame.minX + 4 }
-            .min { abs($0.frame.midY - label.frame.midY) < abs($1.frame.midY - label.frame.midY) }
-        for candidate in [named, nearest, label].compactMap({ $0 }) where candidate.exists {
-            candidate.click()
+        let triangle = visible(app.disclosureTriangles.matching(NSPredicate(format: "label == %@", title)))
+        _ = require(triangle, "disclosure “\(title)”", file: file, line: line)
+        for offset in [7.0, 3.0, 12.0] {
+            triangle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: offset, dy: 0)).click()
             if child.waitForExistence(timeout: 3) { return }
         }
         attachHierarchy("disclosure \(title)")
-        XCTFail("Could not expand “\(title)”", file: file, line: line)
+        XCTFail("Could not expand “\(title)”: \(spoken(triangle))", file: file, line: line)
+    }
+
+    /// Tabs to `target`. A miss is recorded as a failure, with the focus order on the way, and the
+    /// walkthrough continues by pointer so the later steps still report.
+    @discardableResult
+    func requireKeyboardReach(_ target: XCUIElement, _ what: String, maxPresses: Int = 14,
+                              file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        var order: [String] = []
+        for _ in 0..<maxPresses where !hasKeyboardFocus(target) {
+            app.typeKey(.tab, modifierFlags: [])
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
+                .allElementsBoundByIndex.map { "\($0.elementType.rawValue) \(spoken($0))" }
+            order.append(focused.joined(separator: " / "))
+        }
+        attach(order.joined(separator: "\n"), named: "focus order to \(what)")
+        guard hasKeyboardFocus(target) else {
+            attachHierarchy("keyboard reach \(what)")
+            let keepGoing = continueAfterFailure
+            continueAfterFailure = true
+            XCTFail("Tab never reached \(what). Focus stops: \(order)", file: file, line: line)
+            continueAfterFailure = keepGoing
+            return false
+        }
+        return true
     }
 
     /// Scrolls `container` until `element` can be clicked; SwiftUI scroll views clip their rows.
