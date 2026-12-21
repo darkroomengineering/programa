@@ -909,6 +909,7 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         if let dropIndicatorIndex {
             positionDropIndicator(at: dropIndicatorIndex)
         }
+        for pill in pills { pill.pillFrameDidSettle() }
     }
 
     /// Centers the newly selected tab in the strip, like the SwiftUI strip's
@@ -1396,6 +1397,8 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
         applySurfaceState()
     }
 
+    func pillFrameDidSettle() { control.pillFrameDidSettle() }
+
     private var isSelected = false
     private var isHovered = false
     /// User-chosen tab color; when set it replaces the neutral surface tone.
@@ -1537,11 +1540,20 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
 
     override func updateTrackingAreas() {
         if tracking == nil {
-            let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited], owner: self)
-            addTrackingArea(area)
-            tracking = area
+            installTrackingArea(pointerInside: false)
         }
         super.updateTrackingAreas()
+    }
+
+    /// `pointerInside` tells AppKit where the pointer starts, which decides whether the
+    /// next event is mouseExited or mouseEntered.
+    private func installTrackingArea(pointerInside: Bool) {
+        if let tracking { removeTrackingArea(tracking) }
+        var options: NSTrackingArea.Options = [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited]
+        if pointerInside { options.insert(.assumeInside) }
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self)
+        addTrackingArea(area)
+        tracking = area
     }
 
     func update(
@@ -1640,11 +1652,13 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isFromCurrentTrackingArea(event) else { return }
         holdWindowStill()
         onHoverChanged?(true)
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard isFromCurrentTrackingArea(event) else { return }
         // A drag that leaves the pill keeps the hold until the session ends.
         if !windowDragSuppression.isArmed {
             releaseWindowHold()
@@ -1658,6 +1672,45 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
             releaseWindowHold()
         }
         super.viewWillMove(toWindow: newWindow)
+    }
+
+    /// An event queued for a tracking area that has since been replaced is out of date.
+    private func isFromCurrentTrackingArea(_ event: NSEvent) -> Bool {
+        guard let area = event.trackingArea else { return true }
+        return area === tracking
+    }
+
+    private var isPointerInside: Bool {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return false }
+        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    /// Sets the hold and the hover style from the pointer's actual location. AppKit sends
+    /// no enter or exit event for a crossing it missed (during a drag session, or when the
+    /// pill moved under a resting pointer), so the tracking area is replaced to match:
+    /// the event that ends this state is then always sent.
+    private func syncHoverToPointer() {
+        let inside = isPointerInside
+        installTrackingArea(pointerInside: inside)
+        if inside {
+            holdWindowStill()
+        } else {
+            releaseWindowHold()
+        }
+        onHoverChanged?(inside)
+#if DEBUG
+        dlog("paneChrome.pill.hoverSync title=\(titleField.stringValue) inside=\(inside ? 1 : 0) isMovable=\(window?.isMovable == true ? 1 : 0)")
+#endif
+    }
+
+    /// Call after the pill's frame may have changed. A drop reorders the pills after the
+    /// drag session ended. While a drag runs, its end does the sync instead, and hover
+    /// is not tracked in a window that is not key.
+    func pillFrameDidSettle() {
+        guard window?.isKeyWindow == true,
+              windowDragSuppressionDepth(window: window) == 0,
+              isPointerInside != (heldWindow != nil) else { return }
+        syncHoverToPointer()
     }
 
     private func holdWindowStill() {
@@ -1804,7 +1857,7 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         restoreWindowDrag(trigger: "dragEnd")
-        releaseWindowHold()
+        syncHoverToPointer()
         dragState?(false)
         if operation == [], let tabId = tab?.id.uuid {
             TabTearOff.handleDragEnded(bonsplitTabId: tabId, at: screenPoint)
