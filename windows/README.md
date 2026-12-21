@@ -219,6 +219,8 @@ The Windows CI job is the reproducible compiler and test environment. Interactiv
 
 The `windows-build` CI job also runs `programa.exe --smoke`, which drives the real startup path (`Application.Start`, `MainWindow` created and activated, one terminal spawned) and fails the build if the window never shows or the first terminal snapshot never arrives.
 
+After it, `windows/walkthroughs.ps1` runs `programa.exe --walkthrough <scene> <out-dir> [normal|enlarged]` for each scene: `review-findings` (the Review panel's findings history), `run-inspector`, `first-run-approvals` (agents waiting on sign-in, input or approval, a failed action, the notifications panel and Help) and `mission-progress`. Each opens the real window on synthetic fixtures (temporary git repositories and terminals that print OSC 7501 reports; no agent, Engine or network), presses keys with `SendInput`, checks accessible names, visible text and focus order, saves a PNG per step and writes `report.json` with any platform gaps, in `<out-dir>/<scene>`. `first-run-approvals` runs again at 200% text size into `<scene>-enlarged`. A scene exits 1 on any missed check and the job fails; the `windows-walkthroughs` artifact keeps the reports and captures for 14 days. The walkthrough writes its own files beside its report, never `%LOCALAPPDATA%\Programa`.
+
 ## Troubleshooting
 
 **Windows SmartScreen blocks the exe with a warning screen.** This is expected until the exe is code-signed; there is no signing certificate configured yet (see `docs/windows-testing.md`). Click **More info**, then **Run anyway**.
