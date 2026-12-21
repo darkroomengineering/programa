@@ -209,7 +209,9 @@ def run_on_terminal(
                 proc.kill()
                 proc.wait(timeout=2.0)
                 raise subprocess.TimeoutExpired(argv, timeout)
-            ready, _, _ = select.select([master], [], [], min(0.2, remaining))
+            # The open copy of the terminal keeps the process's exit from waking this select, so
+            # check for the exit often: a run ends at most this long after its process.
+            ready, _, _ = select.select([master], [], [], min(0.01, remaining))
             if ready:
                 read_queued_output(deadline)
         # Everything the process wrote is queued in the terminal now, and the open copy keeps it.
