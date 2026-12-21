@@ -14,7 +14,6 @@ Runs strictly offline in a disposable home:
 
 from __future__ import annotations
 
-import errno
 import json
 import os
 import re
@@ -169,7 +168,22 @@ def run_on_terminal(
     """Run argv attached to a PTY without writing any terminal input."""
     master, slave = os.openpty()
     proc: subprocess.Popen[bytes] | None = None
+    chunks: list[bytes] = []
+
+    def read_queued_output() -> None:
+        while True:
+            try:
+                data = os.read(master, 8192)
+            except BlockingIOError:
+                return
+            if not data:
+                return
+            chunks.append(data)
+
     try:
+        # This copy of the terminal stays open until the process has exited and its output has
+        # been read. When a process's exit closes the last copy, reads end with EIO, and macOS
+        # drops output nobody has read yet if the terminal is in non-blocking mode.
         proc = spawn(
             argv,
             stdin=slave,
@@ -178,13 +192,9 @@ def run_on_terminal(
             close_fds=True,
             env=env,
         )
-        os.close(slave)
-        slave = -1
-
-        chunks: list[bytes] = []
         os.set_blocking(master, False)
         deadline = time.monotonic() + timeout
-        while True:
+        while proc.poll() is None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 proc.kill()
@@ -192,37 +202,19 @@ def run_on_terminal(
                 raise subprocess.TimeoutExpired(argv, timeout)
             ready, _, _ = select.select([master], [], [], min(0.2, remaining))
             if ready:
-                try:
-                    data = os.read(master, 8192)
-                except OSError as exc:
-                    if exc.errno == errno.EIO:
-                        break
-                    raise
-                if not data:
-                    break
-                chunks.append(data)
-            elif proc.poll() is not None:
-                # Drain any buffered bytes left in the PTY after process exit.
-                while True:
-                    try:
-                        data = os.read(master, 8192)
-                    except OSError:
-                        break
-                    if not data:
-                        break
-                    chunks.append(data)
-                break
-        remaining = max(0.1, deadline - time.monotonic())
-        returncode = proc.wait(timeout=remaining)
+                read_queued_output()
+        # Everything the process wrote is queued in the terminal now, and the open copy keeps it.
+        read_queued_output()
+        returncode = proc.returncode
     except BaseException:
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2.0)
         raise
     finally:
-        if slave >= 0:
-            os.close(slave)
+        # The master closes first, so closing the slave never waits for output to be read.
         os.close(master)
+        os.close(slave)
     decoded = b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
     return returncode, decoded
 
