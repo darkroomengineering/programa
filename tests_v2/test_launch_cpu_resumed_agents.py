@@ -81,7 +81,7 @@ from launch_cpu_test_support import (  # noqa: E402
     ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, seed,
     tracked_pids,
 )
-from launch_cpu_report import verdict, write_table  # noqa: E402
+from launch_cpu_report import coverage_problems, verdict, write_table  # noqa: E402
 
 CPU_WINDOWS = ((0.0, 5.0), (5.0, 15.0), (15.0, 30.0))
 MEASURE_S = 30.0
@@ -206,18 +206,21 @@ def measure(fixture, sample_path=None):
 
 
 def window_rate(samples, start, end, pids_of):
-    """CPU % of one core over [start, end] between the samples that bracket it."""
-    before = [s for s in samples if s[0] <= start]
-    after = [s for s in samples if s[0] >= end]
-    if not before or not after:
-        return math.nan
-    (t_a, cpu_a), (t_b, cpu_b) = before[-1], after[0]
-    if t_b <= t_a:
+    """CPU % of one core over [start, end], between the samples that bracket it.
+
+    Per-process deltas are summed over each pair of consecutive samples, so a process that exits
+    inside the window still counts up to its last sample. A process that starts and exits between
+    two samples (under SAMPLE_INTERVAL_S) is never seen by `ps` and is not counted.
+    """
+    first = max((i for i, s in enumerate(samples) if s[0] <= start), default=None)
+    last = min((i for i, s in enumerate(samples) if s[0] >= end), default=None)
+    if first is None or last is None or samples[last][0] <= samples[first][0]:
         return math.nan
     total = 0.0
-    for pid in pids_of(cpu_b):
-        total += max(0.0, cpu_b[pid] - cpu_a.get(pid, 0.0))
-    return total / (t_b - t_a) * 100.0
+    for (_, cpu_a), (_, cpu_b) in zip(samples[first:last], samples[first + 1:last + 1]):
+        for pid in pids_of(cpu_b):
+            total += max(0.0, cpu_b[pid] - cpu_a.get(pid, 0.0))
+    return total / (samples[last][0] - samples[first][0]) * 100.0
 
 
 def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wall_start, quit_mode):
@@ -361,7 +364,7 @@ def main():
                     print(f"== {label} ==", flush=True)
                     try:
                         result = run_trial(executable, bundle, root, label + f"-{retries}", agents, providers, mode, after_restore)
-                        print(json.dumps(result), flush=True)
+                        print(json.dumps(json_safe(result), allow_nan=False), flush=True)
                         trials[arm].append(result)
                         break
                     except Exception as error:  # noqa: BLE001 - a failed setup is a harness error, never a verdict
@@ -372,6 +375,12 @@ def main():
                             dump(args.json_file, arms, trials, errors, providers)
                             return 2
                         retries -= 1
+
+        problems = coverage_problems(trials, arms, args.trials)
+        if problems:
+            write("LAUNCH_CPU_ERROR insufficient coverage: " + "; ".join(problems))
+            dump(args.json_file, arms, trials, errors, providers)
+            return 2
 
         # Diagnostic trials, one per arm, with `sample` attached: they name what blocks the main
         # thread. Not counted, and their failure does not change the verdict.
@@ -408,15 +417,26 @@ def main():
     return 1 if verdicts[arms[2]][0] == "problem" else 0
 
 
+def json_safe(value):
+    """`value` with every NaN or infinity as None, so the JSON stays standard."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(item) for item in value]
+    return value
+
+
 def dump(path, arms, trials, errors, providers):
     if not path:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({
+    path.write_text(json.dumps(json_safe({
         "layout": WINDOW_LAYOUT, "arms": arms, "providers": providers, "errors": errors,
         "stub": {"burn_cpu_s": STUB_BURN_CPU_S, "frame_s": STUB_FRAME_S, "synthetic": True},
         "trials": {str(arm): trials[arm] for arm in arms},
-    }, indent=2, default=str))
+    }), indent=2, default=str, allow_nan=False))
 
 
 if __name__ == "__main__":

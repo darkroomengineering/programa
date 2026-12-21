@@ -10,6 +10,9 @@ import statistics
 
 P95_LIMIT_MS = 200.0
 CPU_LIMIT_PCT = 100.0
+# Every trial must have these: a missing one is a harness error, never a pass.
+REQUIRED_METRICS = ("app_cpu_0_5", "app_cpu_5_15", "app_cpu_15_30", "tree_cpu_0_5", "tree_cpu_5_15",
+                    "tree_cpu_15_30", "main_p95_ms", "main_late_p95_ms")
 
 METRICS = (
     ("app_cpu_0_5", "App CPU 0-5 s (% of one core)"),
@@ -55,6 +58,24 @@ def fmt(stat):
     return f"{median:.1f} ({low:.1f}-{high:.1f})"
 
 
+def _finite(value):
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def coverage_problems(by_arm, arms, trials_per_arm):
+    """What keeps the rule from reading every trial: missing trials or missing measurements."""
+    problems = []
+    for arm in arms:
+        trials = by_arm[arm]
+        if len(trials) < trials_per_arm:
+            problems.append(f"{arm}: {len(trials)} of {trials_per_arm} trials")
+        for index, trial in enumerate(trials, 1):
+            missing = [key for key in REQUIRED_METRICS if not _finite(trial.get(key))]
+            if missing:
+                problems.append(f"{arm} trial {index}: no {', '.join(missing)}")
+    return problems
+
+
 def _stat(trials, key):
     return summarize([t.get(key, math.nan) for t in trials])
 
@@ -65,15 +86,19 @@ def _range_above(low_trials, high_trials, key):
 
 
 def verdict(by_arm, low_arm, high_arm):
-    """The pre-registered rule: "problem" or "no problem", and the reasons."""
+    """The pre-registered rule: "problem" or "no problem", and the reasons.
+
+    Callers check `coverage_problems` first; missing measurements raise instead of passing.
+    """
     lo, hi = by_arm[low_arm], by_arm[high_arm]
+    if any(_stat(arm, key) is None for arm in (lo, hi) for key in ("main_p95_ms", "app_cpu_0_5")):
+        raise ValueError(f"missing measurements for {low_arm} or {high_arm}")
     reasons = []
     p95 = _stat(hi, "main_p95_ms")
-    if p95 is not None and p95[0] > P95_LIMIT_MS and _range_above(lo, hi, "main_p95_ms"):
+    if p95[0] > P95_LIMIT_MS and _range_above(lo, hi, "main_p95_ms"):
         reasons.append(f"(a) median main-thread p95 {p95[0]:.0f} ms > {P95_LIMIT_MS:.0f} ms, range above {low_arm}")
     cpu_lo, cpu_hi = _stat(lo, "app_cpu_0_5"), _stat(hi, "app_cpu_0_5")
-    if (cpu_lo is not None and cpu_hi is not None and cpu_hi[0] > 2 * cpu_lo[0]
-            and cpu_hi[0] > CPU_LIMIT_PCT and _range_above(lo, hi, "app_cpu_0_5")):
+    if cpu_hi[0] > 2 * cpu_lo[0] and cpu_hi[0] > CPU_LIMIT_PCT and _range_above(lo, hi, "app_cpu_0_5"):
         reasons.append(f"(b) median app CPU 0-5 s {cpu_hi[0]:.0f}% > 2x {cpu_lo[0]:.0f}% and > {CPU_LIMIT_PCT:.0f}%, "
                        f"range above {low_arm}")
     return ("problem" if reasons else "no problem"), reasons
