@@ -71,7 +71,11 @@ internal sealed class ReviewHistoryReader(string root, string? baseBranch, strin
 {
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private static readonly string Git = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd", "git.exe");
-    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    internal static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    /// <summary>`--walkthrough` only: answers Engine's `findings` query (root, author, detail id or null) with fixture
+    /// JSON in place of running bun, so the scene reads synthetic history through the same checks. Null otherwise.</summary>
+    internal static Func<string, string, string?, string?>? EngineFixture { get; set; }
 
     private async Task<string?> Read(string executable, string[] arguments, bool allowBlocked = false)
     {
@@ -129,6 +133,9 @@ internal sealed class ReviewHistoryReader(string root, string? baseBranch, strin
             var config = await Read(Git, ["config", "--show-scope", "--name-only", "-z", "--list"]);
             if (!AllowsWorktreeDiff(config)) return null;
         }
+        if (detail != null && !ReviewHistory.Digest(detail)) return null;
+        if (EngineFixture is { } fixture)
+            return fixture(root, author, detail) is { } answer ? JsonSerializer.Deserialize<T>(answer, Json) : null;
         var source = new[] { ".claude", ".codex/darkroom/source", ".gemini/config/plugins/darkroom" }
             .Select(path => Path.Combine(Home, path, "src")).FirstOrDefault(path =>
                 File.Exists(Path.Combine(path, "scripts", "independent-review.ts")) && File.Exists(Path.Combine(path, "bunfig.toml")));
