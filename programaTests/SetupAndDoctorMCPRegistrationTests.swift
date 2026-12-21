@@ -521,6 +521,25 @@ final class SetupAndDoctorMCPRegistrationTests: XCTestCase {
         XCTAssertEqual(MCPHostRegistry.configPath(for: .opencode, env: env), "\(customOpenCodeDir)/opencode.json")
     }
 
+    /// Antigravity reads its global MCP servers from `~/.gemini/config/mcp_config.json`, the file
+    /// `agy mcp add` writes; an existing file alone means Antigravity is in use.
+    func testAntigravityRegistersInItsGlobalMCPConfig() throws {
+        let programaMCP = try makeExecutable(at: binDir.appendingPathComponent("programa-mcp"))
+        let env = makeIsolatedEnvironment()
+        let path = homeDir.appendingPathComponent(".gemini/config/mcp_config.json").path
+        XCTAssertFalse(MCPHostRegistry.detectHost(.antigravity, env: env).detected)
+
+        try writeText("{\n  \"mcpServers\": {}\n}\n", to: path)
+        let detection = MCPHostRegistry.detectHost(.antigravity, env: env)
+        XCTAssertTrue(detection.detected)
+        XCTAssertEqual(detection.configPath, path)
+
+        try applyPlan(host: .antigravity, desiredServers: [MCPServerSpec(name: "programa", command: programaMCP, args: [])], env: env)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
+        let servers = try XCTUnwrap(root["mcpServers"] as? [String: [String: Any]])
+        XCTAssertEqual(servers["programa"]?["command"] as? String, programaMCP)
+    }
+
     func testHealthEvaluatorDistinguishesRegisteredMissingDriftedSkippedUnparseable() throws {
         let programaCLI = try makeExecutable(at: binDir.appendingPathComponent("programa"))
         let programaMCP = try makeExecutable(at: binDir.appendingPathComponent("programa-mcp"))

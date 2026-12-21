@@ -184,10 +184,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa browsee <status|install-mcp|uninstall-mcp|mcp> [--session <id>] [--yes]
 
-                Let Claude Code and Codex drive browsee tabs. `install-mcp` registers a
-                `browsee` MCP server with each client found on PATH (`claude mcp add
-                --scope user`, `codex mcp add`), replacing a `browsee` entry that runs
-                anything else; `uninstall-mcp` removes it. `status`
+                Let Claude Code, Codex and Antigravity drive browsee tabs. `install-mcp`
+                registers a `browsee` MCP server with each client found on PATH (`claude mcp
+                add --scope user`, `codex mcp add`, `agy mcp add`), replacing a `browsee`
+                entry that runs anything else; `uninstall-mcp` removes it. `status`
                 reports where browsee is, whether it is running and what is registered.
                 `--yes`/`-y` skips the confirmation prompt.
 
@@ -196,7 +196,12 @@ extension ProgramaCLI {
                 Programa's Claude Code and Codex launchers use `programa-<surface id>`,
                 so each pane's agent sees only the tabs it opened. The persistent installer
                 uses a shared session outside Programa. browsee serves these sessions only
-                while "Let other apps control my tabs" is on in its Agents settings.
+                while "Let other apps control my tabs" is on in its Agents settings. With
+                "Trust Programa panes" also on, and Programa's Socket Control set to Programa
+                processes only (the default), a pane's own `programa-<surface id>` session
+                acts without browsee's prompts, except for purchases, payments, deletes,
+                public scripts and your Ask or Block site rules. That trusts anything that
+                runs in, or can type into, the pane. A shared session keeps asking.
 
                 Examples:
                   programa browsee status

@@ -58,7 +58,7 @@ extension ProgramaCLI {
         }
     }
 
-    func runApps(arguments: [String], jsonOutput: Bool) throws {
+    func runApps(arguments: [String], jsonOutput: Bool, socketPath: () -> String, explicitPassword: String?) throws {
         switch arguments.first {
         case "status":
             guard arguments == ["status"] || arguments == ["status", "--json"] else {
@@ -82,7 +82,7 @@ extension ProgramaCLI {
                 throw CLIError(message: "Usage: programa apps mcp <browsee|mesinyer> --session programa-<surface UUID>")
             }
             if peer == .browsee {
-                try runBrowsee(arguments: ["mcp", "--session", arguments[3]])
+                try runBrowsee(arguments: ["mcp", "--session", arguments[3]], socketPath: socketPath, explicitPassword: explicitPassword)
             } else {
                 guard let install = peer.installation(), install.advertisesStatus,
                       let entryPoint = install.entryPoint else {

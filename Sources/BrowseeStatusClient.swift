@@ -302,7 +302,7 @@ private extension BrowseeStatusClient {
             return fd
         }
 
-        private static func isBrowsee(_ fd: Int32, uid: uid_t) -> Bool {
+        static func isBrowsee(_ fd: Int32, uid: uid_t) -> Bool {
             var user: uid_t = 0
             var group: gid_t = 0
             var token = audit_token_t()
@@ -322,4 +322,10 @@ private extension BrowseeStatusClient {
             return SecCodeCheckValidity(code, flags, requirement) == errSecSuccess
         }
     }
+}
+
+extension BrowseeStatusClient {
+    /// Whether the process on the other end of a connected socket is Browsee, signed by Darkroom
+    /// and running as `uid`.
+    nonisolated static func peerIsBrowsee(_ fd: Int32, uid: uid_t) -> Bool { Link.isBrowsee(fd, uid: uid) }
 }

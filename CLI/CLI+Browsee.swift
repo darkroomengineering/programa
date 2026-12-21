@@ -39,7 +39,7 @@ enum BrowseeApp {
     }
 }
 
-/// A `browsee` server as Claude Code or Codex has it registered.
+/// A `browsee` server as Claude Code, Codex or Antigravity has it registered.
 struct BrowseeRegistration: Equatable {
     let command: String
     let args: [String]
@@ -52,7 +52,8 @@ struct BrowseeRegistration: Equatable {
         self.hasEnvironment = hasEnvironment
     }
 
-    /// Claude Code's `mcpServers.browsee` entry or Codex's `transport`. An HTTP server has no command.
+    /// The `mcpServers.browsee` entry of Claude Code or Antigravity, or Codex's `transport`. An
+    /// HTTP server has no command.
     init(entry: [String: Any]) {
         command = entry["command"] as? String ?? ""
         args = entry["args"] as? [String] ?? []
@@ -74,6 +75,9 @@ struct BrowseeRegistration: Equatable {
 enum BrowseeClient: String {
     case claude = "Claude Code"
     case codex = "Codex"
+    /// Antigravity's CLI, `agy`. Its `mcp add` writes Antigravity's global MCP config,
+    /// `~/.gemini/config/mcp_config.json`.
+    case antigravity = "Antigravity"
 }
 
 /// What `install-mcp` or `uninstall-mcp` does for one client: the commands to run in order, and
@@ -84,13 +88,17 @@ struct BrowseeMCPStep: Equatable {
     let commands: [[String]]
     let summary: String
 
+    /// Codex and Antigravity get the shared session explicitly, as `programa setup` registers it:
+    /// Codex filters the environment of the servers it starts, and Antigravity documents nothing
+    /// about it.
     static func desired(_ client: BrowseeClient, programaCLI: String) -> BrowseeRegistration {
-        let args = ["browsee", "mcp"] + (client == .codex ? ["--session", BrowseeApp.sharedSession] : [])
+        let args = ["browsee", "mcp"] + (client == .claude ? [] : ["--session", BrowseeApp.sharedSession])
         return BrowseeRegistration(command: programaCLI, args: args)
     }
 
     /// An entry that runs anything else, an older Programa included, is replaced: removed, then
-    /// added again, because `claude mcp add` refuses a name that exists.
+    /// added again, because `claude mcp add` refuses a name that exists. Codex and Antigravity
+    /// take the same `mcp add <name> -- <command>` and `mcp remove <name>`.
     static func build(
         _ client: BrowseeClient,
         executable: String,
@@ -181,8 +189,10 @@ extension ProgramaCLI {
     }
 
     /// Becomes `browsee-mcp --session <id>` with this process's stdio. Starts browsee in the
-    /// background first when its socket does not answer. Writes nothing to stdout.
-    private func runBrowseeMCPServer(explicitSession: String?) throws {
+    /// background first when its socket does not answer, then asks Programa to vouch for the
+    /// pane (see `BrowseeTrust`). Writes nothing to stdout.
+    private func runBrowseeMCPServer(explicitSession: String?, socketPath: () -> String, explicitPassword: String?) throws {
+        let started = ProcessInfo.processInfo.systemUptime
         let installed = browseeResolvedInstallation()
         guard let helper = installed?.entryPoint ?? browseeInstallation().map({ URL(fileURLWithPath: $0.helper) }) else {
             throw CLIError(message: "browsee not found with a compatible signed MCP helper.")
@@ -199,9 +209,17 @@ extension ProgramaCLI {
                 throw CLIError(message: "browsee did not start within \(Int(BrowseeApp.launchWait)) seconds. Open browsee, then restart this agent.")
             }
         }
-        let session = BrowseeApp.session(explicit: explicitSession, environment: ProcessInfo.processInfo.environment)
+        let environment = ProcessInfo.processInfo.environment
+        var session = BrowseeApp.session(explicit: explicitSession, environment: environment)
+        var trust: [String] = []
+        if let pane = BrowseeTrust.pane(session: session), let handoff = browseeTrustHandoff(
+            pane: pane, helper: helper, started: started, socketPath: socketPath, explicitPassword: explicitPassword
+        ) {
+            session = handoff.session
+            trust = ["--trust-key-fd", String(handoff.reader)]
+        }
         let socket = installed.flatMap { _ in endpoint }
-        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []))
+        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []) + trust)
     }
 
     /// Read from Claude Code's user config, not `claude mcp get`: that command health-checks the
@@ -228,8 +246,29 @@ extension ProgramaCLI {
         return BrowseeRegistration(entry: root["transport"] as? [String: Any] ?? [:])
     }
 
+    /// Read from the file `agy mcp add` writes; `agy mcp list` checks each server's status.
+    private func antigravityBrowseeRegistration() -> BrowseeRegistration? {
+        let path = MCPHostRegistry.configPath(for: .antigravity, env: liveMCPHostEnvironment())
+        guard let data = FileManager.default.contents(atPath: path),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = (root["mcpServers"] as? [String: Any])?[BrowseeApp.serverName] as? [String: Any] else { return nil }
+        return BrowseeRegistration(entry: entry)
+    }
+
     private func browseeRegistration(_ client: BrowseeClient, executable: String) -> BrowseeRegistration? {
-        client == .claude ? claudeBrowseeRegistration() : codexBrowseeRegistration(executable: executable)
+        switch client {
+        case .claude: claudeBrowseeRegistration()
+        case .codex: codexBrowseeRegistration(executable: executable)
+        case .antigravity: antigravityBrowseeRegistration()
+        }
+    }
+
+    private func browseeClients(searchPath: String?) -> [(BrowseeClient, String?)] {
+        [
+            (.claude, resolveClaudeExecutable(searchPath: searchPath)),
+            (.codex, resolveCodexExecutable(searchPath: searchPath)),
+            (.antigravity, resolveExecutableInSearchPath("agy", searchPath: searchPath)),
+        ]
     }
 
     private func browseePrintClientStatus(_ client: BrowseeClient, executable: String?, programaCLI: String?) {
@@ -244,14 +283,16 @@ extension ProgramaCLI {
         print("\(client.rawValue): \(executable): browsee \(state)")
     }
 
-    func runBrowsee(arguments: [String]) throws {
+    func runBrowsee(arguments: [String], socketPath: () -> String, explicitPassword: String?) throws {
         let subcommand = arguments.first?.lowercased() ?? "help"
         let skipConfirm = arguments.contains("--yes") || arguments.contains("-y")
         let searchPath = ProcessInfo.processInfo.environment["PATH"]
 
         switch subcommand {
         case "mcp":
-            try runBrowseeMCPServer(explicitSession: optionValue(arguments, name: "--session"))
+            try runBrowseeMCPServer(
+                explicitSession: optionValue(arguments, name: "--session"), socketPath: socketPath, explicitPassword: explicitPassword
+            )
 
         case "status":
             let installed = browseeResolvedInstallation()
@@ -259,8 +300,9 @@ extension ProgramaCLI {
             print("browsee: \(app ?? "not found, install browsee.app in /Applications")")
             print("Running: \(app != nil && browseeReadySocket(installation: installed) != nil ? "yes" : "no")")
             let programaCLI = resolvedExecutableURL()?.path
-            browseePrintClientStatus(.claude, executable: resolveClaudeExecutable(searchPath: searchPath), programaCLI: programaCLI)
-            browseePrintClientStatus(.codex, executable: resolveCodexExecutable(searchPath: searchPath), programaCLI: programaCLI)
+            for (client, executable) in browseeClients(searchPath: searchPath) {
+                browseePrintClientStatus(client, executable: executable, programaCLI: programaCLI)
+            }
             print("Agents reach browsee only while \"Let other apps control my tabs\" is on in browsee > Settings > Agents.")
 
         case "install-mcp", "uninstall-mcp":
@@ -272,14 +314,13 @@ extension ProgramaCLI {
             guard let programaCLI = resolvedExecutableURL()?.path else {
                 throw CLIError(message: "Could not resolve the path of this programa CLI.")
             }
-            let claudeExecutable = resolveClaudeExecutable(searchPath: searchPath)
-            let codexExecutable = resolveCodexExecutable(searchPath: searchPath)
-            if claudeExecutable == nil { print("Claude Code: not found, skipping") }
-            if codexExecutable == nil { print("Codex: not found, skipping") }
-            guard claudeExecutable != nil || codexExecutable != nil else {
-                throw CLIError(message: "Neither Claude Code nor Codex CLI was found on PATH.")
+            let clients = browseeClients(searchPath: searchPath)
+            for (client, executable) in clients where executable == nil { print("\(client.rawValue): not found, skipping") }
+            guard clients.contains(where: { $0.1 != nil }) else {
+                throw CLIError(message: String(
+                    localized: "cli.browsee.noClients", defaultValue: "No Claude Code, Codex or Antigravity CLI was found on PATH."
+                ))
             }
-            let clients: [(BrowseeClient, String?)] = [(.claude, claudeExecutable), (.codex, codexExecutable)]
             let steps = clients.compactMap { client, executable in
                 executable.map { executable in
                     (client: client, step: BrowseeMCPStep.build(

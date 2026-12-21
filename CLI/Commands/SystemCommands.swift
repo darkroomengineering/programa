@@ -78,6 +78,13 @@ extension ProgramaCLI {
                           !method.isEmpty else {
                         throw CLIError(message: "Usage: programa rpc <method> [json-params]")
                     }
+                    // A trusted-pane key belongs on browsee-mcp's pipe, never in a transcript.
+                    guard method != V2MethodNames.browseeTrustKey else {
+                        throw CLIError(message: String(
+                            localized: "cli.rpc.browseeTrustKey",
+                            defaultValue: "browsee.trust_key returns a secret for browsee-mcp only; run programa browsee mcp instead."
+                        ))
+                    }
                     let params = try self.parseRPCParams(Array(ctx.commandArgs.dropFirst()))
                     let response = try ctx.client.sendV2(method: method, params: params)
                     let output: Any = ctx.idFormatArgProvided ? self.formatIDs(response, mode: ctx.idFormat) : response

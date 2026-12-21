@@ -1,0 +1,141 @@
+import Darwin
+import Foundation
+
+/// `browsee.trust_key`: the Browsee server of an agent in a Programa terminal asks Programa to
+/// vouch for that terminal. Programa checks that the calling process runs under the process the
+/// terminal started, then asks Browsee for a single-use key that lets the agent drive Browsee
+/// without approval prompts. Browsee still asks before purchases and deletes and keeps the
+/// user's own Ask and Block site rules. Every refusal leaves the agent on the asking connection.
+extension TerminalController {
+    nonisolated func v2BrowseeTrustKey(params: [String: Any], requestPolicy: SocketRequestPolicy) -> V2CallResult {
+        guard let surfaceID = v2String(params, "surface_id").flatMap(UUID.init(uuidString:))
+            .map(RestoredSessionIdAliases.shared.resolve) else { return v2InvalidParam("surface_id") }
+        return BrowseeTrustGrant.decide(
+            socketMode: requestPolicy.accessMode,
+            caller: Self.v2SocketPeerAtConnect(),
+            // Main: the terminal's process and titles live on the main actor. A read only; it
+            // changes no focus or selection. Browsee is asked off main.
+            pane: { v2MainSync { browseeTrustPane(surfaceID) } },
+            issue: { BrowseeTrustKeyClient.live.issue(paneID: $0.id, label: $0.label) }
+        )
+    }
+
+    private func browseeTrustPane(_ surfaceID: UUID) -> BrowseeTrustGrant.Pane? {
+        guard let workspace = v2WorkspaceContaining(surfaceId: surfaceID),
+              let panel = workspace.panels[surfaceID] as? TerminalPanel, let handle = panel.surface.surface else { return nil }
+        let root = BrowseeTrustGrant.root(
+            pinned: panel.surface.pinnedRoot,
+            current: SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
+            exited: ghostty_surface_process_exited(handle),
+            interrupted: workspace.interruptedAgentPanels[surfaceID] != nil
+        )
+        let title = workspace.panelTitle(panelId: panel.id) ?? panel.title
+        return BrowseeTrustGrant.Pane(
+            surfaceID: surfaceID, root: root, label: BrowseeTrustGrant.label(workspace: workspace.title, pane: title)
+        )
+    }
+}
+
+/// The checks behind `browsee.trust_key`, apart from the app state they read.
+nonisolated enum BrowseeTrustGrant {
+    struct Pane: Equatable {
+        let surfaceID: UUID
+        /// The process the terminal started, pinned then; nil when the terminal has no live one to
+        /// vouch under. The caller must be it or descend from it.
+        let root: TerminalController.PinnedProcess?
+        let label: String
+
+        /// Browsee's name for the pane, shown beside its label in Browsee's Settings.
+        var id: String { "programa-\(surfaceID.uuidString)" }
+    }
+
+    /// Only a socket set to Programa processes only vouches for panes: in the other modes any
+    /// process running as the user can type into a pane and start the CLI there on stdio it
+    /// controls. `caller` is the process that opened the socket, pinned when it connected, and the
+    /// pane's root was pinned when the terminal started it. Each keeps its start time before and
+    /// after the walk, which proves its pid still names that process and not one that reused the
+    /// pid since: a caller that exited while a child kept the socket open, or a root that exited
+    /// while the terminal kept reporting its pid.
+    static func decide(
+        socketMode: SocketControlMode,
+        caller: TerminalController.PinnedProcess?,
+        pane: () -> Pane?,
+        startOf: (pid_t) -> TerminalController.ProcessStart? = TerminalController.processStart,
+        runsUnder: (pid_t, pid_t) -> Bool = TerminalController.process(_:runsUnder:),
+        issue: (Pane) -> BrowseeTrustKeyClient.Outcome
+    ) -> TerminalController.V2CallResult {
+        guard socketMode == .programaOnly else {
+            return .err(
+                code: "unavailable",
+                message: "Programa vouches for panes only with Socket Control set to Programa processes only: socket_mode",
+                data: ["reason": "socket_mode"]
+            )
+        }
+        guard let caller, runs(caller, startOf) else {
+            return .err(code: "unavailable", message: "Could not identify the calling process", data: nil)
+        }
+        guard let pane = pane() else {
+            return .err(code: "not_found", message: "Terminal not found", data: nil)
+        }
+        guard let root = pane.root, runs(root, startOf) else {
+            return .err(code: "unavailable", message: "That terminal's process ended or its agent was interrupted", data: nil)
+        }
+        let inside = runsUnder(caller.pid, root.pid)
+        // A process that exited during the walk makes its verdict meaningless, whatever it was.
+        guard runs(caller, startOf), runs(root, startOf) else {
+            return .err(code: "unavailable", message: "The calling process or that terminal's process ended during the check", data: nil)
+        }
+        guard inside else {
+            return .err(
+                code: "permission_denied", message: "Only a process running in that terminal can get a Browsee key for it", data: nil
+            )
+        }
+        switch issue(pane) {
+        case let .issued(key):
+            return .ok(["key": key, "pane_id": pane.id])
+        case let .refused(reason), let .unavailable(reason):
+            return .err(code: "unavailable", message: "Browsee issued no key: \(reason)", data: ["reason": reason])
+        }
+    }
+
+    /// The process a pane vouches under: the one Programa pinned when it started or restored the
+    /// terminal, while the terminal still runs it. None once that process exited or an agent in the
+    /// pane was interrupted, since its pid may name another process by then.
+    static func root(
+        pinned: TerminalController.PinnedProcess?, current: pid_t?, exited: Bool, interrupted: Bool
+    ) -> TerminalController.PinnedProcess? {
+        guard !exited, !interrupted, let pinned, pinned.pid > 1, pinned.pid == current else { return nil }
+        return pinned
+    }
+
+    /// The process a terminal vouches under, pinned once per surface: a new terminal's child as
+    /// Programa first sees it, or a restored terminal's process. An earlier run started that one,
+    /// and its saved pid may name another process by now, so it counts only while it `started`
+    /// when the process Programa `recorded` then did.
+    static func pinRoot(
+        pid: pid_t, started: TerminalController.ProcessStart?, recorded: TerminalController.ProcessStart?, revived: Bool
+    ) -> TerminalController.PinnedProcess? {
+        guard pid > 1, let started, !revived || started == recorded else { return nil }
+        return TerminalController.PinnedProcess(pid: pid, started: started)
+    }
+
+    /// Whether `process` still runs: its pid still has the start time Programa pinned.
+    private static func runs(
+        _ process: TerminalController.PinnedProcess, _ startOf: (pid_t) -> TerminalController.ProcessStart?
+    ) -> Bool {
+        startOf(process.pid) == process.started
+    }
+
+    /// How Browsee's Settings names the pane: its workspace and terminal titles without characters
+    /// that hide text, at most the 128 characters Browsee keeps.
+    static func label(workspace: String, pane: String) -> String {
+        var parts: [String] = []
+        for title in [workspace, pane] {
+            let visible = String(String.UnicodeScalarView(title.unicodeScalars.filter { !GlobalChatController.hidesText($0) }))
+                .trimmingCharacters(in: .whitespaces)
+            if !visible.isEmpty, !parts.contains(visible) { parts.append(visible) }
+        }
+        let label = parts.isEmpty ? "Programa" : parts.joined(separator: " · ")
+        return String(String.UnicodeScalarView(label.unicodeScalars.prefix(128)))
+    }
+}

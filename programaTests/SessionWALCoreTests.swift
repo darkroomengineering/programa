@@ -471,6 +471,31 @@ final class SessionWALCoreTests: XCTestCase {
         XCTAssertEqual(saved.childPID, 4242)
     }
 
+    /// The start time of a terminal's process is saved with its pid, so a later run can tell that
+    /// process from one that took the pid while Programa was closed. It stays with the pid it was
+    /// read for and is never paired with another.
+    func testRootStartTimeStaysWithThePidItWasReadFor() throws {
+        let paths = makePaths()
+        let started = TerminalController.ProcessStart(seconds: 7, microseconds: 3)
+        var meta = try legacyMeta(at: paths, fields: heldFields)
+        XCTAssertNil(meta.childStarted, "a terminal saved before start times were recorded has none")
+        meta.childStarted = started
+        try SessionWALCore.persistMeta(meta, to: paths)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.childStarted, started)
+
+        // A write that knows no start time for the held pid keeps the saved one.
+        try SessionWALCore.persistMeta(legacyMeta(at: paths, fields: heldFields), to: paths)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.childStarted, started)
+
+        // The holder taking the same process again keeps it; taking another process drops it.
+        try SessionWALCore.registerEscrowClaim(at: paths, socketPath: "/tmp/holder.sock", token: "ccdd", childPID: 4242)
+        XCTAssertEqual(SessionWALCore.readMeta(at: paths)?.childStarted, started)
+        try SessionWALCore.registerEscrowClaim(at: paths, socketPath: "/tmp/holder.sock", token: "eeff", childPID: 4343)
+        let saved = try XCTUnwrap(SessionWALCore.readMeta(at: paths))
+        XCTAssertEqual(saved.childPID, 4343)
+        XCTAssertNil(saved.childStarted)
+    }
+
     func testUndecodableMetadataCannotBeOverwrittenOrDiscardedAsAnAbsentClaim() throws {
         let paths = makePaths()
         let stale = try legacyMeta(at: paths, fields: heldFields)
@@ -663,7 +688,7 @@ final class SessionWALDeferredReviveEscrowTests: XCTestCase {
         try SessionWALCore.clearEscrowClaim(at: paths, ifMatching: .held(socketPath: socket, token: "aabb"))
 
         store.stampDeferredReviveEscrow(
-            surfaceId: id, socketPath: socket, token: "aabb", childPID: 4242, workingDirectory: "/tmp"
+            surfaceId: id, socketPath: socket, token: "aabb", childPID: 4242, childStarted: nil, workingDirectory: "/tmp"
         )
         store.markEscrowed(surfaceId: id, socketPath: socket, token: "aabb")
         let drained = expectation(description: "both acknowledgements processed")
@@ -677,6 +702,7 @@ final class SessionWALDeferredReviveEscrowTests: XCTestCase {
     func testStampWritesRetrievableEscrowMetaWithoutFullRegistration() {
         let store = SessionWALStore.shared
         let sessionId = UUID().uuidString
+        let started = TerminalController.ProcessStart(seconds: 7, microseconds: 3)
         defer { store.unregister(surface: nil, surfaceId: sessionId, deleteDirectory: true) }
 
         store.stampDeferredReviveEscrow(
@@ -684,6 +710,7 @@ final class SessionWALDeferredReviveEscrowTests: XCTestCase {
             socketPath: "/tmp/test-escrow.sock",
             token: "deadbeefcafe",
             childPID: 4242,
+            childStarted: started,
             workingDirectory: "/tmp"
         )
 
@@ -701,6 +728,7 @@ final class SessionWALDeferredReviveEscrowTests: XCTestCase {
             "stamp must persist the complete claim without a prior register()"
         )
         XCTAssertEqual(meta?.childPID, 4242, "reattach's guard requires childPID; the stamp must record it")
+        XCTAssertEqual(meta?.childStarted, started, "the next restore vouches for the pane only with its start time")
     }
 }
 
@@ -800,6 +828,7 @@ final class SessionWALTeardownRetentionTests: XCTestCase {
             socketPath: socketPath,
             token: token,
             childPID: 4242,
+            childStarted: nil,
             workingDirectory: "/tmp"
         )
 

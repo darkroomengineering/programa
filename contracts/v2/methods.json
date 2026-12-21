@@ -1578,6 +1578,48 @@
       },
       "threading": "off_main"
     },
+    "browsee.trust_key": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Vouch for the calling process's terminal to Browsee (Browsee's \"Trust Programa panes\"). The calling process must run under the process the terminal started, and both must be the processes Programa saw when the connection opened and when the terminal started. Programa then asks the running Browsee for a single-use key that trusts the pane and returns it with Browsee's name for the pane, the session Browsee binds the key to; the CLI hands the key to browsee-mcp through a pipe. Errors: unavailable with data.reason socket_mode unless the socket mode is programaOnly, checked first; not_found when the terminal is gone; permission_denied when the caller runs elsewhere; unavailable when the caller cannot be identified, the caller or the terminal's process ended, before or during the check, the terminal's agent was interrupted, or Browsee issued no key (data.reason carries Browsee's reason, such as disabled).",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "permission_denied",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2BrowseeTrustKey",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "surface_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "pane_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "pane_id"
+        ],
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.app.activate": {
       "auth_required": true,
       "debug_only": true,

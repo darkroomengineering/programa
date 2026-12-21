@@ -103,9 +103,27 @@ extension TerminalController {
     /// Upper bound for caller-supplied surface.wait / agent.prompt timeouts (one hour).
     nonisolated static let watchedWaitMaxTimeoutMs = 3_600_000
 
-    /// Called once by `handleClient` on its per-connection thread.
-    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32) {
+    private nonisolated static let socketPeerThreadKey = "com.darkroom.programa.socket-peer"
+
+    /// A process as Programa saw it once: its pid and when it started. The pair keeps naming that
+    /// process, while its pid alone may name another process once it exits.
+    struct PinnedProcess: Equatable {
+        let pid: pid_t
+        let started: ProcessStart
+    }
+
+    /// Called once by `handleClient` on its per-connection thread, with the process that opened
+    /// the connection as the accept loop pinned it, so a request can tell that process from a
+    /// later one that reused its pid.
+    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32, peer: PinnedProcess?) {
         Thread.current.threadDictionary[socketClientFDThreadKey] = NSNumber(value: fd)
+        Thread.current.threadDictionary[socketPeerThreadKey] = peer
+    }
+
+    /// The process that opened the current request's socket, as pinned when the connection was
+    /// accepted; nil off a socket thread or when that process was already gone.
+    nonisolated static func v2SocketPeerAtConnect() -> PinnedProcess? {
+        Thread.current.threadDictionary[Self.socketPeerThreadKey] as? PinnedProcess
     }
 
     /// True when the client that issued the current request has hung up. Peeks without
@@ -164,5 +182,13 @@ extension TerminalController {
 
     nonisolated var v2ClientGoneError: V2CallResult {
         .err(code: "client_disconnected", message: "Client disconnected while waiting", data: nil)
+    }
+}
+
+extension TerminalController.PinnedProcess {
+    /// `pid` with the start time it has now; nil when no process has it.
+    init?(pid: pid_t) {
+        guard let started = TerminalController.processStart(pid) else { return nil }
+        self.init(pid: pid, started: started)
     }
 }

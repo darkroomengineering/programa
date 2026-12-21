@@ -275,6 +275,19 @@ enum BrowseeSocket {
         return probePaths(home: home, fallbackFolder: fallbackFolder).first { accepts($0, pids: pids) }
     }
 
+    /// A trusted-pane key as Browsee issues and accepts it: 64 ASCII hex digits.
+    static func isTrustKey(_ key: String) -> Bool {
+        key.utf8.count == 64 && key.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0) }
+    }
+
+    /// Overwrites a buffer that held a trust key, with a call the optimizer cannot drop.
+    static func erase(_ bytes: inout [UInt8]) {
+        bytes.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            _ = memset_s(base, raw.count, 0, raw.count)
+        }
+    }
+
     /// The sockets whose answer means browsee runs. A socket path that does not fit `sun_path`
     /// moves to a hashed name in browsee's fallback folder, `/tmp/browsee-<uid>/` (`socket_path`
     /// in browsee-mcp). Only browsee's MCP sockets live there, so any socket in it counts.

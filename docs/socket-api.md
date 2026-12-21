@@ -344,6 +344,9 @@ Agent helpers (see "agent.task.*" below):
 Agent asks (see "agent.ask" below):
 - `agent.ask`, `agent.ask.close`
 
+Browsee trusted panes (see "browsee.trust_key" below):
+- `browsee.trust_key`
+
 Approval gates (see "gate.*" below):
 - `gate.open`, `gate.list`, `gate.resolve`
 
@@ -1311,6 +1314,39 @@ holds (`PROGRAMA_WORKSPACE_ID` and `PROGRAMA_SURFACE_ID`, `workspace-<hex>` styl
 pipe's client process (`GetNamedPipeClientProcessId`) must descend from that terminal's shell, its
 start time confirmed; a `_caller_pid` the client sends is replaced. The card shows in Ultra and on
 the paired iPhone, as on macOS, and asks live in memory, so restarting the app drops them.
+
+## `browsee.trust_key`
+
+`programa browsee mcp` calls this from inside an agent's terminal to vouch for that terminal to
+browsee, when "Trust Programa panes" is on in browsee (see [browsee.md](browsee.md#trusted-panes)).
+It vouches only on a socket in `programaOnly` mode. In any other mode a process that never ran in
+a terminal can type into one and start the CLI there, so the method answers `unavailable` with
+`data.reason` `socket_mode` before it looks at the terminal. The caller is the process that opened the socket connection, as Programa recorded it when the
+connection was set up: it must still be running and must be the terminal's own process or one of
+its descendants. The terminal's own process is the one Programa started for it, recorded with its
+start time then and saved with the terminal. A terminal restored after a relaunch vouches only while
+the process under the saved process id still has that start time. A peer outside the terminal gets
+`permission_denied`. A peer that has exited, before or during the check, gets `unavailable`, even
+if another process now has its process id, and so does a terminal whose process has exited or
+whose agent was interrupted.
+Programa then checks the code signature of the running browsee and asks it for a single-use key
+for the pane. The method changes no focus or selection and reads the terminal on the main thread
+only to find its process, state and title; browsee is asked off the main thread, for at most one
+second.
+
+| Param | Type | Required | Notes |
+|---|---|---|---|
+| `surface_id` | string (UUID) | yes | The calling terminal. |
+
+It returns `{"key", "pane_id"}`: 64 hex digits that work once within 60 seconds, and browsee's
+name for the pane, `programa-<surface id>`. browsee trusts the key only for a connection whose
+session is that `pane_id`. For a terminal named by the id it had before a relaunch, `pane_id`
+carries its current id. `not_found` means the terminal is gone. `unavailable` means the caller
+could not be identified, the terminal has no running process to vouch under, or browsee issued
+no key, and then `data.reason` carries browsee's reason, such as `disabled` while the setting
+is off, or `not_running`, `not_browsee` or `no_reply`. The key is meant for browsee-mcp's
+`--trust-key-fd` pipe, so `programa rpc` refuses this method. That refusal is a guardrail, not a
+guarantee: any process in the terminal can send this request on the socket itself.
 
 ## `gate.*`
 
