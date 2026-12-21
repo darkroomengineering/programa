@@ -157,11 +157,21 @@ def run_piped(args: list[str], env: dict[str, str]) -> subprocess.CompletedProce
 
 def run_terminal(args: list[str], env: dict[str, str], timeout: float = 5.0) -> tuple[int, str]:
     """Run CLI attached to a PTY without writing any terminal input."""
+    return run_on_terminal([CLI_PATH, *args], env, timeout)
+
+
+def run_on_terminal(
+    argv: list[str],
+    env: dict[str, str],
+    timeout: float = 5.0,
+    spawn: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+) -> tuple[int, str]:
+    """Run argv attached to a PTY without writing any terminal input."""
     master, slave = os.openpty()
     proc: subprocess.Popen[bytes] | None = None
     try:
-        proc = subprocess.Popen(
-            [CLI_PATH, *args],
+        proc = spawn(
+            argv,
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -179,7 +189,7 @@ def run_terminal(args: list[str], env: dict[str, str], timeout: float = 5.0) -> 
             if remaining <= 0:
                 proc.kill()
                 proc.wait(timeout=2.0)
-                raise subprocess.TimeoutExpired([CLI_PATH, *args], timeout)
+                raise subprocess.TimeoutExpired(argv, timeout)
             ready, _, _ = select.select([master], [], [], min(0.2, remaining))
             if ready:
                 try:
@@ -215,6 +225,37 @@ def run_terminal(args: list[str], env: dict[str, str], timeout: float = 5.0) -> 
         os.close(master)
     decoded = b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
     return returncode, decoded
+
+
+# Prints one line with its terminal in non-blocking mode, then exits. macOS drops terminal
+# output nobody has read yet when the last non-blocking copy of the terminal closes.
+LATE_READ_LINE = "terminal output printed before the process exits " * 8
+LATE_READ_CHILD = f"""
+import os, select
+os.set_blocking(1, False)
+data = {(LATE_READ_LINE + chr(10)).encode()!r}
+while data:
+    try:
+        data = data[os.write(1, data):]
+    except BlockingIOError:
+        select.select([], [1], [], 1.0)
+"""
+
+
+def spawn_and_wait_for_exit(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+    """Start a process and return once it has exited: the reader runs late."""
+    proc: subprocess.Popen[bytes] = subprocess.Popen(*args, **kwargs)
+    proc.wait(timeout=5.0)
+    return proc
+
+
+def check_terminal_reader_keeps_output_read_late(check: Callable[[bool, str], None], env: dict[str, str]) -> None:
+    rc, text = run_on_terminal([sys.executable, "-I", "-c", LATE_READ_CHILD], env, spawn=spawn_and_wait_for_exit)
+    expected = LATE_READ_LINE + "\n"
+    check(
+        rc == 0 and text == expected,
+        f"terminal reader lost output printed before exit: rc={rc}, {len(text)} of {len(expected)} bytes read",
+    )
 
 
 def load_descriptors(env: dict[str, str]) -> list[dict[str, Any]]:
@@ -543,6 +584,9 @@ def main() -> int:
         home = Path(raw_home)
         env = make_disposable_env(home)
         baseline_tree = snapshot_tree(home)
+
+        # 0. The terminal reader returns everything a process printed, even when it reads late.
+        check_terminal_reader_keeps_output_read_late(check, env)
 
         descriptors = load_descriptors(env)
         check(len(descriptors) >= 50, f"unexpectedly small descriptor list: {len(descriptors)}")
