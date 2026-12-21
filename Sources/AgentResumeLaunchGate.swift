@@ -12,7 +12,9 @@ import Bonsplit
 /// A held line goes out at once when its pane is the focused terminal of the key window, so
 /// what a person types into that pane always follows the resume line and never interleaves.
 /// That is checked when the line is held, on every heartbeat, and on the focus and key-window
-/// notifications. A closed pane drops its held or pending line (`cancel(panelId:)`).
+/// notifications. Text or keys sent to the pane by anything else (the socket, a paste, a config
+/// command) also put its line first (`releaseBeforeInput(to:)`). A closed pane drops its held or
+/// pending line (`cancel(panelId:)`).
 @MainActor
 final class AgentResumeLaunchGate {
     private struct Hold {
@@ -20,9 +22,18 @@ final class AgentResumeLaunchGate {
         let line: String
     }
 
+    /// A released line waiting for a pane that has not started yet.
+    private struct PendingDelivery {
+        let line: String
+        let readyObserver: NSObjectProtocol
+    }
+
     private static var current: AgentResumeLaunchGate?
-    /// Released lines waiting for a pane that has not started yet, by panel id.
-    private static var pendingDeliveries: [UUID: NSObjectProtocol] = [:]
+    /// By panel id.
+    private static var pendingDeliveries: [UUID: PendingDelivery] = [:]
+    /// The gate opens once per launch: a pane restored after the maximum wait resumes as it
+    /// starts instead of being held for another full wait.
+    private static var hasOpened = false
 
     private var inputs: AgentResumeGateInputs
     private var holds: [Hold] = []
@@ -33,7 +44,7 @@ final class AgentResumeLaunchGate {
     /// Whether a restored pane's resume line is held instead of typed at spawn: the setting is
     /// on and the launch session restore is still running.
     static var holdsRestoredResumes: Bool {
-        AgentAutoResumeSettings.isResumeAfterRestoreEnabled()
+        !hasOpened && AgentAutoResumeSettings.isResumeAfterRestoreEnabled()
             && (AppDelegate.shared?.isStartupSessionRestoreInProgress ?? false)
     }
 
@@ -47,9 +58,32 @@ final class AgentResumeLaunchGate {
     /// Drops a closed pane's held line, or its released line still waiting for the pane to start.
     static func cancel(panelId: UUID) {
         current?.holds.removeAll { $0.panel == nil || $0.panel?.id == panelId }
-        if let token = pendingDeliveries.removeValue(forKey: panelId) {
-            NotificationCenter.default.removeObserver(token)
+        _ = takePendingLine(panelId: panelId)
+    }
+
+    /// Sends the pane's held or pending line now, ahead of input that is about to reach it, so
+    /// that input can't join the resume line or run before it. A pane that has not started yet
+    /// queues both in order.
+    static func releaseBeforeInput(to surface: TerminalSurface) {
+        guard current != nil || !pendingDeliveries.isEmpty else { return }
+        let line: String
+        if let gate = current, let index = gate.holds.firstIndex(where: { $0.panel?.id == surface.id }) {
+            line = gate.holds.remove(at: index).line
+        } else if let pending = takePendingLine(panelId: surface.id) {
+            line = pending
+        } else {
+            return
         }
+#if DEBUG
+        dlog("agent.resume.gate release before input surface=\(surface.id.uuidString.prefix(5))")
+#endif
+        surface.sendInput(line)
+    }
+
+    private static func takePendingLine(panelId: UUID) -> String? {
+        guard let pending = pendingDeliveries.removeValue(forKey: panelId) else { return nil }
+        NotificationCenter.default.removeObserver(pending.readyObserver)
+        return pending.line
     }
 
     static func startupRestoreDidComplete() {
@@ -107,6 +141,7 @@ final class AgentResumeLaunchGate {
             NotificationCenter.default.removeObserver(observer)
         }
         observers = []
+        Self.hasOpened = true
         if Self.current === self {
             Self.current = nil
         }
@@ -177,17 +212,15 @@ final class AgentResumeLaunchGate {
             panel.sendInput(hold.line)
             return
         }
-        let line = hold.line
         let panelId = panel.id
-        pendingDeliveries[panelId] = NotificationCenter.default.addObserver(
+        let readyObserver = NotificationCenter.default.addObserver(
             forName: .terminalSurfaceDidBecomeReady, object: panel.surface, queue: .main
         ) { [weak panel] _ in
             MainActor.assumeIsolated {
-                if let token = pendingDeliveries.removeValue(forKey: panelId) {
-                    NotificationCenter.default.removeObserver(token)
-                }
+                guard let line = takePendingLine(panelId: panelId) else { return }
                 panel?.sendInput(line)
             }
         }
+        pendingDeliveries[panelId] = PendingDelivery(line: hold.line, readyObserver: readyObserver)
     }
 }

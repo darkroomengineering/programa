@@ -2761,8 +2761,16 @@ final class TerminalSurface: Identifiable, ObservableObject {
         return ghostty_surface_needs_confirm_quit(surface)
     }
 
+    /// Every caller of the send functions below is on the main thread; this class is not
+    /// annotated, so an off-main call skips the gate instead of trapping.
+    private func sendHeldResumeFirst() {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated { AgentResumeLaunchGate.releaseBeforeInput(to: self) }
+    }
+
     func sendText(_ text: String) {
         guard let data = text.data(using: .utf8), !data.isEmpty else { return }
+        sendHeldResumeFirst()
         guard let surface = surface else {
             enqueuePendingSocketInput(.text(data))
             requestBackgroundSurfaceStartIfNeeded()
@@ -2777,6 +2785,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// newlines become spaces and the text arrives as one line at the prompt.
     func sendPaste(_ text: String) {
         guard !text.isEmpty else { return }
+        sendHeldResumeFirst()
         guard let surface = surface else {
             enqueuePendingSocketInput(.paste(text))
             requestBackgroundSurfaceStartIfNeeded()
@@ -2813,6 +2822,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
     @discardableResult
     func sendNamedKey(_ keyName: String) -> Bool {
         guard let event = pendingKeyEvent(for: keyName) else { return false }
+        sendHeldResumeFirst()
         if let surface = surface {
             sendKeyEvent(surface: surface, keycode: event.keycode, mods: event.mods)
         } else {
@@ -2870,6 +2880,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
         }
         flushBuffered()
         guard !segments.isEmpty else { return true }
+        sendHeldResumeFirst()
 
         guard let surface = surface else {
             var evicted = false
