@@ -90,7 +90,7 @@ extension TerminalController {
         return .bound(target)
     }
 
-    struct ProcessStart: Equatable {
+    struct ProcessStart: Equatable, Codable {
         let seconds: UInt64
         let microseconds: UInt64
     }

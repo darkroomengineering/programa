@@ -1321,8 +1321,9 @@ the paired iPhone, as on macOS, and asks live in memory, so restarting the app d
 browsee, when "Trust Programa panes" is on in browsee (see [browsee.md](browsee.md#trusted-panes)).
 The caller is the process that opened the socket connection, as Programa recorded it when the
 connection was set up: it must still be running and must be the terminal's own process or one of
-its descendants. The terminal's own process is the one Programa started for it, or restored after
-a relaunch, recorded with its start time then. A peer outside the terminal gets
+its descendants. The terminal's own process is the one Programa started for it, recorded with its
+start time then and saved with the terminal. A terminal restored after a relaunch vouches only while
+the process under the saved process id still has that start time. A peer outside the terminal gets
 `permission_denied`. A peer that has exited gets `unavailable`, even if another process now has
 its process id, and so does a terminal whose process has exited or whose agent was interrupted.
 Programa then checks the code signature of the running browsee and asks it for a single-use key

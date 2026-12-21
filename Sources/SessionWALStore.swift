@@ -54,7 +54,8 @@ import Bonsplit
 /// ## Fact file
 /// `meta.json` is intentionally minimal: session id, cwd, a heartbeat
 /// timestamp, and `childPID`/`ptyPath` (via `ghostty_surface_child_pid` and
-/// `ghostty_surface_pty_path`, exposed in `ghostty/include/ghostty.h`).
+/// `ghostty_surface_pty_path`, exposed in `ghostty/include/ghostty.h`), with
+/// the child's start time as Programa pinned it.
 /// Both are resolved by `TerminalSurface` from its own already-valid
 /// surface handle right after registration, with a bounded main-actor
 /// retry if the child has not spawned yet, then pushed into this store as
@@ -354,6 +355,10 @@ struct SessionWALMeta: Codable {
     var schemaVersion: Int = 1
     var sessionId: String
     var childPID: Int32?
+    /// When `childPID` started, saved with it when Programa spawned that process. A later run
+    /// vouches for a restored pane only while the process under the pid still has it (see
+    /// `BrowseeTrustGrant.pinRoot`). Nil when unknown, as in metas saved before it was recorded.
+    var childStarted: TerminalController.ProcessStart?
     var ptyPath: String?
     var workingDirectory: String?
     var lastHeartbeatAt: Date
@@ -371,7 +376,7 @@ struct SessionWALMeta: Codable {
 // missing means no claim, false is a tombstone even with leftover credentials.
 extension SessionWALMeta {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, sessionId, childPID, ptyPath, workingDirectory, lastHeartbeatAt, walGeneration
+        case schemaVersion, sessionId, childPID, childStarted, ptyPath, workingDirectory, lastHeartbeatAt, walGeneration
         case escrowed, escrowSocketPath, escrowToken
     }
 
@@ -380,6 +385,8 @@ extension SessionWALMeta {
         schemaVersion = try fields.decode(Int.self, forKey: .schemaVersion)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
         childPID = try fields.decodeIfPresent(Int32.self, forKey: .childPID)
+        // Unreadable means unknown: the pane then gets no trusted-pane key, and the session still restores.
+        childStarted = (try? fields.decodeIfPresent(TerminalController.ProcessStart.self, forKey: .childStarted)) ?? nil
         ptyPath = try fields.decodeIfPresent(String.self, forKey: .ptyPath)
         workingDirectory = try fields.decodeIfPresent(String.self, forKey: .workingDirectory)
         lastHeartbeatAt = try fields.decode(Date.self, forKey: .lastHeartbeatAt)
@@ -400,6 +407,7 @@ extension SessionWALMeta {
         try fields.encode(schemaVersion, forKey: .schemaVersion)
         try fields.encode(sessionId, forKey: .sessionId)
         try fields.encodeIfPresent(childPID, forKey: .childPID)
+        try fields.encodeIfPresent(childStarted, forKey: .childStarted)
         try fields.encodeIfPresent(ptyPath, forKey: .ptyPath)
         try fields.encodeIfPresent(workingDirectory, forKey: .workingDirectory)
         try fields.encode(lastHeartbeatAt, forKey: .lastHeartbeatAt)
@@ -777,6 +785,9 @@ enum SessionWALCore {
                 // eligible for the orphan sweep. Reattach also needs its PID.
                 mergedMeta.lastHeartbeatAt = max(current.lastHeartbeatAt, proposedMeta.lastHeartbeatAt)
                 if current.escrowClaim.isHeld, let childPID = current.childPID {
+                    if mergedMeta.childPID != childPID || mergedMeta.childStarted == nil {
+                        mergedMeta.childStarted = current.childStarted
+                    }
                     mergedMeta.childPID = childPID
                 }
             }
@@ -809,6 +820,7 @@ enum SessionWALCore {
                 sessionId: paths.sessionDirectory.lastPathComponent, lastHeartbeatAt: now, walGeneration: 0
             )
             meta.lastHeartbeatAt = now
+            if meta.childPID != childPID { meta.childStarted = nil }
             meta.childPID = childPID
             meta.escrowClaim = .held(socketPath: socketPath, token: token)
             try persistMetaUnlocked(meta, paths: paths)
@@ -1242,6 +1254,8 @@ private final class SessionWALWriter {
     /// for the life of the writer if the child never spawns. See the
     /// file-level "Fact file" doc comment.
     var childPID: Int32?
+    /// `childPID`'s start time, recorded with it. See `SessionWALMeta.childStarted`.
+    var childStarted: TerminalController.ProcessStart?
     /// Resolved the same way as `childPID`, see above.
     var ptyPath: String?
     var currentWalSize: Int64 = 0
@@ -1271,6 +1285,22 @@ private final class SessionWALWriter {
         self.context = context
         self.paths = paths
         self.workingDirectory = workingDirectory
+    }
+
+    /// Fills the child's pid, then its start time, once each. A start time counts only with the
+    /// pid it was read for. Returns whether anything changed.
+    func recordChild(_ pid: Int32?, started: TerminalController.ProcessStart?) -> Bool {
+        guard let pid else { return false }
+        var changed = false
+        if childPID == nil {
+            childPID = pid
+            changed = true
+        }
+        if childStarted == nil, let started, childPID == pid {
+            childStarted = started
+            changed = true
+        }
+        return changed
     }
 }
 
@@ -1414,6 +1444,7 @@ final class SessionWALStore {
         socketPath: String,
         token: String,
         childPID: Int32?,
+        childStarted: TerminalController.ProcessStart?,
         workingDirectory: String?
     ) {
         writeQueue.async { [weak self] in
@@ -1426,9 +1457,7 @@ final class SessionWALStore {
                 )
             }
             guard let writer = self.writersBySurfaceId[surfaceId] else { return }
-            if writer.childPID == nil, let childPID {
-                writer.childPID = childPID
-            }
+            _ = writer.recordChild(childPID, started: childStarted)
             self.writeMeta(writer: writer, at: Date(), claim: .held(socketPath: socketPath, token: token))
         }
     }
@@ -1443,22 +1472,20 @@ final class SessionWALStore {
         }
     }
 
-    /// Pushes newly resolved `childPID`/`ptyPath` values in from
+    /// Pushes newly resolved `childPID` (with its start time) and `ptyPath` values in from
     /// `TerminalSurface.resolveSessionWALIdentity` (see the file-level
     /// "Fact file" doc comment). Only fills fields that are still nil --
     /// never overwrites an already-resolved value, and passing nil here
     /// just means "still unknown", not "clear it". Forces an immediate meta
     /// write when something actually changed; a no-op if the
     /// writer has already been torn down or nothing changed.
-    func updateSurfaceIdentity(surfaceId: String, childPID: Int32?, ptyPath: String?) {
+    func updateSurfaceIdentity(
+        surfaceId: String, childPID: Int32?, childStarted: TerminalController.ProcessStart?, ptyPath: String?
+    ) {
         guard childPID != nil || ptyPath != nil else { return }
         writeQueue.async { [weak self] in
             guard let self, let writer = self.writersBySurfaceId[surfaceId] else { return }
-            var changed = false
-            if writer.childPID == nil, let childPID {
-                writer.childPID = childPID
-                changed = true
-            }
+            var changed = writer.recordChild(childPID, started: childStarted)
             if writer.ptyPath == nil, let ptyPath {
                 writer.ptyPath = ptyPath
                 changed = true
@@ -1652,6 +1679,7 @@ final class SessionWALStore {
            let existing = try? Self.metaDecoder.decode(SessionWALMeta.self, from: data) {
             writer.escrowClaim = existing.escrowClaim
             writer.childPID = existing.childPID
+            writer.childStarted = existing.childStarted
             writer.ptyPath = existing.ptyPath
         }
         writersBySurfaceId[surfaceId] = writer
@@ -1957,6 +1985,7 @@ final class SessionWALStore {
         let meta = SessionWALMeta(
             sessionId: writer.context.surfaceId,
             childPID: writer.childPID,
+            childStarted: writer.childStarted,
             ptyPath: writer.ptyPath,
             workingDirectory: writer.workingDirectory,
             lastHeartbeatAt: date,

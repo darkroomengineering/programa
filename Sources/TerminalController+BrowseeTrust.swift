@@ -92,6 +92,17 @@ nonisolated enum BrowseeTrustGrant {
         return pinned
     }
 
+    /// The process a terminal vouches under, pinned once per surface: a new terminal's child as
+    /// Programa first sees it, or a restored terminal's process. An earlier run started that one,
+    /// and its saved pid may name another process by now, so it counts only while it `started`
+    /// when the process Programa `recorded` then did.
+    static func pinRoot(
+        pid: pid_t, started: TerminalController.ProcessStart?, recorded: TerminalController.ProcessStart?, revived: Bool
+    ) -> TerminalController.PinnedProcess? {
+        guard pid > 1, let started, !revived || started == recorded else { return nil }
+        return TerminalController.PinnedProcess(pid: pid, started: started)
+    }
+
     /// Whether `process` still runs: its pid still has the start time Programa pinned.
     private static func runs(
         _ process: TerminalController.PinnedProcess, _ startOf: (pid_t) -> TerminalController.ProcessStart?

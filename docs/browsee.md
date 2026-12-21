@@ -68,11 +68,14 @@ How a pane gets trusted:
    keeps asking.
 2. It asks Programa over Programa's socket (`browsee.trust_key`). Programa checks that the
    process that opened the connection runs in that pane: its chain of parent processes reaches
-   the process the pane started. Programa notes the caller's start time when the connection
-   opens, and the pane process's start time when the pane starts it or restores it after a
-   relaunch. It checks both before and after the walk, so a process that later gets either
-   process id cannot pass. A pane whose process has exited, or whose agent was interrupted,
-   gets no key.
+   the process the pane started. Programa notes the caller's start time as it accepts the
+   connection, and the pane process's start time when it starts the pane, and saves that one
+   with the pane. A pane restored after a relaunch vouches only while the process under its
+   saved process id still has that start time, so a process that took the id while Programa
+   was closed gets no key. A pane saved by an older Programa has no start time and gets no key;
+   a new pane does. Programa checks both start times before and after the walk, so a process
+   that gets either process id after Programa noted it cannot pass. A pane whose process has
+   exited, or whose agent was interrupted, gets no key.
 3. Programa checks the code signature of the browsee it reaches and asks it for a single-use
    key for the pane. browsee checks Programa's code signature in turn and issues keys only to
    Programa's signed app.

@@ -24,6 +24,8 @@ struct TerminalSurfaceReviveDescriptor {
     /// ownership in that case.
     let masterFD: Int32
     let childPID: Int64
+    /// When `childPID` started, as the run that spawned it saved it; nil when unknown.
+    let childStarted: TerminalController.ProcessStart?
     /// Pre-crash screen text (frame + WAL delta,
     /// `SessionWALStore.readFallbackScrollbackText`) to seed into the
     /// fresh surface via `ghostty_surface_process_output` right after
@@ -435,10 +437,21 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// surface, if it was revived from escrow. Held so teardown can withdraw
     /// the authorization again — see #286.
     private var authorizedRevivedRootPID: pid_t?
-    /// The terminal's own process, pinned with its start time when Programa first learns its pid
-    /// after spawning or reviving it. `browsee.trust_key` vouches only for processes under it, so a
+    /// The terminal's own process, pinned with its start time once per created surface (see
+    /// `BrowseeTrustGrant.pinRoot`). `browsee.trust_key` vouches only for processes under it, so a
     /// process that later reuses the pid does not pass for it.
-    private(set) var pinnedRoot: TerminalController.PinnedProcess?
+    private var rootPin = RootPin.unsettled
+    var pinnedRoot: TerminalController.PinnedProcess? {
+        guard case let .settled(root) = rootPin else { return nil }
+        return root
+    }
+
+    private enum RootPin {
+        /// Programa has not seen this surface's process yet.
+        case unsettled
+        /// Decided for the life of the surface, never re-pinned: nil when Programa vouches for none.
+        case settled(TerminalController.PinnedProcess?)
+    }
     /// The desired focus state for the Ghostty C surface. May be set before the
     /// C surface exists (e.g. during layout restoration); `createSurface`
     /// reapplies this value once the runtime surface exists, then keeps using it
@@ -1168,7 +1181,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
             TerminalController.unregisterRevivedRoot(authorizedRoot)
             authorizedRevivedRootPID = nil
         }
-        pinnedRoot = nil
+        rootPin = .unsettled
         if Self.shouldReleaseEscrowOnTeardown(reason: reason, isApplicationTerminating: isApplicationTerminating) {
             SessionEscrowClient.shared.release(surfaceId: id.uuidString)
         }
@@ -1761,10 +1774,15 @@ final class TerminalSurface: Identifiable, ObservableObject {
             if consumedReviveDescriptor.childPID > 0 {
                 let root = pid_t(consumedReviveDescriptor.childPID)
                 authorizedRevivedRootPID = root
-                pinnedRoot = TerminalController.PinnedProcess(pid: root)
                 TerminalController.registerRevivedRoot(root)
                 PaneLaunchdSpawner.monitorRevivedRoot(root, surfaceID: id)
             }
+            // While Programa was closed the root may have exited and another process taken its pid.
+            let revivedRoot = pid_t(exactly: consumedReviveDescriptor.childPID) ?? 0
+            rootPin = .settled(BrowseeTrustGrant.pinRoot(
+                pid: revivedRoot, started: TerminalController.processStart(revivedRoot),
+                recorded: consumedReviveDescriptor.childStarted, revived: true
+            ))
         }
 
         createWithCommandAndWorkingDirectory()
@@ -1791,7 +1809,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
                 TerminalController.unregisterRevivedRoot(root)
                 authorizedRevivedRootPID = nil
             }
-            pinnedRoot = nil
+            rootPin = .unsettled
             GhosttySurfaceUserdataRegistry.release(surfaceCallbackContext)
             surfaceCallbackContext = nil
             NSLog("Failed to create ghostty surface")
@@ -2066,13 +2084,17 @@ final class TerminalSurface: Identifiable, ObservableObject {
         guard let surface else { return }
         let identity = SessionWALStore.resolveSurfaceIdentity(surface: surface)
         // The first sighting of a spawned child: still this terminal's, as Programa just started it.
-        if let childPID = identity.childPID, pinnedRoot?.pid != childPID {
-            pinnedRoot = TerminalController.PinnedProcess(pid: childPID)
+        // A revived surface settled its root at creation.
+        if case .unsettled = rootPin, let childPID = identity.childPID {
+            rootPin = .settled(BrowseeTrustGrant.pinRoot(
+                pid: childPID, started: TerminalController.processStart(childPID), recorded: nil, revived: false
+            ))
         }
         if identity.childPID != nil || identity.ptyPath != nil {
             SessionWALStore.shared.updateSurfaceIdentity(
                 surfaceId: surfaceId,
                 childPID: identity.childPID,
+                childStarted: pinnedRoot.flatMap { $0.pid == identity.childPID ? $0.started : nil },
                 ptyPath: identity.ptyPath
             )
         }
@@ -2172,6 +2194,9 @@ final class TerminalSurface: Identifiable, ObservableObject {
         guard dupedFD >= 0 else { return }
         let surfaceId = id.uuidString
         let walWorkingDirectory = workingDirectory
+        // The original spawn's start time, not this run's read: a restore after the next relaunch
+        // must compare against the process Programa started, whoever holds the pid now.
+        let childStarted = descriptor.childStarted
         SessionEscrowClient.shared.escrow(
             surfaceId: surfaceId,
             dupedMasterFD: dupedFD,
@@ -2187,6 +2212,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
                 socketPath: result.socketPath,
                 token: result.tokenHex,
                 childPID: childPID,
+                childStarted: childStarted,
                 workingDirectory: walWorkingDirectory
             )
         }

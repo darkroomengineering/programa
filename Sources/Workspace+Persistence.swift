@@ -788,6 +788,7 @@ extension Workspace {
         let reviveDescriptor = TerminalSurfaceReviveDescriptor(
             masterFD: masterFD,
             childPID: Int64(childPID),
+            childStarted: meta.childStarted,
             scrollbackText: scrollbackText,
             programStatusTokenDigest: programStatusTokenDigest
         )
