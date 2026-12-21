@@ -802,6 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GlobalChatProviderRunner.endProvidersForQuit()
         QuickTerminalWindowController.shared.shutdown()
         ScopedAgentStatusPublisher.shared.stop()
         BrowseeChatAttentionFeed.stop()

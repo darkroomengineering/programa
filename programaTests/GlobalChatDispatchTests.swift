@@ -13,6 +13,24 @@ final class GlobalChatDispatchTests: XCTestCase {
         arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
     }
 
+    /// A chat created after the quit began never hears it, so refusing providers cannot depend on having listened.
+    func testNoProviderStartsOnceTheQuitBegan() async {
+        GlobalChatProviderRunner.resetQuitForTesting()
+        defer { GlobalChatProviderRunner.resetQuitForTesting() }
+        XCTAssertTrue(GlobalChatProviderRunner.admitsProviders)
+        GlobalChatProviderRunner.endProvidersForQuit()
+        XCTAssertFalse(GlobalChatProviderRunner.admitsProviders)
+        do {
+            _ = try await GlobalChatProviderRunner.run(
+                provider: .claude, access: .toolless, prompt: "hi", sessionID: nil,
+                directory: FileManager.default.temporaryDirectory
+            )
+            XCTFail("a provider started after the quit began")
+        } catch {
+            XCTAssertEqual(error as? GlobalProviderRunError, .failed)
+        }
+    }
+
     func testAReadOnlyClaudeTurnGetsOnlyReadingTools() {
         let arguments = GlobalChatProviderRunner.claudePolicy(.readOnly, readable: [URL(fileURLWithPath: "/tmp/repo")])
         XCTAssertEqual(value(after: "--tools", in: arguments), "Read,Glob,Grep")
