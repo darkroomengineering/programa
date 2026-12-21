@@ -39,6 +39,8 @@ enum AgentRPCDispatcher {
             return controller.v2AgentDetectionClassify(params: params)
         case "agent.prompt":
             return controller.v2AgentPrompt(params: params)
+        case "browsee.trust_key":
+            return controller.v2BrowseeTrustKey(params: params)
         case "board.status":
             return controller.v2BoardStatus(params: params)
         case "board.task.create":

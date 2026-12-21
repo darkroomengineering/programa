@@ -42,6 +42,7 @@ enum V2CommandCatalog {
         "board.task.list",
         "board.task.post",
         "board.task.renew",
+        "browsee.trust_key",
         "feedback.open",
         "feedback.submit",
         "gate.list",

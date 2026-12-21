@@ -90,12 +90,12 @@ extension TerminalController {
         return .bound(target)
     }
 
-    private struct ProcessStart: Equatable {
+    struct ProcessStart: Equatable {
         let seconds: UInt64
         let microseconds: UInt64
     }
 
-    private nonisolated static func processStart(_ pid: pid_t) -> ProcessStart? {
+    nonisolated static func processStart(_ pid: pid_t) -> ProcessStart? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
@@ -103,7 +103,7 @@ extension TerminalController {
     }
 
     /// Whether `pid` is `root` or descends from it.
-    private nonisolated static func process(_ pid: pid_t, runsUnder root: pid_t) -> Bool {
+    nonisolated static func process(_ pid: pid_t, runsUnder root: pid_t) -> Bool {
         var current = pid
         for _ in 0..<128 {
             if current == root { return true }

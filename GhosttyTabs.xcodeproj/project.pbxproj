@@ -7,6 +7,9 @@
 	objects = {
 
 		/* Begin PBXBuildFile section */
+			B7A5EE000000000000000005 /* BrowseeTrustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000006 /* BrowseeTrustTests.swift */; };
+			B7A5EE000000000000000003 /* TerminalController+BrowseeTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000004 /* TerminalController+BrowseeTrust.swift */; };
+			B7A5EE000000000000000001 /* BrowseeTrustKeyClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000002 /* BrowseeTrustKeyClient.swift */; };
 			TOML0003 /* TOML in Frameworks */ = {isa = PBXBuildFile; productRef = TOML0002 /* TOML */; };
 			A5001001 /* ProgramaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5001011 /* ProgramaApp.swift */; };
 			AB1C00000000000000000001 /* CompanionWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000011 /* CompanionWire.swift */; };
@@ -717,6 +720,9 @@
 /* End PBXContainerItemProxy section */
 
 		/* Begin PBXFileReference section */
+			B7A5EE000000000000000006 /* BrowseeTrustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeTrustTests.swift; sourceTree = "<group>"; };
+			B7A5EE000000000000000004 /* TerminalController+BrowseeTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+BrowseeTrust.swift"; sourceTree = "<group>"; };
+			B7A5EE000000000000000002 /* BrowseeTrustKeyClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeTrustKeyClient.swift; sourceTree = "<group>"; };
 			A5001000 /* programa.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = programa.app; sourceTree = BUILT_PRODUCTS_DIR; };
 			F1000002A1B2C3D4E5F60718 /* programaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = programaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 			7E7E6EF344A568AC7FEE3715 /* programaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = programaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1459,6 +1465,7 @@
 					2652CA000000000000000004 /* CompanionWorkspaceService.swift */,
 					2659CF000000000000000002 /* WorkspaceCIFailureTrigger.swift */,
 					2723BA000000000000000008 /* BrowseeStatusClient.swift */,
+					B7A5EE000000000000000002 /* BrowseeTrustKeyClient.swift */,
 					2723BA000000000000000004 /* BrowseeChatAttentionFeed.swift */,
 					2723BA000000000000000002 /* BrowseeChatAttention.swift */,
 					AB1C00000000000000000014 /* MobileChatCompanionView.swift */,
@@ -1471,6 +1478,7 @@
 					1C2013000000000000000002 /* GlobalChatCards.swift */,
 					1C2150000000000000000002 /* GlobalChatDispatch.swift */,
 					1C2013000000000000000004 /* TerminalController+GlobalChatAsk.swift */,
+					B7A5EE000000000000000004 /* TerminalController+BrowseeTrust.swift */,
 					AB1C00000000000000000112 /* GlobalChatProvider.swift */,
 					AB1C00000000000000000113 /* GlobalWorkspaceAccess.swift */,
 					AB1C00000000000000000193 /* GlobalChatUsageLimits.swift */,
@@ -2063,6 +2071,7 @@
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
 					2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */,
+					B7A5EE000000000000000006 /* BrowseeTrustTests.swift */,
 					PUW0000004 /* ProviderUsageWarningTests.swift */,
 					AGT0000002 /* AntigravityUsageTests.swift */,
 					PUC0000002 /* ProviderUsageCreditsTests.swift */,
@@ -2277,6 +2286,7 @@
 					2652CA000000000000000003 /* CompanionWorkspaceService.swift in Sources */,
 					2659CF000000000000000001 /* WorkspaceCIFailureTrigger.swift in Sources */,
 					2723BA000000000000000007 /* BrowseeStatusClient.swift in Sources */,
+					B7A5EE000000000000000001 /* BrowseeTrustKeyClient.swift in Sources */,
 					2723BA000000000000000003 /* BrowseeChatAttentionFeed.swift in Sources */,
 					2723BA000000000000000001 /* BrowseeChatAttention.swift in Sources */,
 					AB1C00000000000000000004 /* MobileChatCompanionView.swift in Sources */,
@@ -2289,6 +2299,7 @@
 					1C2013000000000000000001 /* GlobalChatCards.swift in Sources */,
 					1C2150000000000000000001 /* GlobalChatDispatch.swift in Sources */,
 					1C2013000000000000000003 /* TerminalController+GlobalChatAsk.swift in Sources */,
+					B7A5EE000000000000000003 /* TerminalController+BrowseeTrust.swift in Sources */,
 					AB1C00000000000000000102 /* GlobalChatProvider.swift in Sources */,
 					AB1C00000000000000000103 /* GlobalWorkspaceAccess.swift in Sources */,
 					AB1C00000000000000000192 /* GlobalChatUsageLimits.swift in Sources */,
@@ -2740,6 +2751,7 @@
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
 					2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */,
+					B7A5EE000000000000000005 /* BrowseeTrustTests.swift in Sources */,
 					PUW0000003 /* ProviderUsageWarningTests.swift in Sources */,
 					AGT0000001 /* AntigravityUsageTests.swift in Sources */,
 					PUC0000001 /* ProviderUsageCreditsTests.swift in Sources */,

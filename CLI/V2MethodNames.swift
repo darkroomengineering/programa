@@ -41,6 +41,7 @@ enum V2MethodNames {
     static let boardTaskList = "board.task.list"
     static let boardTaskPost = "board.task.post"
     static let boardTaskRenew = "board.task.renew"
+    static let browseeTrustKey = "browsee.trust_key"
     static let debugAppActivate = "debug.app.activate"
     static let debugBonsplitUnderflowCount = "debug.bonsplit_underflow.count"
     static let debugBonsplitUnderflowReset = "debug.bonsplit_underflow.reset"
