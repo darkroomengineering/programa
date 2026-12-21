@@ -222,6 +222,20 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
             [weak self] _ in
             MainActor.assumeIsolated { self?.teardown() }
         })
+#if DEBUG
+        // Records each move of the window with its call site, so a tab drag that drags
+        // the window along shows whether app code or AppKit moved it.
+        observers.append(center.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let moved = note.object as? NSWindow else { return }
+                let eventType = NSApp.currentEvent.map { String(describing: $0.type) } ?? "nil"
+                let stack = Thread.callStackSymbols.prefix(8)
+                    .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
+                    .joined(separator: " | ")
+                dlog("window.didMove win=\(moved.windowNumber) frame=\(NSStringFromRect(moved.frame)) isMovable=\(moved.isMovable ? 1 : 0) event=\(eventType) stack=\(stack)")
+            }
+        })
+#endif
     }
 
     /// Tracks a single anchor's own frame/bounds/window-join notifications,
@@ -1546,6 +1560,13 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     override func mouseDown(with event: NSEvent) {
 #if DEBUG
         dlog("paneChrome.pill.mouseDown title=\(titleField.stringValue)")
+        var chain: [String] = []
+        var cursor: NSView? = self
+        while let view = cursor, chain.count < 16 {
+            chain.append("\(type(of: view))(opaque=\(view.isOpaque ? 1 : 0),canMoveWindow=\(view.mouseDownCanMoveWindow ? 1 : 0))")
+            cursor = view.superview
+        }
+        dlog("paneChrome.pill.mouseDownChain \(chain.joined(separator: " < "))")
 #endif
         mouseDownPoint = convert(event.locationInWindow, from: nil)
         selectAction?()
