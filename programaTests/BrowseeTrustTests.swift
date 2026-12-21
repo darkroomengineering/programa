@@ -65,21 +65,25 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertFalse(TerminalController.process(getpid(), runsUnder: child.processIdentifier))
     }
 
+    /// The caller exited during the walk, so whatever the walk found, it followed a process that
+    /// no longer runs: the caller is gone, not outside the terminal.
     func testCallerPidReusedDuringTheWalkIsRefused() {
-        let root = pinned(getpid() + 1, startedAt: 7)
-        var reads = 0
-        let result = BrowseeTrustGrant.decide(
-            caller: pinned(getpid(), startedAt: 1),
-            pane: { pane(root: root) },
-            startOf: { pid in
-                guard pid == getpid() else { return root.started }
-                reads += 1
-                return TerminalController.ProcessStart(seconds: UInt64(reads), microseconds: 0)
-            },
-            runsUnder: { _, _ in true },
-            issue: { _ in .issued(key: key) }
-        )
-        XCTAssertEqual(errorCode(result), "permission_denied")
+        for inside in [true, false] {
+            let root = pinned(getpid() + 1, startedAt: 7)
+            var reads = 0
+            let result = BrowseeTrustGrant.decide(
+                caller: pinned(getpid(), startedAt: 1),
+                pane: { pane(root: root) },
+                startOf: { pid in
+                    guard pid == getpid() else { return root.started }
+                    reads += 1
+                    return TerminalController.ProcessStart(seconds: UInt64(reads), microseconds: 0)
+                },
+                runsUnder: { _, _ in inside },
+                issue: { _ in .issued(key: key) }
+            )
+            XCTAssertEqual(errorCode(result), "unavailable", "the walk found the caller inside: \(inside)")
+        }
     }
 
     /// The process that connected exited while a child kept the socket open, and a process in the
@@ -112,23 +116,25 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testPaneRootReplacedDuringTheWalkIsRefused() throws {
         let caller = try me()
-        let root = pinned(getpid() + 1, startedAt: 7)
-        var rootReads = 0
-        let result = BrowseeTrustGrant.decide(
-            caller: caller,
-            pane: { pane(root: root) },
-            startOf: { pid in
-                guard pid == root.pid else { return caller.started }
-                rootReads += 1
-                return rootReads == 1 ? root.started : TerminalController.ProcessStart(seconds: 8, microseconds: 0)
-            },
-            runsUnder: { _, _ in true },
-            issue: { _ in
-                XCTFail("Browsee must not be asked when the terminal's process changed during the walk")
-                return .issued(key: key)
-            }
-        )
-        XCTAssertEqual(errorCode(result), "permission_denied")
+        for inside in [true, false] {
+            let root = pinned(getpid() + 1, startedAt: 7)
+            var rootReads = 0
+            let result = BrowseeTrustGrant.decide(
+                caller: caller,
+                pane: { pane(root: root) },
+                startOf: { pid in
+                    guard pid == root.pid else { return caller.started }
+                    rootReads += 1
+                    return rootReads == 1 ? root.started : TerminalController.ProcessStart(seconds: 8, microseconds: 0)
+                },
+                runsUnder: { _, _ in inside },
+                issue: { _ in
+                    XCTFail("Browsee must not be asked when the terminal's process changed during the walk")
+                    return .issued(key: key)
+                }
+            )
+            XCTAssertEqual(errorCode(result), "unavailable", "the walk found the caller inside: \(inside)")
+        }
     }
 
     func testPaneWithoutALiveRootGetsNoKey() throws {
