@@ -454,26 +454,27 @@ struct WalkthroughEngine {
         [ -f "$file" ] || exit 3
         cat "$file"
         """
-        let bun = root.appendingPathComponent("bin/bun")
-        try script.write(to: bun, atomically: true, encoding: .utf8)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bun.path)
-        quarantineReport = Self.clearQuarantine(bun.path)
+        try script.write(to: root.appendingPathComponent("bin/bun.source"), atomically: true, encoding: .utf8)
     }
 
-    /// Extended attributes on the fake `bun` and what removing quarantine returned. Files the
-    /// sandboxed runner writes can carry `com.apple.quarantine`, which can stop the app running them.
-    let quarantineReport: String
+    private var bun: String { root.appendingPathComponent("bin/bun").path }
 
-    private static func clearQuarantine(_ path: String) -> String {
-        let quarantine = "com.apple.quarantine"
-        let before = xattrNames(path)
-        var report = "before: \(before.joined(separator: ", "))"
-        if before.contains(quarantine) {
-            report += "\n\(quarantine)=\(xattrValue(path, quarantine))"
-            let result = removexattr(path, quarantine, 0)
-            report += "\nremovexattr: \(result == 0 ? "ok" : String(cString: strerror(errno)))"
-        }
-        return report + "\nafter: \(xattrNames(path).joined(separator: ", "))"
+    /// Shell command that turns `bin/bun.source` into the executable `bin/bun`. Files the
+    /// sandboxed runner writes carry `com.apple.quarantine`, which the runner cannot remove and
+    /// which stops the app from running them, so a shell inside the app writes the executable.
+    var installCommand: String {
+        let source = root.appendingPathComponent("bin/bun.source").path
+        return "cat '\(source)' > '\(bun)' && chmod 755 '\(bun)'"
+    }
+
+    /// The executable exists and carries no quarantine attribute.
+    var isInstalled: Bool {
+        FileManager.default.isExecutableFile(atPath: bun) && !Self.xattrNames(bun).contains("com.apple.quarantine")
+    }
+
+    /// Extended attributes on `bin/bun` and the calls the app made, for a failure report.
+    var report: String {
+        "bin/bun attributes: \(Self.xattrNames(bun).joined(separator: ", "))\n\ncalls.log:\n" + calls.joined(separator: "\n")
     }
 
     private static func xattrNames(_ path: String) -> [String] {
@@ -482,14 +483,6 @@ struct WalkthroughEngine {
         var buffer = [CChar](repeating: 0, count: size)
         guard listxattr(path, &buffer, size, 0) == size else { return [] }
         return buffer.split(separator: 0).map { String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
-    }
-
-    private static func xattrValue(_ path: String, _ name: String) -> String {
-        let size = getxattr(path, name, nil, 0, 0, 0)
-        guard size > 0 else { return "" }
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard getxattr(path, name, &buffer, size, 0, 0) == size else { return "" }
-        return String(decoding: buffer, as: UTF8.self)
     }
 
     var environment: [String: String] { ["PROGRAMA_UI_TEST_ENGINE_ROOT": root.path] }

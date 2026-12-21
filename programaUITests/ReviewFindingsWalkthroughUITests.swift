@@ -33,6 +33,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
     func testBlockerEvidenceByKeyboard() throws {
         try launchApp(environment: engine.environment)
         let source = try openWorkspace(alpha, title: "Alpha review")
+        try installEngine(through: source)
         let before = try settledText(source)
         let refsBefore = try fixture.refState(alpha)
         let review = try openReview(source)
@@ -97,6 +98,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
 
         try launchApp(environment: engine.environment)
         let alphaSource = try openWorkspace(alpha, title: "Alpha review")
+        try installEngine(through: alphaSource)
         let alphaBefore = try settledText(alphaSource)
         let alphaReview = try openReview(alphaSource)
         loadHistory()
@@ -164,6 +166,14 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
 
     // MARK: Steps
 
+    /// Writes the synthetic Engine's executable from the workspace shell, before the terminal
+    /// text the read-only checks compare against is captured.
+    private func installEngine(through terminal: Terminal) throws {
+        _ = try settledText(terminal)
+        _ = try socket.call("surface.send_text", ["surface_id": terminal.surface, "text": engine.installCommand + "\n"])
+        XCTAssertTrue(waitUntil(10) { engine.isInstalled }, "synthetic Engine not installed: \(engine.report)")
+    }
+
     private func openReview(_ source: Terminal) throws -> String {
         let result = try socket.call("review.open", [
             "surface_id": source.surface, "mode": "branch", "base_branch": "main", "focus": true,
@@ -187,8 +197,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         let anyFinding = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "review.history.finding.")).firstMatch
         if !anyFinding.waitForExistence(timeout: 12) {
-            attach(engine.quarantineReport + "\n\ncalls.log:\n" + engine.calls.joined(separator: "\n"),
-                   named: "synthetic Engine: bun attributes and calls")
+            attach(engine.report, named: "synthetic Engine: bun attributes and calls")
         }
         _ = require(anyFinding, "a finding", timeout: 1)
         return codex
