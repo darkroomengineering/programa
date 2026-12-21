@@ -69,7 +69,12 @@ nonisolated enum BrowseeTrustGrant {
         guard let root = pane.root, runs(root, startOf) else {
             return .err(code: "unavailable", message: "That terminal's process ended or its agent was interrupted", data: nil)
         }
-        guard runsUnder(caller.pid, root.pid), runs(caller, startOf), runs(root, startOf) else {
+        let inside = runsUnder(caller.pid, root.pid)
+        // A process that exited during the walk makes its verdict meaningless, whatever it was.
+        guard runs(caller, startOf), runs(root, startOf) else {
+            return .err(code: "unavailable", message: "The calling process or that terminal's process ended during the check", data: nil)
+        }
+        guard inside else {
             return .err(
                 code: "permission_denied", message: "Only a process running in that terminal can get a Browsee key for it", data: nil
             )
