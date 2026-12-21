@@ -163,6 +163,24 @@ final class TerminalStreamRingTests: XCTestCase {
         programa_stream_ring_destroy(second)
     }
 
+    func testJournalReadsFromItsStartOffsetOnly() throws {
+        let (slot, ring) = try makeSlot(capacity: 16)
+        write(bytes(0..<6), to: slot)
+        let owner = NSObject()
+        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: 6, owner: owner)
+        XCTAssertEqual(journal.window().oldest, 6)
+        XCTAssertEqual(journal.window().end, 6)
+        XCTAssertEqual(journal.read(from: 6, max: 64), .caughtUp(end: 6))
+        XCTAssertEqual(journal.read(from: 2, max: 64), .overrun(oldest: 6, end: 6))
+
+        write(bytes(6..<10), to: slot)
+        XCTAssertEqual(journal.read(from: 6, max: 64), .bytes(Data(bytes(6..<10)), next: 10))
+        XCTAssertEqual(journal.read(from: 6, max: 3), .bytes(Data(bytes(6..<9)), next: 9))
+
+        write(bytes(10..<40), to: slot)
+        XCTAssertEqual(journal.read(from: 10, max: 64), .overrun(oldest: 24, end: 40))
+    }
+
     /// One producer thread writes 64 MiB of a known pattern in uneven chunks, some larger than
     /// the ring, while this thread reads. Every byte the reader accepts must match the pattern at
     /// its absolute offset, and every byte it did not get must be accounted for by an overrun.
