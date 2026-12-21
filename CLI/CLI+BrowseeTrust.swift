@@ -13,14 +13,13 @@ enum BrowseeTrust {
     /// Codex gives an MCP server 10 s to start, and starting browsee may already have used 8.
     static let startupBudget: TimeInterval = 9
 
-    /// The pane browsee-mcp serves: the surface in a `programa-<surface>` session, else
-    /// `PROGRAMA_SURFACE_ID`. Programa checks that this process really runs in it.
-    static func pane(session: String, environment: [String: String]) -> UUID? {
+    /// The pane whose own session, `programa-<surface>`, browsee-mcp acts as. A shared session such
+    /// as `programa` names none: Browsee trusts a pane's key only for that pane's session. Programa
+    /// checks that this process really runs in the pane.
+    static func pane(session: String) -> UUID? {
         let prefix = BrowseeApp.sharedSession + "-"
-        if session.hasPrefix(prefix), let surface = UUID(uuidString: String(session.dropFirst(prefix.count))) {
-            return surface
-        }
-        return environment["PROGRAMA_SURFACE_ID"].flatMap(UUID.init(uuidString:))
+        guard session.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(session.dropFirst(prefix.count)))
     }
 
     /// How long the key may take, or nil when starting browsee left too little of the budget.

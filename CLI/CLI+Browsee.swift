@@ -213,7 +213,7 @@ extension ProgramaCLI {
         let session = BrowseeApp.session(explicit: explicitSession, environment: environment)
         let socket = installed.flatMap { _ in endpoint }
         var arguments = ["--session", session] + (socket.map { ["--socket", $0] } ?? [])
-        if let pane = BrowseeTrust.pane(session: session, environment: environment) {
+        if let pane = BrowseeTrust.pane(session: session) {
             arguments += browseeTrustArguments(
                 pane: pane, helper: helper, started: started, socketPath: socketPath, explicitPassword: explicitPassword
             )
