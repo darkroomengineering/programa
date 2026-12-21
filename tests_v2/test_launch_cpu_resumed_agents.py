@@ -30,9 +30,12 @@ Scenario, per trial:
 Diagnostics: after the measured trials, one extra trial per arm runs `sample` on the app over
 1-11 s and logs the main thread's hot frames, to name what blocks it. Those trials are not counted.
 
-Arms: N=0 (ten restored plain shells) and N=10 (ten resumed agents), alternated A, B, A, B for
---trials trials each (default 5), after one unrecorded warm-up launch. Each metric is reported as
-the median and range over an arm's trials.
+Arms: N=0 (ten restored plain shells) and N=10 (ten resumed agents), the two the rule compares,
+plus two explanatory arms the rule ignores: "N=10 quiet" (the agents resume, then do no work: the
+app's own cost of resuming) and "N=10 deferred" (the agents hold their work until 15 s after
+launch: what moving agent work past the restore would do). Arms run in a fixed rotation for
+--trials rounds (default 5), after one unrecorded warm-up launch. Each metric is reported as the
+median and range over an arm's trials.
 
 Stub agent: synthetic. It stands in for a Node agent's startup with a fixed 1.5 s of CPU work
 (CPU time, so under contention it takes longer to finish, as real work would), then redraws a
@@ -55,11 +58,13 @@ verdict). The CI job (nightly-extended-tests.yml, launch-cpu) runs only on workf
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 import os
 from pathlib import Path
 import plistlib
+import re
 import statistics
 import subprocess
 import sys
@@ -70,8 +75,8 @@ import time
 _TESTS_V2_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _TESTS_V2_DIR)
 from launch_cpu_test_support import (  # noqa: E402
-    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_FRAME_S, TERMINALS, WINDOW_LAYOUT, Fixture, HarnessError,
-    ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, sample_main_thread, seed,
+    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_DEFER_S, STUB_FRAME_S, TERMINALS, WINDOW_LAYOUT, Fixture, HarnessError,
+    ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, seed,
     tracked_pids,
 )
 
@@ -90,6 +95,44 @@ def percentile(values, fraction):
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
+def named_app_frame(frame):
+    """A Programa frame that says what runs: not the entry point, a thunk or an unsymbolized one."""
+    return ("Programa DEV" in frame and "$main" not in frame and "entry_point" not in frame
+            and not frame.startswith(("thunk for", "partial apply for thunk", "???")))
+
+
+def sample_main_thread(pid, seconds, out_path):
+    """Run `sample` on the app; return the main thread's samples by first Programa frame, and idle."""
+    subprocess.run(["/usr/bin/sample", str(pid), str(int(seconds)), "1", "-mayDie", "-file", str(out_path)],
+                   capture_output=True, text=True, timeout=seconds + 60)
+    try:
+        lines = out_path.read_text(errors="replace").splitlines()
+    except OSError as error:
+        return f"<no sample output: {error}>"
+    start = next((i for i, line in enumerate(lines) if re.search(r"Thread_\d+.*(Main Thread|main-thread)", line)), None)
+    if start is None:
+        return "<main thread not found in sample output>"
+    by_frame, idle, stack = collections.Counter(), 0, []
+    for line in lines[start + 1:]:
+        match = re.match(r"^([ +!:|]*)(\d+) (.*)$", line)
+        if not match:
+            continue
+        depth, count, frame = len(match.group(1)), int(match.group(2)), match.group(3)
+        if depth <= 4 and "Thread_" in frame:
+            break
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        inside_app = any(named_app_frame(f) for _, f in stack)
+        if named_app_frame(frame) and not inside_app:
+            by_frame[re.sub(r"\s+\(in .*", "", frame)[:120]] += count
+        if "mach_msg2_trap" in frame and not inside_app:
+            idle += count
+        stack.append((depth, frame))
+    total = lines[start].split()[0]
+    return "\n".join([f"main thread samples {total}, idle in the run loop {idle}"]
+                     + [f"{count:6d} {frame}" for frame, count in by_frame.most_common(15)])
+
+
 def measure(fixture, sample_path=None):
     """Relaunch (restore runs) and sample for MEASURE_S seconds from process start.
 
@@ -102,6 +145,7 @@ def measure(fixture, sample_path=None):
     stop = threading.Event()
     wall_start = time.time()
     t0 = time.monotonic()
+    (fixture.markers / "launch.json").write_text(json.dumps({"wall": wall_start}))
     app = fixture.launch()
 
     def sampler():
@@ -202,8 +246,8 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
     return metrics
 
 
-def run_trial(executable, bundle, root, label, agents, providers, sample_path=None):
-    fixture = Fixture(executable, bundle, root, label, providers)
+def run_trial(executable, bundle, root, label, agents, providers, mode="busy", sample_path=None):
+    fixture = Fixture(executable, bundle, root, label, providers, mode)
     try:
         quit_mode = seed(fixture, agents, providers)
         samples, probes, socket_ready_s, wall_start = measure(fixture, sample_path)
@@ -294,12 +338,12 @@ def verdict(by_arm, low_arm, high_arm):
     reasons = []
     p95 = stat(hi, "main_p95_ms")
     if p95 is not None and p95[0] > P95_LIMIT_MS and above("main_p95_ms"):
-        reasons.append(f"(a) median main-thread p95 {p95[0]:.0f} ms > {P95_LIMIT_MS:.0f} ms, range above N={low_arm}")
+        reasons.append(f"(a) median main-thread p95 {p95[0]:.0f} ms > {P95_LIMIT_MS:.0f} ms, range above {low_arm}")
     cpu_lo, cpu_hi = stat(lo, "app_cpu_0_5"), stat(hi, "app_cpu_0_5")
     if (cpu_lo is not None and cpu_hi is not None and cpu_hi[0] > 2 * cpu_lo[0]
             and cpu_hi[0] > CPU_LIMIT_PCT and above("app_cpu_0_5")):
         reasons.append(f"(b) median app CPU 0-5 s {cpu_hi[0]:.0f}% > 2x {cpu_lo[0]:.0f}% and > {CPU_LIMIT_PCT:.0f}%, "
-                       f"range above N={low_arm}")
+                       f"range above {low_arm}")
     return ("problem" if reasons else "no problem"), reasons
 
 
@@ -332,7 +376,13 @@ def main():
     executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
     bundle = info["CFBundleIdentifier"]
     providers = [name for name in PROVIDERS if not installed_elsewhere(name)]
-    arms = (0, args.agents)
+    # The rule compares the first two arms. "quiet" (agents resume, then do nothing) and "deferred"
+    # (agents hold their work until STUB_DEFER_S after launch) explain the result: the app's own
+    # cost of resuming, and what moving agent work past the restore would do.
+    busy = f"N={args.agents}"
+    arm_specs = {"N=0": (0, "busy"), busy: (args.agents, "busy"),
+                 f"{busy} quiet": (args.agents, "quiet"), f"{busy} deferred": (args.agents, "deferred")}
+    arms = tuple(arm_specs)
     trials = {arm: [] for arm in arms}
     errors = []
 
@@ -358,11 +408,12 @@ def main():
         retries = 2
         for index in range(args.trials):
             for arm in arms:
-                label = f"trial{index + 1}-n{arm}"
+                label = f"trial{index + 1}-{arm.replace('=', '').replace(' ', '-')}"
+                agents, mode = arm_specs[arm]
                 while True:
                     print(f"== {label} ==", flush=True)
                     try:
-                        result = run_trial(executable, bundle, root, label + f"-{retries}", arm, providers)
+                        result = run_trial(executable, bundle, root, label + f"-{retries}", agents, providers, mode)
                         print(json.dumps(result), flush=True)
                         trials[arm].append(result)
                         break
@@ -379,28 +430,29 @@ def main():
         # thread. Not counted, and their failure does not change the verdict.
         sample_dir = (args.json_file.parent if args.json_file else root) / "samples"
         sample_dir.mkdir(parents=True, exist_ok=True)
-        for arm in arms:
-            print(f"== diagnostic-n{arm} ==", flush=True)
+        for arm in arms[:2]:
+            name = f"diagnostic-{arm.replace('=', '')}"
+            print(f"== {name} ==", flush=True)
             try:
-                run_trial(executable, bundle, root, f"diagnostic-n{arm}", arm, providers,
-                          sample_path=sample_dir / f"sample-n{arm}.txt")
+                run_trial(executable, bundle, root, name, arm_specs[arm][0], providers,
+                          sample_path=sample_dir / f"sample-{arm.replace('=', '')}.txt")
             except Exception as error:  # noqa: BLE001 - diagnostics never change the verdict
-                print(f"diagnostic-n{arm} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+                print(f"{name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
 
     decision, reasons = verdict(trials, arms[0], arms[1])
     write(f"### Launch CPU with resumed agents (Debug build, {machine_line()})")
     write("")
     write(f"{TERMINALS} terminals over {len(WINDOW_LAYOUT)} windows ({'+'.join(map(str, WINDOW_LAYOUT))} panes), "
           f"{args.trials} alternating trials per arm, median (range). Stub agents are synthetic "
-          f"({STUB_BURN_CPU_S} s of CPU work, then a frame every {STUB_FRAME_S * 1000:.0f} ms; no network), "
+          f"({STUB_BURN_CPU_S} s of CPU work, then a frame every {STUB_FRAME_S * 1000:.0f} ms; no network; "
+          f"quiet: no work; deferred: work from {STUB_DEFER_S:.0f} s after launch), "
           f"providers: {', '.join(providers)}. Quit modes: "
           + ", ".join(sorted({t['quit'] for arm in arms for t in trials[arm]})) + ".")
     write("")
-    write(f"| Metric | N={arms[0]} | N={arms[1]} |")
-    write("|---|---|---|")
+    write("| Metric | " + " | ".join(arms) + " |")
+    write("|---" * (len(arms) + 1) + "|")
     for key, label in METRICS:
-        write(f"| {label} | {fmt(summarize([t[key] for t in trials[arms[0]]]))} | "
-              f"{fmt(summarize([t[key] for t in trials[arms[1]]]))} |")
+        write(f"| {label} | " + " | ".join(fmt(summarize([t[key] for t in trials[arm]])) for arm in arms) + " |")
     write("")
     write(f"LAUNCH_CPU_VERDICT={decision.replace(' ', '_')}" + (": " + "; ".join(reasons) if reasons else ""))
     if errors:

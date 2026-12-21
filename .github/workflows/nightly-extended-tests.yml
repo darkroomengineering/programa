@@ -48,7 +48,7 @@ on:
         type: boolean
         default: true
       run_launch_cpu:
-        description: Run the launch CPU measurement with resumed agents (on demand only, about 15 minutes)
+        description: Run the launch CPU measurement with resumed agents (on demand only, about 20 minutes)
         type: boolean
         default: false
 
@@ -365,7 +365,7 @@ jobs:
           fi
           rm -f /tmp/create-virtual-display
 
-  # On demand only: ten alternating relaunches cost about 15 runner minutes, so no nightly cost.
+  # On demand only: twenty measured relaunches cost about 20 runner minutes, so no nightly cost.
   # Informational (continue-on-error): it answers INC-705 rather than gating anything.
   launch-cpu:
     needs: build-app

@@ -28,6 +28,7 @@ TERMINALS = sum(WINDOW_LAYOUT)
 PROBE_TIMEOUT_S = 15.0
 STUB_BURN_CPU_S = 1.5
 STUB_FRAME_S = 0.1
+STUB_DEFER_S = 15.0
 ENV_DROP_PREFIXES = ("PROGRAMA_UI_TEST", "XCTest", "XCInject")
 ENV_DROP_KEYS = (
     "PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET_PASSWORD", "PROGRAMA_DISABLE_SESSION_RESTORE",
@@ -47,8 +48,11 @@ STUB = r'''#!{python}
 # Synthetic agent written by tests_v2/test_launch_cpu_resumed_agents.py. Not a real agent: no
 # network, no model, no Node runtime. A fixed {burn} s of CPU work stands in for a Node agent's
 # startup; then it redraws a small full-screen frame every {frame} s, as a TUI spinner does.
+# Resumed copies follow MODE: "busy" as above, "quiet" (no work at all) or "deferred" (no work
+# until {defer} s after the launch time the test writes to launch.json).
 import json, os, sys, time
 markers = {markers!r}
+MODE = {mode!r}
 started = time.time()
 role = "seed" if "seed" in sys.argv[1:] else "resume"
 marker = os.path.join(markers, role + "-" + str(os.getpid()) + ".json")
@@ -59,6 +63,12 @@ def record(**extra):
         json.dump(data, fh)
     os.replace(marker + ".tmp", marker)
 record()
+if role == "resume" and MODE == "quiet":
+    while True:
+        time.sleep(3600)
+if role == "resume" and MODE == "deferred":
+    with open(os.path.join(markers, "launch.json")) as fh:
+        time.sleep(max(0.0, json.load(fh)["wall"] + {defer} - time.time()))
 cpu_start = time.process_time()
 x = 1
 while time.process_time() - cpu_start < {burn}:
@@ -203,12 +213,12 @@ def tracked_pids(table, app_pid):
     runner nothing but Programa's panes owns a tty (this script runs without one), so a tty is
     what marks a pane's processes.
     """
-    own = tree_pids(table, os.getpid())
-    roots = [app_pid] + [pid for pid, (_, _, tty) in table.items() if tty not in ("??", "-") and pid not in own]
-    tracked = set()
-    for root in roots:
-        tracked |= tree_pids(table, root)
-    return tracked - own
+    tracked = tree_pids(table, app_pid)
+    own = tree_pids(table, os.getpid()) - tracked
+    for pid, (_, _, tty) in table.items():
+        if tty not in ("??", "-") and pid not in own and pid not in tracked:
+            tracked |= tree_pids(table, pid)
+    return tracked
 
 
 def ancestry(pid):
@@ -225,31 +235,6 @@ def ancestry(pid):
         chain.append(f"{pid} {tty} {comm}")
         pid = ppid
     return " <- ".join(chain + [str(pid)])
-
-
-def sample_main_thread(pid, seconds, out_path):
-    """Run `sample` on the app and return the main thread's call graph, hot frames only."""
-    subprocess.run(["/usr/bin/sample", str(pid), str(int(seconds)), "1", "-mayDie", "-file", str(out_path)],
-                   capture_output=True, text=True, timeout=seconds + 60)
-    try:
-        lines = out_path.read_text(errors="replace").splitlines()
-    except OSError as error:
-        return f"<no sample output: {error}>"
-    start = next((i for i, line in enumerate(lines) if "com.apple.main-thread" in line), None)
-    if start is None:
-        return "<main thread not found in sample output>"
-    head = lines[start]
-    indent = len(head) - len(head.lstrip())
-    total = int(head.split()[0]) if head.split()[0].isdigit() else 0
-    hot = [head]
-    for line in lines[start + 1:]:
-        stripped = line.lstrip()
-        if not stripped or (len(line) - len(stripped) <= indent and "Thread_" in line):
-            break
-        count = stripped.lstrip("+!:| ").split(" ", 1)[0]
-        if count.isdigit() and int(count) >= max(1, total // 20):
-            hot.append(line[:220])
-    return "\n".join(hot[:160])
 
 
 def installed_elsewhere(name):
@@ -269,7 +254,7 @@ def installed_elsewhere(name):
 class Fixture:
     """One trial's isolated app: its own HOME, tag, control socket, stub and markers."""
 
-    def __init__(self, executable, bundle, root, label, providers):
+    def __init__(self, executable, bundle, root, label, providers, mode="busy"):
         self.executable = executable
         self.root = root / label
         self.root.mkdir(parents=True)
@@ -287,7 +272,8 @@ class Fixture:
         self.work_dir = self.root / "work"
         self.work_dir.mkdir()
         python = sys.executable if sys.executable and " " not in sys.executable else "/usr/bin/env python3"
-        stub = STUB.format(python=python, burn=STUB_BURN_CPU_S, frame=STUB_FRAME_S, markers=str(self.markers))
+        stub = STUB.format(python=python, burn=STUB_BURN_CPU_S, frame=STUB_FRAME_S, markers=str(self.markers),
+                           mode=mode, defer=STUB_DEFER_S)
         for provider in providers:
             path = self.stub_dir / provider
             path.write_text(stub)
