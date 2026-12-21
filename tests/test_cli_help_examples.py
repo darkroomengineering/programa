@@ -170,7 +170,7 @@ def run_on_terminal(
     proc: subprocess.Popen[bytes] | None = None
     chunks: list[bytes] = []
 
-    def read_queued_output() -> None:
+    def read_queued_output(deadline: float) -> None:
         while True:
             try:
                 data = os.read(master, 8192)
@@ -179,6 +179,8 @@ def run_on_terminal(
             if not data:
                 return
             chunks.append(data)
+            if time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(argv, timeout)
 
     try:
         # This copy of the terminal stays open until the process has exited and its output has
@@ -202,9 +204,9 @@ def run_on_terminal(
                 raise subprocess.TimeoutExpired(argv, timeout)
             ready, _, _ = select.select([master], [], [], min(0.2, remaining))
             if ready:
-                read_queued_output()
+                read_queued_output(deadline)
         # Everything the process wrote is queued in the terminal now, and the open copy keeps it.
-        read_queued_output()
+        read_queued_output(deadline)
         returncode = proc.returncode
     except BaseException:
         if proc is not None and proc.poll() is None:
