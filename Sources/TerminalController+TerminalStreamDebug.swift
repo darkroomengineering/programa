@@ -44,6 +44,8 @@ extension TerminalController {
         guard let journal = TerminalStreamHub.shared.journal(for: surfaceId) else {
             return .err(code: "not_found", message: "No terminal stream attached", data: ["surface_id": surfaceId.uuidString])
         }
+        let result = journal.read(from: UInt64(offset), max: maxBytes)
+        // Sampled after the read, so `end` is never behind `next`.
         let window = journal.window()
         var payload: [String: Any] = [
             "epoch": journal.epoch.uuidString,
@@ -53,12 +55,12 @@ extension TerminalController {
             "end": window.end,
             "overrun": false,
         ]
-        switch journal.read(from: UInt64(offset), max: maxBytes) {
+        switch result {
         case .bytes(let data, let next):
             payload["base64"] = data.base64EncodedString()
             payload["next"] = next
-        case .caughtUp(let end):
-            payload["end"] = end
+        case .caughtUp:
+            break
         case .overrun(let oldest, let end):
             payload["overrun"] = true
             payload["oldest"] = oldest

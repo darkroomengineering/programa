@@ -192,7 +192,7 @@ final class TerminalStreamRingTests: XCTestCase {
         let pattern = (0..<(period + maxChunk)).map { UInt8(truncatingIfNeeded: ($0 % period) &* 37 &+ 11) }
         let (slot, ring) = try makeSlot(capacity: capacity)
 
-        let producerDone = expectation(description: "producer finished")
+        let producerDone = DispatchSemaphore(value: 0)
         let slotAddress = UInt(bitPattern: slot)
         let producer = Thread {
             let slot = UnsafeMutablePointer<programa_stream_slot>(bitPattern: slotAddress)
@@ -209,7 +209,7 @@ final class TerminalStreamRingTests: XCTestCase {
                     written += count
                 }
             }
-            producerDone.fulfill()
+            producerDone.signal()
         }
         producer.start()
 
@@ -219,7 +219,12 @@ final class TerminalStreamRingTests: XCTestCase {
         var overruns = 0
         var mismatches = 0
         var buffer = [UInt8](repeating: 0, count: 32 * 1024)
+        let deadline = Date().addingTimeInterval(60)
         while offset < UInt64(total) {
+            guard Date() < deadline else {
+                XCTFail("reader stalled at offset \(offset) of \(total)")
+                break
+            }
             var oldest: UInt64 = 0
             var end: UInt64 = 0
             let copied = buffer.withUnsafeMutableBufferPointer { out in
@@ -246,7 +251,12 @@ final class TerminalStreamRingTests: XCTestCase {
             accepted += UInt64(copied)
             offset += UInt64(copied)
         }
-        wait(for: [producerDone], timeout: 60)
+        guard producerDone.wait(timeout: .now() + 60) == .success else {
+            // The producer may still be writing: leak the slot rather than free it under it.
+            slots.removeAll { $0 == slot }
+            XCTFail("producer did not finish")
+            return
+        }
 
         XCTAssertEqual(mismatches, 0, "the reader accepted bytes that do not match their offset")
         XCTAssertEqual(accepted + lost, UInt64(total), "every byte is either delivered or reported lost")
