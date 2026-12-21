@@ -372,11 +372,17 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(target);
             var (pixels, width, height, alpha) = ((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
-            if (width == 0 && element is not null && ScreenCopy() is { } copy)
+            if (width == 0 && element is not null)
             {
-                // A flyout draws in its own window, which RenderTargetBitmap cannot reach: copy the screen instead.
+                // A flyout draws in its own window, which RenderTargetBitmap cannot reach: copy the screen instead,
+                // but only while nothing from another program covers the window.
+                if (ScreenCopy(out var problem) is not { } copy)
+                {
+                    Assert($"capture {label}", false, "a screen copy of only this app", problem);
+                    return;
+                }
                 (pixels, width, height, alpha) = (copy.Pixels, copy.Width, copy.Height, BitmapAlphaMode.Ignore);
-                Note($"capture {file}: RenderTargetBitmap drew nothing for the popup, so this is a screen copy of the window (GDI BitBlt)");
+                Note($"capture {file}: RenderTargetBitmap drew nothing for the popup, so this is a screen copy of the window's frame (GDI BitBlt) with no other program's window over it");
             }
             var colors = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
             if (width == 0 || colors.IsEmpty || colors.IndexOfAnyExcept(colors[0]) < 0)
@@ -414,6 +420,43 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetWindowRect(nint window, out Rect rect);
     [LibraryImport("user32.dll")]
+    private static partial nint GetWindow(nint window, uint relation);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+    [LibraryImport("dwmapi.dll")]
+    private static unsafe partial int DwmGetWindowAttribute(nint window, uint attribute, void* value, uint size);
+
+    /// <summary>The part of the screen the window covers, without its invisible resize borders.</summary>
+    private static unsafe bool FrameBounds(nint window, out Rect rect)
+    {
+        const uint ExtendedFrameBounds = 9;
+        Rect bounds;
+        var found = DwmGetWindowAttribute(window, ExtendedFrameBounds, &bounds, (uint)sizeof(Rect)) == 0 || GetWindowRect(window, out bounds);
+        rect = bounds;
+        return found;
+    }
+
+    /// <summary>A visible window of another program that lies over the rectangle, by title-free description, or null.</summary>
+    private static unsafe string? Covering(nint window, Rect area)
+    {
+        const uint Previous = 3, Cloaked = 14;
+        for (var above = GetWindow(window, Previous); above != 0; above = GetWindow(above, Previous))
+        {
+            if (!IsWindowVisible(above)) continue;
+            int cloaked = 0;
+            if (DwmGetWindowAttribute(above, Cloaked, &cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
+            GetWindowThreadProcessId(above, out var owner);
+            if (owner == (uint)Environment.ProcessId) continue;
+            if (!FrameBounds(above, out var rect)) return $"a window of process {owner} has no known bounds";
+            if (rect.Left < area.Right && area.Left < rect.Right && rect.Top < area.Bottom && area.Top < rect.Bottom)
+                return $"a window of process {owner} covers ({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom})";
+        }
+        return null;
+    }
+    [LibraryImport("user32.dll")]
     private static partial nint GetDC(nint window);
     [LibraryImport("user32.dll")]
     private static partial int ReleaseDC(nint window, nint dc);
@@ -435,13 +478,17 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DeleteDC(nint dc);
 
-    /// <summary>The window's area of the screen as top-down BGRA rows, popups over it included, or null.</summary>
-    private unsafe (byte[] Pixels, int Width, int Height)? ScreenCopy()
+    /// <summary>The window's frame on screen as top-down BGRA rows, this app's popups over it included. Null, with the
+    /// reason, when the frame is unknown or another program's window lies over it, so no other pixels are copied.</summary>
+    private unsafe (byte[] Pixels, int Width, int Height)? ScreenCopy(out string problem)
     {
         const uint SourceCopy = 0x00CC0020, CaptureLayered = 0x40000000;
-        if (!GetWindowRect(Handle, out var rect)) return null;
+        problem = "the window's frame is unknown";
+        if (!FrameBounds(Handle, out var rect)) return null;
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         if (width <= 0 || height <= 0) return null;
+        if (Covering(Handle, rect) is { } cover) { problem = cover; return null; }
+        problem = "the screen could not be copied";
         nint screen = GetDC(0), memory = CreateCompatibleDC(screen), bitmap = CreateCompatibleBitmap(screen, width, height);
         try
         {
@@ -449,6 +496,8 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
             var copied = BitBlt(memory, 0, 0, width, height, screen, rect.Left, rect.Top, SourceCopy | CaptureLayered);
             SelectObject(memory, previous);
             if (!copied) return null;
+            // A window that appeared during the copy could be in it: check again and drop the copy if so.
+            if (Covering(Handle, rect) is { } late) { problem = late; return null; }
             var pixels = new byte[width * height * 4];
             var header = new BitmapHeader { Size = (uint)sizeof(BitmapHeader), Width = width, Height = -height, Planes = 1, BitCount = 32 };
             fixed (byte* bits = pixels)
