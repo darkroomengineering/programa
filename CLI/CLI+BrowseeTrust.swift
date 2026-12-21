@@ -22,6 +22,12 @@ enum BrowseeTrust {
         return UUID(uuidString: String(session.dropFirst(prefix.count)))
     }
 
+    /// A key for browsee-mcp: the pipe that holds it, and the session Browsee bound it to.
+    struct Handoff {
+        let session: String
+        let reader: Int32
+    }
+
     /// How long the key may take, or nil when starting browsee left too little of the budget.
     static func timeout(elapsed: TimeInterval) -> TimeInterval? {
         let left = min(wait, startupBudget - elapsed)
@@ -76,24 +82,24 @@ enum BrowseeTrust {
 }
 
 extension ProgramaCLI {
-    /// `--trust-key-fd <fd>` when Programa vouches for `pane`, else nothing. Says why on stderr,
-    /// because stdout is the agent's MCP channel.
-    func browseeTrustArguments(
+    /// The key Programa got from Browsee for `pane`, when Programa vouches for it, else nil. Says
+    /// why on stderr, because stdout is the agent's MCP channel.
+    func browseeTrustHandoff(
         pane: UUID, helper: URL, started: TimeInterval, socketPath: () -> String, explicitPassword: String?
-    ) -> [String] {
+    ) -> BrowseeTrust.Handoff? {
         let elapsed = { ProcessInfo.processInfo.systemUptime - started }
         guard BrowseeTrust.timeout(elapsed: elapsed()) != nil else {
             browseeTrustNote("slow_start")
-            return []
+            return nil
         }
         guard BrowseeTrust.helperTakesKey(helper) else {
             browseeTrustNote("helper_too_old")
-            return []
+            return nil
         }
         // Again: asking the helper may have taken up to a second.
         guard let timeout = BrowseeTrust.timeout(elapsed: elapsed()) else {
             browseeTrustNote("slow_start")
-            return []
+            return nil
         }
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         let path = socketPath()
@@ -101,6 +107,7 @@ extension ProgramaCLI {
         defer { client.close() }
         var key: [UInt8] = []
         defer { BrowseeSocket.erase(&key) }
+        let session: String
         // Each reply gets what is left of the one deadline.
         func left() throws -> TimeInterval {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
@@ -113,19 +120,23 @@ extension ProgramaCLI {
             let result = try client.sendV2(
                 method: V2MethodNames.browseeTrustKey, params: ["surface_id": pane.uuidString], receiveTimeout: left()
             )
-            guard let text = result["key"] as? String, BrowseeSocket.isTrustKey(text) else {
+            // Browsee binds the key to the pane in the reply: this one, or the current id of a
+            // restored pane whose old id the agent's session still carries.
+            guard let text = result["key"] as? String, BrowseeSocket.isTrustKey(text),
+                  let paneID = result["pane_id"] as? String, BrowseeTrust.pane(session: paneID) != nil else {
                 throw CLIError(message: "malformed_reply: no key")
             }
             key = Array(text.utf8)
+            session = paneID
         } catch {
             browseeTrustNote(BrowseeTrust.reason(error))
-            return []
+            return nil
         }
         guard let reader = BrowseeTrust.pipe(carrying: key) else {
             browseeTrustNote("pipe_failed")
-            return []
+            return nil
         }
-        return ["--trust-key-fd", String(reader)]
+        return BrowseeTrust.Handoff(session: session, reader: reader)
     }
 
     private func browseeTrustNote(_ reason: String) {

@@ -210,15 +210,16 @@ extension ProgramaCLI {
             }
         }
         let environment = ProcessInfo.processInfo.environment
-        let session = BrowseeApp.session(explicit: explicitSession, environment: environment)
-        let socket = installed.flatMap { _ in endpoint }
-        var arguments = ["--session", session] + (socket.map { ["--socket", $0] } ?? [])
-        if let pane = BrowseeTrust.pane(session: session) {
-            arguments += browseeTrustArguments(
-                pane: pane, helper: helper, started: started, socketPath: socketPath, explicitPassword: explicitPassword
-            )
+        var session = BrowseeApp.session(explicit: explicitSession, environment: environment)
+        var trust: [String] = []
+        if let pane = BrowseeTrust.pane(session: session), let handoff = browseeTrustHandoff(
+            pane: pane, helper: helper, started: started, socketPath: socketPath, explicitPassword: explicitPassword
+        ) {
+            session = handoff.session
+            trust = ["--trust-key-fd", String(handoff.reader)]
         }
-        try execAppLinkHelper(helper, arguments: arguments)
+        let socket = installed.flatMap { _ in endpoint }
+        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []) + trust)
     }
 
     /// Read from Claude Code's user config, not `claude mcp get`: that command health-checks the
