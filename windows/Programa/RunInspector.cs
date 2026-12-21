@@ -62,6 +62,7 @@ internal sealed class RunInspector
     private async Task PasteAsync()
     {
         Clear();
+        var focus = _paste.FocusState;
         _paste.IsEnabled = false;
         try
         {
@@ -80,8 +81,9 @@ internal sealed class RunInspector
                     {
                         CheckScope();
                         if (!ReferenceEquals(_current?.Run, run) || !confirm.IsLoaded) return;
+                        var focus = confirm.FocusState;
                         _report.Children.Clear();
-                        Show(run);
+                        Show(run, focus);
                     };
                     _report.Children.Add(confirm);
                     return;
@@ -89,7 +91,12 @@ internal sealed class RunInspector
             }
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
-        finally { _paste.IsEnabled = true; }
+        finally
+        {
+            _paste.IsEnabled = true;
+            // Disabling the focused button sent focus on to the next section; give it back.
+            if (focus != FocusState.Unfocused) _paste.Focus(focus);
+        }
         _report.Children.Add(Label(Text("Invalid")));
     }
 
@@ -101,7 +108,9 @@ internal sealed class RunInspector
         return [row.Model ?? Text("Missing"), evidence, row.Retry.ToString(), .. row.Metrics.Select(n => n?.ToString() ?? Text("Missing"))];
     }
 
-    private void Show(RunSnapshot run)
+    /// <summary>Shows the confirmed report. <paramref name="focus"/> is how the removed Confirm button was focused;
+    /// the attempt picker takes focus the same way so it does not fall out of the inspector.</summary>
+    private void Show(RunSnapshot run, FocusState focus)
     {
         var rows = run.Attempts;
         _report.Children.Add(_age);
@@ -125,6 +134,15 @@ internal sealed class RunInspector
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         picker.SelectedIndex = index < 0 ? rows.Length - 1 : index;
         _report.Children.Add(picker);
+        if (focus != FocusState.Unfocused)
+        {
+            void TakeFocus(object sender, RoutedEventArgs args)
+            {
+                picker.Loaded -= TakeFocus;
+                picker.Focus(focus);
+            }
+            picker.Loaded += TakeFocus;
+        }
         var details = new StackPanel { Spacing = 4 };
         _report.Children.Add(details);
         void RenderSelection()
