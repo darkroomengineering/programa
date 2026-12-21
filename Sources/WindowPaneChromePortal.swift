@@ -471,6 +471,11 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
 
 private final class PaneChromePortalHostView: NSView {
     override var isOpaque: Bool { false }
+    // The host spans the whole window, titlebar band included. A non-opaque view
+    // defaults to letting the window server start a window drag on mouseDown, which in
+    // minimal mode dragged the window along with every tab drag; the tab bar's own
+    // background starts deliberate window drags with performDrag instead.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden else { return nil }
@@ -532,7 +537,39 @@ enum NativePaneTabInsertionPolicy {
 }
 
 /// Horizontal tab strip that also scrolls sideways from a plain mouse wheel.
+/// The views below opt out of window dragging for the same reason as
+/// PaneChromePortalHostView: they sit in the titlebar band in minimal mode.
+private final class TabStripClipView: NSClipView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+@available(macOS 26.0, *)
+private final class PaneChromeGlassEffectView: NSGlassEffectView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillImageView: NSImageView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillLabel: NSTextField {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillCloseButton: NSButton {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
 private final class TabStripScrollView: NSScrollView {
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        contentView = TabStripClipView(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func scrollWheel(with event: NSEvent) {
         // A mouse wheel reports a vertical delta with no gesture phase; trackpads and
         // Magic Mouse report phases (and horizontal deltas) and keep native handling.
@@ -999,7 +1036,7 @@ private final class PaneHeaderControlsView: NSView {
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
 
-    private let glass = NSGlassEffectView(frame: .zero)
+    private let glass = PaneChromeGlassEffectView(frame: .zero)
     private let contentContainer = NSView(frame: .zero)
 
     private let openReviewButton = PaneHeaderControlButton(
@@ -1226,7 +1263,7 @@ private final class PaneHeaderControlButton: NSButton {
 @MainActor
 @available(macOS 26.0, *)
 private final class NativeGlassTabPillView: NSView, NSDraggingSource {
-    private let glass = NSGlassEffectView(frame: .zero)
+    private let glass = PaneChromeGlassEffectView(frame: .zero)
     private let control = NativeTabPillControl(frame: .zero)
 
     // In minimal mode the pills sit in the titlebar band, where a press on a view that
@@ -1355,9 +1392,9 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
 private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingSource {
     override var mouseDownCanMoveWindow: Bool { false }
 
-    private let iconView = NSImageView(frame: .zero)
-    private let titleField = NSTextField(labelWithString: "")
-    private let closeButton = NSButton(frame: .zero)
+    private let iconView = TabPillImageView(frame: .zero)
+    private let titleField = TabPillLabel(labelWithString: "")
+    private let closeButton = TabPillCloseButton(frame: .zero)
     private var tracking: NSTrackingArea?
     private var tab: BonsplitPaneChromeTabDescriptor?
     private var selectAction: (() -> Void)?
