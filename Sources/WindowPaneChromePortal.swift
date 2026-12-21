@@ -229,7 +229,8 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
             MainActor.assumeIsolated {
                 guard let moved = note.object as? NSWindow else { return }
                 let eventType = NSApp.currentEvent.map { String(describing: $0.type) } ?? "nil"
-                let stack = Thread.callStackSymbols.prefix(8)
+                // The first 8 frames are this closure and the notification thunks.
+                let stack = Thread.callStackSymbols.dropFirst(8).prefix(10)
                     .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
                     .joined(separator: " | ")
                 dlog("window.didMove win=\(moved.windowNumber) frame=\(NSStringFromRect(moved.frame)) isMovable=\(moved.isMovable ? 1 : 0) event=\(eventType) stack=\(stack)")
