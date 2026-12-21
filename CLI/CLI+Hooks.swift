@@ -2027,7 +2027,7 @@ extension ProgramaCLI {
 
     - **Previews, smoke tests, screenshots, DOM checks, console errors, logged-in sites, private dashboards, CI logs:** use the tools of the `browsee` MCP server if it is registered. They open tabs in browsee, read them and click. You see only the tabs you opened, and browsee asks the user before purchases, deletes, sign-ins and closing their tabs. A closed browsee starts in the background.
     - If browsee refuses the connection, ask the user to turn on "Let other apps control my tabs" in browsee > Settings > Agents.
-    - `programa browsee status` says whether browsee is installed, running and registered; `programa browsee install-mcp` registers it with Claude Code and Codex. Do not run the installer yourself unless the user asks, it edits their agent config.
+    - `programa browsee status` says whether browsee is installed, running and registered; `programa browsee install-mcp` registers it with Claude Code, Codex and Antigravity. Do not run the installer yourself unless the user asks, it edits their agent config.
 
     ## Reference
 

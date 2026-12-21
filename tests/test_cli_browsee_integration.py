@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""`programa browsee` registers browsee with Claude Code and Codex and serves as their MCP server.
+"""`programa browsee` registers browsee with Claude Code, Codex and Antigravity and serves as their
+MCP server.
 
-`install-mcp` adds a `browsee` stdio server that runs `programa browsee mcp` (Codex with the
-shared `programa` session); `uninstall-mcp` removes it, and nothing changes without consent.
+`install-mcp` adds a `browsee` stdio server that runs `programa browsee mcp` (Codex and Antigravity
+with the shared `programa` session); `uninstall-mcp` removes it, and nothing changes without consent.
 `browsee mcp` becomes `browsee-mcp --session programa-<surface id>` inside a pane. When
 browsee's socket does not answer it starts browsee with `open -g -b com.darkroom.browsee`,
 waits for the socket, and fails with a clear error if it never answers. Nothing but the
@@ -12,7 +13,7 @@ When HOME is so long that browsee's socket path does not fit the 104-byte sun_pa
 keeps its socket under a hashed name in its fallback folder, and any socket answering there
 counts as browsee running.
 
-Runs a copy of the built Debug CLI under a temporary HOME with fake `claude`, `codex`,
+Runs a copy of the built Debug CLI under a temporary HOME with fake `claude`, `codex`, `agy`,
 `browsee-mcp` and `open` (PROGRAMA_BROWSEE_OPEN_FOR_TESTING), and a private fallback folder
 (PROGRAMA_BROWSEE_SOCKET_FOLDER_FOR_TESTING). No app, no real browsee and no real agent are
 involved.
@@ -36,14 +37,15 @@ from pathlib import Path
 CLI_PATH = os.environ.get("PROGRAMA_CLI_BIN", "")
 STRIPPED_ENV = (
     "PROGRAMA_WORKSPACE_ID", "PROGRAMA_SURFACE_ID", "PROGRAMA_PANEL_ID", "PROGRAMA_TAB_ID",
-    "PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+    "PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTIGRAVITY_MCP_CONFIG",
 )
 SURFACE_ID = "0F6C7B52-3D4E-4A1B-9C2D-5E6F7A8B9C0D"
 
-# Stands in for both `claude mcp` and `codex mcp`. Claude Code keeps user-scope servers under
-# `mcpServers` in `$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`; the fake Codex keeps them
-# in its state folder and answers `mcp get --json` with the entry as `transport`. The fake Claude
-# refuses `mcp get`: the real one health-checks the server, which would start browsee.
+# Stands in for `claude mcp`, `codex mcp` and `agy mcp`. Claude Code keeps user-scope servers under
+# `mcpServers` in `$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, and Antigravity in
+# `~/.gemini/config/mcp_config.json`, where its `mcp add` also updates an existing entry; the fake
+# Codex keeps them in its state folder and answers `mcp get --json` with the entry as `transport`.
+# The fake Claude refuses `mcp get`: the real one health-checks the server, which would start browsee.
 FAKE_CLIENT = """#!__PYTHON__
 import json, os, sys
 name = os.path.basename(sys.argv[0])
@@ -54,6 +56,8 @@ with open(os.path.join(state, "calls.log"), "a") as log:
     log.write(" ".join(args) + "\\n")
 if name == "claude":
     path = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.environ["HOME"], ".claude.json")
+elif name == "agy":
+    path = os.path.join(os.environ["HOME"], ".gemini", "config", "mcp_config.json")
 else:
     path = os.path.join(state, "config.json")
 config = json.load(open(path)) if os.path.exists(path) else {}
@@ -61,7 +65,7 @@ servers = config.setdefault("mcpServers", {})
 if args[:2] == ["mcp", "add"]:
     split = args.index("--")
     server = args[split - 1]
-    if server in servers:
+    if server in servers and name != "agy":
         sys.exit("MCP server " + server + " already exists")
     servers[server] = {"type": "stdio", "command": args[split + 1], "args": args[split + 2:], "env": {}}
 elif args[:2] == ["mcp", "remove"]:
@@ -77,6 +81,7 @@ elif args[:2] == ["mcp", "get"] and name == "codex":
     sys.exit(0)
 else:
     sys.exit(2)
+os.makedirs(os.path.dirname(path), exist_ok=True)
 with open(path, "w") as out:
     json.dump(config, out)
 """.replace("__PYTHON__", sys.executable)
@@ -99,7 +104,8 @@ def make_executable(path: Path, text: str) -> None:
 
 class Sandbox:
     def __init__(
-        self, root: str, with_browsee: bool = True, long_home: bool = False, legacy_helper: bool = False
+        self, root: str, with_browsee: bool = True, long_home: bool = False, legacy_helper: bool = False,
+        with_agy: bool = False,
     ) -> None:
         self.root = Path(root)
         self.home = self.root / ("home-" + "x" * 48 if long_home else "home")
@@ -114,6 +120,8 @@ class Sandbox:
         self.fake_bin = self.root / "fake-bin"
         make_executable(self.fake_bin / "claude", FAKE_CLIENT)
         make_executable(self.fake_bin / "codex", FAKE_CLIENT)
+        if with_agy:
+            make_executable(self.fake_bin / "agy", FAKE_CLIENT)
         self.opener = self.root / "fake-open"
         make_executable(self.opener, FAKE_OPEN)
         self.state = self.root / "state"
@@ -132,7 +140,11 @@ class Sandbox:
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
     def config_path(self, client: str) -> Path:
-        return self.home / ".claude.json" if client == "claude" else self.state / client / "config.json"
+        if client == "claude":
+            return self.home / ".claude.json"
+        if client == "agy":
+            return self.home / ".gemini/config/mcp_config.json"
+        return self.state / client / "config.json"
 
     def servers(self, client: str) -> dict:
         path = self.config_path(client)
@@ -425,6 +437,27 @@ class BrowseeIntegrationTests(unittest.TestCase):
         self.assertIn("Running: yes", proc.stdout)
         self.assertNotIn("browsee not registered", proc.stdout)
         self.assertEqual(box.log("open.log"), [], "status must never start browsee")
+
+    def test_install_registers_browsee_with_antigravity_in_its_global_config(self) -> None:
+        box = self.sandbox(with_agy=True)
+        proc = box.run("install-mcp", "--yes")
+        self.assertOK(proc)
+        server = f"{box.cli} browsee mcp --session programa"
+        self.assertIn(f"mcp add browsee -- {server}", box.calls("agy"))
+        entry = box.servers("agy")["browsee"]
+        self.assertEqual([entry["command"], *entry["args"]], server.split(" "))
+        self.assertIn(f"Antigravity: {box.fake_bin / 'agy'}: browsee registered\n", box.run("status").stdout)
+
+        again = box.run("install-mcp")
+        self.assertOK(again)
+        self.assertIn("Antigravity: browsee already registered, skipping", again.stdout)
+        self.assertIn("Nothing to do.", again.stdout)
+
+        removed = box.run("uninstall-mcp", "--yes")
+        self.assertOK(removed)
+        self.assertIn("mcp remove browsee", box.calls("agy"))
+        self.assertFalse(box.registered("agy"))
+        self.assertEqual(box.log("open.log"), [], "registering must never start browsee")
 
 
 if __name__ == "__main__":

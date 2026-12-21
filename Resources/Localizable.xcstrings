@@ -3758,6 +3758,23 @@
         }
       }
     },
+    "cli.browsee.noClients": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Claude Code, Codex or Antigravity CLI was found on PATH."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PATH に Claude Code、Codex、Antigravity の CLI が見つかりませんでした。"
+          }
+        }
+      }
+    },
     "cli.claude-teams.usage": {
       "extractionState": "manual",
       "localizations": {

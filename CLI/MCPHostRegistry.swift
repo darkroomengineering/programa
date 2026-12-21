@@ -226,7 +226,8 @@ enum MCPHostRegistry {
             if let override = env.envValue("ANTIGRAVITY_MCP_CONFIG") {
                 return env.expandTilde(override)
             }
-            return home.appendingPathComponent(".gemini/antigravity/mcp_config.json")
+            // Antigravity's global MCP config, the file `agy mcp add` writes.
+            return home.appendingPathComponent(".gemini/config/mcp_config.json")
         case .cursor:
             return home.appendingPathComponent(".cursor/mcp.json")
         case .windsurf:
@@ -290,7 +291,7 @@ enum MCPHostRegistry {
             let detected = executable != nil
                 || env.fileExists("/Applications/Antigravity.app")
                 || env.fileExists("\(home)/.gemini/antigravity")
-                || (env.envValue("ANTIGRAVITY_MCP_CONFIG") != nil && env.fileExists(path))
+                || env.fileExists(path)
             return MCPHostDetection(
                 host: host,
                 detected: detected,

@@ -3,8 +3,8 @@
 Programa does not embed a browser. When a coding agent in a Programa pane needs one, for local
 previews, smoke tests, screenshots, logged-in sites, private dashboards or CI logs, it uses
 **browsee**, Darkroom's agent browser. browsee keeps the sessions and cookies, and Programa
-registers its MCP server with Claude Code and Codex so the agent drives browsee tabs instead
-of a Chrome extension.
+registers its MCP server with Claude Code, Codex and Antigravity so the agent drives browsee
+tabs instead of a Chrome extension.
 
 ## Setup
 
@@ -22,8 +22,9 @@ programa browsee status          # show the legacy registration for each agent
 ```
 
 Outside Programa, use `programa browsee install-mcp` to register browsee persistently with
-Claude Code and Codex. It previews changes and asks first. `programa browsee uninstall-mcp`
-removes the registration. **Settings → Integrations → Advanced Setup → Browsee MCP** opens a read-only
+Claude Code, Codex and Antigravity. It previews changes and asks first. `programa browsee uninstall-mcp`
+removes the registration. Antigravity's entry goes into its global MCP config,
+`~/.gemini/config/mcp_config.json`, through `agy mcp add`; `programa setup` writes the same file. **Settings → Integrations → Advanced Setup → Browsee MCP** opens a read-only
 registration report in a new workspace.
 
 ## What the agent gets

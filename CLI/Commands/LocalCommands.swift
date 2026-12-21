@@ -184,10 +184,10 @@ extension ProgramaCLI {
                 detailedUsage: """
                 Usage: programa browsee <status|install-mcp|uninstall-mcp|mcp> [--session <id>] [--yes]
 
-                Let Claude Code and Codex drive browsee tabs. `install-mcp` registers a
-                `browsee` MCP server with each client found on PATH (`claude mcp add
-                --scope user`, `codex mcp add`), replacing a `browsee` entry that runs
-                anything else; `uninstall-mcp` removes it. `status`
+                Let Claude Code, Codex and Antigravity drive browsee tabs. `install-mcp`
+                registers a `browsee` MCP server with each client found on PATH (`claude mcp
+                add --scope user`, `codex mcp add`, `agy mcp add`), replacing a `browsee`
+                entry that runs anything else; `uninstall-mcp` removes it. `status`
                 reports where browsee is, whether it is running and what is registered.
                 `--yes`/`-y` skips the confirmation prompt.
 
