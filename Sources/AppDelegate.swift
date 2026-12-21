@@ -4998,10 +4998,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
 
         // When the notifications popover is showing an empty state, consume plain typing
-        // so key presses do not leak through into the focused terminal.
+        // so key presses do not leak through into the focused terminal. With rows to act on,
+        // the popover's content holds keyboard focus and needs Tab and Space itself.
         if flags.isDisjoint(with: [.command, .control, .option]),
-           notificationsPopoverController.isShown,
-           (notificationStore?.notifications.isEmpty ?? false) {
+           notificationsPopoverController.isShowingEmptyState {
             return true
         }
 

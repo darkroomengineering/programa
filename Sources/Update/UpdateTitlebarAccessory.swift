@@ -17,6 +17,15 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    var isShowingEmptyState: Bool {
+        popover.isShown && Self.isEmpty(notifications: .shared, pendingReviews: .shared)
+    }
+
+    /// Nothing to list: no notifications, no pending reviews and no pending review notice.
+    static func isEmpty(notifications: TerminalNotificationStore, pendingReviews: PendingReviewStore) -> Bool {
+        notifications.notifications.isEmpty && pendingReviews.items.isEmpty && pendingReviews.lastNotice == nil
+    }
+
     func toggle(animated: Bool, window: NSWindow? = nil) {
         if popover.isShown {
             popover.performClose(nil)
@@ -157,7 +166,7 @@ private struct NotificationsPopoverView: View {
 
             Divider()
 
-            if notificationStore.notifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
+            if NotificationsPopoverController.isEmpty(notifications: notificationStore, pendingReviews: pendingReviewStore) {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.slash")
                         .symbolRasterSize(28)
