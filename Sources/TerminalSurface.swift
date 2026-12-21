@@ -337,6 +337,8 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// after `ghostty_surface_new` succeeds; cleared + released at every
     /// teardown site paired with `surfaceCallbackContext` below.
     private var outputTapContext: Unmanaged<SessionWALStore.Context>?
+    /// The registered tap's context, which owns the raw-output journal slot (`TerminalStreamHub`); nil until the tee is registered.
+    var outputStreamContext: SessionWALStore.Context? { outputTapContext?.takeUnretainedValue() }
     /// Issue #182 slice 1 (`Sources/SessionEscrow.swift`): guards
     /// `attemptSessionEscrow` so the PTY master fd is dup'd and handed to
     /// the escrow holder at most once per surface, never on a timer. Set
