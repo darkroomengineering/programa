@@ -54,8 +54,18 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
             let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
             popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
         }
+        // A popover opened from the keyboard never becomes key on its own: the main window stays
+        // key with the terminal as first responder, so Tab and typing reach the terminal behind
+        // the popover. Make the popover key and give its content first responder.
+        let popoverWindow = hostingController.view.window
 #if DEBUG
-        focusProbe.start(popoverWindow: hostingController.view.window)
+        focusProbe.start(popoverWindow: popoverWindow)
+#endif
+        popoverWindow?.makeKey()
+        popoverWindow?.makeFirstResponder(hostingController.view)
+#if DEBUG
+        dlog("popover.focus take responder=\(popoverWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") " +
+             "popoverIsAppKey=\(NSApp.keyWindow === popoverWindow && popoverWindow != nil ? 1 : 0)")
 #endif
     }
 
@@ -442,7 +452,8 @@ final class NotificationsPopoverFocusProbe {
 
     private static func describe(_ window: NSWindow) -> String {
         let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
-        return "\(type(of: window)) id=\(window.identifier?.rawValue ?? "-") isKey=\(window.isKeyWindow ? 1 : 0) " +
+        return "\(type(of: window)) id=\(window.identifier?.rawValue ?? "-") appKey=\(NSApp.keyWindow === window ? 1 : 0) " +
+            "isKey=\(window.isKeyWindow ? 1 : 0) " +
             "canBecomeKey=\(window.canBecomeKey ? 1 : 0) visible=\(window.isVisible ? 1 : 0) firstResponder=\(responder)"
     }
 }
