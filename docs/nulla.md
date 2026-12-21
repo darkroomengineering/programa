@@ -12,6 +12,10 @@ Programa keeps terminal sessions usable while people type, switch workspaces, re
 
 Run app tests in GitHub Actions or on the designated VM per [AGENTS.md](../AGENTS.md). Use the [Windows checklist](windows-testing.md) on a Windows desktop for interactive verification. Say which checks did not run, which runners failed, and which samples are missing.
 
+## Adaptations of Nulla
+
+Nulla says code never detects or special-cases a test. In Programa that holds for shipped code only. Test code that never ships may detect a test: Debug-only hooks compiled under `#if DEBUG` (such as `PROGRAMA_UI_TEST_ENGINE_ROOT`), test targets and test-only builds. A Release build must behave the same whether or not a test drives it.
+
 ## First investigation on macOS
 
 The November 4 audit of main at `45d4b8c2` measured ten surfaces on an Apple M1 Max with 32 GB RAM. Six spot samples put physical footprint at a median of 872 MB (671–1094 MB), with 138–553 MB in dirty IOSurface pages. A separate `vmmap` snapshot reported a 1.9 GB process-lifetime peak. Workspace activity and machine pressure varied during the capture. These observations prioritize renderer memory, and a controlled run is needed to establish the current baseline and attribute the launch peak. Windows CI has startup smoke coverage and still needs interactive performance samples on a Windows device.
