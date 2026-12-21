@@ -99,7 +99,7 @@ nonisolated struct BrowseeTrustKeyClient: Sendable {
         var chunk = [UInt8](repeating: 0, count: chunkBytes)
         defer { BrowseeSocket.erase(&chunk) }
         while true {
-            if let newline = reply.firstIndex(of: 0x0A) { return newline }
+            if let newline = reply.firstIndex(of: 0x0A) { return newline <= maxReplyBytes ? newline : nil }
             guard reply.count <= maxReplyBytes, wait(fd, for: Int16(POLLIN), until: deadline) else { return nil }
             let count = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
             if count < 0 {

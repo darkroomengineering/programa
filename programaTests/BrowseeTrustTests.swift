@@ -198,6 +198,11 @@ private final class FakeBrowseeSocket: @unchecked Sendable {
         guard listener >= 0, bound == 0, listen(listener, 1) == 0 else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: path])
         }
+        // A line that ends just past Browsee's 512-byte reply is still too long.
+        let longLine = try FakeBrowseeSocket(reply: String(repeating: "x", count: 600) + "\n")
+        let long = BrowseeTrustKeyClient(endpoint: { longLine.path }, peerIsBrowsee: { _ in true })
+        XCTAssertEqual(long.issue(paneID: "programa-p", label: "web"), .unavailable(reason: "no_reply"))
+
         DispatchQueue.global().async { [self] in serve(reply) }
     }
 

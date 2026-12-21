@@ -102,13 +102,17 @@ extension ProgramaCLI {
         defer { client.close() }
         var key: [UInt8] = []
         defer { BrowseeSocket.erase(&key) }
+        // Each reply gets what is left of the one deadline.
+        func left() throws -> TimeInterval {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw CLIError(message: "Command timed out") }
+            return remaining
+        }
         do {
             try client.connect()
-            try authenticateClientIfNeeded(client, explicitPassword: explicitPassword, socketPath: path, receiveTimeout: timeout)
-            let left = deadline - ProcessInfo.processInfo.systemUptime
-            guard left > 0 else { throw CLIError(message: "Command timed out") }
+            try authenticateClientIfNeeded(client, explicitPassword: explicitPassword, socketPath: path, receiveTimeout: left())
             let result = try client.sendV2(
-                method: V2MethodNames.browseeTrustKey, params: ["surface_id": pane.uuidString], receiveTimeout: left
+                method: V2MethodNames.browseeTrustKey, params: ["surface_id": pane.uuidString], receiveTimeout: left()
             )
             guard let text = result["key"] as? String, BrowseeSocket.isTrustKey(text) else {
                 throw CLIError(message: "malformed_reply: no key")

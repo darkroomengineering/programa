@@ -94,15 +94,16 @@ with open(path, "w") as out:
 """.replace("__PYTHON__", sys.executable)
 
 # Answers `--help` with its usage, as the CLI asks before it passes `--trust-key-fd`. Otherwise
-# records argv and environment, and reads a trusted-pane key from the descriptor that
-# `--trust-key-fd` names until EOF, which also proves the CLI closed the pipe's write end.
+# records argv and any environment line holding the test key (nothing else from the environment),
+# and reads a trusted-pane key from the descriptor that `--trust-key-fd` names until EOF, which
+# also proves the CLI closed the pipe's write end.
 FAKE_HELPER = """#!/bin/sh
 if [ "$1" = "--help" ]; then
   echo "Usage: browsee-mcp [--socket PATH] [--session ID]__TRUST_FLAG__"
   exit 0
 fi
 printf '%s\\n' "$*" > "$FAKE_STATE/helper.log"
-env > "$FAKE_STATE/helper-env.log"
+env | grep -F "__KEY__" > "$FAKE_STATE/helper-env.log"
 fd=""
 previous=""
 for argument in "$@"; do
@@ -113,7 +114,7 @@ if [ -n "$fd" ]; then
   cat <&"$fd" > "$FAKE_STATE/helper-key.log"
 fi
 echo helper-stdout
-"""
+""".replace("__KEY__", KEY)
 
 FAKE_OPEN = """#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_STATE/open.log"
