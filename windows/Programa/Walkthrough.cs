@@ -371,17 +371,23 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         {
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(target);
-            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-            var colors = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
-            if (bitmap.PixelWidth == 0 || colors.IsEmpty || colors.IndexOfAnyExcept(colors[0]) < 0)
+            var (pixels, width, height, alpha) = ((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
+            if (width == 0 && element is not null && ScreenCopy() is { } copy)
             {
-                Assert($"capture {label} is not blank", false, "pixels that differ", $"{bitmap.PixelWidth}x{bitmap.PixelHeight} of one color");
+                // A flyout draws in its own window, which RenderTargetBitmap cannot reach: copy the screen instead.
+                (pixels, width, height, alpha) = (copy.Pixels, copy.Width, copy.Height, BitmapAlphaMode.Ignore);
+                Note($"capture {file}: RenderTargetBitmap drew nothing for the popup, so this is a screen copy of the window (GDI BitBlt)");
+            }
+            var colors = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
+            if (width == 0 || colors.IsEmpty || colors.IndexOfAnyExcept(colors[0]) < 0)
+            {
+                Assert($"capture {label} is not blank", false, "pixels that differ", $"{width}x{height} of one color");
                 return;
             }
             using var stream = new InMemoryRandomAccessStream();
             var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
             var dpi = 96 * Root.RasterizationScale;
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, alpha, (uint)width, (uint)height, dpi, dpi, pixels);
             await encoder.FlushAsync();
             stream.Seek(0);
             using (var input = stream.AsStreamForRead())
@@ -392,6 +398,68 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException)
         {
             Assert($"capture {label}", false, "a PNG", error.Message);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapHeader
+    {
+        public uint Size; public int Width, Height; public ushort Planes, BitCount;
+        public uint Compression, ImageSize; public int XPerMeter, YPerMeter; public uint ColorsUsed, ColorsImportant;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Rect rect);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleDC(nint dc);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleBitmap(nint dc, int width, int height);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint SelectObject(nint dc, nint item);
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BitBlt(nint target, int x, int y, int width, int height, nint source, int sourceX, int sourceY, uint operation);
+    [LibraryImport("gdi32.dll")]
+    private static unsafe partial int GetDIBits(nint dc, nint bitmap, uint start, uint lines, byte* bits, BitmapHeader* header, uint usage);
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint item);
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(nint dc);
+
+    /// <summary>The window's area of the screen as top-down BGRA rows, popups over it included, or null.</summary>
+    private unsafe (byte[] Pixels, int Width, int Height)? ScreenCopy()
+    {
+        const uint SourceCopy = 0x00CC0020, CaptureLayered = 0x40000000;
+        if (!GetWindowRect(Handle, out var rect)) return null;
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) return null;
+        nint screen = GetDC(0), memory = CreateCompatibleDC(screen), bitmap = CreateCompatibleBitmap(screen, width, height);
+        try
+        {
+            var previous = SelectObject(memory, bitmap);
+            var copied = BitBlt(memory, 0, 0, width, height, screen, rect.Left, rect.Top, SourceCopy | CaptureLayered);
+            SelectObject(memory, previous);
+            if (!copied) return null;
+            var pixels = new byte[width * height * 4];
+            var header = new BitmapHeader { Size = (uint)sizeof(BitmapHeader), Width = width, Height = -height, Planes = 1, BitCount = 32 };
+            fixed (byte* bits = pixels)
+                if (GetDIBits(memory, bitmap, 0, (uint)height, bits, &header, 0) != height) return null;
+            return (pixels, width, height);
+        }
+        finally
+        {
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(0, screen);
         }
     }
 
