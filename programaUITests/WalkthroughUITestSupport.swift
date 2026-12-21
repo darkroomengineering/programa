@@ -183,15 +183,16 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     /// Opens a SwiftUI `DisclosureGroup` titled `title` and waits for `child` to appear. Its
-    /// accessibility element spans the whole title, but only the chevron at its leading edge
+    /// accessibility element spans the whole title, but only the chevron near its leading edge
     /// toggles it, so the click lands there.
     func expandDisclosure(_ title: String, revealing child: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         if child.exists { return }
         let triangle = visible(app.disclosureTriangles.matching(NSPredicate(format: "label == %@", title)))
         _ = require(triangle, "disclosure “\(title)”", file: file, line: line)
-        for offset in [7.0, 3.0, 12.0] {
+        // The frame starts left of the panel; the chevron sits about 26 pt in.
+        for offset in [26.0, 22.0, 30.0, 18.0, 34.0] {
             triangle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: offset, dy: 0)).click()
-            if child.waitForExistence(timeout: 3) { return }
+            if child.waitForExistence(timeout: 1.5) { return }
         }
         attachHierarchy("disclosure \(title)")
         XCTFail("Could not expand “\(title)”: \(spoken(triangle))", file: file, line: line)
@@ -349,9 +350,10 @@ final class WalkthroughFixture {
 
     func head(_ repo: URL) throws -> String { try git(repo, "rev-parse", "HEAD") }
 
-    /// Every ref and the index state, to prove a walkthrough did not commit, merge or stage.
+    /// Branches, tags, remotes and the index state, to prove a walkthrough did not commit, merge
+    /// or stage. The app's own turn checkpoints live under `refs/programa/` and are left out.
     func refState(_ repo: URL) throws -> String {
-        try [git(repo, "for-each-ref", "--format=%(refname) %(objectname)"),
+        try [git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags", "refs/remotes"),
              git(repo, "rev-parse", "HEAD"),
              git(repo, "status", "--porcelain=v1", "--untracked-files=all")].joined(separator: "\n")
     }

@@ -84,6 +84,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             "request": ["tool": "Bash", "command": "rm -rf build/", "path": work.appendingPathComponent("build").path],
         ])
         XCTAssertTrue(waitUntil(15) { notificationCount() >= 4 }, "four notifications were posted")
+        let homeBefore = try settledText(home)
 
         app.typeKey("i", modifierFlags: .command)
         _ = require(notificationRowQuery().firstMatch, "notifications popover rows")
@@ -99,13 +100,14 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         if requireKeyboardReach(approvalRow, "the approval request", maxPresses: 16) {
             app.typeKey(" ", modifierFlags: [])
         } else {
-            approvalRow.click()
+            approvalRow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         }
         XCTAssertTrue(waitUntil(5) {
             ((try? socket.call("workspace.current", [:]))?["workspace_id"] as? String) == approval.workspace
                 || element("sidebarWorkspace.\(approval.workspace)").isSelected
         }, "opening the request shows its workspace")
         capture("approval-opened")
+        XCTAssertEqual(try settledText(home), homeBefore, "keys pressed in the popover reached the terminal behind it")
 
         // Opening answered nothing, and a suggested reply over the socket is refused.
         XCTAssertEqual(try settledText(approval), approvalBefore, "opening the request typed into the terminal")
