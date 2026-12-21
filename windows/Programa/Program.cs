@@ -13,6 +13,13 @@ namespace Programa;
 
 public static class Program
 {
+#if PROGRAMA_WALKTHROUGHS
+    // A walkthrough drives a whole scene, so it gets longer; its runner kills it after 5 minutes.
+    private static int SmokeWatchdogSeconds => Walkthrough.Current is null ? 25 : 240;
+#else
+    private const int SmokeWatchdogSeconds = 25;
+#endif
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -66,6 +73,13 @@ public static class Program
             return;
         }
 
+#if PROGRAMA_WALKTHROUGHS
+        if (Walkthrough.Requested && Walkthrough.Current is null)
+        {
+            Console.Error.WriteLine(Walkthrough.Usage);
+            Environment.Exit(2);
+        }
+#endif
         var smoke = BuildIdentity.IsSmoke;
 
         AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
@@ -83,7 +97,7 @@ public static class Program
             // than throwing. Runs on the thread pool, so it fires even if the STA/UI thread
             // is the one that's stuck; Environment.Exit terminates the whole process
             // regardless of what any other thread is doing.
-            _ = Task.Delay(TimeSpan.FromSeconds(25)).ContinueWith(_ =>
+            _ = Task.Delay(TimeSpan.FromSeconds(SmokeWatchdogSeconds)).ContinueWith(_ =>
             {
                 LaunchLog.Write("smoke: watchdog fired -- Application.Start never reached a shown window in time");
                 Environment.Exit(1);
@@ -154,7 +168,13 @@ public static class BuildIdentity
 
     private static string Get(string key) => Metadata.TryGetValue(key, out var value) ? value : "unknown";
 
+#if PROGRAMA_WALKTHROUGHS
+    /// <summary>A CI launch check, `--smoke` or, in the walkthrough build, `--walkthrough`: no session, links, control
+    /// pipe or saved state.</summary>
+    internal static bool IsSmoke { get; } = Environment.GetCommandLineArgs().Contains("--smoke", StringComparer.Ordinal) || Walkthrough.Current is not null;
+#else
     internal static bool IsSmoke { get; } = Environment.GetCommandLineArgs().Contains("--smoke", StringComparer.Ordinal);
+#endif
 
     /// <summary>What a development build adds to the names of its pipe and files: "-dev", or "-dev-<tag>"
     /// with PROGRAMA_DEV_TAG (letters, digits and hyphens), so tagged dev builds run side by side as
@@ -165,8 +185,14 @@ public static class BuildIdentity
     internal static string DataDirectory => StoreData.Value;
 #else
     internal const bool IsStore = false;
+#if PROGRAMA_WALKTHROUGHS
+    // A walkthrough keeps its files (gates, selections, the launch log) beside its report.
+    internal static string DataDirectory { get; } = Walkthrough.Current is { } walkthrough ? Path.Combine(walkthrough.Folder, "data")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa");
+#else
     internal static string DataDirectory { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa");
+#endif
 #endif
 
     public static string DevSuffix { get; } = IsSmoke ? "-smoke"

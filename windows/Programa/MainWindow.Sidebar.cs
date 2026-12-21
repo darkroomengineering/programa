@@ -430,7 +430,10 @@ public sealed partial class MainWindow
             row.Elapsed.Text = ElapsedText(now - indicator.LastEventAt);
             row.Message.Text = indicator.Message ?? string.Empty;
             row.Message.Visibility = indicator.Message is null ? Visibility.Collapsed : Visibility.Visible;
+            // The line is trimmed to one row; an agent's request (command, target, consequence) must still reach people in full.
+            ToolTipService.SetToolTip(row.Message, indicator.Message);
             AutomationProperties.SetName(row.Item, $"{row.Title.Text}, {label}");
+            AutomationProperties.SetHelpText(row.Item, indicator.Message ?? string.Empty);
             return;
         }
         var (status, at) = source switch
@@ -443,7 +446,9 @@ public sealed partial class MainWindow
         row.Message.Text = status ?? string.Empty;
         row.Message.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
         row.Elapsed.Text = status is null ? string.Empty : ElapsedText(now - at);
+        ToolTipService.SetToolTip(row.Message, status);
         AutomationProperties.SetName(row.Item, status is null ? row.Title.Text : $"{row.Title.Text}, {status}");
+        AutomationProperties.SetHelpText(row.Item, string.Empty);
     }
 
     private static string ElapsedText(TimeSpan since) =>

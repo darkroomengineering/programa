@@ -95,6 +95,10 @@ compilation and single-file publishing, the exact version check, `--smoke`, and 
 loading of both native libraries. The stable and build-numbered EXEs in a build are byte-identical.
 The EXE is unsigned; no Windows publisher-signing certificate is configured.
 
-No CI job launches the desktop UI. GPU rendering, drag behavior, IME, Narrator, and clean-machine
-deployment need the interactive checks above. Full macOS feature parity remains incomplete; the
+The same job then runs the keyboard walkthroughs (`windows/walkthroughs.ps1`, described in
+`windows/README.md`) on a CI-only build of the app that the release never includes: the real window on synthetic fixtures, driven with `SendInput` keys, with
+accessible names, visible text and focus order checked from the live XAML tree and a PNG per step in
+the `windows-walkthroughs` artifact. They read accessibility names through the app's own automation
+peers, not through Narrator, so GPU rendering, drag behavior, IME, Narrator speech, and clean-machine
+deployment still need the interactive checks above. Full macOS feature parity remains incomplete; the
 macOS app does not use the shared core.

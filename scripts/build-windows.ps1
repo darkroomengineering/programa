@@ -15,7 +15,10 @@ param(
     # Best-effort evidence for the release's isolated Shipit shadow job.
     [string]$PreviewPublishDirectory = '',
     # Prepare the self-contained, multi-file MSIX payload and skip the standalone executable copies.
-    [switch]$StorePackage
+    [switch]$StorePackage,
+    # Optional fresh or empty folder that receives programa-walkthroughs.exe: the same app built with
+    # ProgramaWalkthroughs=true for CI's keyboard walkthroughs (windows/walkthroughs.ps1). Never shipped.
+    [string]$WalkthroughDirectory = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +31,7 @@ if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[
     throw "Version must be a canonical semantic version, got '$Version'."
 }
 if ($StorePackage -and [string]::IsNullOrWhiteSpace($PublishDirectory)) { throw 'A Store build needs PublishDirectory.' }
+if ($StorePackage -and -not [string]::IsNullOrWhiteSpace($WalkthroughDirectory)) { throw 'A Store build cannot also build the walkthrough executable.' }
 if ($Build -cnotmatch '^[1-9][0-9]*$') { throw "Build must be a positive canonical decimal integer, got '$Build'." }
 if ($Commit -cnotmatch '^[0-9a-f]{40}$') { throw "Commit must be a 40-character lowercase hexadecimal SHA, got '$Commit'." }
 
@@ -45,6 +49,15 @@ if (-not [string]::IsNullOrWhiteSpace($PublishDirectory)) {
     } else { New-Item -ItemType Directory -Path $ResolvedPublish | Out-Null }
 }
 
+$ResolvedWalkthrough = ''
+if (-not [string]::IsNullOrWhiteSpace($WalkthroughDirectory)) {
+    $ResolvedWalkthrough = [System.IO.Path]::GetFullPath($WalkthroughDirectory)
+    if ($ResolvedWalkthrough -in @($ResolvedOutput, $ResolvedPublish)) { throw 'WalkthroughDirectory must differ from OutputDirectory and PublishDirectory.' }
+    if (Test-Path -LiteralPath $ResolvedWalkthrough) {
+        if ((Get-ChildItem -LiteralPath $ResolvedWalkthrough -Force | Measure-Object).Count -ne 0) { throw "WalkthroughDirectory must be fresh and empty: $ResolvedWalkthrough" }
+    } else { New-Item -ItemType Directory -Path $ResolvedWalkthrough | Out-Null }
+}
+
 $BuildRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("programa-windows-build-" + [Guid]::NewGuid().ToString('N'))
 $NativeRoot = Join-Path $BuildRoot 'native'
 $CoreTarget = Join-Path $BuildRoot 'core-target'
@@ -53,6 +66,28 @@ $PublishRoot = Join-Path $BuildRoot 'publish'
 New-Item -ItemType Directory -Path $NativeRoot | Out-Null
 $PreviousRustFlags = $env:RUSTFLAGS
 $env:RUSTFLAGS = if ([string]::IsNullOrWhiteSpace($PreviousRustFlags)) { '-C target-feature=+crt-static' } else { "$PreviousRustFlags -C target-feature=+crt-static" }
+
+# Names only the walkthrough build compiles (windows/Programa/Walkthroughs and its PROGRAMA_WALKTHROUGHS hooks): two
+# type and method names from the metadata string heap (UTF-8) and the flag from the user-string heap (UTF-16).
+# Single-file bundles store programa.dll uncompressed, so the bytes are searchable in the published exe.
+$WalkthroughMarkers = @(
+    [pscustomobject]@{ Name = 'WalkthroughRun'; Bytes = [System.Text.Encoding]::UTF8.GetBytes('WalkthroughRun') },
+    [pscustomobject]@{ Name = 'RunWalkthroughAsync'; Bytes = [System.Text.Encoding]::UTF8.GetBytes('RunWalkthroughAsync') },
+    [pscustomobject]@{ Name = '--walkthrough'; Bytes = [System.Text.Encoding]::Unicode.GetBytes('--walkthrough') }
+)
+
+# Each "<file>: <marker>" found in the files under Root, read as raw bytes.
+function Find-WalkthroughMarkers([string]$Root) {
+    $Latin1 = [System.Text.Encoding]::Latin1
+    foreach ($File in Get-ChildItem -LiteralPath $Root -Recurse -File) {
+        $Content = $Latin1.GetString([System.IO.File]::ReadAllBytes($File.FullName))
+        foreach ($Marker in $WalkthroughMarkers) {
+            if ($Content.IndexOf($Latin1.GetString($Marker.Bytes), [System.StringComparison]::Ordinal) -ge 0) {
+                "$($File.FullName.Substring($Root.Length + 1)): $($Marker.Name)"
+            }
+        }
+    }
+}
 
 function Invoke-Checked([string]$Description, [scriptblock]$Command) {
     & $Command
@@ -140,6 +175,10 @@ try {
         Write-Output "  $($_.FullName.Substring($PublishRoot.Length + 1)) ($($_.Length) bytes)"
     }
 
+    $Found = @(Find-WalkthroughMarkers $PublishRoot)
+    if ($Found.Count -ne 0) { throw "The release build contains walkthrough code: $($Found -join '; ')" }
+    Write-Output "Release artifact check: no walkthrough code in $PublishRoot ($($WalkthroughMarkers.Name -join ', '))."
+
     $ActualVersion = (& $BuiltExecutable --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'The published executable could not report its version.' }
     $ExpectedVersion = "programa $Version (build $Build, commit $Commit)"
@@ -204,6 +243,23 @@ try {
     Write-Output "Windows executable: $RollingExecutable"
     Write-Output "Archived executable: $ArchivedExecutable"
     Write-Output "SHA-256: $RollingHash"
+
+    if ($ResolvedWalkthrough) {
+        $WalkthroughPublishRoot = Join-Path $BuildRoot 'walkthrough-publish'
+        Invoke-Checked 'WinUI walkthrough publish' {
+            dotnet publish $AppProject --configuration Release --runtime win-x64 --self-contained true --output $WalkthroughPublishRoot `
+                --property:ProgramaNativeDirectory=$NativeRoot --property:ProgramaThemesDirectory=$ThemesRoot --property:ProgramaVersion=$Version `
+                --property:ProgramaBuild=$Build --property:ProgramaCommit=$Commit --property:ProgramaWalkthroughs=true
+        }
+        $WalkthroughExecutable = Join-Path $WalkthroughPublishRoot 'programa.exe'
+        if (-not (Test-Path -LiteralPath $WalkthroughExecutable -PathType Leaf)) { throw "dotnet publish did not produce $WalkthroughExecutable" }
+        # The control for the release check above: the same scan must find every marker in the walkthrough build.
+        $Found = @(Find-WalkthroughMarkers $WalkthroughPublishRoot | Where-Object { $_ -like 'programa.exe: *' })
+        if ($Found.Count -ne $WalkthroughMarkers.Count) { throw "The walkthrough scan found $($Found.Count) of $($WalkthroughMarkers.Count) markers in the walkthrough build: $($Found -join '; ')" }
+        Write-Output "Walkthrough artifact check: $($Found -join '; ')."
+        Copy-Item -LiteralPath $WalkthroughExecutable -Destination (Join-Path $ResolvedWalkthrough 'programa-walkthroughs.exe')
+        Write-Output "Walkthrough executable (CI only): $(Join-Path $ResolvedWalkthrough 'programa-walkthroughs.exe')"
+    }
 
     if ($PreviewPublishDirectory) {
         $StagedPreview = ''
