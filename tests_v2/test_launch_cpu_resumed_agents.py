@@ -19,12 +19,16 @@ Scenario, per trial:
      keeps its agent running and resumes nothing).
   4. Relaunch and measure for 30 s from process start:
      - the app's own CPU over 0-5 s, 5-15 s and 15-30 s, from `ps -o time` deltas (% of one core);
-     - the CPU of the app's whole process tree (shells, agents, holder) over the same windows;
+     - the CPU of the app's process tree plus every process on a pane's terminal (shells and
+       agents are not in the app's ppid tree) over the same windows;
      - main-thread responsiveness: every 250 ms for the first 15 s, the round trip of
        `window.current`, the cheapest socket method that hops to the main thread. The socket's
        `system.ping` is answered off the main thread (contracts/v2/methods.json: off_main), so it
        cannot show a busy main thread; its round trip is recorded alongside for reference.
      - how many agents resumed within 30 s, and when each started.
+
+Diagnostics: after the measured trials, one extra trial per arm runs `sample` on the app over
+1-11 s and logs the main thread's hot frames, to name what blocks it. Those trials are not counted.
 
 Arms: N=0 (ten restored plain shells) and N=10 (ten resumed agents), alternated A, B, A, B for
 --trials trials each (default 5), after one unrecorded warm-up launch. Each metric is reported as
@@ -62,17 +66,15 @@ import sys
 import tempfile
 import threading
 import time
-import uuid
 
 _TESTS_V2_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _TESTS_V2_DIR)
 from launch_cpu_test_support import (  # noqa: E402
-    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_FRAME_S, Fixture, HarnessError, ProbeConnection,
-    eventually, installed_elsewhere, process_table, require, rpc, tree_pids,
+    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_FRAME_S, TERMINALS, WINDOW_LAYOUT, Fixture, HarnessError,
+    ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, sample_main_thread, seed,
+    tracked_pids,
 )
 
-WINDOW_LAYOUT = (4, 4, 2)
-TERMINALS = sum(WINDOW_LAYOUT)
 CPU_WINDOWS = ((0.0, 5.0), (5.0, 15.0), (15.0, 30.0))
 MEASURE_S = 30.0
 SAMPLE_INTERVAL_S = 0.5
@@ -88,112 +90,12 @@ def percentile(values, fraction):
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
-def build_layout(fixture):
-    """Ten terminals over three windows, every pane visible. Returns (window, workspace, surface) rows."""
-    control = fixture.control
+def measure(fixture, sample_path=None):
+    """Relaunch (restore runs) and sample for MEASURE_S seconds from process start.
 
-    def first_window():
-        rows = rpc(control, "window.list").get("windows", [])
-        require(len(rows) == 1, f"Expected one window at first launch, found {len(rows)}")
-        workspaces = rpc(control, "workspace.list", {"window_id": rows[0]["id"]}).get("workspaces", [])
-        return rows[0]["id"] if len(workspaces) == 1 else None
-
-    windows = [eventually("first window with one workspace", first_window, timeout=30)]
-    for _ in WINDOW_LAYOUT[1:]:
-        windows.append(rpc(control, "window.create")["window_id"])
-    panes = []
-    for window_id, count in zip(windows, WINDOW_LAYOUT):
-        workspaces = rpc(control, "workspace.list", {"window_id": window_id}).get("workspaces", [])
-        require(len(workspaces) == 1, f"Expected one workspace in window {window_id}, found {len(workspaces)}")
-        workspace_id = workspaces[0]["id"]
-        surfaces = [row["id"] for row in rpc(control, "surface.list", {"workspace_id": workspace_id}).get("surfaces", [])]
-        require(len(surfaces) == 1, f"Expected one surface in workspace {workspace_id}, found {len(surfaces)}")
-        # Balanced: split the first pane right, then each half down.
-        queue, direction = list(surfaces), "right"
-        while len(surfaces) < count:
-            target = queue.pop(0)
-            created = rpc(control, "surface.split", {"window_id": window_id, "workspace_id": workspace_id,
-                                                     "surface_id": target, "direction": direction, "focus": False})
-            surfaces.append(created["surface_id"])
-            queue += [target, created["surface_id"]]
-            direction = "down"
-        panes += [(window_id, workspace_id, surface_id) for surface_id in surfaces]
-    require(len(panes) == TERMINALS, f"Built {len(panes)} terminals, expected {TERMINALS}")
-    return panes
-
-
-def wait_for_prompts(fixture, panes):
-    def started(row):
-        _, workspace_id, surface_id = row
-        result = rpc(fixture.control, "surface.read_text", {"workspace_id": workspace_id, "surface_id": surface_id})
-        return bool((result.get("text") or result.get("base64") or "").strip())
-    for row in panes:
-        eventually(f"shell output in surface {row[2]}", lambda row=row: started(row), timeout=45)
-
-
-def seed(fixture, agents, providers):
-    """Seed launch: layout, agents running and reported, then a graceful quit. Returns the quit mode."""
-    fixture.launch()
-    fixture.wait_ready()
-    panes = build_layout(fixture)
-    wait_for_prompts(fixture, panes)
-    reported = []
-    for index, (window_id, workspace_id, surface_id) in enumerate(panes[:agents]):
-        provider = providers[index % len(providers)]
-        rpc(fixture.control, "surface.send_text", {"workspace_id": workspace_id, "surface_id": surface_id,
-                                                   "text": fixture.stub_command(provider, surface_id), "force": True})
-        reported.append((workspace_id, surface_id, provider))
-    for workspace_id, surface_id, provider in reported:
-        marker = eventually(f"seed stub running in {surface_id}", lambda sid=surface_id: next(
-            (m for m in fixture.markers_of("seed") if sid in m["argv"]), None), timeout=45)
-        rpc(fixture.control, "surface.report_agent_state", {
-            "workspace_id": workspace_id, "surface_id": surface_id, "state": "working",
-            "provider": provider, "session_id": str(uuid.uuid4()), "pid": marker["pid"],
-        })
-    for workspace_id, surface_id, _ in reported:
-        def working(workspace_id=workspace_id, surface_id=surface_id):
-            rows = rpc(fixture.control, "surface.list", {"workspace_id": workspace_id}).get("surfaces", [])
-            return any(row["id"] == surface_id and row.get("agent_state") == "working" for row in rows)
-        eventually(f"agent presence on {surface_id}", working, timeout=15)
-    fixture.remember_descendants()
-
-    mode = "graceful"
-    try:
-        rpc(fixture.control, "debug.shortcut.simulate", {"combo": "cmd+q"}, timeout=10)
-    except (OSError, ValueError, HarnessError):
-        pass  # The app may exit before it answers.
-    try:
-        fixture.app.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        # Fallback: the 8 s autosave carries the same agent fields; restore treats a crash the same.
-        mode = "killed-after-autosave"
-        eventually("agents in the autosaved session", lambda: saved_counts(fixture) == (TERMINALS, agents), timeout=40)
-        fixture.app.kill()
-        fixture.app.wait(timeout=15)
-    terminals, resumable = saved_counts(fixture)
-    require((terminals, resumable) == (TERMINALS, agents),
-            f"Saved session has {terminals} terminals and {resumable} resumable agents, expected {TERMINALS} and {agents}")
-    # No reattach: the next launch must fresh-spawn every pane, which is when resume runs.
-    fixture.kill_owned()
-    return mode
-
-
-def saved_counts(fixture):
-    snapshot = json.loads(fixture.snapshot_path.read_text())
-    terminals = resumable = 0
-    for window in snapshot.get("windows", []):
-        for workspace in window.get("tabManager", {}).get("workspaces", []):
-            for panel in workspace.get("panels", []):
-                if panel.get("type") != "terminal":
-                    continue
-                terminals += 1
-                if panel.get("agentWasRunning") is True and panel.get("agentResume"):
-                    resumable += 1
-    return terminals, resumable
-
-
-def measure(fixture):
-    """Relaunch (restore runs) and sample for MEASURE_S seconds from process start."""
+    With `sample_path`, also runs `sample` on the app over 1-11 s (a diagnostic trial: sampling
+    suspends the app briefly, so its numbers are not used).
+    """
     samples = [(0.0, {})]
     probes = []
     socket_ready = []
@@ -207,7 +109,7 @@ def measure(fixture):
         while not stop.is_set():
             table = process_table()
             now = time.monotonic() - t0
-            pids = tree_pids(table, app.pid)
+            pids = tracked_pids(table, app.pid)
             samples.append((now, {pid: table[pid][1] for pid in pids}))
             tick += 1
             stop.wait(max(0.0, t0 + tick * SAMPLE_INTERVAL_S - time.monotonic()))
@@ -238,14 +140,24 @@ def measure(fixture):
         if connection is not None:
             connection.close()
 
+    stacks = []
+
+    def stack_sampler():
+        stop.wait(1.0)
+        stacks.append(sample_main_thread(app.pid, 10, sample_path))
+
     threads = [threading.Thread(target=sampler, daemon=True), threading.Thread(target=prober, daemon=True)]
+    if sample_path is not None:
+        threads.append(threading.Thread(target=stack_sampler, daemon=True))
     for thread in threads:
         thread.start()
     time.sleep(max(0.0, t0 + MEASURE_S + SAMPLE_INTERVAL_S - time.monotonic()))
     stop.set()
     for thread in threads:
-        thread.join(timeout=PROBE_TIMEOUT_S + 5)
+        thread.join(timeout=PROBE_TIMEOUT_S + 70)
     require(app.poll() is None, f"App exited during the measurement (status {app.returncode})")
+    if stacks:
+        print(f"--- main thread, hot frames over 1-11 s ({sample_path.name}) ---\n{stacks[0]}", flush=True)
     return samples, probes, (socket_ready[0] if socket_ready else math.nan), wall_start
 
 
@@ -272,11 +184,16 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
         metrics[f"tree_cpu_{key}"] = window_rate(samples, start, end, lambda cpu: list(cpu))
     main = [m for at, m, _ in probes if at <= PROBE_WINDOW_S]
     ping = [p for at, _, p in probes if at <= PROBE_WINDOW_S]
-    metrics.update(main_samples=len(main),
+    metrics.update(main_samples=len(main), main_blocked_s=sum(m for m in main if m > 100.0) / 1000.0,
                    main_p50_ms=percentile(main, 0.50), main_p95_ms=percentile(main, 0.95), main_max_ms=max(main, default=math.nan),
                    ping_p50_ms=percentile(ping, 0.50), ping_p95_ms=percentile(ping, 0.95), ping_max_ms=max(ping, default=math.nan))
-    resumed = sorted(m["started"] - wall_start for m in fixture.markers_of("resume"))
-    burned = sorted(m["burned"] - wall_start for m in fixture.markers_of("resume") if "burned" in m)
+    # A stub run before this launch was started by the seeding launch itself, not by a resume.
+    markers = fixture.markers_of("resume")
+    early = [m for m in markers if m["started"] < wall_start]
+    markers = [m for m in markers if m["started"] >= wall_start]
+    resumed = sorted(m["started"] - wall_start for m in markers)
+    burned = sorted(m["burned"] - wall_start for m in markers if "burned" in m)
+    metrics["before_launch_argv"] = [m["argv"][1:] for m in early]
     metrics.update(resumed=len(resumed),
                    first_resume_s=resumed[0] if resumed else math.nan,
                    last_resume_s=resumed[-1] if resumed else math.nan,
@@ -285,14 +202,17 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
     return metrics
 
 
-def run_trial(executable, bundle, root, label, agents, providers):
+def run_trial(executable, bundle, root, label, agents, providers, sample_path=None):
     fixture = Fixture(executable, bundle, root, label, providers)
     try:
         quit_mode = seed(fixture, agents, providers)
-        samples, probes, socket_ready_s, wall_start = measure(fixture)
+        samples, probes, socket_ready_s, wall_start = measure(fixture, sample_path)
         app_pid = fixture.app.pid
+        resumed_markers = [m for m in fixture.markers_of("resume") if m["started"] >= wall_start]
+        if resumed_markers:
+            print(f"agent process chain: {ancestry(resumed_markers[0]['pid'])}", flush=True)
         if agents:
-            resumed = len(fixture.markers_of("resume"))
+            resumed = len(resumed_markers)
             if resumed < agents:
                 diagnostics = []
                 try:
@@ -331,6 +251,8 @@ METRICS = (
     ("tree_cpu_0_5", "Process tree CPU 0-5 s (%)"),
     ("tree_cpu_5_15", "Process tree CPU 5-15 s (%)"),
     ("tree_cpu_15_30", "Process tree CPU 15-30 s (%)"),
+    ("main_samples", "Main-thread round trips completed, 0-15 s"),
+    ("main_blocked_s", "Main thread blocked (sum of round trips over 100 ms), 0-15 s (s)"),
     ("main_p50_ms", "Main-thread round trip p50, 0-15 s (ms)"),
     ("main_p95_ms", "Main-thread round trip p95, 0-15 s (ms)"),
     ("main_max_ms", "Main-thread round trip max, 0-15 s (ms)"),
@@ -452,6 +374,18 @@ def main():
                             dump(args.json_file, arms, trials, errors, providers)
                             return 2
                         retries -= 1
+
+        # Diagnostic trials, one per arm, with `sample` attached: they name what blocks the main
+        # thread. Not counted, and their failure does not change the verdict.
+        sample_dir = (args.json_file.parent if args.json_file else root) / "samples"
+        sample_dir.mkdir(parents=True, exist_ok=True)
+        for arm in arms:
+            print(f"== diagnostic-n{arm} ==", flush=True)
+            try:
+                run_trial(executable, bundle, root, f"diagnostic-n{arm}", arm, providers,
+                          sample_path=sample_dir / f"sample-n{arm}.txt")
+            except Exception as error:  # noqa: BLE001 - diagnostics never change the verdict
+                print(f"diagnostic-n{arm} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
 
     decision, reasons = verdict(trials, arms[0], arms[1])
     write(f"### Launch CPU with resumed agents (Debug build, {machine_line()})")
