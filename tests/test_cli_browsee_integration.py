@@ -12,7 +12,8 @@ helper ever writes to stdout, which is the agent's MCP channel.
 With a pane's own session, `programa-<surface id>`, `browsee mcp` first asks Programa's socket for
 a trusted-pane key (`browsee.trust_key`) and hands it to the helper on a pipe named by
 `--trust-key-fd`, never in argv or the environment. A shared session such as `programa` gets no
-key, even inside a pane. Any refusal, malformed reply or silence starts the helper without it.
+key, even inside a pane. The helper acts as the pane Programa's reply names, the session browsee
+bound the key to. Any refusal, malformed reply or silence starts the helper without it.
 
 When HOME is so long that browsee's socket path does not fit the 104-byte sun_path, browsee
 keeps its socket under a hashed name in its fallback folder, and any socket answering there
@@ -608,6 +609,22 @@ class BrowseeIntegrationTests(unittest.TestCase):
         self.assertFalse((box.state / "helper-key.log").exists())
         self.assertNotIn("trusted-pane key", proc.stderr)
 
+    def test_the_helper_acts_as_the_pane_programa_named(self) -> None:
+        """Programa answers for a restored pane under its current id, which browsee binds the key to,
+        while the agent's session still carries the id the pane had before the restore."""
+        box = self.sandbox()
+        box.start_browsee()
+        current = f"programa-{OTHER_SURFACE_ID}"
+        programa = box.start_programa(
+            lambda request: answer(request, {"key": KEY, "pane_id": current})
+            if request.get("method") == "browsee.trust_key" else answer(request)
+        )
+        proc = box.run("mcp", surface=SURFACE_ID, timeout=30)
+        self.assertOK(proc)
+        self.assertEqual(programa.trust_requests(), [{"surface_id": SURFACE_ID}])
+        self.assertEqual(box.log("helper.log")[0].split(" ")[:3], ["--session", current, "--trust-key-fd"])
+        self.assertEqual((box.state / "helper-key.log").read_text(encoding="utf-8"), KEY + "\n")
+
     def test_every_refusal_starts_the_asking_helper_and_never_echoes_the_reply(self) -> None:
         box = self.sandbox()
         box.start_browsee()
@@ -624,6 +641,9 @@ class BrowseeIntegrationTests(unittest.TestCase):
         ] + [
             (lambda request: answer(request, {"key": "zz" * 32, "pane_id": f"programa-{SURFACE_ID}"}), "malformed_reply"),
             (lambda request: answer(request, {"pane_id": f"programa-{SURFACE_ID}"}), "malformed_reply"),
+            (lambda request: answer(request, {"key": KEY}), "malformed_reply"),
+            (lambda request: answer(request, {"key": KEY, "pane_id": "programa"}), "malformed_reply"),
+            (lambda request: answer(request, {"key": KEY, "pane_id": f"programa-{SURFACE_ID} --session x"}), "malformed_reply"),
             (lambda request: f"ERROR: Access denied {KEY}", "error"),
             (lambda request: f"not json {KEY}", "error"),
         ]
