@@ -570,7 +570,8 @@ jobs:
           echo "== mouse helper log =="
           cat "$RUNNER_TEMP/ui-logs/mouse-helper.log" 2>/dev/null || true
 
-      # The result bundles hold the screenshots tests attach.
+      # The result bundles hold the screenshots tests attach; the Debug app's event log
+      # shows which view each pointer-down reached.
       - name: Upload UI logs
         if: always() && steps.select.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -580,6 +581,7 @@ jobs:
             ${{ runner.temp }}/ui-logs/
             ${{ runner.temp }}/ui-results.txt
             ${{ runner.temp }}/ui-result-bundles/
+            /tmp/programa-debug*.log
           if-no-files-found: ignore
           retention-days: 14
 
