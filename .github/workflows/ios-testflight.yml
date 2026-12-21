@@ -1,6 +1,6 @@
 name: iOS TestFlight
 
-# Uploads the iPhone app to TestFlight (internal testers) when its code changes on main.
+# Uploads the iPhone app to TestFlight when its code changes on main.
 # Path-filtered because the macOS CI never builds the iPhone app, and a Mac-only merge
 # should not spend a macOS runner or push an identical build to testers.
 on:
