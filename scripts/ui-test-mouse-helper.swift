@@ -17,7 +17,8 @@
 // The job's directory receives ready.json after the permission self-test. While the
 // button is down, the helper releases it if the requesting process exits or sends
 // nothing for --idle-release-seconds. It exits when the directory holds a "stop"
-// file, when the directory disappears, or after --max-seconds.
+// file, when the directory disappears, or after --max-seconds. Both checks also run
+// during a move, which stops early and releases the button when one applies.
 //
 // Usage: PROGRAMA_UI_MOUSE_HELPER_TOKEN=<random token> \
 //        ui-test-mouse-helper --dir <path> --port <port>
@@ -60,6 +61,10 @@ struct HeldButton {
     let ownerPID: Int32
     var lastRequest: Date
 }
+
+/// Limits for one move. The tests use about 30 steps over half a second.
+let maxMoveSteps = 500
+let maxMoveDuration: TimeInterval = 5
 
 func log(_ message: String) {
     let stamp = ISO8601DateFormatter().string(from: Date())
@@ -174,7 +179,35 @@ log(
 )
 // MARK: - Request loop
 
+let deadline = Date().addingTimeInterval(maxSeconds)
+let stopFile = directory.appendingPathComponent("stop")
 var held: HeldButton?
+
+func shutdownReason() -> String? {
+    if fileManager.fileExists(atPath: stopFile.path) { return "stop file found" }
+    if !fileManager.fileExists(atPath: directory.path) { return "directory removed" }
+    if Date() >= deadline { return "max lifetime of \(Int(maxSeconds))s reached" }
+    return nil
+}
+
+func abandonedReason(_ button: HeldButton) -> String? {
+    if !processIsAlive(button.ownerPID) { return "requesting process \(button.ownerPID) exited" }
+    if Date().timeIntervalSince(button.lastRequest) > idleReleaseSeconds {
+        return "no request for \(Int(idleReleaseSeconds))s"
+    }
+    return nil
+}
+
+/// Waits between two steps of a move. Returns why the move must stop, if it must.
+func pauseMove(_ seconds: TimeInterval, holding button: HeldButton) -> String? {
+    let end = Date().addingTimeInterval(seconds)
+    while true {
+        if let reason = shutdownReason() ?? abandonedReason(button) { return reason }
+        let remaining = end.timeIntervalSinceNow
+        if remaining <= 0 { return nil }
+        pause(min(remaining, 0.05))
+    }
+}
 
 func release(reason: String) {
     guard let button = held else { return }
@@ -211,8 +244,13 @@ func perform(_ request: Request) -> Ack {
             return Ack(ok: false, detail: "move without a press")
         }
         let steps = max(2, request.steps ?? 20)
-        let stepPause = max(0, request.duration ?? 0.3) / Double(steps)
+        let duration = max(0, request.duration ?? 0.3)
+        guard steps <= maxMoveSteps, duration <= maxMoveDuration else {
+            return Ack(ok: false, detail: "move of \(steps) steps over \(duration)s exceeds \(maxMoveSteps) steps or \(maxMoveDuration)s")
+        }
+        let stepPause = duration / Double(steps)
         let start = button.point
+        button.lastRequest = Date()
         for step in 1...steps {
             let progress = CGFloat(step) / CGFloat(steps)
             let point = CGPoint(
@@ -223,7 +261,11 @@ func perform(_ request: Request) -> Ack {
                 return Ack(ok: false, detail: "could not create leftMouseDragged")
             }
             button.point = point
-            pause(stepPause)
+            held = button
+            if let reason = pauseMove(stepPause, holding: button) {
+                release(reason: reason)
+                return Ack(ok: false, detail: "move stopped at \(describe(point)): \(reason)")
+            }
         }
         button.lastRequest = Date()
         held = button
@@ -349,32 +391,16 @@ do {
     exit(73)
 }
 
-let deadline = Date().addingTimeInterval(maxSeconds)
-let stopFile = directory.appendingPathComponent("stop")
 log("listening on 127.0.0.1:\(port)")
 
 while true {
-    if fileManager.fileExists(atPath: stopFile.path) {
-        release(reason: "stop file")
-        log("stop file found, exiting")
+    if let reason = shutdownReason() {
+        release(reason: reason)
+        log("\(reason), exiting")
         break
     }
-    if !fileManager.fileExists(atPath: directory.path) {
-        release(reason: "directory removed")
-        log("directory removed, exiting")
-        break
-    }
-    if Date() >= deadline {
-        release(reason: "max lifetime")
-        log("max lifetime of \(Int(maxSeconds))s reached, exiting")
-        break
-    }
-    if let button = held {
-        if !processIsAlive(button.ownerPID) {
-            release(reason: "requesting process \(button.ownerPID) exited")
-        } else if Date().timeIntervalSince(button.lastRequest) > idleReleaseSeconds {
-            release(reason: "no request for \(Int(idleReleaseSeconds))s")
-        }
+    if let button = held, let reason = abandonedReason(button) {
+        release(reason: reason)
     }
     if waitReadable(listener, milliseconds: 20) {
         let connection = accept(listener, nil, nil)
