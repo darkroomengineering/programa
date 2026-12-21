@@ -224,11 +224,16 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     /// Scrolls `container` until `element` can be clicked; SwiftUI scroll views clip their rows.
+    /// Scroll direction is not assumed: a step that moves the element further out flips it.
     func reveal(_ element: XCUIElement, within container: XCUIElement) {
-        for _ in 0..<15 where element.exists && !element.isHittable && container.exists {
+        var sign: CGFloat = -1
+        for _ in 0..<15 where element.exists && container.exists && !container.frame.contains(element.frame) {
+            let distance = { abs(element.frame.midY - container.frame.midY) }
+            let before = distance()
             let below = element.frame.midY > container.frame.midY
-            container.scroll(byDeltaX: 0, deltaY: below ? -80 : 80)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            container.scroll(byDeltaX: 0, deltaY: (below ? 1 : -1) * sign * 60)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            if distance() > before { sign = -sign }
         }
     }
 
@@ -452,6 +457,39 @@ struct WalkthroughEngine {
         let bun = root.appendingPathComponent("bin/bun")
         try script.write(to: bun, atomically: true, encoding: .utf8)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bun.path)
+        quarantineReport = Self.clearQuarantine(bun.path)
+    }
+
+    /// Extended attributes on the fake `bun` and what removing quarantine returned. Files the
+    /// sandboxed runner writes can carry `com.apple.quarantine`, which can stop the app running them.
+    let quarantineReport: String
+
+    private static func clearQuarantine(_ path: String) -> String {
+        let quarantine = "com.apple.quarantine"
+        let before = xattrNames(path)
+        var report = "before: \(before.joined(separator: ", "))"
+        if before.contains(quarantine) {
+            report += "\n\(quarantine)=\(xattrValue(path, quarantine))"
+            let result = removexattr(path, quarantine, 0)
+            report += "\nremovexattr: \(result == 0 ? "ok" : String(cString: strerror(errno)))"
+        }
+        return report + "\nafter: \(xattrNames(path).joined(separator: ", "))"
+    }
+
+    private static func xattrNames(_ path: String) -> [String] {
+        let size = listxattr(path, nil, 0, 0)
+        guard size > 0 else { return [] }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard listxattr(path, &buffer, size, 0) == size else { return [] }
+        return buffer.split(separator: 0).map { String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
+    }
+
+    private static func xattrValue(_ path: String, _ name: String) -> String {
+        let size = getxattr(path, name, nil, 0, 0, 0)
+        guard size > 0 else { return "" }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard getxattr(path, name, &buffer, size, 0, 0) == size else { return "" }
+        return String(decoding: buffer, as: UTF8.self)
     }
 
     var environment: [String: String] { ["PROGRAMA_UI_TEST_ENGINE_ROOT": root.path] }

@@ -36,7 +36,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         let before = try settledText(source)
         let refsBefore = try fixture.refState(alpha)
         let review = try openReview(source)
-        let codex = loadHistory()
+        let codex = loadHistory(byKeyboard: true)
         capture("history-loaded")
 
         let rows = [blocker, confirmed, superseded, staleOne].map { finding($0) }
@@ -172,16 +172,45 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         return try XCTUnwrap(result["surface_id"] as? String)
     }
 
-    /// Expands "Review history" and reads it as Codex, the synthetic author.
+    /// Expands "Review history" and reads it as Codex, the synthetic author. `byKeyboard` reaches
+    /// the author button from the terminal with Focus Pane Right (Cmd-Option-Right) and Tab.
     @discardableResult
-    private func loadHistory() -> XCUIElement {
+    private func loadHistory(byKeyboard: Bool = false) -> XCUIElement {
         let codex = element("review.history.author.codex")
         expandDisclosure("Review history", revealing: codex)
-        require(codex, "Codex author button").click()
+        _ = require(codex, "Codex author button")
+        if byKeyboard, reachReviewPanelFromTerminal(codex) {
+            app.typeKey(" ", modifierFlags: [])
+        } else {
+            codex.click()
+        }
         let anyFinding = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "review.history.finding.")).firstMatch
-        _ = require(anyFinding, "a finding", timeout: 12)
+        if !anyFinding.waitForExistence(timeout: 12) {
+            attach(engine.quarantineReport + "\n\ncalls.log:\n" + engine.calls.joined(separator: "\n"),
+                   named: "synthetic Engine: bun attributes and calls")
+        }
+        _ = require(anyFinding, "a finding", timeout: 1)
         return codex
+    }
+
+    /// Focus Pane Left puts keyboard focus in the terminal; Focus Pane Right must move it into the
+    /// review panel before any Tab, or the Tab presses would type into the terminal.
+    private func reachReviewPanelFromTerminal(_ target: XCUIElement) -> Bool {
+        app.typeKey(.leftArrow, modifierFlags: [.command, .option])
+        app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
+            .allElementsBoundByIndex
+        guard !focused.contains(where: { $0.elementType == .textView }) else {
+            attachHierarchy("focus after Focus Pane Right")
+            let keepGoing = continueAfterFailure
+            continueAfterFailure = true
+            XCTFail("Focus Pane Right left keyboard focus in the terminal: \(focused.map(spoken))")
+            continueAfterFailure = keepGoing
+            return false
+        }
+        return requireKeyboardReach(target, "the review panel's Codex author from the terminal")
     }
 
     private func finding(_ id: String) -> XCUIElement {

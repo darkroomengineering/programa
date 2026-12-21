@@ -157,8 +157,16 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
 
     private func click(_ identifier: String) {
         let target = require(element(identifier), identifier)
-        let scroller = app.scrollViews.containing(.any, identifier: "review.inspector.paste").allElementsBoundByIndex.last
-        if let scroller { reveal(target, within: scroller) }
+        // The inspector's own scroll view is the smallest one holding its controls.
+        let scroller = app.scrollViews.containing(.any, identifier: "review.inspector.paste").allElementsBoundByIndex
+            .min { $0.frame.height < $1.frame.height }
+        if let scroller {
+            reveal(target, within: scroller)
+            if !scroller.frame.contains(target.frame) {
+                attachHierarchy("not revealed \(identifier)")
+                XCTFail("\(identifier) stays outside the inspector's visible area: \(target.frame) vs \(scroller.frame)")
+            }
+        }
         target.click()
     }
 
