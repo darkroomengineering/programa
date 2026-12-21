@@ -2895,6 +2895,26 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_cell_text_preserves_json_strings() {
+        for (base, extra, spacer, expected) in [
+            (' ', &[][..], false, " "),
+            ('"', &[], false, "\""),
+            ('\\', &[], false, "\\"),
+            ('🦀', &[], false, "🦀"),
+            ('東', &[], false, "東"),
+            ('東', &['\u{301}'], true, ""),
+            ('\0', &[], false, ""),
+            ('\0', &['\u{301}'], false, "\u{301}"),
+            ('e', &['\u{301}', '\u{302}'], false, "e\u{301}\u{302}"),
+        ] {
+            assert_eq!(
+                serde_json::to_vec(&CellText::new(base, extra, spacer)).unwrap(),
+                serde_json::to_vec(expected).unwrap()
+            );
+        }
+    }
+
+    #[test]
     fn selection_copy_uses_terminal_semantics() {
         let mut term = term();
         let mut parser = Processor::<StdSyncHandler>::new();
