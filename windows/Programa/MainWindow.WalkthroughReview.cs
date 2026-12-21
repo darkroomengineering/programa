@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         var again = WalkthroughFindingButtons(run, reopened).Select(WalkthroughRun.Name).ToList();
         run.Equal("back in the first workspace, its own findings", string.Join(" | ", expected.Select(item => item.Name)), string.Join(" | ", again));
         run.Assert("no finding from the other project", !again.Any(name => name.Contains(ShortId("beta open"), StringComparison.Ordinal)), "none", string.Join(" | ", again));
-        run.PlatformGap("Reopening after a restart", "One walkthrough is one process: reopening after an app restart (the saved Review panel restoring its source) is not exercised.");
+        run.Note("not covered: reopening after an app restart. A walkthrough is one process and saves no session, so the restored Review panel's source is not checked.");
 
         run.Begin("change revision");
         WalkthroughGit(alpha.Path, "commit", "-q", "-am", "fix the empty list");
