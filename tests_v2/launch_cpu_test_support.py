@@ -28,7 +28,6 @@ TERMINALS = sum(WINDOW_LAYOUT)
 PROBE_TIMEOUT_S = 15.0
 STUB_BURN_CPU_S = 1.5
 STUB_FRAME_S = 0.1
-STUB_DEFER_S = 15.0
 ENV_DROP_PREFIXES = ("PROGRAMA_UI_TEST", "XCTest", "XCInject")
 ENV_DROP_KEYS = (
     "PROGRAMA_SOCKET", "PROGRAMA_SOCKET_PATH", "PROGRAMA_SOCKET_PASSWORD", "PROGRAMA_DISABLE_SESSION_RESTORE",
@@ -48,8 +47,7 @@ STUB = r'''#!{python}
 # Synthetic agent written by tests_v2/test_launch_cpu_resumed_agents.py. Not a real agent: no
 # network, no model, no Node runtime. A fixed {burn} s of CPU work stands in for a Node agent's
 # startup; then it redraws a small full-screen frame every {frame} s, as a TUI spinner does.
-# Resumed copies follow MODE: "busy" as above, "quiet" (no work at all) or "deferred" (no work
-# for {defer} s from this copy's own start, so the work keeps the spacing of the starts).
+# Resumed copies follow MODE: "busy" as above or "quiet" (no work at all).
 import json, os, sys, time
 markers = {markers!r}
 MODE = {mode!r}
@@ -68,8 +66,6 @@ record()
 if role == "resume" and MODE == "quiet":
     while True:
         time.sleep(3600)
-if role == "resume" and MODE == "deferred":
-    time.sleep({defer})
 record(working=time.time())
 cpu_start = time.process_time()
 x = 1
@@ -256,8 +252,9 @@ def installed_elsewhere(name):
 class Fixture:
     """One trial's isolated app: its own HOME, tag, control socket, stub and markers."""
 
-    def __init__(self, executable, bundle, root, label, providers, mode="busy"):
+    def __init__(self, executable, bundle, root, label, providers, mode="busy", resume_after_restore=True):
         self.executable = executable
+        self.arguments = (*LAUNCH_ARGUMENTS, "-sessionResumeAgentsAfterRestore", "YES" if resume_after_restore else "NO")
         self.root = root / label
         self.root.mkdir(parents=True)
         self.tag = "ci-lcpu-" + uuid.uuid4().hex[:10]
@@ -275,7 +272,7 @@ class Fixture:
         self.work_dir.mkdir()
         python = sys.executable if sys.executable and " " not in sys.executable else "/usr/bin/env python3"
         stub = STUB.format(python=python, burn=STUB_BURN_CPU_S, frame=STUB_FRAME_S, markers=str(self.markers),
-                           mode=mode, defer=STUB_DEFER_S)
+                           mode=mode)
         for provider in providers:
             path = self.stub_dir / provider
             path.write_text(stub)
@@ -324,7 +321,7 @@ class Fixture:
         log_path = self.root / f"app-{len(self.logs)}.log"
         self.logs.append(log_path)
         with log_path.open("wb") as log:
-            self.app = subprocess.Popen([str(self.executable), *LAUNCH_ARGUMENTS], env=self.environment,
+            self.app = subprocess.Popen([str(self.executable), *self.arguments], env=self.environment,
                                         stdout=log, stderr=subprocess.STDOUT)
         return self.app
 

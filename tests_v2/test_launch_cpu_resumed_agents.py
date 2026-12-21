@@ -28,16 +28,16 @@ Scenario, per trial:
        trip over 0-15 s is recorded alongside for reference.
      - how many agents resumed within 30 s, and when each started.
 
-Diagnostics: after the measured trials, one extra trial per arm runs `sample` on the app over
-1-11 s and logs the main thread's hot frames, to name what blocks it. Those trials are not counted.
+Diagnostics: after the measured trials, one extra trial for each of the first three arms runs
+`sample` on the app over 1-11 s and logs the main thread's hot frames, to name what blocks it.
+Those trials are not counted.
 
-Arms: N=0 (ten restored plain shells) and N=10 (ten resumed agents), the two the rule compares,
-plus two explanatory arms the rule ignores: "N=10 quiet" (the agents resume, then do no work: the
-app's own cost of resuming) and "N=10 deferred" (each agent holds its work for 15 s from its own
-start, so the work lands after the restore and keeps the spacing of the agents' starts instead of
-all ten starting together). Arms run in a fixed rotation for
---trials rounds (default 5), after one unrecorded warm-up launch. Each metric is reported as the
-median and range over an arm's trials.
+Arms: N=0 (ten restored plain shells); "N=10 off" (ten resumed agents with the
+`resumeAgentsAfterRestore` setting off, so each agent starts as its pane is created); "N=10 on"
+(the same with the setting on, its default, so resumes wait for the restore to settle); and
+"N=10 quiet" (setting off, the agents resume and then do no work: the app's own cost of
+resuming). Arms run in a fixed rotation for --trials rounds (default 5), after one unrecorded
+warm-up launch. Each metric is reported as the median and range over an arm's trials.
 
 Stub agent: synthetic. It stands in for a Node agent's startup with a fixed 1.5 s of CPU work
 (CPU time, so under contention it takes longer to finish, as real work would), then redraws a
@@ -45,20 +45,14 @@ small full-screen frame every 100 ms, as a TUI spinner does. It makes no network
 almost no memory, so it cannot show a real agent's memory, network or disk cost. Codex launches
 still go through Programa's bundled `codex` wrapper, which is real.
 
-Decision rule, fixed before any number was measured:
+Decision rule, fixed before any number was measured, applied to "N=10 off" and to "N=10 on":
   "problem" if, at N=10 compared with N=0, either
     (a) the median main-thread round trip p95 over the first 15 s exceeds 200 ms (Darkroom's
         interaction feedback limit), or
     (b) the app's own median CPU over 0-5 s is more than double N=0's and above 100% of one core;
   and in either case the N=10 range lies entirely above the N=0 range. A difference inside the
   ranges counts as no measurable difference. Otherwise "no problem".
-
-Cause rule, fixed after the first verdict ("problem", rule a) and before the run that measures it.
-It asks whether agent work stalls the main thread on its own (CPU contention on the runner) or
-only when it overlaps the session restore:
-  "contention" if the deferred arm's median main-thread p95 over 15-30 s is above 200 ms and its
-  range sits entirely above the N=0 arm's 15-30 s range; otherwise "overlap".
-The cause rule is reported, but the exit code follows the first rule only.
+The exit code follows the verdict for "N=10 on", the shipped default.
 
 Exit codes: 0 no problem, 1 problem, 2 harness error (the scenario could not be set up, so no
 verdict). The CI job (nightly-extended-tests.yml, launch-cpu) runs only on workflow_dispatch.
@@ -83,11 +77,11 @@ import time
 _TESTS_V2_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _TESTS_V2_DIR)
 from launch_cpu_test_support import (  # noqa: E402
-    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_DEFER_S, STUB_FRAME_S, TERMINALS, WINDOW_LAYOUT, Fixture, HarnessError,
+    PROBE_TIMEOUT_S, STUB_BURN_CPU_S, STUB_FRAME_S, TERMINALS, WINDOW_LAYOUT, Fixture, HarnessError,
     ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, seed,
     tracked_pids,
 )
-from launch_cpu_report import cause_verdict, verdict, write_table  # noqa: E402
+from launch_cpu_report import verdict, write_table  # noqa: E402
 
 CPU_WINDOWS = ((0.0, 5.0), (5.0, 15.0), (15.0, 30.0))
 MEASURE_S = 30.0
@@ -258,8 +252,9 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
     return metrics
 
 
-def run_trial(executable, bundle, root, label, agents, providers, mode="busy", sample_path=None):
-    fixture = Fixture(executable, bundle, root, label, providers, mode)
+def run_trial(executable, bundle, root, label, agents, providers, mode="busy", resume_after_restore=True,
+              sample_path=None):
+    fixture = Fixture(executable, bundle, root, label, providers, mode, resume_after_restore)
     try:
         quit_mode = seed(fixture, agents, providers)
         samples, probes, socket_ready_s, wall_start = measure(fixture, sample_path)
@@ -329,12 +324,11 @@ def main():
     executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
     bundle = info["CFBundleIdentifier"]
     providers = [name for name in PROVIDERS if not installed_elsewhere(name)]
-    # The rule compares the first two arms. "quiet" (agents resume, then do nothing) and "deferred"
-    # (each agent holds its work for STUB_DEFER_S from its own start) explain the result: the app's own
-    # cost of resuming, and what moving agent work past the restore would do.
+    # (agents, stub mode, resumeAgentsAfterRestore). The rule compares each N arm with N=0; "quiet"
+    # (agents resume, then do nothing) shows the app's own cost of resuming.
     busy = f"N={args.agents}"
-    arm_specs = {"N=0": (0, "busy"), busy: (args.agents, "busy"),
-                 f"{busy} quiet": (args.agents, "quiet"), f"{busy} deferred": (args.agents, "deferred")}
+    arm_specs = {"N=0": (0, "busy", True), f"{busy} off": (args.agents, "busy", False),
+                 f"{busy} on": (args.agents, "busy", True), f"{busy} quiet": (args.agents, "quiet", False)}
     arms = tuple(arm_specs)
     trials = {arm: [] for arm in arms}
     errors = []
@@ -362,11 +356,11 @@ def main():
         for index in range(args.trials):
             for arm in arms:
                 label = f"trial{index + 1}-{arm.replace('=', '').replace(' ', '-')}"
-                agents, mode = arm_specs[arm]
+                agents, mode, after_restore = arm_specs[arm]
                 while True:
                     print(f"== {label} ==", flush=True)
                     try:
-                        result = run_trial(executable, bundle, root, label + f"-{retries}", agents, providers, mode)
+                        result = run_trial(executable, bundle, root, label + f"-{retries}", agents, providers, mode, after_restore)
                         print(json.dumps(result), flush=True)
                         trials[arm].append(result)
                         break
@@ -383,34 +377,35 @@ def main():
         # thread. Not counted, and their failure does not change the verdict.
         sample_dir = (args.json_file.parent if args.json_file else root) / "samples"
         sample_dir.mkdir(parents=True, exist_ok=True)
-        for arm in arms[:2]:
-            name = f"diagnostic-{arm.replace('=', '')}"
+        for arm in arms[:3]:
+            slug = arm.replace("=", "").replace(" ", "-")
+            name = f"diagnostic-{slug}"
             print(f"== {name} ==", flush=True)
+            agents, mode, after_restore = arm_specs[arm]
             try:
-                run_trial(executable, bundle, root, name, arm_specs[arm][0], providers,
-                          sample_path=sample_dir / f"sample-{arm.replace('=', '')}.txt")
+                run_trial(executable, bundle, root, name, agents, providers, mode, after_restore,
+                          sample_path=sample_dir / f"sample-{slug}.txt")
             except Exception as error:  # noqa: BLE001 - diagnostics never change the verdict
                 print(f"{name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
 
-    decision, reasons = verdict(trials, arms[0], arms[1])
-    cause, cause_reasons = cause_verdict(trials, arms[0], f"{busy} deferred")
+    verdicts = {arm: verdict(trials, arms[0], arm) for arm in arms[1:3]}
     write(f"### Launch CPU with resumed agents (Debug build, {machine_line()})")
     write("")
     write(f"{TERMINALS} terminals over {len(WINDOW_LAYOUT)} windows ({'+'.join(map(str, WINDOW_LAYOUT))} panes), "
           f"{args.trials} alternating trials per arm, median (range). Stub agents are synthetic "
           f"({STUB_BURN_CPU_S} s of CPU work, then a frame every {STUB_FRAME_S * 1000:.0f} ms; no network; "
-          f"quiet: no work; deferred: work from {STUB_DEFER_S:.0f} s after each agent's start), "
+          f"quiet: no work), off/on: the resumeAgentsAfterRestore setting, "
           f"providers: {', '.join(providers)}. Quit modes: "
           + ", ".join(sorted({t['quit'] for arm in arms for t in trials[arm]})) + ".")
     write("")
     write_table(write, arms, trials)
     write("")
-    write(f"LAUNCH_CPU_VERDICT={decision.replace(' ', '_')}" + (": " + "; ".join(reasons) if reasons else ""))
-    write(f"LAUNCH_CPU_CAUSE={cause.replace(' ', '_')}: " + "; ".join(cause_reasons))
+    for arm, (decision, reasons) in verdicts.items():
+        write(f"LAUNCH_CPU_VERDICT[{arm}]={decision.replace(' ', '_')}" + (": " + "; ".join(reasons) if reasons else ""))
     if errors:
         write(f"Retried trials: {'; '.join(e.splitlines()[0] for e in errors)}")
     dump(args.json_file, arms, trials, errors, providers)
-    return 1 if decision == "problem" else 0
+    return 1 if verdicts[arms[2]][0] == "problem" else 0
 
 
 def dump(path, arms, trials, errors, providers):

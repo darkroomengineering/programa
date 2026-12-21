@@ -1,6 +1,6 @@
 """Verdicts and the results table for test_launch_cpu_resumed_agents.py (INC-705).
 
-Pure functions over the per-trial metric dicts; the two rules are stated in the test's docstring.
+Pure functions over the per-trial metric dicts; the rule is stated in the test's docstring.
 """
 
 from __future__ import annotations
@@ -77,19 +77,6 @@ def verdict(by_arm, low_arm, high_arm):
         reasons.append(f"(b) median app CPU 0-5 s {cpu_hi[0]:.0f}% > 2x {cpu_lo[0]:.0f}% and > {CPU_LIMIT_PCT:.0f}%, "
                        f"range above {low_arm}")
     return ("problem" if reasons else "no problem"), reasons
-
-
-def cause_verdict(by_arm, base_arm, deferred_arm):
-    """The second rule: "contention" or "overlap", and the reason."""
-    base, deferred = by_arm[base_arm], by_arm[deferred_arm]
-    p95, base_p95 = _stat(deferred, "main_late_p95_ms"), _stat(base, "main_late_p95_ms")
-    if p95 is None or base_p95 is None:
-        return "no verdict", ["no main-thread round trips over 15-30 s"]
-    detail = (f"{deferred_arm} median main-thread p95 over 15-30 s {p95[0]:.0f} ms "
-              f"({p95[1]:.0f}-{p95[2]:.0f}), {base_arm} {base_p95[0]:.0f} ms ({base_p95[1]:.0f}-{base_p95[2]:.0f})")
-    if p95[0] > P95_LIMIT_MS and _range_above(base, deferred, "main_late_p95_ms"):
-        return "contention", [detail + f": above {P95_LIMIT_MS:.0f} ms and range above {base_arm}"]
-    return "overlap", [detail]
 
 
 def write_table(write, arms, trials):
