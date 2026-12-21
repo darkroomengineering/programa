@@ -1858,6 +1858,8 @@ class TerminalController {
             return v2Result(id: id, v2Identify(params: params, requestPolicy: requestPolicy))
         case "system.tree":
             return v2Result(id: id, self.v2SystemTree(params: params, requestPolicy: requestPolicy))
+        case "browsee.trust_key":
+            return v2Result(id: id, v2BrowseeTrustKey(params: params, requestPolicy: requestPolicy))
         case "auth.login":
             return v2Ok(
                 id: id,

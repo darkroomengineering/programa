@@ -1319,13 +1319,16 @@ the paired iPhone, as on macOS, and asks live in memory, so restarting the app d
 
 `programa browsee mcp` calls this from inside an agent's terminal to vouch for that terminal to
 browsee, when "Trust Programa panes" is on in browsee (see [browsee.md](browsee.md#trusted-panes)).
-The caller is the process that opened the socket connection, as Programa recorded it when the
+It vouches only on a socket in `programaOnly` mode. In any other mode a process that never ran in
+a terminal can type into one and start the CLI there, so the method answers `unavailable` with
+`data.reason` `socket_mode` before it looks at the terminal. The caller is the process that opened the socket connection, as Programa recorded it when the
 connection was set up: it must still be running and must be the terminal's own process or one of
 its descendants. The terminal's own process is the one Programa started for it, recorded with its
 start time then and saved with the terminal. A terminal restored after a relaunch vouches only while
 the process under the saved process id still has that start time. A peer outside the terminal gets
-`permission_denied`. A peer that has exited gets `unavailable`, even if another process now has
-its process id, and so does a terminal whose process has exited or whose agent was interrupted.
+`permission_denied`. A peer that has exited, before or during the check, gets `unavailable`, even
+if another process now has its process id, and so does a terminal whose process has exited or
+whose agent was interrupted.
 Programa then checks the code signature of the running browsee and asks it for a single-use key
 for the pane. The method changes no focus or selection and reads the terminal on the main thread
 only to find its process, state and title; browsee is asked off the main thread, for at most one

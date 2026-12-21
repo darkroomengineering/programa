@@ -59,6 +59,11 @@ type into it, acts with that pane's trust. That includes scripts the agent start
 program you run there, and anything that sends text or keys to the pane, such as
 `programa send`.
 
+Programa vouches for panes only while its socket is set to **Programa processes only** in
+Settings > Automation > Socket Control, the default. In the other modes a process that never ran
+in a pane can connect to Programa's socket and type into one, so no pane gets a key and its
+agent keeps asking.
+
 How a pane gets trusted:
 
 1. The agent's client starts `programa browsee mcp` with the pane's own session,
@@ -91,8 +96,9 @@ That refusal is a guardrail, not a guarantee: a process in the pane can still se
 on Programa's socket itself and read the key.
 
 Anything that fails along the way leaves the agent on the normal asking connection: a browsee
-too old to issue keys, a browsee-mcp too old to take one, the setting off, a process outside the
-pane, Programa not answering within 1.5 seconds. The server writes one line with the reason to
+too old to issue keys, a browsee-mcp too old to take one, the setting off, Programa's socket in
+another mode than Programa processes only, a process outside the pane, Programa not answering
+within 1.5 seconds. The server writes one line with the reason to
 the client's MCP log, for example
 `programa: Browsee will ask before this agent acts (no trusted-pane key: unavailable, disabled).`
 

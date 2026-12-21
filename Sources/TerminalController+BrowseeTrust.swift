@@ -7,10 +7,11 @@ import Foundation
 /// without approval prompts. Browsee still asks before purchases and deletes and keeps the
 /// user's own Ask and Block site rules. Every refusal leaves the agent on the asking connection.
 extension TerminalController {
-    nonisolated func v2BrowseeTrustKey(params: [String: Any]) -> V2CallResult {
+    nonisolated func v2BrowseeTrustKey(params: [String: Any], requestPolicy: SocketRequestPolicy) -> V2CallResult {
         guard let surfaceID = v2String(params, "surface_id").flatMap(UUID.init(uuidString:))
             .map(RestoredSessionIdAliases.shared.resolve) else { return v2InvalidParam("surface_id") }
         return BrowseeTrustGrant.decide(
+            socketMode: requestPolicy.accessMode,
             caller: Self.v2SocketPeerAtConnect(),
             // Main: the terminal's process and titles live on the main actor. A read only; it
             // changes no focus or selection. Browsee is asked off main.
@@ -48,18 +49,28 @@ nonisolated enum BrowseeTrustGrant {
         var id: String { "programa-\(surfaceID.uuidString)" }
     }
 
-    /// `caller` is the process that opened the socket, pinned when it connected, and the pane's
-    /// root was pinned when the terminal started it. Each keeps its start time before and after
-    /// the walk, which proves its pid still names that process and not one that reused the pid
-    /// since: a caller that exited while a child kept the socket open, or a root that exited while
-    /// the terminal kept reporting its pid.
+    /// Only a socket set to Programa processes only vouches for panes: in the other modes any
+    /// process running as the user can type into a pane and start the CLI there on stdio it
+    /// controls. `caller` is the process that opened the socket, pinned when it connected, and the
+    /// pane's root was pinned when the terminal started it. Each keeps its start time before and
+    /// after the walk, which proves its pid still names that process and not one that reused the
+    /// pid since: a caller that exited while a child kept the socket open, or a root that exited
+    /// while the terminal kept reporting its pid.
     static func decide(
+        socketMode: SocketControlMode,
         caller: TerminalController.PinnedProcess?,
         pane: () -> Pane?,
         startOf: (pid_t) -> TerminalController.ProcessStart? = TerminalController.processStart,
         runsUnder: (pid_t, pid_t) -> Bool = TerminalController.process(_:runsUnder:),
         issue: (Pane) -> BrowseeTrustKeyClient.Outcome
     ) -> TerminalController.V2CallResult {
+        guard socketMode == .programaOnly else {
+            return .err(
+                code: "unavailable",
+                message: "Programa vouches for panes only with Socket Control set to Programa processes only: socket_mode",
+                data: ["reason": "socket_mode"]
+            )
+        }
         guard let caller, runs(caller, startOf) else {
             return .err(code: "unavailable", message: "Could not identify the calling process", data: nil)
         }
