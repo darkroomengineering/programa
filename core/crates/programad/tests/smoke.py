@@ -119,8 +119,9 @@ def main() -> None:
                 "session.read",
                 {"id": session_id, "offset": offset, "max_len": 65536},
             )
-            captured.extend(base64.b64decode(result["data"], validate=True))
-            offset = int(result["tail_offset"])
+            chunk = base64.b64decode(result["data"], validate=True)
+            captured.extend(chunk)
+            offset = int(result["offset"]) + len(chunk)
             if marker not in captured:
                 time.sleep(0.05)
         if marker not in captured:
