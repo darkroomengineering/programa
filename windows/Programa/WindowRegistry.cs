@@ -56,6 +56,8 @@ internal static class WindowRegistry
         DeepLinks.Listen(_dispatcher, OpenLink);
         // iPhone access stays on across launches, as on macOS.
         Companion.ResumeIfEnabled(_dispatcher);
+        // While an agent works for a paired phone, this PC stays awake (app.keepMacAwake), as on macOS.
+        AwakeKeeper.Start(_dispatcher, () => Open.Any(window => window.HasActiveAgent()));
         // A usage-limit resume kept from the last run is armed again by the chat's start-up check, so the chat starts now
         // rather than when the phone first asks.
         if (GlobalChatPendingStateStore.Shared.LoadUsageLimits().Count > 0) _dispatcher.TryEnqueue(() => _ = MainWindow.GlobalChat);
@@ -343,6 +345,7 @@ internal static class WindowRegistry
         // The last window: keep the windows that closed with it (a shutdown), then stop.
         SaveAll(includeRecentlyClosed: true, clean: true);
         Companion.WillTerminate();
+        AwakeKeeper.Stop();
         _autosave?.Stop();
         _control?.Dispose();
         _settingsWatcher?.Dispose();
@@ -376,6 +379,7 @@ internal static class WindowRegistry
     {
         SaveAll(clean: true);
         Companion.WillTerminate();
+        AwakeKeeper.Stop();
         _quitting = true;
         _autosave?.Stop();
         foreach (var window in Open.ToList()) window.CloseWithoutAsking();

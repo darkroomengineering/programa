@@ -23,6 +23,9 @@ public sealed partial class MainWindow
         if (AgentSessions.LatestClaude(cwd) is { } session) terminal.LastAgentSession = session;
     }
 
+    /// <summary>Whether an agent in this window is working or waiting on you, for app.keepMacAwake (AwakeKeeper).</summary>
+    internal bool HasActiveAgent() => _terminals.Values.Any(terminal => terminal.AgentState.State is "working" or "blocked");
+
     /// <summary>Puts each new terminal's shell in a reaper job every 3 seconds while app.reapLeftoverAgentProcesses
     /// is on, so what a Claude session starts is recorded from its first process.</summary>
     private void StartLeftoverReaper()

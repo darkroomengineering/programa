@@ -206,7 +206,7 @@ internal static partial class CompanionWire
 
     /// <summary>The inbox snapshot (MobileChatSnapshot): no repositories or tasks, the shared
     /// workspaces when the owner shares them, and the Global chat.</summary>
-    internal static byte[] Snapshot(OpenWorkspaces? workspaces, IReadOnlyList<TaskRepository>? repositories = null)
+    internal static byte[] Snapshot(OpenWorkspaces? workspaces, IReadOnlyList<TaskRepository>? repositories = null, AwakeStatus? awake = null)
     {
         // Only a phone with explicit access receives the Task Access repository list.
         var shared = new JsonArray((repositories ?? []).Select(repository => (JsonNode?)new JsonObject { ["id"] = Uuid(repository.Id), ["name"] = repository.Name }).ToArray());
@@ -226,6 +226,8 @@ internal static partial class CompanionWire
         snapshot["supportsPush"] = true;
         snapshot["supportsLiveTerminal"] = true;
         snapshot["supportsWorkspaces"] = true;
+        // Whether this PC is kept awake (app.keepMacAwake); older phones ignore it.
+        if (awake is { } status) snapshot["macAwakeStatus"] = Camel(status.ToString());
         return Encode(Wrap("snapshot", Unlabeled(snapshot)));
     }
 

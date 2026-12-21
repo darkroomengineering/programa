@@ -276,7 +276,7 @@
   <data name="AutoResumeAgentsOff" xml:space="preserve"><value>Restored panes start a plain shell. Use Resume Agent Session to resume manually.</value></data>
   <data name="ReapLeftoverAgentProcesses" xml:space="preserve"><value>Stop Leftover Agent Processes</value></data>
   <data name="ReapLeftoverAgentProcessesOn" xml:space="preserve"><value>When Claude Code exits, processes it started and left running are stopped. Processes started with nohup are kept.</value></data>
-  <data name="ReapLeftoverAgentProcessesOff" xml:space="preserve"><value>Processes Claude Code started keep running after it exits.</value></data>
+  <data name="ReapLeftoverAgentProcessesOff" xml:space="preserve"><value>Processes Claude Code started keep running after it exits.</value></data><data name="KeepMacAwake" xml:space="preserve"><value>Keep PC Awake While Agents Run</value></data><data name="KeepMacAwakeOn" xml:space="preserve"><value>While an agent is working and a phone is paired, this PC does not sleep on its own, so the phone can reach it. The display can still turn off, and the PC sleeps normally two minutes after the last agent goes idle.</value></data><data name="KeepMacAwakeOff" xml:space="preserve"><value>This PC sleeps on its usual schedule, even while agents work for a paired phone.</value></data>
   <data name="SocketControlMode" xml:space="preserve"><value>Socket Control Mode</value></data>
   <data name="SocketModeOff" xml:space="preserve"><value>Off</value></data>
   <data name="SocketModeOffDescription" xml:space="preserve"><value>Disable the local control socket.</value></data>

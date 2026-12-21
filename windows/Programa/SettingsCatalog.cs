@@ -75,6 +75,7 @@ internal static class SettingsCatalog
         ["notifications.desktopNotifications"] = SettingsCategory.Notifications,
         ["app.autoResumeAgents"] = SettingsCategory.Agents,
         ["app.reapLeftoverAgentProcesses"] = SettingsCategory.Agents,
+        ["app.keepMacAwake"] = SettingsCategory.Agents,
         ["automation.agentScreenDetection"] = SettingsCategory.Agents,
         ["automation.claudeCodeIntegration"] = SettingsCategory.Agents,
         ["automation.claudeTeamsByDefault"] = SettingsCategory.Agents,
