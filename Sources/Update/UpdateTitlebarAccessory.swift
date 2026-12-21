@@ -302,7 +302,7 @@ private struct NotificationPopoverRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusable()
+            .singleKeyboardStop(onActivate: onOpen)
             .focused($isRowFocused)
             .onHover { hovering in isRowHovering = hovering }
             .accessibilityIdentifier("NotificationPopoverRow.\(notification.id.uuidString)")
@@ -333,7 +333,7 @@ private struct NotificationPopoverRow: View {
                     )
             }
             .buttonStyle(.plain)
-            .focusable()
+            .singleKeyboardStop(onActivate: onClear)
             .focused($isClearFocused)
             .onHover { hovering in isClearHovering = hovering }
         }
