@@ -3197,6 +3197,20 @@ final class TerminalSurface: Identifiable, ObservableObject {
         return evictedItems > 0
     }
 
+#if DEBUG
+    /// What a terminal that has not started yet will receive, in order: text as is, keys as
+    /// `<name>`.
+    func debugPendingSocketInput() -> [String] {
+        pendingSocketInputQueue.map { input in
+            switch input {
+            case .text(let data): return String(decoding: data, as: UTF8.self)
+            case .keyText(let text), .paste(let text): return text
+            case .key(let event): return "<\(event.label)>"
+            }
+        }
+    }
+#endif
+
     private func flushPendingSocketInputIfNeeded() {
         guard let surface = surface, !pendingSocketInputQueue.isEmpty else { return }
         let queued = pendingSocketInputQueue
