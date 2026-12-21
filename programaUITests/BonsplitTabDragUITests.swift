@@ -103,6 +103,66 @@ final class BonsplitTabDragUITests: XCTestCase {
         XCTAssertEqual(window.frame.origin.y, windowFrameBeforeDrag.origin.y, accuracy: 2.0, "Expected tab drag not to move the window vertically")
     }
 
+    /// The pointer stays over Beta between the drags, so the app gets no new hover event
+    /// that would tell it to hold the window still for the next one.
+    func testMinimalModeKeepsWindowStillWhenSameTabIsDraggedAgain() throws {
+        let (app, dataPath) = launchConfiguredApp()
+        XCTAssertTrue(ensureForegroundAfterLaunch(app, timeout: launchTimeout))
+        let ready = try XCTUnwrap(waitForJSONKey("ready", equals: "1", atPath: dataPath, timeout: setupTimeout))
+        XCTAssertTrue((ready["setupError"] ?? "").isEmpty, "Setup failed: \(ready)")
+        let alphaTitle = ready["alphaTitle"] ?? "UITest Alpha"
+        let betaTitle = ready["betaTitle"] ?? "UITest Beta"
+        let window = app.windows.firstMatch
+        let alpha = app.buttons[alphaTitle]
+        let beta = app.buttons[betaTitle]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertTrue(beta.waitForExistence(timeout: 5))
+        let initialOrder = "\(alphaTitle)|\(betaTitle)"
+        let reorderedOrder = "\(betaTitle)|\(alphaTitle)"
+        XCTAssertNotNil(waitForJSONKey("trackedPaneTabTitles", equals: initialOrder, atPath: dataPath, timeout: 5))
+        XCTAssertGreaterThan(beta.frame.width, 80, "Expected room to drag inside the Beta pill")
+        let before = window.frame
+
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        alpha.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: -14, dy: 0)).hover()
+        let alphaDrop = try XCTUnwrap(CGEvent(source: nil)?.location)
+        beta.coordinate(withNormalizedOffset: center).hover()
+        let start = try XCTUnwrap(CGEvent(source: nil)?.location)
+        XCTAssertGreaterThan(start.x, alphaDrop.x)
+
+        // Dropped where it began: the order stays and the pointer never leaves the pill.
+        let nudged = CGPoint(x: start.x + 14, y: start.y)
+        let inPlace = try XCTUnwrap(beginMouseDrag(from: start, holdDuration: 0.20))
+        continueMouseDrag(inPlace, to: nudged, steps: 14, dragDuration: 0.30)
+        endMouseDrag(inPlace, at: nudged)
+        // A refused drop slides back to the pill before its drag session ends.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        assertOrigin(of: window, matches: before, after: "the drag inside the pill")
+        XCTAssertEqual(loadJSON(atPath: dataPath)?["trackedPaneTabTitles"], initialOrder)
+
+        let reorder = try XCTUnwrap(beginMouseDrag(from: nudged, holdDuration: 0.20))
+        continueMouseDrag(reorder, to: alphaDrop, steps: 28, dragDuration: 0.45)
+        endMouseDrag(reorder, at: alphaDrop)
+        XCTAssertNotNil(
+            waitForJSONKey("trackedPaneTabTitles", equals: reorderedOrder, atPath: dataPath, timeout: 5),
+            "Expected the second drag to reorder the tabs. data=\(loadJSON(atPath: dataPath) ?? [:])"
+        )
+        XCTAssertTrue(waitForCondition(timeout: 5) { beta.frame.minX < alpha.frame.minX })
+        assertOrigin(of: window, matches: before, after: "the second drag")
+
+        // The drop moved Beta under the resting pointer. Drag it back from there.
+        let pastAlpha = CGPoint(x: start.x + 30, y: start.y)
+        let dragBack = try XCTUnwrap(beginMouseDrag(from: alphaDrop, holdDuration: 0.20))
+        continueMouseDrag(dragBack, to: pastAlpha, steps: 28, dragDuration: 0.45)
+        endMouseDrag(dragBack, at: pastAlpha)
+        XCTAssertNotNil(
+            waitForJSONKey("trackedPaneTabTitles", equals: initialOrder, atPath: dataPath, timeout: 5),
+            "Expected the third drag to restore the order. data=\(loadJSON(atPath: dataPath) ?? [:])"
+        )
+        assertOrigin(of: window, matches: before, after: "the third drag")
+    }
+
     func testStandardModeEmptyTopTabBarDragsWindowWithoutChangingTabs() throws {
         let (app, dataPath) = launchConfiguredApp(presentationMode: .standard)
         XCTAssertTrue(ensureForegroundAfterLaunch(app, timeout: launchTimeout))
@@ -646,6 +706,18 @@ final class BonsplitTabDragUITests: XCTestCase {
         let gapIfOriginIsBottomLeft = abs(window.frame.maxY - element.frame.maxY)
         let gapIfOriginIsTopLeft = abs(element.frame.minY - window.frame.minY)
         return min(gapIfOriginIsBottomLeft, gapIfOriginIsTopLeft)
+    }
+
+    private func assertOrigin(
+        of window: XCUIElement,
+        matches before: CGRect,
+        after step: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let frame = window.frame
+        XCTAssertEqual(frame.minX, before.minX, accuracy: 2, "Window moved horizontally after \(step)", file: file, line: line)
+        XCTAssertEqual(frame.minY, before.minY, accuracy: 2, "Window moved vertically after \(step)", file: file, line: line)
     }
 
     private func attach(_ screenshot: XCUIScreenshot, named name: String) {
