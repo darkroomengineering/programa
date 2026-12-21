@@ -1321,22 +1321,28 @@ the paired iPhone, as on macOS, and asks live in memory, so restarting the app d
 browsee, when "Trust Programa panes" is on in browsee (see [browsee.md](browsee.md#trusted-panes)).
 The caller is the process that opened the socket connection, as Programa recorded it when the
 connection was set up: it must still be running and must be the terminal's own process or one of
-its descendants. A peer outside the terminal gets `permission_denied`. A peer that has exited gets
-`unavailable`, even if another process now has its process id. Programa then
-checks the code signature of the running browsee and asks it for a single-use key for the pane.
-The method changes no focus or selection and reads the terminal on the main thread only to find
-its process and title; browsee is asked off the main thread, for at most one second.
+its descendants. The terminal's own process is the one Programa started for it, or restored after
+a relaunch, recorded with its start time then. A peer outside the terminal gets
+`permission_denied`. A peer that has exited gets `unavailable`, even if another process now has
+its process id, and so does a terminal whose process has exited or whose agent was interrupted.
+Programa then checks the code signature of the running browsee and asks it for a single-use key
+for the pane. The method changes no focus or selection and reads the terminal on the main thread
+only to find its process, state and title; browsee is asked off the main thread, for at most one
+second.
 
 | Param | Type | Required | Notes |
 |---|---|---|---|
 | `surface_id` | string (UUID) | yes | The calling terminal. |
 
 It returns `{"key", "pane_id"}`: 64 hex digits that work once within 60 seconds, and browsee's
-name for the pane, `programa-<surface id>`. `not_found` means the terminal is gone. `unavailable`
-means the caller could not be identified or browsee issued no key; `data.reason` then carries
-browsee's reason, such as `disabled` while the setting is off, or `not_running`, `not_browsee`
-or `no_reply`. The key is meant for browsee-mcp's `--trust-key-fd` pipe, so `programa rpc`
-refuses this method.
+name for the pane, `programa-<surface id>`. browsee trusts the key only for a connection whose
+session is that `pane_id`. For a terminal named by the id it had before a relaunch, `pane_id`
+carries its current id. `not_found` means the terminal is gone. `unavailable` means the caller
+could not be identified, the terminal has no running process to vouch under, or browsee issued
+no key, and then `data.reason` carries browsee's reason, such as `disabled` while the setting
+is off, or `not_running`, `not_browsee` or `no_reply`. The key is meant for browsee-mcp's
+`--trust-key-fd` pipe, so `programa rpc` refuses this method. That refusal is a guardrail, not a
+guarantee: any process in the terminal can send this request on the socket itself.
 
 ## `gate.*`
 

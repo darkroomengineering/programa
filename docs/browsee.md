@@ -43,32 +43,49 @@ registration report in a new workspace.
 
 While "Let other apps control my tabs" is on, any process running as you can connect to
 browsee, not only Programa's agents. Only a connection that brings a key Programa got for
-its pane skips the prompts.
+its pane, and acts as that pane's own session, skips the prompts.
 
 ## Trusted panes
 
 An agent in a Programa pane already asks you before it acts, in Claude Code, Codex or
 Antigravity. Turn on **Trust Programa panes** in browsee > Settings > Agents (off by default,
-and only available while "Let other apps control my tabs" is on) and that agent drives browsee
-without browsee's prompts too. Purchases, payments, deletes, public scripts and your own Ask
-or Block site rules still ask. browsee's card data protection, the separation between sites
-and Spaces stay as they are.
+and only available while "Let other apps control my tabs" is on) and an agent that runs with
+its pane's own session (step 1 below) drives browsee without browsee's prompts too.
+Purchases, payments, deletes, public scripts and your own Ask or Block site rules still ask.
+browsee's card data protection, the separation between sites and Spaces stay as they are.
+
+The setting trusts the pane, not one agent: any process that runs in a trusted pane, or can
+type into it, acts with that pane's trust. That includes scripts the agent starts, any other
+program you run there, and anything that sends text or keys to the pane, such as
+`programa send`.
 
 How a pane gets trusted:
 
-1. The agent's client starts `programa browsee mcp`, which finds the pane from its
-   `programa-<surface id>` session, or else from `PROGRAMA_SURFACE_ID`.
+1. The agent's client starts `programa browsee mcp` with the pane's own session,
+   `programa-<surface id>`. Programa's Claude Code and Codex launchers pass it, and a Claude
+   Code registered by `install-mcp` takes it from `PROGRAMA_SURFACE_ID`. A shared session, such
+   as the `programa` session `install-mcp` registers for Codex and Antigravity, gets no key and
+   keeps asking.
 2. It asks Programa over Programa's socket (`browsee.trust_key`). Programa checks that the
    process that opened the connection runs in that pane: its chain of parent processes reaches
-   the pane's shell. Programa notes that process's start time when the connection opens and
-   checks it before and after the walk, so a process that later gets the same process id
-   cannot pass.
+   the process the pane started. Programa notes the caller's start time when the connection
+   opens, and the pane process's start time when the pane starts it or restores it after a
+   relaunch. It checks both before and after the walk, so a process that later gets either
+   process id cannot pass. A pane whose process has exited, or whose agent was interrupted,
+   gets no key.
 3. Programa checks the code signature of the browsee it reaches and asks it for a single-use
    key for the pane. browsee checks Programa's code signature in turn and issues keys only to
    Programa's signed app.
-4. The CLI writes the key into a pipe and starts browsee-mcp with `--trust-key-fd`, which reads
-   it once. The key never goes into a file, an environment variable, a command line, a log or
+4. The CLI writes the key into a pipe and starts browsee-mcp with `--trust-key-fd` and the
+   pane's session from Programa's reply, and browsee-mcp reads the key once. browsee trusts the
+   connection only when its session is the pane the key was issued for; for a pane restored
+   after a relaunch, that is its current id, even when the agent's session still carries the
+   old one. The key never goes into a file, an environment variable, a command line, a log or
    the agent's transcript, and it works once, within 60 seconds.
+
+`programa rpc` refuses `browsee.trust_key`, so a key does not end up on a terminal by mistake.
+That refusal is a guardrail, not a guarantee: a process in the pane can still send the request
+on Programa's socket itself and read the key.
 
 Anything that fails along the way leaves the agent on the normal asking connection: a browsee
 too old to issue keys, a browsee-mcp too old to take one, the setting off, a process outside the
@@ -76,18 +93,17 @@ pane, Programa not answering within 1.5 seconds. The server writes one line with
 the client's MCP log, for example
 `programa: Browsee will ask before this agent acts (no trusted-pane key: unavailable, disabled).`
 
-Codex filters the environment of the servers it starts, so a Codex registered with the shared
-session is trusted only when Programa's Codex launcher started it, which passes the pane's
-session. Antigravity's documentation does not say whether `agy` passes its environment to the
-servers it starts, or whether it starts them from the pane; where it does not, its agent keeps
-asking.
+Codex filters the environment of the servers it starts, so `install-mcp` registers it with the
+shared session, and a Codex is trusted only when Programa's Codex launcher started it, which
+passes the pane's session. Antigravity's registration is global and also uses the shared
+session, so its agent keeps asking.
 
 browsee lists the connected panes in the same settings, each with **Revoke**. Turning off
 Trust Programa panes, or "Let other apps control my tabs", revokes them all. A pane's trust
-lasts as long as its connection: closing the pane ends the agent and its browsee-mcp, and the
-connection with them. Programa has no way to revoke a pane in browsee itself; an unused key
-expires after 60 seconds. Anything you run in a trusted pane counts as that pane, including
-scripts the agent starts.
+lasts as long as its connection: closing the pane usually ends the agent and its browsee-mcp,
+and the connection with them, but a process that outlives the pane keeps its trust until it
+exits or you revoke the pane. Programa has no way to revoke a pane in browsee itself; an unused
+key expires after 60 seconds.
 
 ## Sending links to browsee
 
