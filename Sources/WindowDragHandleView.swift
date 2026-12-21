@@ -128,6 +128,49 @@ func windowDragSuppressionDepth(window: NSWindow?) -> Int {
     return value.intValue
 }
 
+/// Keeps a window still while a view runs its own drag session from the titlebar band
+/// (the sidebar folder icon, a minimal-mode tab pill). Arming raises the drag-handle
+/// suppression depth and turns `isMovable` off, so neither WindowDragHandleView nor the
+/// window server's titlebar drag moves the window; `restore` undoes both.
+struct WindowDragSuppressionLease {
+    private weak var window: NSWindow?
+    private var previousMovableState: Bool?
+    private(set) var isArmed = false
+
+    var previousMovableStateDescription: String {
+        previousMovableState.map(String.init) ?? "nil"
+    }
+
+    /// Arms suppression on `window` once, and turns `isMovable` off again if something
+    /// re-enabled it since. Returns the suppression depth.
+    @discardableResult
+    mutating func arm(window: NSWindow) -> Int {
+        if !isArmed {
+            isArmed = true
+            self.window = window
+            _ = beginWindowDragSuppression(window: window)
+        }
+        if window.isMovable, previousMovableState == nil {
+            previousMovableState = temporarilyDisableWindowDragging(window: window)
+        }
+        return windowDragSuppressionDepth(window: window)
+    }
+
+    /// Undoes `arm`, restoring the movability it saw. Returns the window and the
+    /// suppression depth left on it, or nil when nothing was armed.
+    @discardableResult
+    mutating func restore(fallbackWindow: NSWindow?) -> (window: NSWindow?, depth: Int)? {
+        guard isArmed || previousMovableState != nil else { return nil }
+        let target = window ?? fallbackWindow
+        let depth = endWindowDragSuppression(window: target)
+        restoreWindowDragging(window: target, previousMovableState: previousMovableState)
+        previousMovableState = nil
+        window = nil
+        isArmed = false
+        return (target, depth)
+    }
+}
+
 func isWindowDragSuppressed(window: NSWindow?) -> Bool {
     windowDragSuppressionDepth(window: window) > 0
 }

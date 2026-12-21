@@ -1354,6 +1354,7 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     private var dragState: ((Bool) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
     private var mouseDownPoint: NSPoint?
+    private var windowDragSuppression = WindowDragSuppressionLease()
     /// Plain card-header styling for a pane's only tab: no glass surface,
     /// no close button (the header's trailing controls own close).
     var isHeader = false {
@@ -1565,9 +1566,41 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
         let draggingItem = NSDraggingItem(pasteboardWriter: item)
         draggingItem.setDraggingFrame(bounds, contents: bitmapImageRepForCachingDisplay(in: bounds))
         dragState?(true)
+        // In minimal mode the pill sits in the titlebar band, where the window server
+        // otherwise drags the window along with the tab. Armed here, not in mouseDown:
+        // the window's sendEvent restores isMovable right after the mouseDown dispatch.
+        suppressWindowDrag(trigger: "dragStart")
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
         session.animatesToStartingPositionsOnCancelOrFail = true
         mouseDownPoint = nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        // A drag session ends in draggingSession(_:endedAt:operation:); this covers a
+        // press that never became one.
+        restoreWindowDrag(trigger: "mouseUp")
+        super.mouseUp(with: event)
+    }
+
+    private func suppressWindowDrag(trigger: String) {
+        guard let window else { return }
+#if DEBUG
+        let depth = windowDragSuppression.arm(window: window)
+        dlog("paneChrome.pill.dragSuppression trigger=\(trigger) depth=\(depth) wasMovable=\(windowDragSuppression.previousMovableStateDescription) nowMovable=\(window.isMovable ? 1 : 0)")
+#else
+        windowDragSuppression.arm(window: window)
+#endif
+    }
+
+    private func restoreWindowDrag(trigger: String) {
+#if DEBUG
+        guard let released = windowDragSuppression.restore(fallbackWindow: window) else { return }
+        let nowMovable = released.window.map { $0.isMovable ? "1" : "0" } ?? "nil"
+        let windowFrame = released.window.map { NSStringFromRect($0.frame) } ?? "nil"
+        dlog("paneChrome.pill.dragSuppression restore trigger=\(trigger) depth=\(released.depth) nowMovable=\(nowMovable) windowFrame=\(windowFrame)")
+#else
+        windowDragSuppression.restore(fallbackWindow: window)
+#endif
     }
 
     override func otherMouseDown(with event: NSEvent) {
@@ -1634,6 +1667,7 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        restoreWindowDrag(trigger: "dragEnd")
         dragState?(false)
         if operation == [], let tabId = tab?.id.uuid {
             TabTearOff.handleDragEnded(bonsplitTabId: tabId, at: screenPoint)
