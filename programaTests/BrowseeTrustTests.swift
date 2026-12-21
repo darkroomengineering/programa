@@ -159,7 +159,7 @@ final class BrowseeTrustTests: XCTestCase {
         let recorded = RecordedPeer()
         let done = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
-            TerminalController.v2SetCurrentSocketClientFD(-1, peerPid: getpid())
+            TerminalController.v2SetCurrentSocketClientFD(-1, peer: TerminalController.PinnedProcess(pid: getpid()))
             recorded.peer = TerminalController.v2SocketPeerAtConnect()
             done.signal()
         }

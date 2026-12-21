@@ -1566,8 +1566,10 @@ class TerminalController {
 
             // Capture peer PID immediately — before the client can disconnect.
             // ncat --send-only closes the connection right after writing, so by
-            // the time a new thread starts the peer may already be gone.
+            // the time a new thread starts the peer may already be gone. Its start
+            // time too, before another process can take a pid freed meanwhile.
             let peerPid = getPeerPid(clientSocket)
+            let peer = peerPid.flatMap(PinnedProcess.init(pid:))
             let connectionSource: SocketConnectionSource
             if let policy = registerUnixClient(clientSocket, acceptLoopGeneration: generation) {
                 connectionSource = .unix(policy)
@@ -1576,7 +1578,7 @@ class TerminalController {
             }
 
             Thread.detachNewThread { [self] in
-                handleClient(clientSocket, peerPid: peerPid, source: connectionSource)
+                handleClient(clientSocket, peerPid: peerPid, peer: peer, source: connectionSource)
             }
         }
     }
@@ -1622,14 +1624,14 @@ class TerminalController {
     }
 
     /// Unix clients carry the listener policy captured when they were accepted.
-    func handleClient(_ socket: Int32, peerPid: pid_t? = nil, source: SocketConnectionSource) {
+    func handleClient(_ socket: Int32, peerPid: pid_t? = nil, peer: PinnedProcess? = nil, source: SocketConnectionSource) {
         // Owns this connection's writes (both ordinary v2 responses and any #167 subscription
         // event pushes) and its subscription lifecycle. `teardown()` (which tears down any
         // attached subscription) must run before the fd is closed -- defers unwind LIFO, so the
         // `close(socket)` defer is declared FIRST (runs last) and `connection.teardown()` is
         // declared SECOND (runs first).
         let connection = SocketConnection(socket: socket)
-        Self.v2SetCurrentSocketClientFD(socket, peerPid: peerPid)  // lets long waits notice a hung-up client
+        Self.v2SetCurrentSocketClientFD(socket, peer: peer)  // lets long waits notice a hung-up client
         defer { close(socket) }
         defer { connection.teardown() }
 

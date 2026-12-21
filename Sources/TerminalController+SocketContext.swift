@@ -112,15 +112,16 @@ extension TerminalController {
         let started: ProcessStart
     }
 
-    /// Called once by `handleClient` on its per-connection thread. Records when `peerPid` started,
-    /// so a request can tell the process that connected from a later one that reused its pid.
-    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32, peerPid: pid_t?) {
+    /// Called once by `handleClient` on its per-connection thread, with the process that opened
+    /// the connection as the accept loop pinned it, so a request can tell that process from a
+    /// later one that reused its pid.
+    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32, peer: PinnedProcess?) {
         Thread.current.threadDictionary[socketClientFDThreadKey] = NSNumber(value: fd)
-        Thread.current.threadDictionary[socketPeerThreadKey] = peerPid.flatMap(PinnedProcess.init(pid:))
+        Thread.current.threadDictionary[socketPeerThreadKey] = peer
     }
 
-    /// The process that opened the current request's socket, as recorded when the connection was
-    /// set up; nil off a socket thread or when that process was already gone.
+    /// The process that opened the current request's socket, as pinned when the connection was
+    /// accepted; nil off a socket thread or when that process was already gone.
     nonisolated static func v2SocketPeerAtConnect() -> PinnedProcess? {
         Thread.current.threadDictionary[Self.socketPeerThreadKey] as? PinnedProcess
     }
