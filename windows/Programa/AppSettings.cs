@@ -36,6 +36,8 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
     internal bool AutoResumeAgents { get; init; } = true;
     /// <summary>app.reapLeftoverAgentProcesses: a Claude Code session that exits takes what it started down with it.</summary>
     internal bool ReapLeftoverAgentProcesses { get; init; } = true;
+    /// <summary>app.keepMacAwake (the macOS key): while an agent works and a phone is paired, this PC does not idle-sleep.</summary>
+    internal bool KeepMacAwake { get; init; } = true;
     /// <summary>automation.socketControlMode, normalized: off, programaOnly, automation or password
     /// (allowAll and the legacy aliases mean automation: the pipe never admits other users).</summary>
     internal string SocketControlMode { get; init; } = "programaOnly";
@@ -135,6 +137,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 ProtectApprovalPrompts = Flag(root?["automation"]?["protectApprovalPrompts"], true),
                 AutoResumeAgents = Flag(app?["autoResumeAgents"], true),
                 ReapLeftoverAgentProcesses = Flag(app?["reapLeftoverAgentProcesses"], true),
+                KeepMacAwake = Flag(app?["keepMacAwake"], true),
                 SaveScrollbackOnQuit = Flag(app?["saveScrollbackOnQuit"], true),
                 AgentScreenDetection = Flag(root?["automation"]?["agentScreenDetection"], true),
                 UsageWarning = Flag(root?["notifications"]?["usageWarning"], true),

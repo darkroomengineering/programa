@@ -557,7 +557,7 @@ internal static partial class Companion
                     globalAccess: revision.Token)
                 : new GlobalChatResponse.Failure(GlobalChatIssue.Disabled)),
             CompanionWire.Request.List => CompanionWire.Snapshot(ViewWorkspaces ? OpenWorkspaces() : null,
-                ControlWorkspaces ? TaskAccess.Shared.Repositories : null),
+                ControlWorkspaces ? TaskAccess.Shared.Repositories : null, AwakeKeeper.Status),
             _ => CompanionWire.Failed(CompanionWire.Failure.Unavailable),
         };
     }

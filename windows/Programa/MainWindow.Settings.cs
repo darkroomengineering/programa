@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         var paletteAll = Switch("CommandPaletteSearchesAllSurfaces", app.CommandPaletteSearchesAllSurfaces);
         var autoResume = Switch("AutoResumeAgents", app.AutoResumeAgents);
         var reapLeftovers = Switch("ReapLeftoverAgentProcesses", app.ReapLeftoverAgentProcesses);
+        var keepAwake = Switch("KeepMacAwake", app.KeepMacAwake);
         var saveScrollback = Switch("SaveScrollbackOnQuit", app.SaveScrollbackOnQuit);
         var screenDetection = Switch("AgentScreenDetection", app.AgentScreenDetection);
         var screenDetectionNote = new TextBlock { Text = Localizer.Get("AgentScreenDetectionNote"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, -12, 0, 0) };
@@ -193,6 +194,7 @@ public sealed partial class MainWindow
             [SettingsCategory.Agents] =
             [
                 SubHeading("SettingsSectionSessions"), Row("app.autoResumeAgents", autoResume), Row("app.reapLeftoverAgentProcesses", reapLeftovers),
+                Row("app.keepMacAwake", keepAwake),
                 Row("automation.claudeCodeIntegration", claudeIntegration), Row("automation.claudeTeamsByDefault", claudeTeams), newTerminalsNote,
                 Row("automation.agentScreenDetection", screenDetection), screenDetectionNote,
                 SubHeading("SettingsSectionSafety"), Row("automation.holdAgentTextWhileTyping", holdText), Row("automation.protectApprovalPrompts", protectPrompts),
@@ -258,6 +260,7 @@ public sealed partial class MainWindow
             if (paletteAll.IsOn != app.CommandPaletteSearchesAllSurfaces) changes.Add(("app", "commandPaletteSearchesAllSurfaces", paletteAll.IsOn));
             if (autoResume.IsOn != app.AutoResumeAgents) changes.Add(("app", "autoResumeAgents", autoResume.IsOn));
             if (reapLeftovers.IsOn != app.ReapLeftoverAgentProcesses) changes.Add(("app", "reapLeftoverAgentProcesses", reapLeftovers.IsOn));
+            if (keepAwake.IsOn != app.KeepMacAwake) changes.Add(("app", "keepMacAwake", keepAwake.IsOn));
             if (saveScrollback.IsOn != app.SaveScrollbackOnQuit) changes.Add(("app", "saveScrollbackOnQuit", saveScrollback.IsOn));
             if (screenDetection.IsOn != app.AgentScreenDetection) changes.Add(("automation", "agentScreenDetection", screenDetection.IsOn));
             if (claudeIntegration.IsOn != app.ClaudeCodeIntegration) changes.Add(("automation", "claudeCodeIntegration", claudeIntegration.IsOn));
@@ -352,7 +355,7 @@ public sealed partial class MainWindow
     [
         ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"), ("app", "reviewPanel"),
         ("app", "openFilesInPanels"),
-        ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "saveScrollbackOnQuit"),
+        ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "keepMacAwake"), ("app", "saveScrollbackOnQuit"),
         ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("notifications", "usageWarning"), ("sidebarAppearance", "showClaudeQuota"),
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),
         ("storage", "lowDiskWarningGB"), ("storage", "autoCleanCaches"),

@@ -203,6 +203,10 @@ public sealed class CompanionTests
         Assert.AreEqual(0, hidden["jobs"]!.AsArray().Count);
         Assert.IsFalse(hidden.ContainsKey("openWorkspaces"));
         Assert.IsTrue(hidden["supportsGlobalChat"]!.GetValue<bool>());
+        // Like an older Mac, a snapshot without a keep-awake state leaves the field out.
+        Assert.IsFalse(hidden.ContainsKey("macAwakeStatus"));
+        foreach (var (status, wire) in new[] { (AwakeStatus.KeepingAwake, "keepingAwake"), (AwakeStatus.CanSleep, "canSleep"), (AwakeStatus.Off, "off") })
+            Assert.AreEqual(wire, Parse(CompanionWire.Snapshot(null, null, status))["snapshot"]!["_0"]!["macAwakeStatus"]!.GetValue<string>());
 
         var shared = Parse(CompanionWire.Snapshot(new([new(Workspace, "api", GlobalChatActivity.Blocked), new(Surface, "web", null)], true)))["snapshot"]!["_0"]!["openWorkspaces"]!;
         Assert.IsTrue(shared["hasMore"]!.GetValue<bool>());
