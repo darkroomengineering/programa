@@ -36,6 +36,7 @@ final class UITestMouseDriver {
     private static let helperPortVariable = "PROGRAMA_UI_MOUSE_HELPER_PORT"
     private let route: Route
     private var position: CGPoint = .zero
+    private var isPressed = false
 
     private init(route: Route) {
         self.route = route
@@ -60,6 +61,7 @@ final class UITestMouseDriver {
     /// Moves to `point` and presses the left button, which stays down until `release`.
     func press(at point: CGPoint) {
         position = point
+        isPressed = true
         switch route {
         case .direct(let source):
             post(.mouseMoved, at: point, source: source)
@@ -99,12 +101,20 @@ final class UITestMouseDriver {
     /// Releases the left button at `point`.
     func release(at point: CGPoint) {
         position = point
+        isPressed = false
         switch route {
         case .direct(let source):
             post(.leftMouseUp, at: point, source: source)
         case .helper(let port):
             send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), port: port, timeout: 5)
         }
+    }
+
+    /// Releases the button where the last move ended if a press is still outstanding,
+    /// so a test that stops early does not leave the button held into the next test.
+    func releaseIfPressed() {
+        guard isPressed else { return }
+        release(at: position)
     }
 
     private func post(_ type: CGEventType, at point: CGPoint, source: CGEventSource) {

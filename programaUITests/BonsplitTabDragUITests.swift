@@ -665,6 +665,7 @@ final class BonsplitTabDragUITests: XCTestCase {
     ) -> RawMouseDragSession? {
         guard let mouse = UITestMouseDriver.make() else { return nil }
         mouse.press(at: start)
+        addTeardownBlock { mouse.releaseIfPressed() }
         RunLoop.current.run(until: Date().addingTimeInterval(holdDuration))
         return RawMouseDragSession(mouse: mouse)
     }
