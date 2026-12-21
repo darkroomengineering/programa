@@ -34,9 +34,11 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         try launchApp(environment: engine.environment)
         let source = try openWorkspace(alpha, title: "Alpha review")
         try installEngine(through: source)
-        let before = try settledText(source)
         let refsBefore = try fixture.refState(alpha)
         let review = try openReview(source)
+        // Opening the review narrows the terminal and the shell redraws its prompt, so the text
+        // the read-only check compares against is captured once the review is open.
+        let before = try settledText(source)
         let codex = loadHistory(byKeyboard: true)
         capture("history-loaded")
 
@@ -51,7 +53,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         // Keyboard: from the author button, Tab reaches the blocker; Space opens its evidence.
         expectFocus(codex, "the chosen author keeps keyboard focus")
         let byKeyboard = requireKeyboardReach(rows[0], "the blocker finding")
-        if byKeyboard { app.typeKey(" ", modifierFlags: []) } else { rows[0].click() }
+        if byKeyboard { app.typeKey(" ", modifierFlags: []) } else { revealAndClick(rows[0]) }
         let excerpt = require(element(containing: "› 14  // alpha 14"), "committed excerpt for line 14")
         if byKeyboard { expectFocus(rows[0], "focus stays on the finding while its evidence loads") }
         XCTAssertEqual(rows[0].value as? String, "Expanded")
@@ -63,13 +65,13 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         capture("blocker-evidence")
 
         // Inaccessible evidence: the recorded file is not in the reviewed commit.
-        rows[1].click()
+        revealAndClick(rows[1])
         requireText("Committed source unavailable. Local edits may differ from this revision.")
         XCTAssertEqual(rows[1].value as? String, "Expanded")
         capture("inaccessible-evidence")
 
         // Stale evidence: Engine answers for another revision, claiming a verified fix.
-        rows[3].click()
+        revealAndClick(rows[3])
         XCTAssertTrue(waitUntil(5) { rows[3].label.contains("This review changed or the evidence is unavailable") },
                       "stale label: \(spoken(rows[3]))")
         XCTAssertEqual(rows[3].label, "#44444444 · This review changed or the evidence is unavailable. Reload the history.")
@@ -99,21 +101,21 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         try launchApp(environment: engine.environment)
         let alphaSource = try openWorkspace(alpha, title: "Alpha review")
         try installEngine(through: alphaSource)
-        let alphaBefore = try settledText(alphaSource)
         let alphaReview = try openReview(alphaSource)
+        let alphaBefore = try settledText(alphaSource)
         loadHistory()
-        finding(blocker).click()
+        revealAndClick(finding(blocker))
         let alphaExcerpt = require(element(containing: "› 14  // alpha 14"), "alpha excerpt")
         XCTAssertFalse(alphaExcerpt.label.contains("beta"))
         capture("alpha-evidence")
 
         // Workspace change: the second project shows its own src/example.swift.
         let betaSource = try openWorkspace(beta, title: "Beta review")
-        let betaBefore = try settledText(betaSource)
         let betaReview = try openReview(betaSource)
+        let betaBefore = try settledText(betaSource)
         loadHistory()
         XCTAssertEqual(finding(betaBlocker).label, "Blocks review · Disputed · #55555555 · Line 14")
-        finding(betaBlocker).click()
+        revealAndClick(finding(betaBlocker))
         let betaExcerpt = require(element(containing: "› 14  // beta 14"), "beta excerpt")
         XCTAssertFalse(betaExcerpt.label.contains("alpha"), "beta must not show alpha's source: \(betaExcerpt.label)")
         capture("beta-evidence-same-filename")
@@ -121,7 +123,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         // Back to the first workspace: reopening selects alpha's source again.
         try selectWorkspace(alphaSource)
         loadHistory()
-        finding(blocker).click()
+        revealAndClick(finding(blocker))
         let reopened = require(element(containing: "› 14  // alpha 14"), "alpha excerpt after the workspace change")
         XCTAssertFalse(reopened.label.contains("beta"))
         capture("alpha-reopened")
@@ -136,7 +138,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         try writeFixedRevision(first: firstHead, fixed: fixedHead)
         let refsAfterFix = try fixture.refState(alpha)
 
-        finding(confirmed).click()
+        revealAndClick(finding(confirmed))
         XCTAssertTrue(waitUntil(6) { finding(confirmed).label.contains("This review changed or the evidence is unavailable") },
                       "selecting a finding after the revision moved: \(spoken(finding(confirmed)))")
         capture("revision-changed-prompts-reload")
@@ -146,7 +148,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         loadHistory()
         XCTAssertTrue(waitUntil(8) { finding(blocker).label == "Fix independently verified · #11111111 · Line 14" },
                       "verified label: \(spoken(finding(blocker)))")
-        finding(blocker).click()
+        revealAndClick(finding(blocker))
         requireText("› 14  // fixed 14")
         requireText("Earlier revision")
         requireText("Fix independently verified · Codex · \(fixedHead.prefix(10))")

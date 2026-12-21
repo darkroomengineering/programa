@@ -224,6 +224,15 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     /// Scrolls `container` until `element` can be clicked; SwiftUI scroll views clip their rows.
+    /// Clicks `element` after scrolling it into the smallest scroll view that holds it: a click
+    /// on a row clipped by its scroll view lands on whatever is drawn there instead.
+    func revealAndClick(_ element: XCUIElement) {
+        let scroller = app.scrollViews.containing(.any, identifier: element.identifier).allElementsBoundByIndex
+            .min { $0.frame.height < $1.frame.height }
+        if !element.identifier.isEmpty, let scroller { reveal(element, within: scroller) }
+        element.click()
+    }
+
     /// Scroll direction is not assumed: a step that moves the element further out flips it.
     func reveal(_ element: XCUIElement, within container: XCUIElement) {
         var sign: CGFloat = -1
