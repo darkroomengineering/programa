@@ -22,6 +22,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -183,6 +184,12 @@ def run_on_terminal(
                 raise subprocess.TimeoutExpired(argv, timeout)
 
     try:
+        # Output processing off, so the reader gets exactly the bytes the process wrote. With it
+        # on, the terminal turns each "\n" into "\r\n", and when its output queue has one byte free
+        # at a newline it stores the "\r", refuses the "\n", and adds a second "\r" on the retry.
+        attrs = termios.tcgetattr(slave)
+        attrs[1] &= ~termios.OPOST
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
         # This copy of the terminal stays open until the process has exited and its output has
         # been read. When a process's exit closes the last copy, reads end with EIO, and macOS
         # drops output nobody has read yet if the terminal is in non-blocking mode.
