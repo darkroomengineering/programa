@@ -482,21 +482,23 @@ jobs:
 
       # The XCTest runner app may not post raw mouse events here: macOS drops them behind
       # a permission prompt. This bash step holds that grant, so tests that need a raw
-      # drag send it to this helper through files (programaUITests/UITestMouseDriver.swift).
+      # drag send it to this helper over a loopback port, since the runner's sandbox
+      # cannot write files outside its container (programaUITests/UITestMouseDriver.swift).
       - name: Start UI test mouse helper
         if: steps.select.outputs.run == 'true'
         run: |
           set -euo pipefail
           HELPER_DIR="/tmp/programa-ui-mouse-helper"
           HELPER_LOG="$RUNNER_TEMP/ui-logs/mouse-helper.log"
+          HELPER_PORT=47863
           mkdir -p "$RUNNER_TEMP/ui-logs"
           rm -rf "$HELPER_DIR"
           swiftc -O -o "$RUNNER_TEMP/ui-test-mouse-helper" scripts/ui-test-mouse-helper.swift
-          "$RUNNER_TEMP/ui-test-mouse-helper" --dir "$HELPER_DIR" --max-seconds 7200 > "$HELPER_LOG" 2>&1 &
+          "$RUNNER_TEMP/ui-test-mouse-helper" --dir "$HELPER_DIR" --port "$HELPER_PORT" --max-seconds 7200 > "$HELPER_LOG" 2>&1 &
           echo "MOUSE_HELPER_PID=$!" >> "$GITHUB_ENV"
           echo "MOUSE_HELPER_DIR=$HELPER_DIR" >> "$GITHUB_ENV"
           # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
-          echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_DIR=$HELPER_DIR" >> "$GITHUB_ENV"
+          echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_PORT=$HELPER_PORT" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do
             if [ -f "$HELPER_DIR/ready.json" ]; then break; fi
             sleep 0.5

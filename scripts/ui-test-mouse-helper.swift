@@ -2,20 +2,22 @@
 //
 // GitHub's hosted macOS runners grant event posting to /bin/bash but not to the
 // XCTest runner app, whose raw CGEvents are dropped behind a permission prompt.
-// The ui-tests job compiles this file with swiftc and starts it from its bash step;
-// the test sends requests through files in a shared directory (see
-// programaUITests/UITestMouseDriver.swift for the client side).
+// The ui-tests job compiles this file with swiftc and starts it from its bash step.
+// The runner's sandbox allows outgoing network connections but no file writes
+// outside its container, so the test reaches the helper on a loopback TCP port
+// (see programaUITests/UITestMouseDriver.swift for the client side).
 //
-// Protocol, one request in flight at a time:
-//   <id>.request.json  written by the test: {"kind": "press"|"move"|"release",
-//                      "x", "y", "steps", "duration", "pid"} in Quartz coordinates
-//   <id>.ack.json      written here once the request's events are posted:
-//                      {"ok", "detail"}
-// While the button is down, the helper releases it if the requesting process exits
-// or sends nothing for --idle-release-seconds. It exits when the directory holds a
-// "stop" file, when the directory disappears, or after --max-seconds.
+// Protocol: one connection per request. The test sends one JSON line,
+//   {"kind": "press"|"move"|"release", "x", "y", "steps", "duration", "pid"}
+// in Quartz coordinates, and the helper answers with one JSON line, {"ok", "detail"},
+// once the request's events are posted.
+// The job's directory receives ready.json after the permission self-test. While the
+// button is down, the helper releases it if the requesting process exits or sends
+// nothing for --idle-release-seconds. It exits when the directory holds a "stop"
+// file, when the directory disappears, or after --max-seconds.
 //
-// Usage: ui-test-mouse-helper --dir <path> [--max-seconds 7200] [--idle-release-seconds 20]
+// Usage: ui-test-mouse-helper --dir <path> --port <port>
+//        [--max-seconds 7200] [--idle-release-seconds 20]
 
 import ApplicationServices
 import CoreGraphics
@@ -102,6 +104,7 @@ func writeJSON<T: Encodable>(_ value: T, to url: URL) throws {
 // MARK: - Arguments
 
 var directoryPath: String?
+var port: UInt16?
 var maxSeconds: TimeInterval = 7200
 var idleReleaseSeconds: TimeInterval = 20
 var arguments = CommandLine.arguments.dropFirst().makeIterator()
@@ -109,6 +112,8 @@ while let argument = arguments.next() {
     switch argument {
     case "--dir":
         directoryPath = arguments.next()
+    case "--port":
+        port = arguments.next().flatMap(UInt16.init)
     case "--max-seconds":
         maxSeconds = arguments.next().flatMap(TimeInterval.init) ?? maxSeconds
     case "--idle-release-seconds":
@@ -118,8 +123,8 @@ while let argument = arguments.next() {
         exit(64)
     }
 }
-guard let directoryPath else {
-    log("usage: ui-test-mouse-helper --dir <path> [--max-seconds N] [--idle-release-seconds N]")
+guard let directoryPath, let port else {
+    log("usage: ui-test-mouse-helper --dir <path> --port <port> [--max-seconds N] [--idle-release-seconds N]")
     exit(64)
 }
 
@@ -155,21 +160,6 @@ log(
         + "AXIsProcessTrusted=\(accessibilityTrusted) self-test moved \(describe(origin)) -> \(describe(probe)), "
         + "cursor now \(describe(afterProbe)), accepted=\(selfTestAccepted)"
 )
-do {
-    try writeJSON(
-        Ready(
-            pid: getpid(),
-            postEventAccess: postEventAccess,
-            accessibilityTrusted: accessibilityTrusted,
-            selfTestAccepted: selfTestAccepted
-        ),
-        to: directory.appendingPathComponent("ready.json")
-    )
-} catch {
-    log("cannot write ready.json: \(error)")
-    exit(73)
-}
-
 // MARK: - Request loop
 
 var held: HeldButton?
@@ -236,17 +226,104 @@ func perform(_ request: Request) -> Ack {
     }
 }
 
-func pendingRequests() -> [URL] {
-    let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
-    return names
-        .filter { $0.hasSuffix(".request.json") }
-        .sorted()
-        .map { directory.appendingPathComponent($0) }
+func makeListener(port: UInt16) -> Int32? {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    var enabled: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enabled, socklen_t(MemoryLayout<Int32>.size))
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    let bound = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard bound == 0, listen(fd, 4) == 0 else {
+        close(fd)
+        return nil
+    }
+    return fd
+}
+
+func waitReadable(_ fd: Int32, milliseconds: Int32) -> Bool {
+    var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    return poll(&descriptor, 1, milliseconds) > 0
+}
+
+/// Reads one newline-terminated line, or nil when the peer closes or stalls first.
+func readLine(from fd: Int32, timeout: TimeInterval) -> Data? {
+    var line = Data()
+    var byte: UInt8 = 0
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        guard waitReadable(fd, milliseconds: 100) else { continue }
+        guard read(fd, &byte, 1) == 1 else { return nil }
+        if byte == UInt8(ascii: "\n") { return line }
+        line.append(byte)
+    }
+    return nil
+}
+
+func writeAll(_ data: Data, to fd: Int32) {
+    data.withUnsafeBytes { buffer in
+        guard let base = buffer.baseAddress else { return }
+        var offset = 0
+        while offset < buffer.count {
+            let written = write(fd, base.advanced(by: offset), buffer.count - offset)
+            if written <= 0 { return }
+            offset += written
+        }
+    }
+}
+
+func serve(_ connection: Int32) {
+    defer { close(connection) }
+    var enabled: Int32 = 1
+    setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+    let ack: Ack
+    if let line = readLine(from: connection, timeout: 2) {
+        do {
+            ack = perform(try JSONDecoder().decode(Request.self, from: line))
+        } catch {
+            ack = Ack(ok: false, detail: "unreadable request: \(error)")
+        }
+    } else {
+        ack = Ack(ok: false, detail: "no request line within 2s")
+    }
+    if !ack.ok {
+        log("request failed: \(ack.detail)")
+    }
+    guard var reply = try? JSONEncoder().encode(ack) else { return }
+    reply.append(UInt8(ascii: "\n"))
+    writeAll(reply, to: connection)
+}
+
+guard let listener = makeListener(port: port) else {
+    log("cannot listen on 127.0.0.1:\(port): \(String(cString: strerror(errno)))")
+    exit(71)
+}
+
+do {
+    try writeJSON(
+        Ready(
+            pid: getpid(),
+            postEventAccess: postEventAccess,
+            accessibilityTrusted: accessibilityTrusted,
+            selfTestAccepted: selfTestAccepted
+        ),
+        to: directory.appendingPathComponent("ready.json")
+    )
+} catch {
+    log("cannot write ready.json: \(error)")
+    exit(73)
 }
 
 let deadline = Date().addingTimeInterval(maxSeconds)
 let stopFile = directory.appendingPathComponent("stop")
-log("waiting for requests in \(directory.path)")
+log("listening on 127.0.0.1:\(port)")
 
 while true {
     if fileManager.fileExists(atPath: stopFile.path) {
@@ -271,26 +348,11 @@ while true {
             release(reason: "no request for \(Int(idleReleaseSeconds))s")
         }
     }
-
-    for requestURL in pendingRequests() {
-        let id = requestURL.lastPathComponent.replacingOccurrences(of: ".request.json", with: "")
-        let ackURL = directory.appendingPathComponent("\(id).ack.json")
-        let ack: Ack
-        do {
-            let request = try JSONDecoder().decode(Request.self, from: Data(contentsOf: requestURL))
-            ack = perform(request)
-        } catch {
-            ack = Ack(ok: false, detail: "unreadable request: \(error)")
-        }
-        try? fileManager.removeItem(at: requestURL)
-        do {
-            try writeJSON(ack, to: ackURL)
-        } catch {
-            log("cannot write \(ackURL.lastPathComponent): \(error)")
-        }
-        if !ack.ok {
-            log("request \(id) failed: \(ack.detail)")
+    if waitReadable(listener, milliseconds: 20) {
+        let connection = accept(listener, nil, nil)
+        if connection >= 0 {
+            serve(connection)
         }
     }
-    pause(0.01)
 }
+close(listener)

@@ -8,14 +8,15 @@ import XCTest
 /// Posting raw events needs a permission the XCTest runner lacks on GitHub's hosted
 /// runners, where macOS drops them behind a prompt. The ui-tests job starts
 /// scripts/ui-test-mouse-helper.swift from its bash step, which holds the grant, and
-/// names the helper's request directory in `PROGRAMA_UI_MOUSE_HELPER_DIR` (set through
-/// xcodebuild's `TEST_RUNNER_` prefix). With that variable set the events go through
-/// the helper; without it the runner posts them itself, which works on a Mac that
-/// granted it the permission.
+/// names the helper's loopback port in `PROGRAMA_UI_MOUSE_HELPER_PORT` (set through
+/// xcodebuild's `TEST_RUNNER_` prefix). The runner's sandbox allows outgoing
+/// connections but no file writes outside its container, hence a socket. With that
+/// variable set the events go through the helper; without it the runner posts them
+/// itself, which works on a Mac that granted it the permission.
 final class UITestMouseDriver {
     private enum Route {
         case direct(CGEventSource)
-        case helper(URL)
+        case helper(port: UInt16)
     }
 
     private struct HelperRequest: Encodable {
@@ -32,7 +33,7 @@ final class UITestMouseDriver {
         let detail: String
     }
 
-    private static let helperDirectoryVariable = "PROGRAMA_UI_MOUSE_HELPER_DIR"
+    private static let helperPortVariable = "PROGRAMA_UI_MOUSE_HELPER_PORT"
     private let route: Route
     private var position: CGPoint = .zero
 
@@ -42,15 +43,12 @@ final class UITestMouseDriver {
 
     /// Returns nil, with a test failure, when no event route is available.
     static func make(file: StaticString = #filePath, line: UInt = #line) -> UITestMouseDriver? {
-        if let path = ProcessInfo.processInfo.environment[helperDirectoryVariable], !path.isEmpty {
-            let directory = URL(fileURLWithPath: path, isDirectory: true)
-            // The helper writes ready.json after its permission self-test, which it logs.
-            let readyURL = directory.appendingPathComponent("ready.json")
-            guard FileManager.default.fileExists(atPath: readyURL.path) else {
-                XCTFail("Expected the mouse helper to report ready at \(readyURL.path)", file: file, line: line)
+        if let value = ProcessInfo.processInfo.environment[helperPortVariable], !value.isEmpty {
+            guard let port = UInt16(value) else {
+                XCTFail("Expected a port number in \(helperPortVariable), got \(value)", file: file, line: line)
                 return nil
             }
-            return UITestMouseDriver(route: .helper(directory))
+            return UITestMouseDriver(route: .helper(port: port))
         }
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             XCTFail("Expected CGEventSource for raw mouse events", file: file, line: line)
@@ -67,8 +65,8 @@ final class UITestMouseDriver {
             post(.mouseMoved, at: point, source: source)
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             post(.leftMouseDown, at: point, source: source)
-        case .helper(let directory):
-            send(HelperRequest(kind: "press", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: directory, timeout: 5)
+        case .helper(let port):
+            send(HelperRequest(kind: "press", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), port: port, timeout: 5)
         }
     }
 
@@ -89,10 +87,10 @@ final class UITestMouseDriver {
                 post(.leftMouseDragged, at: point, source: source)
                 RunLoop.current.run(until: Date().addingTimeInterval(duration / Double(steps)))
             }
-        case .helper(let directory):
+        case .helper(let port):
             send(
                 HelperRequest(kind: "move", x: end.x, y: end.y, steps: steps, duration: duration, pid: getpid()),
-                to: directory,
+                port: port,
                 timeout: duration + 5
             )
         }
@@ -104,8 +102,8 @@ final class UITestMouseDriver {
         switch route {
         case .direct(let source):
             post(.leftMouseUp, at: point, source: source)
-        case .helper(let directory):
-            send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: directory, timeout: 5)
+        case .helper(let port):
+            send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), port: port, timeout: 5)
         }
     }
 
@@ -123,27 +121,57 @@ final class UITestMouseDriver {
         event.post(tap: .cghidEventTap)
     }
 
-    private func send(_ request: HelperRequest, to directory: URL, timeout: TimeInterval) {
-        let id = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
-        let requestURL = directory.appendingPathComponent("\(id).request.json")
-        let ackURL = directory.appendingPathComponent("\(id).ack.json")
-        do {
-            // The helper polls the directory, so the request appears in one rename.
-            try JSONEncoder().encode(request).write(to: requestURL, options: .atomic)
-        } catch {
-            XCTFail("Expected to write mouse helper request \(request.kind) to \(requestURL.path): \(error)")
+    private func send(_ request: HelperRequest, port: UInt16, timeout: TimeInterval) {
+        guard var line = try? JSONEncoder().encode(request) else {
+            XCTFail("Expected to encode mouse helper request \(request.kind)")
+            return
+        }
+        line.append(UInt8(ascii: "\n"))
+
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            XCTFail("Expected a socket for the mouse helper: \(String(cString: strerror(errno)))")
+            return
+        }
+        defer { close(fd) }
+        var enabled: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        var receiveTimeout = timeval(tv_sec: Int(timeout.rounded(.up)), tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, socklen_t(MemoryLayout<timeval>.size))
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            XCTFail("Expected the mouse helper on 127.0.0.1:\(port) for \(request.kind): \(String(cString: strerror(errno)))")
             return
         }
 
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if let data = try? Data(contentsOf: ackURL), let ack = try? JSONDecoder().decode(HelperAck.self, from: data) {
-                try? FileManager.default.removeItem(at: ackURL)
-                XCTAssertTrue(ack.ok, "Mouse helper refused \(request.kind): \(ack.detail)")
-                return
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        let sent = line.withUnsafeBytes { buffer in
+            buffer.baseAddress.map { write(fd, $0, buffer.count) } ?? -1
         }
-        XCTFail("Timed out after \(timeout)s waiting for the mouse helper to acknowledge \(request.kind) in \(directory.path)")
+        guard sent == line.count else {
+            XCTFail("Expected to send mouse helper request \(request.kind): \(String(cString: strerror(errno)))")
+            return
+        }
+
+        // The helper answers with one JSON line once the request's events are posted.
+        var reply = Data()
+        var byte: UInt8 = 0
+        while read(fd, &byte, 1) == 1, byte != UInt8(ascii: "\n") {
+            reply.append(byte)
+        }
+        guard let ack = try? JSONDecoder().decode(HelperAck.self, from: reply) else {
+            XCTFail("Expected the mouse helper to acknowledge \(request.kind) within \(timeout)s. reply=\(String(decoding: reply, as: UTF8.self))")
+            return
+        }
+        XCTAssertTrue(ack.ok, "Mouse helper refused \(request.kind): \(ack.detail)")
     }
 }
