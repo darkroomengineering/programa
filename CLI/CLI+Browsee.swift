@@ -189,8 +189,10 @@ extension ProgramaCLI {
     }
 
     /// Becomes `browsee-mcp --session <id>` with this process's stdio. Starts browsee in the
-    /// background first when its socket does not answer. Writes nothing to stdout.
-    private func runBrowseeMCPServer(explicitSession: String?) throws {
+    /// background first when its socket does not answer, then asks Programa to vouch for the
+    /// pane (see `BrowseeTrust`). Writes nothing to stdout.
+    private func runBrowseeMCPServer(explicitSession: String?, socketPath: () -> String, explicitPassword: String?) throws {
+        let started = ProcessInfo.processInfo.systemUptime
         let installed = browseeResolvedInstallation()
         guard let helper = installed?.entryPoint ?? browseeInstallation().map({ URL(fileURLWithPath: $0.helper) }) else {
             throw CLIError(message: "browsee not found with a compatible signed MCP helper.")
@@ -207,9 +209,16 @@ extension ProgramaCLI {
                 throw CLIError(message: "browsee did not start within \(Int(BrowseeApp.launchWait)) seconds. Open browsee, then restart this agent.")
             }
         }
-        let session = BrowseeApp.session(explicit: explicitSession, environment: ProcessInfo.processInfo.environment)
+        let environment = ProcessInfo.processInfo.environment
+        let session = BrowseeApp.session(explicit: explicitSession, environment: environment)
         let socket = installed.flatMap { _ in endpoint }
-        try execAppLinkHelper(helper, arguments: ["--session", session] + (socket.map { ["--socket", $0] } ?? []))
+        var arguments = ["--session", session] + (socket.map { ["--socket", $0] } ?? [])
+        if let pane = BrowseeTrust.pane(session: session, environment: environment) {
+            arguments += browseeTrustArguments(
+                pane: pane, helper: helper, started: started, socketPath: socketPath, explicitPassword: explicitPassword
+            )
+        }
+        try execAppLinkHelper(helper, arguments: arguments)
     }
 
     /// Read from Claude Code's user config, not `claude mcp get`: that command health-checks the
@@ -236,6 +245,15 @@ extension ProgramaCLI {
         return BrowseeRegistration(entry: root["transport"] as? [String: Any] ?? [:])
     }
 
+    /// Read from the file `agy mcp add` writes; `agy mcp list` checks each server's status.
+    private func antigravityBrowseeRegistration() -> BrowseeRegistration? {
+        let path = MCPHostRegistry.configPath(for: .antigravity, env: liveMCPHostEnvironment())
+        guard let data = FileManager.default.contents(atPath: path),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = (root["mcpServers"] as? [String: Any])?[BrowseeApp.serverName] as? [String: Any] else { return nil }
+        return BrowseeRegistration(entry: entry)
+    }
+
     private func browseeRegistration(_ client: BrowseeClient, executable: String) -> BrowseeRegistration? {
         switch client {
         case .claude: claudeBrowseeRegistration()
@@ -258,29 +276,22 @@ extension ProgramaCLI {
         switch browseeRegistration(client, executable: executable) {
         case nil: state = "not registered"
         case let existing? where programaCLI.map({ BrowseeMCPStep.desired(client, programaCLI: $0) }) == existing:
-    /// Read from the file `agy mcp add` writes; `agy mcp list` checks each server's status.
-    private func antigravityBrowseeRegistration() -> BrowseeRegistration? {
-        let path = MCPHostRegistry.configPath(for: .antigravity, env: liveMCPHostEnvironment())
-        guard let data = FileManager.default.contents(atPath: path),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entry = (root["mcpServers"] as? [String: Any])?[BrowseeApp.serverName] as? [String: Any] else { return nil }
-        return BrowseeRegistration(entry: entry)
-    }
-
             state = "registered"
         case let existing?: state = "registered, but runs \(existing.shown); run install-mcp to update it"
         }
         print("\(client.rawValue): \(executable): browsee \(state)")
     }
 
-    func runBrowsee(arguments: [String]) throws {
+    func runBrowsee(arguments: [String], socketPath: () -> String, explicitPassword: String?) throws {
         let subcommand = arguments.first?.lowercased() ?? "help"
         let skipConfirm = arguments.contains("--yes") || arguments.contains("-y")
         let searchPath = ProcessInfo.processInfo.environment["PATH"]
 
         switch subcommand {
         case "mcp":
-            try runBrowseeMCPServer(explicitSession: optionValue(arguments, name: "--session"))
+            try runBrowseeMCPServer(
+                explicitSession: optionValue(arguments, name: "--session"), socketPath: socketPath, explicitPassword: explicitPassword
+            )
 
         case "status":
             let installed = browseeResolvedInstallation()

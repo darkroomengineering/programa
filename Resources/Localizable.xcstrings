@@ -3775,6 +3775,40 @@
         }
       }
     },
+    "cli.browsee.trust.noKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa: Browsee will ask before this agent acts (no trusted-pane key: %@)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "programa: このエージェントが操作する前に Browsee が確認します (信頼済みペインのキーなし: %@)。"
+          }
+        }
+      }
+    },
+    "cli.rpc.browseeTrustKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "browsee.trust_key returns a secret for browsee-mcp only; run programa browsee mcp instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "browsee.trust_key は browsee-mcp 専用の秘密の値を返します。代わりに programa browsee mcp を実行してください。"
+          }
+        }
+      }
+    },
     "cli.claude-teams.usage": {
       "extractionState": "manual",
       "localizations": {

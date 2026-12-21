@@ -7,6 +7,7 @@
 	objects = {
 
 		/* Begin PBXBuildFile section */
+			B7A5EE000000000000000007 /* CLI+BrowseeTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000008 /* CLI+BrowseeTrust.swift */; };
 			B7A5EE000000000000000005 /* BrowseeTrustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000006 /* BrowseeTrustTests.swift */; };
 			B7A5EE000000000000000003 /* TerminalController+BrowseeTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000004 /* TerminalController+BrowseeTrust.swift */; };
 			B7A5EE000000000000000001 /* BrowseeTrustKeyClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000002 /* BrowseeTrustKeyClient.swift */; };
@@ -720,6 +721,7 @@
 /* End PBXContainerItemProxy section */
 
 		/* Begin PBXFileReference section */
+			B7A5EE000000000000000008 /* CLI+BrowseeTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+BrowseeTrust.swift"; sourceTree = "<group>"; };
 			B7A5EE000000000000000006 /* BrowseeTrustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeTrustTests.swift; sourceTree = "<group>"; };
 			B7A5EE000000000000000004 /* TerminalController+BrowseeTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+BrowseeTrust.swift"; sourceTree = "<group>"; };
 			B7A5EE000000000000000002 /* BrowseeTrustKeyClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeTrustKeyClient.swift; sourceTree = "<group>"; };
@@ -1821,6 +1823,7 @@
 				MODL000006 /* CLI+Model.swift */,
 				04B603BB56522401EC5A24B3 /* CLI+Mission.swift */,
 				B5EE07000000000000000002 /* CLI+Browsee.swift */,
+				B7A5EE000000000000000008 /* CLI+BrowseeTrust.swift */,
 				DA2185000000000000000002 /* CLI+Apps.swift */,
 				DB2185000000000000000002 /* CLI+AppLinkAgents.swift */,
 				1C1375000000000000000002 /* CLI+WelcomeShortcuts.swift */,
@@ -2802,6 +2805,7 @@
 				FADE00000000000000000003 /* CLI+HookSettingsIO.swift in Sources */,
 				FADE00000000000000000001 /* CLI+AgentDetection.swift in Sources */,
 				B5EE07000000000000000001 /* CLI+Browsee.swift in Sources */,
+				B7A5EE000000000000000007 /* CLI+BrowseeTrust.swift in Sources */,
 				DA2185000000000000000001 /* CLI+Apps.swift in Sources */,
 				EE2190000000000000000003 /* DarkroomAppDiscovery.swift in Sources */,
 				DB2185000000000000000001 /* CLI+AppLinkAgents.swift in Sources */,

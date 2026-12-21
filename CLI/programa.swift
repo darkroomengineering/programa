@@ -577,7 +577,8 @@ struct ProgramaCLI {
     func authenticateClientIfNeeded(
         _ client: SocketClient,
         explicitPassword: String?,
-        socketPath: String
+        socketPath: String,
+        receiveTimeout: TimeInterval? = nil
     ) throws {
         if let socketPassword = SocketPasswordResolver.resolve(
             explicit: explicitPassword,
@@ -588,7 +589,7 @@ struct ProgramaCLI {
             // gate verifies the password before any command is processed; when not
             // required, the server's own auth.login handler answers with
             // authenticated: true, required: false rather than an error.
-            _ = try client.sendV2(method: V2MethodNames.authLogin, params: ["password": socketPassword])
+            _ = try client.sendV2(method: V2MethodNames.authLogin, params: ["password": socketPassword], receiveTimeout: receiveTimeout)
         }
     }
 

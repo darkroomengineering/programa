@@ -196,7 +196,10 @@ extension ProgramaCLI {
                 Programa's Claude Code and Codex launchers use `programa-<surface id>`,
                 so each pane's agent sees only the tabs it opened. The persistent installer
                 uses a shared session outside Programa. browsee serves these sessions only
-                while "Let other apps control my tabs" is on in its Agents settings.
+                while "Let other apps control my tabs" is on in its Agents settings. With
+                "Trust Programa panes" also on, an agent running in a Programa pane acts
+                without browsee's prompts, except for purchases, payments, deletes, public
+                scripts and your Ask or Block site rules.
 
                 Examples:
                   programa browsee status
