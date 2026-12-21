@@ -7,17 +7,22 @@
 // outside its container, so the test reaches the helper on a loopback TCP port
 // (see programaUITests/UITestMouseDriver.swift for the client side).
 //
-// Protocol: one connection per request. The test sends one JSON line,
+// Protocol: one connection per request. The test sends one line, the run's token, a
+// space and a JSON object,
 //   {"kind": "press"|"move"|"release", "x", "y", "steps", "duration", "pid"}
 // in Quartz coordinates, and the helper answers with one JSON line, {"ok", "detail"},
-// once the request's events are posted.
+// once the request's events are posted. Any local process can connect, so a line
+// without the token is refused before its JSON is read. While the button is down, only
+// the pid that pressed it may move, release or press again.
 // The job's directory receives ready.json after the permission self-test. While the
 // button is down, the helper releases it if the requesting process exits or sends
 // nothing for --idle-release-seconds. It exits when the directory holds a "stop"
 // file, when the directory disappears, or after --max-seconds.
 //
-// Usage: ui-test-mouse-helper --dir <path> --port <port>
+// Usage: PROGRAMA_UI_MOUSE_HELPER_TOKEN=<random token> \
+//        ui-test-mouse-helper --dir <path> --port <port>
 //        [--max-seconds 7200] [--idle-release-seconds 20]
+// The token comes from the environment because arguments show up in every user's `ps`.
 
 import ApplicationServices
 import CoreGraphics
@@ -128,6 +133,13 @@ guard let directoryPath, let port else {
     exit(64)
 }
 
+let tokenVariable = "PROGRAMA_UI_MOUSE_HELPER_TOKEN"
+let token = Data((ProcessInfo.processInfo.environment[tokenVariable] ?? "").utf8)
+guard token.count >= 32 else {
+    log("\(tokenVariable) must hold a random token of at least 32 characters")
+    exit(64)
+}
+
 let directory = URL(fileURLWithPath: directoryPath, isDirectory: true)
 let fileManager = FileManager.default
 do {
@@ -173,6 +185,9 @@ func release(reason: String) {
 }
 
 func perform(_ request: Request) -> Ack {
+    if let button = held, button.ownerPID != request.pid {
+        return Ack(ok: false, detail: "\(request.kind.rawValue) from pid \(request.pid) while pid \(button.ownerPID) holds the button")
+    }
     let target = CGPoint(x: request.x, y: request.y)
     switch request.kind {
     case .press:
@@ -279,16 +294,29 @@ func writeAll(_ data: Data, to fd: Int32) {
     }
 }
 
+/// The JSON part of a request line, or nil when the line does not start with the token.
+/// Compares every byte so the time taken says nothing about how much matched.
+func authorizedPayload(of line: Data) -> Data? {
+    let prefix = token + Data(" ".utf8)
+    guard line.count > prefix.count else { return nil }
+    let difference = zip(line, prefix).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) }
+    return difference == 0 ? Data(line.dropFirst(prefix.count)) : nil
+}
+
 func serve(_ connection: Int32) {
     defer { close(connection) }
     var enabled: Int32 = 1
     setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
     let ack: Ack
     if let line = readLine(from: connection, timeout: 2) {
-        do {
-            ack = perform(try JSONDecoder().decode(Request.self, from: line))
-        } catch {
-            ack = Ack(ok: false, detail: "unreadable request: \(error)")
+        if let payload = authorizedPayload(of: line) {
+            do {
+                ack = perform(try JSONDecoder().decode(Request.self, from: payload))
+            } catch {
+                ack = Ack(ok: false, detail: "unreadable request: \(error)")
+            }
+        } else {
+            ack = Ack(ok: false, detail: "missing or wrong token")
         }
     } else {
         ack = Ack(ok: false, detail: "no request line within 2s")

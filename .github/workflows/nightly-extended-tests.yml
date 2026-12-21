@@ -491,14 +491,19 @@ jobs:
           HELPER_DIR="/tmp/programa-ui-mouse-helper"
           HELPER_LOG="$RUNNER_TEMP/ui-logs/mouse-helper.log"
           HELPER_PORT=47863
+          # Any local process can reach the port; only this run's tests know the token.
+          HELPER_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$HELPER_TOKEN"
           mkdir -p "$RUNNER_TEMP/ui-logs"
           rm -rf "$HELPER_DIR"
           swiftc -O -o "$RUNNER_TEMP/ui-test-mouse-helper" scripts/ui-test-mouse-helper.swift
-          "$RUNNER_TEMP/ui-test-mouse-helper" --dir "$HELPER_DIR" --port "$HELPER_PORT" --max-seconds 7200 > "$HELPER_LOG" 2>&1 &
+          PROGRAMA_UI_MOUSE_HELPER_TOKEN="$HELPER_TOKEN" \
+            "$RUNNER_TEMP/ui-test-mouse-helper" --dir "$HELPER_DIR" --port "$HELPER_PORT" --max-seconds 7200 > "$HELPER_LOG" 2>&1 &
           echo "MOUSE_HELPER_PID=$!" >> "$GITHUB_ENV"
           echo "MOUSE_HELPER_DIR=$HELPER_DIR" >> "$GITHUB_ENV"
           # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
           echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_PORT=$HELPER_PORT" >> "$GITHUB_ENV"
+          echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_TOKEN=$HELPER_TOKEN" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do
             if [ -f "$HELPER_DIR/ready.json" ]; then break; fi
             sleep 0.5

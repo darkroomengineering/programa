@@ -8,15 +8,21 @@ import XCTest
 /// Posting raw events needs a permission the XCTest runner lacks on GitHub's hosted
 /// runners, where macOS drops them behind a prompt. The ui-tests job starts
 /// scripts/ui-test-mouse-helper.swift from its bash step, which holds the grant, and
-/// names the helper's loopback port in `PROGRAMA_UI_MOUSE_HELPER_PORT` (set through
-/// xcodebuild's `TEST_RUNNER_` prefix). The runner's sandbox allows outgoing
-/// connections but no file writes outside its container, hence a socket. With that
-/// variable set the events go through the helper; without it the runner posts them
-/// itself, which works on a Mac that granted it the permission.
+/// names the helper's loopback port in `PROGRAMA_UI_MOUSE_HELPER_PORT` and the token every
+/// request must carry in `PROGRAMA_UI_MOUSE_HELPER_TOKEN` (both set through xcodebuild's
+/// `TEST_RUNNER_` prefix). The runner's sandbox allows outgoing connections but no file
+/// writes outside its container, hence a socket. With the port set the events go through
+/// the helper; without it the runner posts them itself, which works on a Mac that granted
+/// it the permission.
 final class UITestMouseDriver {
     private enum Route {
         case direct(CGEventSource)
-        case helper(port: UInt16)
+        case helper(HelperEndpoint)
+    }
+
+    private struct HelperEndpoint {
+        let port: UInt16
+        let token: String
     }
 
     private struct HelperRequest: Encodable {
@@ -34,6 +40,7 @@ final class UITestMouseDriver {
     }
 
     private static let helperPortVariable = "PROGRAMA_UI_MOUSE_HELPER_PORT"
+    private static let helperTokenVariable = "PROGRAMA_UI_MOUSE_HELPER_TOKEN"
     private let route: Route
     private var position: CGPoint = .zero
     private var isPressed = false
@@ -49,7 +56,11 @@ final class UITestMouseDriver {
                 XCTFail("Expected a port number in \(helperPortVariable), got \(value)", file: file, line: line)
                 return nil
             }
-            return UITestMouseDriver(route: .helper(port: port))
+            guard let token = ProcessInfo.processInfo.environment[helperTokenVariable], !token.isEmpty else {
+                XCTFail("Expected the mouse helper's token in \(helperTokenVariable)", file: file, line: line)
+                return nil
+            }
+            return UITestMouseDriver(route: .helper(HelperEndpoint(port: port, token: token)))
         }
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             XCTFail("Expected CGEventSource for raw mouse events", file: file, line: line)
@@ -67,8 +78,8 @@ final class UITestMouseDriver {
             post(.mouseMoved, at: point, source: source)
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             post(.leftMouseDown, at: point, source: source)
-        case .helper(let port):
-            send(HelperRequest(kind: "press", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), port: port, timeout: 5)
+        case .helper(let helper):
+            send(HelperRequest(kind: "press", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: helper, timeout: 5)
         }
     }
 
@@ -89,10 +100,10 @@ final class UITestMouseDriver {
                 post(.leftMouseDragged, at: point, source: source)
                 RunLoop.current.run(until: Date().addingTimeInterval(duration / Double(steps)))
             }
-        case .helper(let port):
+        case .helper(let helper):
             send(
                 HelperRequest(kind: "move", x: end.x, y: end.y, steps: steps, duration: duration, pid: getpid()),
-                port: port,
+                to: helper,
                 timeout: duration + 5
             )
         }
@@ -105,8 +116,8 @@ final class UITestMouseDriver {
         switch route {
         case .direct(let source):
             post(.leftMouseUp, at: point, source: source)
-        case .helper(let port):
-            send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), port: port, timeout: 5)
+        case .helper(let helper):
+            send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: helper, timeout: 5)
         }
     }
 
@@ -131,12 +142,12 @@ final class UITestMouseDriver {
         event.post(tap: .cghidEventTap)
     }
 
-    private func send(_ request: HelperRequest, port: UInt16, timeout: TimeInterval) {
-        guard var line = try? JSONEncoder().encode(request) else {
+    private func send(_ request: HelperRequest, to helper: HelperEndpoint, timeout: TimeInterval) {
+        guard let body = try? JSONEncoder().encode(request) else {
             XCTFail("Expected to encode mouse helper request \(request.kind)")
             return
         }
-        line.append(UInt8(ascii: "\n"))
+        let line = Data("\(helper.token) ".utf8) + body + Data("\n".utf8)
 
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
@@ -152,7 +163,7 @@ final class UITestMouseDriver {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = port.bigEndian
+        address.sin_port = helper.port.bigEndian
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         let connected = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -160,7 +171,7 @@ final class UITestMouseDriver {
             }
         }
         guard connected == 0 else {
-            XCTFail("Expected the mouse helper on 127.0.0.1:\(port) for \(request.kind): \(String(cString: strerror(errno)))")
+            XCTFail("Expected the mouse helper on 127.0.0.1:\(helper.port) for \(request.kind): \(String(cString: strerror(errno)))")
             return
         }
 
