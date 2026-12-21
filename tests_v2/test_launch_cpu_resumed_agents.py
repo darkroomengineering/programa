@@ -21,10 +21,11 @@ Scenario, per trial:
      - the app's own CPU over 0-5 s, 5-15 s and 15-30 s, from `ps -o time` deltas (% of one core);
      - the CPU of the app's process tree plus every process on a pane's terminal (shells and
        agents are not in the app's ppid tree) over the same windows;
-     - main-thread responsiveness: every 250 ms for the first 15 s, the round trip of
-       `window.current`, the cheapest socket method that hops to the main thread. The socket's
-       `system.ping` is answered off the main thread (contracts/v2/methods.json: off_main), so it
-       cannot show a busy main thread; its round trip is recorded alongside for reference.
+     - main-thread responsiveness: every 250 ms for 30 s, the round trip of `window.current`,
+       the cheapest socket method that hops to the main thread, reported for 0-15 s and 15-30 s
+       separately. The socket's `system.ping` is answered off the main thread
+       (contracts/v2/methods.json: off_main), so it cannot show a busy main thread; its round
+       trip over 0-15 s is recorded alongside for reference.
      - how many agents resumed within 30 s, and when each started.
 
 Diagnostics: after the measured trials, one extra trial per arm runs `sample` on the app over
@@ -32,8 +33,9 @@ Diagnostics: after the measured trials, one extra trial per arm runs `sample` on
 
 Arms: N=0 (ten restored plain shells) and N=10 (ten resumed agents), the two the rule compares,
 plus two explanatory arms the rule ignores: "N=10 quiet" (the agents resume, then do no work: the
-app's own cost of resuming) and "N=10 deferred" (the agents hold their work until 15 s after
-launch: what moving agent work past the restore would do). Arms run in a fixed rotation for
+app's own cost of resuming) and "N=10 deferred" (each agent holds its work for 15 s from its own
+start, so the work lands after the restore and keeps the spacing of the agents' starts instead of
+all ten starting together). Arms run in a fixed rotation for
 --trials rounds (default 5), after one unrecorded warm-up launch. Each metric is reported as the
 median and range over an arm's trials.
 
@@ -51,6 +53,13 @@ Decision rule, fixed before any number was measured:
   and in either case the N=10 range lies entirely above the N=0 range. A difference inside the
   ranges counts as no measurable difference. Otherwise "no problem".
 
+Cause rule, fixed after the first verdict ("problem", rule a) and before the run that measures it.
+It asks whether agent work stalls the main thread on its own (CPU contention on the runner) or
+only when it overlaps the session restore:
+  "contention" if the deferred arm's median main-thread p95 over 15-30 s is above 200 ms and its
+  range sits entirely above the N=0 arm's 15-30 s range; otherwise "overlap".
+The cause rule is reported, but the exit code follows the first rule only.
+
 Exit codes: 0 no problem, 1 problem, 2 harness error (the scenario could not be set up, so no
 verdict). The CI job (nightly-extended-tests.yml, launch-cpu) runs only on workflow_dispatch.
 """
@@ -65,7 +74,6 @@ import os
 from pathlib import Path
 import plistlib
 import re
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -79,14 +87,13 @@ from launch_cpu_test_support import (  # noqa: E402
     ProbeConnection, ancestry, installed_elsewhere, process_table, require, rpc, seed,
     tracked_pids,
 )
+from launch_cpu_report import cause_verdict, verdict, write_table  # noqa: E402
 
 CPU_WINDOWS = ((0.0, 5.0), (5.0, 15.0), (15.0, 30.0))
 MEASURE_S = 30.0
 SAMPLE_INTERVAL_S = 0.5
-PROBE_WINDOW_S = 15.0
+PROBE_SPLIT_S = 15.0
 PROBE_INTERVAL_S = 0.25
-P95_LIMIT_MS = 200.0
-CPU_LIMIT_PCT = 100.0
 PROVIDERS = ("codex", "opencode")
 def percentile(values, fraction):
     ordered = sorted(values)
@@ -145,7 +152,6 @@ def measure(fixture, sample_path=None):
     stop = threading.Event()
     wall_start = time.time()
     t0 = time.monotonic()
-    (fixture.markers / "launch.json").write_text(json.dumps({"wall": wall_start}))
     app = fixture.launch()
 
     def sampler():
@@ -161,7 +167,7 @@ def measure(fixture, sample_path=None):
     def prober():
         connection = None
         tick = 0
-        while not stop.is_set() and time.monotonic() - t0 < PROBE_WINDOW_S:
+        while not stop.is_set() and time.monotonic() - t0 < MEASURE_S:
             if connection is None:
                 try:
                     connection = ProbeConnection(fixture.control)
@@ -226,21 +232,27 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
         key = f"{int(start)}_{int(end)}"
         metrics[f"app_cpu_{key}"] = window_rate(samples, start, end, lambda cpu: [app_pid] if app_pid in cpu else [])
         metrics[f"tree_cpu_{key}"] = window_rate(samples, start, end, lambda cpu: list(cpu))
-    main = [m for at, m, _ in probes if at <= PROBE_WINDOW_S]
-    ping = [p for at, _, p in probes if at <= PROBE_WINDOW_S]
-    metrics.update(main_samples=len(main), main_blocked_s=sum(m for m in main if m > 100.0) / 1000.0,
-                   main_p50_ms=percentile(main, 0.50), main_p95_ms=percentile(main, 0.95), main_max_ms=max(main, default=math.nan),
-                   ping_p50_ms=percentile(ping, 0.50), ping_p95_ms=percentile(ping, 0.95), ping_max_ms=max(ping, default=math.nan))
+    # A probe belongs to the window it started in; the 0-15 s set is the one the first rule reads.
+    for prefix, main in (("main", [m for at, m, _ in probes if at <= PROBE_SPLIT_S]),
+                         ("main_late", [m for at, m, _ in probes if at > PROBE_SPLIT_S])):
+        metrics.update({f"{prefix}_samples": len(main), f"{prefix}_blocked_s": sum(m for m in main if m > 100.0) / 1000.0,
+                        f"{prefix}_p50_ms": percentile(main, 0.50), f"{prefix}_p95_ms": percentile(main, 0.95),
+                        f"{prefix}_max_ms": max(main, default=math.nan)})
+    ping = [p for at, _, p in probes if at <= PROBE_SPLIT_S]
+    metrics.update(ping_p50_ms=percentile(ping, 0.50), ping_p95_ms=percentile(ping, 0.95), ping_max_ms=max(ping, default=math.nan))
     # A stub run before this launch was started by the seeding launch itself, not by a resume.
     markers = fixture.markers_of("resume")
     early = [m for m in markers if m["started"] < wall_start]
     markers = [m for m in markers if m["started"] >= wall_start]
     resumed = sorted(m["started"] - wall_start for m in markers)
     burned = sorted(m["burned"] - wall_start for m in markers if "burned" in m)
+    working = sorted(m["working"] - wall_start for m in markers if "working" in m)
     metrics["before_launch_argv"] = [m["argv"][1:] for m in early]
     metrics.update(resumed=len(resumed),
                    first_resume_s=resumed[0] if resumed else math.nan,
                    last_resume_s=resumed[-1] if resumed else math.nan,
+                   first_work_s=working[0] if working else math.nan,
+                   last_work_s=working[-1] if working else math.nan,
                    last_burn_done_s=burned[-1] if burned else math.nan,
                    resume_starts_s=[round(t, 3) for t in resumed])
     return metrics
@@ -288,65 +300,6 @@ def warm_up(executable, bundle, root, providers):
         fixture.kill_app()
 
 
-METRICS = (
-    ("app_cpu_0_5", "App CPU 0-5 s (% of one core)"),
-    ("app_cpu_5_15", "App CPU 5-15 s (%)"),
-    ("app_cpu_15_30", "App CPU 15-30 s (%)"),
-    ("tree_cpu_0_5", "Process tree CPU 0-5 s (%)"),
-    ("tree_cpu_5_15", "Process tree CPU 5-15 s (%)"),
-    ("tree_cpu_15_30", "Process tree CPU 15-30 s (%)"),
-    ("main_samples", "Main-thread round trips completed, 0-15 s"),
-    ("main_blocked_s", "Main thread blocked (sum of round trips over 100 ms), 0-15 s (s)"),
-    ("main_p50_ms", "Main-thread round trip p50, 0-15 s (ms)"),
-    ("main_p95_ms", "Main-thread round trip p95, 0-15 s (ms)"),
-    ("main_max_ms", "Main-thread round trip max, 0-15 s (ms)"),
-    ("ping_p50_ms", "system.ping p50, off main (ms)"),
-    ("ping_p95_ms", "system.ping p95, off main (ms)"),
-    ("ping_max_ms", "system.ping max, off main (ms)"),
-    ("socket_ready_s", "Socket accepting after launch (s)"),
-    ("resumed", "Agents resumed within 30 s"),
-    ("first_resume_s", "First agent start (s)"),
-    ("last_resume_s", "Last agent start (s)"),
-    ("last_burn_done_s", "Last agent done with its 1.5 s startup work (s)"),
-)
-
-
-def summarize(values):
-    clean = [v for v in values if isinstance(v, (int, float)) and not math.isnan(v)]
-    if not clean:
-        return None
-    return statistics.median(clean), min(clean), max(clean)
-
-
-def fmt(stat):
-    if stat is None:
-        return "n/a"
-    median, low, high = stat
-    return f"{median:.1f} ({low:.1f}-{high:.1f})"
-
-
-def verdict(by_arm, low_arm, high_arm):
-    lo, hi = by_arm[low_arm], by_arm[high_arm]
-
-    def stat(arm, key):
-        return summarize([t[key] for t in arm])
-
-    def above(key):
-        a, b = stat(lo, key), stat(hi, key)
-        return a is not None and b is not None and b[1] > a[2]
-
-    reasons = []
-    p95 = stat(hi, "main_p95_ms")
-    if p95 is not None and p95[0] > P95_LIMIT_MS and above("main_p95_ms"):
-        reasons.append(f"(a) median main-thread p95 {p95[0]:.0f} ms > {P95_LIMIT_MS:.0f} ms, range above {low_arm}")
-    cpu_lo, cpu_hi = stat(lo, "app_cpu_0_5"), stat(hi, "app_cpu_0_5")
-    if (cpu_lo is not None and cpu_hi is not None and cpu_hi[0] > 2 * cpu_lo[0]
-            and cpu_hi[0] > CPU_LIMIT_PCT and above("app_cpu_0_5")):
-        reasons.append(f"(b) median app CPU 0-5 s {cpu_hi[0]:.0f}% > 2x {cpu_lo[0]:.0f}% and > {CPU_LIMIT_PCT:.0f}%, "
-                       f"range above {low_arm}")
-    return ("problem" if reasons else "no problem"), reasons
-
-
 def machine_line():
     def run(*command):
         return subprocess.run(command, capture_output=True, text=True).stdout.strip()
@@ -377,7 +330,7 @@ def main():
     bundle = info["CFBundleIdentifier"]
     providers = [name for name in PROVIDERS if not installed_elsewhere(name)]
     # The rule compares the first two arms. "quiet" (agents resume, then do nothing) and "deferred"
-    # (agents hold their work until STUB_DEFER_S after launch) explain the result: the app's own
+    # (each agent holds its work for STUB_DEFER_S from its own start) explain the result: the app's own
     # cost of resuming, and what moving agent work past the restore would do.
     busy = f"N={args.agents}"
     arm_specs = {"N=0": (0, "busy"), busy: (args.agents, "busy"),
@@ -440,21 +393,20 @@ def main():
                 print(f"{name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
 
     decision, reasons = verdict(trials, arms[0], arms[1])
+    cause, cause_reasons = cause_verdict(trials, arms[0], f"{busy} deferred")
     write(f"### Launch CPU with resumed agents (Debug build, {machine_line()})")
     write("")
     write(f"{TERMINALS} terminals over {len(WINDOW_LAYOUT)} windows ({'+'.join(map(str, WINDOW_LAYOUT))} panes), "
           f"{args.trials} alternating trials per arm, median (range). Stub agents are synthetic "
           f"({STUB_BURN_CPU_S} s of CPU work, then a frame every {STUB_FRAME_S * 1000:.0f} ms; no network; "
-          f"quiet: no work; deferred: work from {STUB_DEFER_S:.0f} s after launch), "
+          f"quiet: no work; deferred: work from {STUB_DEFER_S:.0f} s after each agent's start), "
           f"providers: {', '.join(providers)}. Quit modes: "
           + ", ".join(sorted({t['quit'] for arm in arms for t in trials[arm]})) + ".")
     write("")
-    write("| Metric | " + " | ".join(arms) + " |")
-    write("|---" * (len(arms) + 1) + "|")
-    for key, label in METRICS:
-        write(f"| {label} | " + " | ".join(fmt(summarize([t[key] for t in trials[arm]])) for arm in arms) + " |")
+    write_table(write, arms, trials)
     write("")
     write(f"LAUNCH_CPU_VERDICT={decision.replace(' ', '_')}" + (": " + "; ".join(reasons) if reasons else ""))
+    write(f"LAUNCH_CPU_CAUSE={cause.replace(' ', '_')}: " + "; ".join(cause_reasons))
     if errors:
         write(f"Retried trials: {'; '.join(e.splitlines()[0] for e in errors)}")
     dump(args.json_file, arms, trials, errors, providers)

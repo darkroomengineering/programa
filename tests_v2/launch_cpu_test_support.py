@@ -49,16 +49,18 @@ STUB = r'''#!{python}
 # network, no model, no Node runtime. A fixed {burn} s of CPU work stands in for a Node agent's
 # startup; then it redraws a small full-screen frame every {frame} s, as a TUI spinner does.
 # Resumed copies follow MODE: "busy" as above, "quiet" (no work at all) or "deferred" (no work
-# until {defer} s after the launch time the test writes to launch.json).
+# for {defer} s from this copy's own start, so the work keeps the spacing of the starts).
 import json, os, sys, time
 markers = {markers!r}
 MODE = {mode!r}
 started = time.time()
 role = "seed" if "seed" in sys.argv[1:] else "resume"
 marker = os.path.join(markers, role + "-" + str(os.getpid()) + ".json")
+state = {{}}
 def record(**extra):
+    state.update(extra)
     data = dict(pid=os.getpid(), role=role, argv=sys.argv, name=os.path.basename(sys.argv[0]),
-                started=started, **extra)
+                started=started, **state)
     with open(marker + ".tmp", "w") as fh:
         json.dump(data, fh)
     os.replace(marker + ".tmp", marker)
@@ -67,8 +69,8 @@ if role == "resume" and MODE == "quiet":
     while True:
         time.sleep(3600)
 if role == "resume" and MODE == "deferred":
-    with open(os.path.join(markers, "launch.json")) as fh:
-        time.sleep(max(0.0, json.load(fh)["wall"] + {defer} - time.time()))
+    time.sleep({defer})
+record(working=time.time())
 cpu_start = time.process_time()
 x = 1
 while time.process_time() - cpu_start < {burn}:
