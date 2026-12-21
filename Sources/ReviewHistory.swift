@@ -149,13 +149,22 @@ nonisolated struct ReviewHistoryReader: Sendable {
 
     private func query<T: Decodable>(_ type: T.Type, detail: String? = nil) -> T? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let roots = [".claude", ".codex/darkroom/source", ".gemini/config/plugins/darkroom"]
+        var roots = [".claude", ".codex/darkroom/source", ".gemini/config/plugins/darkroom"]
             .map { "\(home)/\($0)/src" }
+        var buns = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"]
+#if DEBUG
+        // XCUITest walkthroughs install a synthetic Engine (`src/` plus `bin/bun`) in a temporary
+        // directory so the real subprocess path runs without the user's Engine or network.
+        let env = ProcessInfo.processInfo.environment
+        if env["PROGRAMA_UI_TEST_MODE"] == "1", let fixture = env["PROGRAMA_UI_TEST_ENGINE_ROOT"], fixture.hasPrefix("/") {
+            roots = ["\(fixture)/src"]
+            buns = ["\(fixture)/bin/bun"]
+        }
+#endif
         guard let source = roots.first(where: {
             FileManager.default.fileExists(atPath: "\($0)/scripts/independent-review.ts") &&
             FileManager.default.fileExists(atPath: "\($0)/bunfig.toml")
-        }), let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
+        }), let bun = buns.first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
             let safeGit = CanonicalSubprocessRunner.automaticGitEnvironment(directory: root) else { return nil }
         var args = ["-i", "HOME=\(home)", "PATH=/usr/bin:/bin", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1"]
         args += safeGit.map { "\($0.key)=\($0.value)" }
