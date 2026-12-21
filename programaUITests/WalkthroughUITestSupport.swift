@@ -1,0 +1,545 @@
+import AppKit
+import Darwin
+import XCTest
+
+/// Shared harness for the keyboard and VoiceOver walkthroughs. Each walkthrough drives the real app
+/// on synthetic data: fixture Git repositories under a temporary root, a synthetic Engine for
+/// review history, the app's control socket and its bundled `programa` CLI. Nothing touches a
+/// live agent, the network or the user's Engine.
+class WalkthroughUITestCase: XCTestCase {
+    private(set) var fixture: WalkthroughFixture!
+    private(set) var app: XCUIApplication!
+    private(set) var socket: WalkthroughSocket!
+    private(set) var socketPath = ""
+    private var step = 0
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        continueAfterFailure = false
+        fixture = try WalkthroughFixture()
+        socketPath = "/tmp/programa-walk-\(UUID().uuidString.prefix(8)).sock"
+        try? FileManager.default.removeItem(atPath: socketPath)
+    }
+
+    override func tearDown() {
+        socket?.close()
+        app?.terminate()
+        fixture?.remove()
+        try? FileManager.default.removeItem(atPath: socketPath)
+        super.tearDown()
+    }
+
+    /// Launches the app with full keyboard access, English text and an open control socket.
+    @discardableResult
+    func launchApp(environment: [String: String] = [:], arguments: [String] = []) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-AppleLanguages", "(en)",
+            "-AppleKeyboardUIMode", "3",
+            "-socketControlMode", "allowAll",
+            "-reviewPanel", "agentsToo",
+        ] + arguments
+        app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
+        app.launchEnvironment["PROGRAMA_TAG"] = "ui-walkthrough-\(UUID().uuidString.prefix(8))"
+        app.launchEnvironment["PROGRAMA_SOCKET_PATH"] = socketPath
+        app.launchEnvironment["PROGRAMA_ALLOW_SOCKET_OVERRIDE"] = "1"
+        app.launchEnvironment["PROGRAMA_DISABLE_SESSION_RESTORE"] = "1"
+        for (key, value) in environment { app.launchEnvironment[key] = value }
+        app.launch()
+        if !app.wait(for: .runningForeground, timeout: 12) {
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 6), "app did not reach the foreground")
+        }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10), "no main window")
+        self.app = app
+        let socket = WalkthroughSocket(path: socketPath)
+        try socket.connect(timeout: 20)
+        self.socket = socket
+        return app
+    }
+
+    // MARK: Socket conveniences
+
+    struct Terminal {
+        let workspace: String
+        let surface: String
+    }
+
+    /// A new workspace whose terminal starts in `directory`; selected so its shell starts.
+    func openWorkspace(_ directory: URL, title: String) throws -> Terminal {
+        let result = try socket.call("workspace.create", ["cwd": directory.path, "title": title])
+        let workspace = try XCTUnwrap(result["workspace_id"] as? String, "workspace.create: \(result)")
+        let surface = try XCTUnwrap(result["surface_id"] as? String, "workspace.create: \(result)")
+        _ = try socket.call("workspace.select", ["workspace_id": workspace])
+        return Terminal(workspace: workspace, surface: surface)
+    }
+
+    func selectWorkspace(_ terminal: Terminal) throws {
+        _ = try socket.call("workspace.select", ["workspace_id": terminal.workspace])
+    }
+
+    /// Screen text of a terminal, once it stops changing, so later reads can prove nothing arrived.
+    func settledText(_ terminal: Terminal, timeout: TimeInterval = 10) throws -> String {
+        var last = try terminalText(terminal)
+        var stableSince = Date()
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            let next = try terminalText(terminal)
+            if next != last {
+                last = next
+                stableSince = Date()
+            } else if Date().timeIntervalSince(stableSince) >= 1.5, !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return next
+            }
+        }
+        return last
+    }
+
+    func terminalText(_ terminal: Terminal) throws -> String {
+        let result = try socket.call("surface.read_text", ["surface_id": terminal.surface])
+        return (result["text"] as? String ?? "")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// No approval gate exists anywhere: nothing in the walkthrough granted or recorded an approval.
+    func assertNoApprovalRecorded(file: StaticString = #filePath, line: UInt = #line) throws {
+        let gates = try socket.call("gate.list", [:])
+        let list = gates["gates"] as? [Any] ?? []
+        XCTAssertTrue(list.isEmpty, "an approval gate was recorded: \(gates)", file: file, line: line)
+    }
+
+    // MARK: Accessibility tree
+
+    /// Background workspaces can stay mounted, so prefer the match the user can actually reach.
+    func element(_ identifier: String) -> XCUIElement {
+        visible(app.descendants(matching: .any).matching(identifier: identifier))
+    }
+
+    /// First element whose label or value contains `text`, preferring a hittable one.
+    func element(containing text: String) -> XCUIElement {
+        let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
+        return visible(app.descendants(matching: .any).matching(predicate))
+    }
+
+    private func visible(_ query: XCUIElementQuery) -> XCUIElement {
+        let matches = query.allElementsBoundByIndex
+        if matches.count > 1, let reachable = matches.first(where: { $0.isHittable }) { return reachable }
+        return query.firstMatch
+    }
+
+    func elements(containing text: String) -> [XCUIElement] {
+        let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
+        return app.descendants(matching: .any).matching(predicate).allElementsBoundByIndex
+    }
+
+    func require(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,
+                 file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        if !element.waitForExistence(timeout: timeout) {
+            attachHierarchy("missing \(what)")
+            XCTFail("Missing \(what)", file: file, line: line)
+        }
+        return element
+    }
+
+    func requireText(_ text: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
+        _ = require(element(containing: text), "text “\(text)”", timeout: timeout, file: file, line: line)
+    }
+
+    func requireAbsent(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        if element(containing: text).exists {
+            attachHierarchy("unexpected \(text)")
+            XCTFail("Unexpected text “\(text)” in the accessibility tree", file: file, line: line)
+        }
+    }
+
+    func spoken(_ element: XCUIElement) -> String {
+        [element.label, (element.value as? String) ?? ""].filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+
+    /// Presses Tab until `target` holds keyboard focus; returns the spoken labels passed on the way.
+    func tab(to target: XCUIElement, maxPresses: Int = 12, reverse: Bool = false) -> [String]? {
+        var order: [String] = []
+        for _ in 0..<maxPresses {
+            if hasKeyboardFocus(target) { return order }
+            app.typeKey(.tab, modifierFlags: reverse ? .shift : [])
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            if let focused = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "hasKeyboardFocus == true")).allElementsBoundByIndex.last {
+                order.append(spoken(focused))
+            }
+        }
+        return hasKeyboardFocus(target) ? order : nil
+    }
+
+    /// Opens a SwiftUI `DisclosureGroup` titled `title` and waits for `child` to appear.
+    func expandDisclosure(_ title: String, revealing child: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if child.exists { return }
+        let label = element(containing: title)
+        _ = require(label, "disclosure “\(title)”", file: file, line: line)
+        let triangles = app.disclosureTriangles.allElementsBoundByIndex
+        let named = triangles.first { $0.label == title }
+        let nearest = triangles
+            .filter { abs($0.frame.midY - label.frame.midY) < 14 && $0.frame.minX <= label.frame.minX + 4 }
+            .min { abs($0.frame.midY - label.frame.midY) < abs($1.frame.midY - label.frame.midY) }
+        for candidate in [named, nearest, label].compactMap({ $0 }) where candidate.exists {
+            candidate.click()
+            if child.waitForExistence(timeout: 3) { return }
+        }
+        attachHierarchy("disclosure \(title)")
+        XCTFail("Could not expand “\(title)”", file: file, line: line)
+    }
+
+    /// Scrolls `container` until `element` can be clicked; SwiftUI scroll views clip their rows.
+    func reveal(_ element: XCUIElement, within container: XCUIElement) {
+        for _ in 0..<15 where element.exists && !element.isHittable && container.exists {
+            let below = element.frame.midY > container.frame.midY
+            container.scroll(byDeltaX: 0, deltaY: below ? -80 : 80)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+    }
+
+    // MARK: Evidence
+
+    /// Keeps a screenshot of the main window (or `element`) in the result bundle.
+    func capture(_ name: String, _ element: XCUIElement? = nil) {
+        step += 1
+        let shot = (element ?? app.windows.firstMatch).screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = String(format: "%02d-%@", step, name)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func attachHierarchy(_ name: String) {
+        guard let app else { return }
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = "hierarchy: \(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "screen: \(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func attach(_ text: String, named name: String) {
+        let attachment = XCTAttachment(string: text)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func waitUntil(_ timeout: TimeInterval, _ condition: () throws -> Bool) rethrows -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if try condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        return try condition()
+    }
+}
+
+// MARK: - Fixture files and repositories
+
+final class WalkthroughFixture {
+    let root: URL
+
+    init() throws {
+        let base = URL(fileURLWithPath: "/tmp", isDirectory: true)
+            .appendingPathComponent("programa-walk-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        root = base.resolvingSymlinksInPath()
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func url(_ path: String) -> URL { root.appendingPathComponent(path) }
+
+    func write(_ text: String, to path: String) throws {
+        let target = url(path)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: target, atomically: true, encoding: .utf8)
+    }
+
+    @discardableResult
+    func git(_ directory: URL, _ args: String...) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.environment = ["HOME": root.path, "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"]
+        process.currentDirectoryURL = directory
+        process.arguments = ["-c", "user.name=Walkthrough", "-c", "user.email=walkthrough@example.invalid",
+                             "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"] + args
+        let out = Pipe()
+        let err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw NSError(domain: "WalkthroughFixture", code: Int(process.terminationStatus), userInfo: [
+                NSLocalizedDescriptionKey: "git \(args.joined(separator: " ")): \(String(decoding: errData, as: UTF8.self))",
+            ])
+        }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A repository whose `main` holds `src/example.swift` (26 numbered lines tagged `marker`) and
+    /// whose checked-out `feature` branch adds one more commit, so a branch review has a diff.
+    func makeRepository(_ name: String, marker: String) throws -> URL {
+        let repo = url("repos/\(name)")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try git(repo, "init", "-q")
+        try (1...26).map { "// \(marker) \($0)" }.joined(separator: "\n")
+            .write(to: repo.appendingPathComponent("src/example.swift"), atomically: true, encoding: .utf8)
+        try git(repo, "add", "src/example.swift")
+        try git(repo, "commit", "-qm", "\(marker): base")
+        try git(repo, "checkout", "-qb", "feature")
+        try "Synthetic change for the \(marker) walkthrough.\n"
+            .write(to: repo.appendingPathComponent("src/notes.md"), atomically: true, encoding: .utf8)
+        try git(repo, "add", "src/notes.md")
+        try git(repo, "commit", "-qm", "\(marker): feature")
+        return repo
+    }
+
+    func head(_ repo: URL) throws -> String { try git(repo, "rev-parse", "HEAD") }
+
+    /// Every ref and the index state, to prove a walkthrough did not commit, merge or stage.
+    func refState(_ repo: URL) throws -> String {
+        try [git(repo, "for-each-ref", "--format=%(refname) %(objectname)"),
+             git(repo, "rev-parse", "HEAD"),
+             git(repo, "status", "--porcelain=v1", "--untracked-files=all")].joined(separator: "\n")
+    }
+
+    /// The bundled CLI of the app under test.
+    var cliPath: String? {
+        let bundles = [Bundle(for: WalkthroughFixture.self).bundleURL, Bundle.main.bundleURL]
+        var directories: [String] = []
+        let env = ProcessInfo.processInfo.environment
+        if let built = env["BUILT_PRODUCTS_DIR"] { directories.append(built) }
+        if let host = env["TEST_HOST"] {
+            directories.append(URL(fileURLWithPath: host).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().path)
+        }
+        for bundle in bundles {
+            let parts = bundle.standardizedFileURL.path.split(separator: "/")
+            if let index = parts.firstIndex(of: "Products"), index + 1 < parts.count {
+                directories.append("/" + parts.prefix(index + 2).joined(separator: "/"))
+            }
+        }
+        for directory in directories {
+            let apps = ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])
+                .filter { $0.hasSuffix(".app") && !$0.contains("UITests") }.sorted()
+            for app in apps {
+                let path = "\(directory)/\(app)/Contents/Resources/bin/programa"
+                if FileManager.default.isExecutableFile(atPath: path) { return path }
+            }
+        }
+        return nil
+    }
+
+    struct CommandResult {
+        let status: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    func run(_ executable: String, _ args: [String], stdin: String? = nil) throws -> CommandResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = args
+        process.environment = ["HOME": root.path, "PATH": "/usr/bin:/bin"]
+        let input = Pipe()
+        let out = Pipe()
+        let err = Pipe()
+        process.standardInput = input
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        if let stdin { input.fileHandleForWriting.write(Data(stdin.utf8)) }
+        try input.fileHandleForWriting.close()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return CommandResult(status: process.terminationStatus,
+                             stdout: String(decoding: data, as: UTF8.self),
+                             stderr: String(decoding: errData, as: UTF8.self))
+    }
+}
+
+// MARK: - Synthetic Engine
+
+/// A stand-in for Engine's `independent-review.ts findings` read path. The app runs it exactly as
+/// it runs the installed Engine (`PROGRAMA_UI_TEST_ENGINE_ROOT`); it answers from canned JSON per
+/// repository and logs every call so a test can show the app only ever read history.
+struct WalkthroughEngine {
+    let root: URL
+
+    init(fixture: WalkthroughFixture) throws {
+        root = fixture.url("engine")
+        let files = FileManager.default
+        try files.createDirectory(at: root.appendingPathComponent("src/scripts"), withIntermediateDirectories: true)
+        try files.createDirectory(at: root.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try "// synthetic\n".write(to: root.appendingPathComponent("src/scripts/independent-review.ts"), atomically: true, encoding: .utf8)
+        try "\n".write(to: root.appendingPathComponent("src/bunfig.toml"), atomically: true, encoding: .utf8)
+        let script = """
+        #!/bin/sh
+        root='\(root.path)'
+        author=''
+        detail=''
+        prev=''
+        for arg in "$@"; do
+          case "$prev" in
+            --author) author="$arg" ;;
+            --detail) detail="$arg" ;;
+          esac
+          prev="$arg"
+        done
+        repo=$(basename "$(pwd -P)")
+        printf '%s\\t%s\\n' "$repo" "$*" >> "$root/calls.log"
+        file="$root/responses/$repo/$author.json"
+        if [ -n "$detail" ]; then file="$root/responses/$repo/$author-$detail.json"; fi
+        [ -f "$file" ] || exit 3
+        cat "$file"
+        """
+        let bun = root.appendingPathComponent("bin/bun")
+        try script.write(to: bun, atomically: true, encoding: .utf8)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bun.path)
+    }
+
+    var environment: [String: String] { ["PROGRAMA_UI_TEST_ENGINE_ROOT": root.path] }
+
+    func respond(repo: String, author: String, detail: String? = nil, _ object: [String: Any]) throws {
+        let directory = root.appendingPathComponent("responses/\(repo)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let name = detail.map { "\(author)-\($0).json" } ?? "\(author).json"
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+    }
+
+    /// One line per call: the repository folder name, a tab, then the arguments.
+    var calls: [String] {
+        ((try? String(contentsOf: root.appendingPathComponent("calls.log"), encoding: .utf8)) ?? "")
+            .split(separator: "\n").map(String.init)
+    }
+}
+
+// MARK: - Control socket client
+
+enum WalkthroughSocketError: Error, CustomStringConvertible {
+    case transport(String)
+    case rpc(code: String, message: String)
+
+    var description: String {
+        switch self {
+        case .transport(let message): return "socket: \(message)"
+        case .rpc(let code, let message): return "\(code): \(message)"
+        }
+    }
+}
+
+/// Line-delimited JSON over the app's Unix control socket (see tests_v2/programa_client.py).
+final class WalkthroughSocket {
+    private let path: String
+    private var descriptor: Int32 = -1
+    private var buffer = Data()
+    private var nextId = 1
+
+    init(path: String) { self.path = path }
+
+    deinit { close() }
+
+    func connect(timeout: TimeInterval) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastError = "socket file never appeared at \(path)"
+        while Date() < deadline {
+            if FileManager.default.fileExists(atPath: path) {
+                let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+                guard fd >= 0 else { throw WalkthroughSocketError.transport("socket() failed") }
+                var noSigPipe: Int32 = 1
+                setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                var address = sockaddr_un()
+                address.sun_family = sa_family_t(AF_UNIX)
+                let bytes = Array(path.utf8) + [0]
+                guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+                    throw WalkthroughSocketError.transport("socket path too long")
+                }
+                withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+                let result = withUnsafePointer(to: &address) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                    }
+                }
+                if result == 0 {
+                    descriptor = fd
+                    return
+                }
+                lastError = "connect failed: errno \(errno)"
+                Darwin.close(fd)
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        throw WalkthroughSocketError.transport(lastError)
+    }
+
+    func close() {
+        if descriptor >= 0 { Darwin.close(descriptor) }
+        descriptor = -1
+    }
+
+    @discardableResult
+    func call(_ method: String, _ params: [String: Any] = [:], timeout: TimeInterval = 20) throws -> [String: Any] {
+        guard descriptor >= 0 else { throw WalkthroughSocketError.transport("not connected") }
+        let id = nextId
+        nextId += 1
+        var line = try JSONSerialization.data(withJSONObject: ["id": id, "method": method, "params": params])
+        line.append(0x0A)
+        try line.withUnsafeBytes { raw in
+            var offset = 0
+            while offset < raw.count {
+                let sent = Darwin.send(descriptor, raw.baseAddress!.advanced(by: offset), raw.count - offset, 0)
+                guard sent > 0 else { throw WalkthroughSocketError.transport("send failed: errno \(errno)") }
+                offset += sent
+            }
+        }
+        let reply = try readLine(timeout: timeout)
+        guard let object = try JSONSerialization.jsonObject(with: reply) as? [String: Any] else {
+            throw WalkthroughSocketError.transport("not a JSON object: \(String(decoding: reply, as: UTF8.self))")
+        }
+        if object["ok"] as? Bool == true { return object["result"] as? [String: Any] ?? [:] }
+        let error = object["error"] as? [String: Any]
+        throw WalkthroughSocketError.rpc(code: error?["code"] as? String ?? "error",
+                                         message: error?["message"] as? String ?? "\(object)")
+    }
+
+    private func readLine(timeout: TimeInterval) throws -> Data {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if let newline = buffer.firstIndex(of: 0x0A) {
+                let line = Data(buffer[buffer.startIndex..<newline])
+                buffer.removeSubrange(buffer.startIndex...newline)
+                return line
+            }
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { throw WalkthroughSocketError.transport("timed out waiting for a reply") }
+            var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&poller, 1, Int32(min(remaining, 0.2) * 1000))
+            guard ready > 0 else { continue }
+            var chunk = [UInt8](repeating: 0, count: 65536)
+            let count = recv(descriptor, &chunk, chunk.count, 0)
+            guard count > 0 else { throw WalkthroughSocketError.transport("socket closed") }
+            buffer.append(contentsOf: chunk[0..<count])
+        }
+    }
+}
