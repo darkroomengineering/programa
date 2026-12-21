@@ -762,11 +762,37 @@ struct SelectionSnapshot {
     block: bool,
 }
 
+// Both variants encode as a JSON string. Most cells hold a single scalar and
+// need no heap allocation while the terminal is locked.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum CellText {
+    Single(char),
+    String(String),
+}
+
+impl CellText {
+    fn new(base: char, extra: &[char], spacer: bool) -> Self {
+        if spacer {
+            return Self::String(String::new());
+        }
+        if extra.is_empty() && base != '\0' {
+            return Self::Single(base);
+        }
+        let mut text = String::new();
+        if base != '\0' {
+            text.push(base);
+        }
+        text.extend(extra);
+        Self::String(text)
+    }
+}
+
 #[derive(Serialize)]
 struct CellSnapshot {
     column: usize,
     row: usize,
-    text: String,
+    text: CellText,
     width: u8,
     foreground: Rgba,
     explicit_foreground: bool,
@@ -814,15 +840,7 @@ fn snapshot(session: &ProgramaTerminalSession) -> Snapshot {
             let spacer = cell
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
-            let mut text = String::new();
-            if !spacer {
-                if cell.c != '\0' {
-                    text.push(cell.c);
-                }
-                if let Some(extra) = cell.zerowidth() {
-                    text.extend(extra);
-                }
-            }
+            let text = CellText::new(cell.c, cell.zerowidth().unwrap_or_default(), spacer);
             let mut foreground = colors.resolve(cell.fg, term.colors());
             let mut background = colors.resolve(cell.bg, term.colors());
             let inverse = cell.flags.contains(Flags::INVERSE);
