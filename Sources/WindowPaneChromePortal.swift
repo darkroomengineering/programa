@@ -929,12 +929,28 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        updateDropIndicator(for: sender)
+#if DEBUG
+        logDropTarget("draggingEntered", sender)
+#endif
+        return updateDropIndicator(for: sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        updateDropIndicator(for: sender)
+#if DEBUG
+        logDropTarget("draggingUpdated", sender)
+#endif
+        return updateDropIndicator(for: sender)
     }
+
+#if DEBUG
+    private func logDropTarget(_ phase: String, _ sender: NSDraggingInfo) {
+        let location = convert(sender.draggingLocation, from: nil)
+        let index = validatedDropIndex(for: sender).map { String($0) } ?? "nil"
+        let windowFrame = window.map { NSStringFromRect($0.frame) } ?? "nil"
+        let movable = window?.isMovable == true ? 1 : 0
+        dlog("paneChrome.tabBar.\(phase) location=\(NSStringFromPoint(location)) dropIndex=\(index) windowFrame=\(windowFrame) isMovable=\(movable)")
+    }
+#endif
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         clearDropIndicator()
@@ -1535,6 +1551,11 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     override func mouseDragged(with event: NSEvent) {
+#if DEBUG
+        let windowFrame = window.map { NSStringFromRect($0.frame) } ?? "nil"
+        let movable = window?.isMovable == true ? 1 : 0
+        dlog("paneChrome.pill.mouseDragged title=\(titleField.stringValue) windowFrame=\(windowFrame) isMovable=\(movable) locationInWindow=\(NSStringFromPoint(event.locationInWindow))")
+#endif
         guard let start = mouseDownPoint else { return }
         let current = convert(event.locationInWindow, from: nil)
         guard hypot(current.x - start.x, current.y - start.y) > 4,
