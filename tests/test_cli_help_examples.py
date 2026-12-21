@@ -14,7 +14,6 @@ Runs strictly offline in a disposable home:
 
 from __future__ import annotations
 
-import errno
 import json
 import os
 import re
@@ -23,6 +22,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -157,64 +157,175 @@ def run_piped(args: list[str], env: dict[str, str]) -> subprocess.CompletedProce
 
 def run_terminal(args: list[str], env: dict[str, str], timeout: float = 5.0) -> tuple[int, str]:
     """Run CLI attached to a PTY without writing any terminal input."""
+    return run_on_terminal([CLI_PATH, *args], env, timeout)
+
+
+def run_on_terminal(
+    argv: list[str],
+    env: dict[str, str],
+    timeout: float = 5.0,
+    spawn: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+) -> tuple[int, str]:
+    """Run argv attached to a PTY without writing any terminal input."""
     master, slave = os.openpty()
     proc: subprocess.Popen[bytes] | None = None
+    chunks: list[bytes] = []
+
+    def read_queued_output(deadline: float) -> None:
+        while True:
+            try:
+                data = os.read(master, 8192)
+            except BlockingIOError:
+                return
+            if not data:
+                return
+            chunks.append(data)
+            if time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(argv, timeout)
+
     try:
-        proc = subprocess.Popen(
-            [CLI_PATH, *args],
+        # Output processing off, so the reader gets exactly the bytes the process wrote. With it
+        # on, the terminal turns each "\n" into "\r\n", and when its output queue has one byte free
+        # at a newline it stores the "\r", refuses the "\n", and adds a second "\r" on the retry.
+        attrs = termios.tcgetattr(slave)
+        attrs[1] &= ~termios.OPOST
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
+        # This copy of the terminal stays open until the process has exited and its output has
+        # been read. When a process's exit closes the last copy, reads end with EIO, and macOS
+        # drops output nobody has read yet if the terminal is in non-blocking mode.
+        proc = spawn(
+            argv,
             stdin=slave,
             stdout=slave,
             stderr=slave,
             close_fds=True,
             env=env,
         )
-        os.close(slave)
-        slave = -1
-
-        chunks: list[bytes] = []
         os.set_blocking(master, False)
         deadline = time.monotonic() + timeout
-        while True:
+        while proc.poll() is None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 proc.kill()
                 proc.wait(timeout=2.0)
-                raise subprocess.TimeoutExpired([CLI_PATH, *args], timeout)
-            ready, _, _ = select.select([master], [], [], min(0.2, remaining))
+                raise subprocess.TimeoutExpired(argv, timeout)
+            # The open copy of the terminal keeps the process's exit from waking this select, so
+            # check for the exit often: a run ends at most this long after its process.
+            ready, _, _ = select.select([master], [], [], min(0.01, remaining))
             if ready:
-                try:
-                    data = os.read(master, 8192)
-                except OSError as exc:
-                    if exc.errno == errno.EIO:
-                        break
-                    raise
-                if not data:
-                    break
-                chunks.append(data)
-            elif proc.poll() is not None:
-                # Drain any buffered bytes left in the PTY after process exit.
-                while True:
-                    try:
-                        data = os.read(master, 8192)
-                    except OSError:
-                        break
-                    if not data:
-                        break
-                    chunks.append(data)
-                break
-        remaining = max(0.1, deadline - time.monotonic())
-        returncode = proc.wait(timeout=remaining)
+                read_queued_output(deadline)
+        # Everything the process wrote is queued in the terminal now, and the open copy keeps it.
+        read_queued_output(deadline)
+        returncode = proc.returncode
     except BaseException:
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2.0)
         raise
     finally:
-        if slave >= 0:
-            os.close(slave)
+        # The master closes first, so closing the slave never waits for output to be read.
         os.close(master)
+        os.close(slave)
     decoded = b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
     return returncode, decoded
+
+
+# Prints one line with its terminal in non-blocking mode, then exits. macOS drops terminal
+# output nobody has read yet when the last non-blocking copy of the terminal closes.
+LATE_READ_LINE = "terminal output printed before the process exits " * 8
+LATE_READ_CHILD = f"""
+import os, select
+os.set_blocking(1, False)
+data = {(LATE_READ_LINE + chr(10)).encode()!r}
+while data:
+    try:
+        data = data[os.write(1, data):]
+    except BlockingIOError:
+        select.select([], [1], [], 1.0)
+"""
+
+
+def spawn_and_wait_for_exit(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+    """Start a process and return once it has exited: the reader runs late."""
+    proc: subprocess.Popen[bytes] = subprocess.Popen(*args, **kwargs)
+    try:
+        proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=2.0)
+        raise
+    return proc
+
+
+def check_terminal_reader_keeps_output_read_late(check: Callable[[bool, str], None], env: dict[str, str]) -> None:
+    rc, text = run_on_terminal([sys.executable, "-I", "-c", LATE_READ_CHILD], env, spawn=spawn_and_wait_for_exit)
+    expected = LATE_READ_LINE + "\n"
+    check(
+        rc == 0 and text == expected,
+        f"terminal reader lost output printed before exit: rc={rc}, {len(text)} of {len(expected)} bytes read",
+    )
+
+
+# Pauses terminal output, measures how many bytes the terminal queues before a write is
+# refused, then fills it again to one byte short and prints a newline. A terminal that turns
+# "\n" into "\r\n" queues the "\r" in that last byte, refuses the "\n", and queues "\r\n" again
+# when the write is retried. The last line reports the measured size. The measurement relies
+# on macOS, which keeps queueing writes while output is paused; Linux refuses them instead.
+FULL_BUFFER_CHILD = """
+import os, termios
+def write_all(data):
+    while data:
+        data = data[os.write(1, data):]
+termios.tcflow(1, termios.TCOOFF)
+os.set_blocking(1, False)
+size = 0
+while True:
+    try:
+        size += os.write(1, b"a")
+    except BlockingIOError:
+        break
+os.set_blocking(1, True)
+termios.tcflow(1, termios.TCOON)
+termios.tcdrain(1)
+termios.tcflow(1, termios.TCOOFF)
+os.set_blocking(1, False)
+write_all(b"b" * (size - 1))
+try:
+    newline_written = os.write(1, b"\\n") == 1
+except BlockingIOError:
+    newline_written = False
+os.set_blocking(1, True)
+termios.tcflow(1, termios.TCOON)
+write_all((b"" if newline_written else b"\\n") + str(size).encode() + b"\\n")
+"""
+
+
+def check_terminal_reader_keeps_output_when_terminal_queue_fills(
+    check: Callable[[bool, str], None], env: dict[str, str]
+) -> None:
+    rc, text = run_on_terminal([sys.executable, "-I", "-c", FULL_BUFFER_CHILD], env)
+    size_line = text.rstrip("\n").rpartition("\n")[2]
+    size = int(size_line) if size_line.isdigit() else 0
+    expected = "a" * size + "b" * (size - 1) + "\n" + f"{size}\n"
+    check(
+        rc == 0 and size > 0 and text == expected,
+        f"terminal reader changed output when the terminal's queue filled: rc={rc}, "
+        f"{len(text)} characters read, {len(expected)} written, {text.count(chr(13))} carriage returns",
+    )
+
+
+def first_difference(terminal: str, piped: str) -> str:
+    """Say where terminal output first differs from piped output."""
+    if terminal == piped:
+        return "same text"
+    terminal_lines = terminal.splitlines()
+    piped_lines = piped.splitlines()
+    for number, (terminal_line, piped_line) in enumerate(zip(terminal_lines, piped_lines), start=1):
+        if terminal_line != piped_line:
+            return f"line {number}: terminal {terminal_line[:120]!r}, piped {piped_line[:120]!r}"
+    if len(terminal_lines) != len(piped_lines):
+        return f"terminal has {len(terminal_lines)} lines, piped has {len(piped_lines)}"
+    return f"terminal has {len(terminal)} characters, piped has {len(piped)}"
 
 
 def load_descriptors(env: dict[str, str]) -> list[dict[str, Any]]:
@@ -544,6 +655,11 @@ def main() -> int:
         env = make_disposable_env(home)
         baseline_tree = snapshot_tree(home)
 
+        # 0. The terminal reader returns exactly what a process printed, even when it reads late
+        #    or the terminal's output queue fills.
+        check_terminal_reader_keeps_output_read_late(check, env)
+        check_terminal_reader_keeps_output_when_terminal_queue_fills(check, env)
+
         descriptors = load_descriptors(env)
         check(len(descriptors) >= 50, f"unexpectedly small descriptor list: {len(descriptors)}")
 
@@ -557,8 +673,14 @@ def main() -> int:
         check(top_piped_help.returncode == 0 and top_piped_help.stderr == "", f"piped `help` failed: {top_piped_help}")
         check(top_piped_flag.returncode == 0 and top_piped_flag.stdout == top_piped_help.stdout, "piped `--help` diverged from `help`")
         check(top_piped_short.returncode == 0 and top_piped_short.stdout == top_piped_help.stdout, "piped `-h` diverged from `help`")
-        check(top_tty_rc == 0 and top_tty_help == top_piped_help.stdout, "terminal `help` diverged from piped `help`")
-        check(top_tty_flag_rc == 0 and top_tty_flag == top_piped_help.stdout, "terminal `--help` diverged from piped `help`")
+        check(
+            top_tty_rc == 0 and top_tty_help == top_piped_help.stdout,
+            f"terminal `help` diverged from piped `help` (rc={top_tty_rc}; {first_difference(top_tty_help, top_piped_help.stdout)})",
+        )
+        check(
+            top_tty_flag_rc == 0 and top_tty_flag == top_piped_help.stdout,
+            f"terminal `--help` diverged from piped `help` (rc={top_tty_flag_rc}; {first_difference(top_tty_flag, top_piped_help.stdout)})",
+        )
         check("Usage:" in top_piped_help.stdout and "Commands:" in top_piped_help.stdout, "top-level help missing sections")
 
         # 2. Hidden commands stay hidden; visible commands stay visible; passthrough stays passthrough.
@@ -600,7 +722,10 @@ def main() -> int:
 
                 check(piped.returncode == 0 and piped.stderr == "", f"piped `{name} --help` failed: rc={piped.returncode} err={piped.stderr!r}")
                 check(short.returncode == 0 and short.stdout == piped.stdout, f"piped `{name} -h` diverged from `--help`")
-                check(tty_rc == 0 and tty_out == piped.stdout, f"terminal `{name} --help` diverged from piped help (rc={tty_rc})")
+                check(
+                    tty_rc == 0 and tty_out == piped.stdout,
+                    f"terminal `{name} --help` diverged from piped help (rc={tty_rc}; {first_difference(tty_out, piped.stdout)})",
+                )
 
                 if piped.returncode == 0:
                     for err in audit_command_help(desc, piped.stdout, parse_fn):
