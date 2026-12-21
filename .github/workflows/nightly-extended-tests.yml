@@ -528,6 +528,9 @@ jobs:
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
           restore_kbd
+          # Keep the Debug app's event log (key routing and focus) from each walkthrough launch.
+          mkdir -p "$LOG_DIR/app-debug"
+          cp /tmp/programa-debug-ui-walkthrough-*.log "$LOG_DIR/app-debug/" 2>/dev/null || true
           exit "$fail"
 
       - name: Summarize results
