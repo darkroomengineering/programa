@@ -250,6 +250,20 @@ def check_terminal_reader_keeps_output_read_late(check: Callable[[bool, str], No
     )
 
 
+def first_difference(terminal: str, piped: str) -> str:
+    """Say where terminal output first differs from piped output."""
+    if terminal == piped:
+        return "same text"
+    terminal_lines = terminal.splitlines()
+    piped_lines = piped.splitlines()
+    for number, (terminal_line, piped_line) in enumerate(zip(terminal_lines, piped_lines), start=1):
+        if terminal_line != piped_line:
+            return f"line {number}: terminal {terminal_line[:120]!r}, piped {piped_line[:120]!r}"
+    if len(terminal_lines) != len(piped_lines):
+        return f"terminal has {len(terminal_lines)} lines, piped has {len(piped_lines)}"
+    return f"terminal has {len(terminal)} characters, piped has {len(piped)}"
+
+
 def load_descriptors(env: dict[str, str]) -> list[dict[str, Any]]:
     proc = run_piped(["__cli-audit", "descriptors"], env)
     if proc.returncode != 0:
@@ -593,8 +607,14 @@ def main() -> int:
         check(top_piped_help.returncode == 0 and top_piped_help.stderr == "", f"piped `help` failed: {top_piped_help}")
         check(top_piped_flag.returncode == 0 and top_piped_flag.stdout == top_piped_help.stdout, "piped `--help` diverged from `help`")
         check(top_piped_short.returncode == 0 and top_piped_short.stdout == top_piped_help.stdout, "piped `-h` diverged from `help`")
-        check(top_tty_rc == 0 and top_tty_help == top_piped_help.stdout, "terminal `help` diverged from piped `help`")
-        check(top_tty_flag_rc == 0 and top_tty_flag == top_piped_help.stdout, "terminal `--help` diverged from piped `help`")
+        check(
+            top_tty_rc == 0 and top_tty_help == top_piped_help.stdout,
+            f"terminal `help` diverged from piped `help` (rc={top_tty_rc}; {first_difference(top_tty_help, top_piped_help.stdout)})",
+        )
+        check(
+            top_tty_flag_rc == 0 and top_tty_flag == top_piped_help.stdout,
+            f"terminal `--help` diverged from piped `help` (rc={top_tty_flag_rc}; {first_difference(top_tty_flag, top_piped_help.stdout)})",
+        )
         check("Usage:" in top_piped_help.stdout and "Commands:" in top_piped_help.stdout, "top-level help missing sections")
 
         # 2. Hidden commands stay hidden; visible commands stay visible; passthrough stays passthrough.
@@ -636,7 +656,10 @@ def main() -> int:
 
                 check(piped.returncode == 0 and piped.stderr == "", f"piped `{name} --help` failed: rc={piped.returncode} err={piped.stderr!r}")
                 check(short.returncode == 0 and short.stdout == piped.stdout, f"piped `{name} -h` diverged from `--help`")
-                check(tty_rc == 0 and tty_out == piped.stdout, f"terminal `{name} --help` diverged from piped help (rc={tty_rc})")
+                check(
+                    tty_rc == 0 and tty_out == piped.stdout,
+                    f"terminal `{name} --help` diverged from piped help (rc={tty_rc}; {first_difference(tty_out, piped.stdout)})",
+                )
 
                 if piped.returncode == 0:
                     for err in audit_command_help(desc, piped.stdout, parse_fn):
