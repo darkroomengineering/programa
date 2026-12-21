@@ -13,6 +13,7 @@ namespace Programa;
 public sealed partial class MainWindow
 {
     private const string WalkthroughSecret = "walkthrough-fake-secret-0123456789";
+    private static readonly JsonSerializerOptions WalkthroughJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     // ---- Review findings ----
 
@@ -41,10 +42,10 @@ public sealed partial class MainWindow
         var project = WalkthroughDigest(root);
         if (detail is null)
             return JsonSerializer.Serialize(new ReviewHistory(1, project, history.Revision, history.Diff, "ok", DateTimeOffset.UtcNow.AddMinutes(-5),
-                history.Findings.Select(item => item.Finding).ToArray(), 0), ReviewHistoryReader.Json);
+                history.Findings.Select(item => item.Finding).ToArray(), 0), WalkthroughJson);
         var match = history.Findings.FirstOrDefault(item => item.Finding.Id == detail);
         return match is null ? null : JsonSerializer.Serialize(new ReviewHistory.Detail(1, project, history.Revision, history.Diff, match.Finding.Id,
-            match.ServedStatus ?? match.Finding.Status, match.Finding.Blocking, match.History, 0), ReviewHistoryReader.Json);
+            match.ServedStatus ?? match.Finding.Status, match.Finding.Blocking, match.History, 0), WalkthroughJson);
     };
 
     private static string ShortId(string seed) => "#" + WalkthroughDigest(seed)[..8];

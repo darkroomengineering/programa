@@ -293,7 +293,7 @@ jobs:
           PROGRAMA_CI_BUILD: ${{ github.run_id }}
           PROGRAMA_CI_COMMIT: ${{ github.sha }}
         run: |
-          ./scripts/build-windows.ps1 -Version '0.0.0' -Build $env:PROGRAMA_CI_BUILD -Commit $env:PROGRAMA_CI_COMMIT -OutputDirectory "$env:RUNNER_TEMP/programa-windows-ci"
+          ./scripts/build-windows.ps1 -Version '0.0.0' -Build $env:PROGRAMA_CI_BUILD -Commit $env:PROGRAMA_CI_COMMIT -OutputDirectory "$env:RUNNER_TEMP/programa-windows-ci" -WalkthroughDirectory "$env:RUNNER_TEMP/programa-walkthroughs-build"
 
       - name: Run WinUI launch smoke test
         timeout-minutes: 3
@@ -354,11 +354,12 @@ jobs:
 
       # Drives the real window through each scene with the keyboard on synthetic fixtures, checks
       # accessible names, visible text and focus order, and saves a PNG per step (windows/walkthroughs.ps1).
+      # It runs the test-only build from the step above; the uploaded and released executable has none of it.
       - name: Run WinUI walkthroughs
         timeout-minutes: 20
         shell: pwsh
         run: |
-          ./windows/walkthroughs.ps1 -Executable "$env:RUNNER_TEMP/programa-windows-ci/programa-windows.exe" -OutputDirectory "$env:RUNNER_TEMP/windows-walkthroughs"
+          ./windows/walkthroughs.ps1 -Executable "$env:RUNNER_TEMP/programa-walkthroughs-build/programa-walkthroughs.exe" -OutputDirectory "$env:RUNNER_TEMP/windows-walkthroughs"
 
       - name: Upload walkthrough reports and captures
         if: always()

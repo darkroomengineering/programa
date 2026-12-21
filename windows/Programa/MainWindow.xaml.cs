@@ -81,7 +81,10 @@ public sealed partial class MainWindow : Window
         _activationLogged = true;
         LaunchLog.Write("launch ok: window shown");
         LaunchLog.LaunchCompleted = true;
-        if (_smoke) _ = Walkthrough.Current is { } walkthrough ? RunWalkthroughAsync(walkthrough) : RunSmokeTestAsync();
+#if PROGRAMA_WALKTHROUGHS
+        if (_smoke && Walkthrough.Current is { } walkthrough) { _ = RunWalkthroughAsync(walkthrough); return; }
+#endif
+        if (_smoke) _ = RunSmokeTestAsync();
     }
 
     /// <summary>

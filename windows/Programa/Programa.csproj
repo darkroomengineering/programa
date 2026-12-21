@@ -42,6 +42,16 @@
     <AssemblyName>programa</AssemblyName>
   </PropertyGroup>
 
+  <!-- The keyboard walkthroughs CI runs (Walkthroughs/, windows/walkthroughs.ps1) build only into a separate test
+       executable: build-windows.ps1 publishes it with ProgramaWalkthroughs=true, and the app people install compiles
+       none of that folder or the PROGRAMA_WALKTHROUGHS code. -->
+  <PropertyGroup Condition="'$(ProgramaWalkthroughs)' == 'true'">
+    <DefineConstants>$(DefineConstants);PROGRAMA_WALKTHROUGHS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ProgramaWalkthroughs)' != 'true'">
+    <Compile Remove="Walkthroughs\**" />
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(ProgramaMsix)' == 'true'">
     <DefineConstants>$(DefineConstants);PROGRAMA_MSIX</DefineConstants>
     <PublishSingleFile>false</PublishSingleFile>
