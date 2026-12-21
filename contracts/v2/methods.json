@@ -2521,6 +2521,111 @@
       },
       "threading": "off_main"
     },
+    "debug.terminal_stream.attach": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Starts journaling a terminal's raw output and returns the journal epoch and the offset it starts at.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamAttach",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "debug.terminal_stream.detach": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Stops journaling a terminal's raw output and returns the end offset.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamDetach",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "debug.terminal_stream.read": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Reads an attached terminal's raw output journal from a byte offset, as base64, with the next offset and the held window, or reports an overrun.",
+      "errors": [
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamRead",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "surface_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "surface_id",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.terminals": {
       "auth_required": true,
       "debug_only": true,
