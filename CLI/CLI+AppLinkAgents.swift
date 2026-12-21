@@ -38,9 +38,15 @@ extension ProgramaCLI {
                 let args = String(decoding: try encoder.encode(["apps", "mcp", peer.rawValue, "--session", session]), as: UTF8.self)
                 if let entry = existing.first(where: { $0["name"] as? String == peer.rawValue }) {
                     guard entry["enabled"] as? Bool != false,
-                          let transport = entry["transport"] as? [String: Any],
-                          isOwnedBrowseeRegistration(transport, peer: peer, executable: executable) else { continue }
-                    print("mcp_servers.\(peer.rawValue).args=\(args)")
+                          let transport = entry["transport"] as? [String: Any] else { continue }
+                    if isOwnedBrowseeRegistration(transport, peer: peer, executable: executable) {
+                        print("mcp_servers.\(peer.rawValue).args=\(args)")
+                    } else if peer == .browsee, let helper = browseeInstallation()?.helper,
+                              plainStdioArguments(transport, command: helper) == [] {
+                        // Codex filters the pane environment. Preserve the registered command.
+                        let scoped = String(decoding: try encoder.encode(["--session", session]), as: UTF8.self)
+                        print("mcp_servers.browsee.args=\(scoped)")
+                    }
                     continue
                 }
                 let command = String(decoding: try encoder.encode(executable), as: UTF8.self)
@@ -64,17 +70,20 @@ extension ProgramaCLI {
         }
     }
 
-    /// The installer previously used a shared Codex session. Only replace that
-    /// exact registration (or its Claude counterpart) for this invocation.
     private func isOwnedBrowseeRegistration(_ entry: [String: Any], peer: DarkroomPeer, executable: String) -> Bool {
-        guard peer == .browsee, let command = entry["command"] as? String,
-              URL(fileURLWithPath: command).resolvingSymlinksInPath().path == executable,
-              let args = entry["args"] as? [String],
-              (entry["env"] as? [String: String] ?? [:]).isEmpty,
-              (entry["env_vars"] as? [String] ?? []).isEmpty,
-              entry["cwd"] is NSNull || entry["cwd"] == nil,
-              entry["type"] == nil || entry["type"] as? String == "stdio" else { return false }
+        guard peer == .browsee, let args = plainStdioArguments(entry, command: executable) else { return false }
         return args == ["browsee", "mcp"] || args == ["browsee", "mcp", "--session", "programa"]
+    }
+
+    private func plainStdioArguments(_ entry: [String: Any], command: String) -> [String]? {
+        guard let registered = entry["command"] as? String,
+              URL(fileURLWithPath: registered).resolvingSymlinksInPath() == URL(fileURLWithPath: command).resolvingSymlinksInPath(),
+              let args = entry["args"] as? [String],
+              entry["env"] == nil || entry["env"] is NSNull || (entry["env"] as? [String: Any])?.isEmpty == true,
+              entry["env_vars"] == nil || entry["env_vars"] is NSNull || (entry["env_vars"] as? [String])?.isEmpty == true,
+              entry["cwd"] is NSNull || entry["cwd"] == nil,
+              entry["type"] == nil || entry["type"] as? String == "stdio" else { return nil }
+        return args
     }
 
     private func claudeAppLinkRegistrations(environment: [String: String]) -> [String: [[String: Any]]]? {
