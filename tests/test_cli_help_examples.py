@@ -269,7 +269,8 @@ def check_terminal_reader_keeps_output_read_late(check: Callable[[bool, str], No
 # Pauses terminal output, measures how many bytes the terminal queues before a write is
 # refused, then fills it again to one byte short and prints a newline. A terminal that turns
 # "\n" into "\r\n" queues the "\r" in that last byte, refuses the "\n", and queues "\r\n" again
-# when the write is retried. The last line reports the measured size.
+# when the write is retried. The last line reports the measured size. The measurement relies
+# on macOS, which keeps queueing writes while output is paused; Linux refuses them instead.
 FULL_BUFFER_CHILD = """
 import os, termios
 def write_all(data):
