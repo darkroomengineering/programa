@@ -116,6 +116,16 @@ enum AgentAutoResumeSettings {
     static func setEnabled(_ isEnabled: Bool, defaults: UserDefaults = .standard) {
         flag.setEnabled(isEnabled, defaults: defaults)
     }
+
+    /// Whether resumed agents wait at launch until the session restore settles
+    /// (`AgentResumeLaunchGate`) instead of starting as each pane is created.
+    static let resumeAfterRestoreKey = "sessionResumeAgentsAfterRestore"
+    static let defaultResumeAfterRestore = true
+    private static let afterRestoreFlag = UserDefaultsFlag(key: resumeAfterRestoreKey, defaultValue: defaultResumeAfterRestore)
+
+    static func isResumeAfterRestoreEnabled(defaults: UserDefaults = .standard) -> Bool {
+        afterRestoreFlag.isEnabled(defaults: defaults)
+    }
 }
 
 enum LeftoverProcessReaperSettings {

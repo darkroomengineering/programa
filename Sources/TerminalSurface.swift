@@ -683,6 +683,14 @@ final class TerminalSurface: Identifiable, ObservableObject {
         }
     }
 
+    /// Whether restored terminals are still waiting for their one-per-turn creation.
+    static var hasPendingRestoredSurfaceCreations: Bool {
+        switch restoredSurfaceCreateQueue {
+        case .idle: return false
+        case .active: return true
+        }
+    }
+
     private static func drainNextRestoredSurfaceCreation() {
         guard case .active(var pending) = restoredSurfaceCreateQueue else { return }
         while !pending.isEmpty {

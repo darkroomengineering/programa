@@ -31,7 +31,7 @@ The check covers the sections the settings loader applies: `app`, `notifications
 
 ## `app`
 
-General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewPanel` and `openFilesInPanels` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont`, `saveScrollbackOnQuit` and `focusFollowsMouse` in Settings > Terminal; `autoResumeAgents`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
+General app preferences, spread over several Settings categories: `newWorkspacePlacement`, `warnBeforeQuit`, `confirmCloseLastPane`, `commandPaletteSearchesAllSurfaces`, `reviewPanel` and `openFilesInPanels` are in Settings > General; `appearance` and `minimalMode` in Settings > Appearance; `terminalTheme`, `terminalFont`, `saveScrollbackOnQuit` and `focusFollowsMouse` in Settings > Terminal; `autoResumeAgents`, `resumeAgentsAfterRestore`, `reapLeftoverAgentProcesses` and `keepMacAwake` in Settings > Agents.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -45,6 +45,7 @@ General app preferences, spread over several Settings categories: `newWorkspaceP
 | `saveScrollbackOnQuit` | boolean | `true` | Save terminal scrollback when Programa quits and restore it on the next launch. When `false`, terminal scrollback is not written to disk. |
 | `focusFollowsMouse` | boolean | `false` | Automatically focus unfocused split terminal panes when moving the mouse pointer over them in the active key window. |
 | `autoResumeAgents` | boolean | `true` | Resume Claude Code, Codex and OpenCode sessions that were running at quit when their pane is restored. |
+| `resumeAgentsAfterRestore` | boolean | `true` | At launch, hold the resumes until the restored windows have loaded: the restore has finished, its terminals exist and Programa has stayed responsive for half a second. Each held agent starts at most 10 seconds after the first pane was restored, and at once when you select its pane. Agents start in the order their panes were restored. When `false`, each agent starts as its pane is created, which can make Programa slow to respond while many agents start up. Has no effect when `autoResumeAgents` is `false`. |
 | `keepMacAwake` | boolean | `true` | While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep, and the Mac sleeps normally two minutes after the last agent goes idle. Closing the lid still sleeps the Mac unless it is on power with an external display. On Windows it keeps the PC awake the same way (Settings > Agents > Keep PC Awake While Agents Run). |
 | `reapLeftoverAgentProcesses` | boolean | `true` | When a Claude Code session exits, stop the processes it started and left running (MCP servers, dev servers, debug binaries). Processes started with `nohup` are kept. See [Processes an agent leaves behind](workspace-interface.md#processes-an-agent-leaves-behind). |
 | `commandPaletteSearchesAllSurfaces` | boolean | `false` | Search every surface in the command palette switcher instead of only the active workspace. |

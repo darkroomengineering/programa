@@ -1094,6 +1094,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         )
     }
 
+    /// True from the start of the launch session restore until it completes.
+    var isStartupSessionRestoreInProgress: Bool {
+        switch startupSessionState {
+        case .restoring, .finishing: return true
+        case .unprepared, .preparing, .prepared, .explicitOpenAwaitingPreparation, .skippedExplicitly, .complete:
+            return false
+        }
+    }
+
     private func isStartupSessionRestoreCurrent(_ token: UUID) -> Bool {
         switch startupSessionState {
         case .restoring(let current), .finishing(let current): return current == token
@@ -1104,6 +1113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     private func completeStartupSessionRestore(token: UUID) {
         guard isStartupSessionRestoreCurrent(token) else { return }
         startupSessionState = .complete
+        AgentResumeLaunchGate.startupRestoreDidComplete()
         AgentTaskBoardStore.restore(into: AgentSupervisionRegistry.shared)
         saveSessionSnapshot(includeScrollback: false)
         reconcileOrphanedEscrowedSessions()
