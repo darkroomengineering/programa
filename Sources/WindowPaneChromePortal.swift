@@ -1199,6 +1199,10 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
     private let glass = NSGlassEffectView(frame: .zero)
     private let control = NativeTabPillControl(frame: .zero)
 
+    // In minimal mode the pills sit in the titlebar band, where a press on a view that
+    // can move the window lets the window server drag the window instead of the tab.
+    override var mouseDownCanMoveWindow: Bool { false }
+
     var preferredWidth: CGFloat { control.preferredWidth }
 
     override init(frame frameRect: NSRect) {
@@ -1319,6 +1323,8 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
 @MainActor
 @available(macOS 26.0, *)
 private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingSource {
+    override var mouseDownCanMoveWindow: Bool { false }
+
     private let iconView = NSImageView(frame: .zero)
     private let titleField = NSTextField(labelWithString: "")
     private let closeButton = NSButton(frame: .zero)
