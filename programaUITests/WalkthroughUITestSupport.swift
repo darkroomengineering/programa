@@ -17,7 +17,9 @@ class WalkthroughUITestCase: XCTestCase {
         try super.setUpWithError()
         continueAfterFailure = false
         fixture = try WalkthroughFixture()
-        socketPath = "/tmp/programa-walk-\(UUID().uuidString.prefix(8)).sock"
+        // The runner is sandboxed: it cannot write to /tmp or connect() to a socket there, but the
+        // app is not sandboxed and can use the runner's own temporary directory.
+        socketPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("w-\(UUID().uuidString.prefix(8)).sock")
         try? FileManager.default.removeItem(atPath: socketPath)
     }
 
@@ -253,7 +255,7 @@ final class WalkthroughFixture {
     let root: URL
 
     init() throws {
-        let base = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        let base = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("programa-walk-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         root = base.resolvingSymlinksInPath()
@@ -271,10 +273,19 @@ final class WalkthroughFixture {
         try text.write(to: target, atomically: true, encoding: .utf8)
     }
 
+    /// Git itself rather than the `/usr/bin/git` xcrun shim, which needs more than the runner's sandbox allows.
+    private static let gitPath: String = {
+        var candidates: [String] = []
+        if let developer = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] { candidates.append("\(developer)/usr/bin/git") }
+        candidates += ["/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+                       "/Library/Developer/CommandLineTools/usr/bin/git", "/opt/homebrew/bin/git", "/usr/bin/git"]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/git"
+    }()
+
     @discardableResult
     func git(_ directory: URL, _ args: String...) throws -> String {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.executableURL = URL(fileURLWithPath: Self.gitPath)
         process.environment = ["HOME": root.path, "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"]
         process.currentDirectoryURL = directory
         process.arguments = ["-c", "user.name=Walkthrough", "-c", "user.email=walkthrough@example.invalid",
