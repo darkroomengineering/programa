@@ -257,6 +257,53 @@ def check_terminal_reader_keeps_output_read_late(check: Callable[[bool, str], No
     )
 
 
+# Pauses terminal output, measures how many bytes the terminal queues before a write is
+# refused, then fills it again to one byte short and prints a newline. A terminal that turns
+# "\n" into "\r\n" queues the "\r" in that last byte, refuses the "\n", and queues "\r\n" again
+# when the write is retried. The last line reports the measured size.
+FULL_BUFFER_CHILD = """
+import os, termios
+def write_all(data):
+    while data:
+        data = data[os.write(1, data):]
+termios.tcflow(1, termios.TCOOFF)
+os.set_blocking(1, False)
+size = 0
+while True:
+    try:
+        size += os.write(1, b"a")
+    except BlockingIOError:
+        break
+os.set_blocking(1, True)
+termios.tcflow(1, termios.TCOON)
+termios.tcdrain(1)
+termios.tcflow(1, termios.TCOOFF)
+os.set_blocking(1, False)
+write_all(b"b" * (size - 1))
+try:
+    newline_written = os.write(1, b"\\n") == 1
+except BlockingIOError:
+    newline_written = False
+os.set_blocking(1, True)
+termios.tcflow(1, termios.TCOON)
+write_all((b"" if newline_written else b"\\n") + str(size).encode() + b"\\n")
+"""
+
+
+def check_terminal_reader_keeps_output_when_terminal_queue_fills(
+    check: Callable[[bool, str], None], env: dict[str, str]
+) -> None:
+    rc, text = run_on_terminal([sys.executable, "-I", "-c", FULL_BUFFER_CHILD], env)
+    size_line = text.rstrip("\n").rpartition("\n")[2]
+    size = int(size_line) if size_line.isdigit() else 0
+    expected = "a" * size + "b" * (size - 1) + "\n" + f"{size}\n"
+    check(
+        rc == 0 and size > 0 and text == expected,
+        f"terminal reader changed output when the terminal's queue filled: rc={rc}, "
+        f"{len(text)} characters read, {len(expected)} written, {text.count(chr(13))} carriage returns",
+    )
+
+
 def first_difference(terminal: str, piped: str) -> str:
     """Say where terminal output first differs from piped output."""
     if terminal == piped:
@@ -598,8 +645,10 @@ def main() -> int:
         env = make_disposable_env(home)
         baseline_tree = snapshot_tree(home)
 
-        # 0. The terminal reader returns everything a process printed, even when it reads late.
+        # 0. The terminal reader returns exactly what a process printed, even when it reads late
+        #    or the terminal's output queue fills.
         check_terminal_reader_keeps_output_read_late(check, env)
+        check_terminal_reader_keeps_output_when_terminal_queue_fills(check, env)
 
         descriptors = load_descriptors(env)
         check(len(descriptors) >= 50, f"unexpectedly small descriptor list: {len(descriptors)}")
