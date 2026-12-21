@@ -58,10 +58,19 @@ public sealed partial class MainWindow
     /// <summary>A 64-digit lowercase hex digest of the seed, as Engine writes ids and digests.</summary>
     private static string WalkthroughDigest(string seed) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seed)));
 
-    /// <summary>Runs git in a fixture repository; returns its trimmed output, throwing on failure.</summary>
-    private static string WalkthroughGit(string repository, params string[] arguments)
+    /// <summary>Runs git in a fixture repository; returns its trimmed output, throwing on failure. Git sees none of
+    /// the caller's GIT_* variables (GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would aim it at a real repository) and
+    /// no system or global config, so hooks, templates and signing settings stay out of the fixtures.</summary>
+    private string WalkthroughGit(string repository, params string[] arguments)
     {
         var start = new ProcessStartInfo("git") { WorkingDirectory = repository, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToList())
+            start.Environment.Remove(name);
+        var globalConfig = Path.Combine(_walkthroughFixtures!, "empty.gitconfig");
+        if (!File.Exists(globalConfig)) File.WriteAllText(globalConfig, "");
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        start.Environment["GIT_CONFIG_GLOBAL"] = globalConfig;
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         foreach (var argument in new[] { "-c", "user.name=Walkthrough", "-c", "user.email=walkthrough@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false" }.Concat(arguments))
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
@@ -78,7 +87,14 @@ public sealed partial class MainWindow
     {
         var path = Path.Combine(_walkthroughFixtures!, name);
         Directory.CreateDirectory(Path.Combine(path, "src"));
-        WalkthroughGit(path, "init", "-q", "-b", "main");
+        WalkthroughGit(path, "init", "-q", "--template=", "-b", "main");
+        // Stage nothing until git's repository is the one just made: a marker written into the new .git must be
+        // where git says its git directory is.
+        var marker = $"walkthrough-{Guid.NewGuid():N}";
+        File.WriteAllText(Path.Combine(path, ".git", marker), "");
+        var gitDirectory = WalkthroughGit(path, "rev-parse", "--absolute-git-dir");
+        if (!File.Exists(Path.Combine(gitDirectory, marker)))
+            throw new InvalidOperationException($"git in {path} uses {gitDirectory}, not the fixture repository");
         string Lines(string tag) => string.Join("\n", Enumerable.Range(1, 12).Select(line => $"export const {name}{line} = \"{tag} {name} line {line}\";")) + "\n";
         File.WriteAllText(Path.Combine(path, "src", "app.ts"), Lines("first"));
         WalkthroughGit(path, "add", "-A");
