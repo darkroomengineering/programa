@@ -103,9 +103,27 @@ extension TerminalController {
     /// Upper bound for caller-supplied surface.wait / agent.prompt timeouts (one hour).
     nonisolated static let watchedWaitMaxTimeoutMs = 3_600_000
 
-    /// Called once by `handleClient` on its per-connection thread.
-    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32) {
+    private nonisolated static let socketPeerThreadKey = "com.darkroom.programa.socket-peer"
+
+    /// The process that opened a socket connection, as it was when the connection was set up.
+    struct SocketPeer: Equatable {
+        let pid: pid_t
+        let started: ProcessStart
+    }
+
+    /// Called once by `handleClient` on its per-connection thread. Records when `peerPid` started,
+    /// so a request can tell the process that connected from a later one that reused its pid.
+    nonisolated static func v2SetCurrentSocketClientFD(_ fd: Int32, peerPid: pid_t?) {
         Thread.current.threadDictionary[socketClientFDThreadKey] = NSNumber(value: fd)
+        Thread.current.threadDictionary[socketPeerThreadKey] = peerPid.flatMap { pid in
+            processStart(pid).map { SocketPeer(pid: pid, started: $0) }
+        }
+    }
+
+    /// The process that opened the current request's socket, as recorded when the connection was
+    /// set up; nil off a socket thread or when that process was already gone.
+    nonisolated static func v2SocketPeerAtConnect() -> SocketPeer? {
+        Thread.current.threadDictionary[Self.socketPeerThreadKey] as? SocketPeer
     }
 
     /// True when the client that issued the current request has hung up. Peeks without

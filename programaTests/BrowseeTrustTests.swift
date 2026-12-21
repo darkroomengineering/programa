@@ -17,6 +17,11 @@ final class BrowseeTrustTests: XCTestCase {
         BrowseeTrustGrant.Pane(surfaceID: surface, root: root, label: "web · claude")
     }
 
+    /// This test process as the socket peer, recorded as it was when it connected.
+    private func me() throws -> TerminalController.SocketPeer {
+        TerminalController.SocketPeer(pid: getpid(), started: try XCTUnwrap(TerminalController.processStart(getpid())))
+    }
+
     private func errorCode(_ result: TerminalController.V2CallResult) -> String? {
         guard case let .err(code, _, _) = result else { return nil }
         return code
@@ -26,7 +31,7 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testCallerInTheTerminalGetsBrowseesKeyForThatPane() throws {
         var asked: [BrowseeTrustGrant.Pane] = []
-        let result = BrowseeTrustGrant.decide(caller: getpid(), pane: { pane() }, issue: { pane in
+        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane() }, issue: { pane in
             asked.append(pane)
             return .issued(key: key)
         })
@@ -40,7 +45,7 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testCallerOutsideTheTerminalIsRefusedBeforeBrowseeIsAsked() throws {
         let other = try startSleeper()
-        let result = BrowseeTrustGrant.decide(caller: getpid(), pane: { pane(root: other.processIdentifier) }, issue: { _ in
+        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane(root: other.processIdentifier) }, issue: { _ in
             XCTFail("Browsee must not be asked for a caller outside the terminal")
             return .issued(key: key)
         })
@@ -54,10 +59,11 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertFalse(TerminalController.process(getpid(), runsUnder: child.processIdentifier))
     }
 
-    func testReusedCallerPidIsRefused() {
+    func testCallerPidReusedDuringTheWalkIsRefused() {
         var reads = 0
         let result = BrowseeTrustGrant.decide(
-            caller: getpid(), pane: { pane() },
+            caller: TerminalController.SocketPeer(pid: getpid(), started: TerminalController.ProcessStart(seconds: 1, microseconds: 0)),
+            pane: { pane() },
             startOf: { _ in
                 reads += 1
                 return TerminalController.ProcessStart(seconds: UInt64(reads), microseconds: 0)
@@ -68,22 +74,52 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertEqual(errorCode(result), "permission_denied")
     }
 
-    func testUnknownCallerOrClosedTerminalGetsNoKey() {
+    /// The process that connected exited while a child kept the socket open, and a process in the
+    /// terminal now has its pid.
+    func testCallerPidReusedSinceItConnectedIsRefused() {
+        var lookedUp = false
+        let result = BrowseeTrustGrant.decide(
+            caller: TerminalController.SocketPeer(pid: getpid(), started: TerminalController.ProcessStart(seconds: 1, microseconds: 0)),
+            pane: { lookedUp = true; return pane() },
+            issue: { _ in
+                XCTFail("Browsee must not be asked for a process that did not connect")
+                return .issued(key: key)
+            }
+        )
+        XCTAssertEqual(errorCode(result), "unavailable")
+        XCTAssertFalse(lookedUp)
+    }
+
+    /// Each connection runs on its own thread, which records the process that connected.
+    func testConnectionRecordsItsPeerOnItsOwnThread() throws {
+        let recorded = RecordedPeer()
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            TerminalController.v2SetCurrentSocketClientFD(-1, peerPid: getpid())
+            recorded.peer = TerminalController.v2SocketPeerAtConnect()
+            done.signal()
+        }
+        XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(recorded.peer, try me())
+        XCTAssertNil(TerminalController.v2SocketPeerAtConnect(), "another thread has no peer")
+    }
+
+    func testUnknownCallerOrClosedTerminalGetsNoKey() throws {
         var lookedUp = false
         let unknown = BrowseeTrustGrant.decide(caller: nil, pane: { lookedUp = true; return pane() }, issue: { _ in .issued(key: key) })
         XCTAssertEqual(errorCode(unknown), "unavailable")
         XCTAssertFalse(lookedUp)
 
-        let closed = BrowseeTrustGrant.decide(caller: getpid(), pane: { nil }, issue: { _ in
+        let closed = BrowseeTrustGrant.decide(caller: try me(), pane: { nil }, issue: { _ in
             XCTFail("no terminal, no request")
             return .issued(key: key)
         })
         XCTAssertEqual(errorCode(closed), "not_found")
     }
 
-    func testBrowseeRefusalOrSilenceIsReportedWithItsReason() {
+    func testBrowseeRefusalOrSilenceIsReportedWithItsReason() throws {
         for outcome in [BrowseeTrustKeyClient.Outcome.refused(reason: "disabled"), .unavailable(reason: "not_running")] {
-            let result = BrowseeTrustGrant.decide(caller: getpid(), pane: { pane() }, issue: { _ in outcome })
+            let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane() }, issue: { _ in outcome })
             guard case let .err(code, _, data) = result else { return XCTFail("expected an error for \(outcome)") }
             XCTAssertEqual(code, "unavailable")
             let reason: String
@@ -162,6 +198,11 @@ final class BrowseeTrustTests: XCTestCase {
         let chatty = BrowseeTrustKeyClient(endpoint: { rambling.path }, peerIsBrowsee: { _ in true })
         XCTAssertEqual(chatty.issue(paneID: "programa-p", label: "web"), .unavailable(reason: "no_reply"))
 
+        // A line that ends just past Browsee's 512-byte reply is still too long.
+        let longLine = try FakeBrowseeSocket(reply: String(repeating: "x", count: 600) + "\n")
+        let long = BrowseeTrustKeyClient(endpoint: { longLine.path }, peerIsBrowsee: { _ in true })
+        XCTAssertEqual(long.issue(paneID: "programa-p", label: "web"), .unavailable(reason: "no_reply"))
+
         let closed = BrowseeTrustKeyClient(endpoint: { nil }, peerIsBrowsee: { _ in true })
         XCTAssertEqual(closed.issue(paneID: "programa-p", label: "web"), .unavailable(reason: "not_running"))
     }
@@ -173,6 +214,17 @@ final class BrowseeTrustTests: XCTestCase {
         try process.run()
         addTeardownBlock { process.terminate() }
         return process
+    }
+}
+
+/// What a connection thread recorded, handed to the test thread under a lock.
+private final class RecordedPeer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TerminalController.SocketPeer?
+
+    var peer: TerminalController.SocketPeer? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 
@@ -198,11 +250,6 @@ private final class FakeBrowseeSocket: @unchecked Sendable {
         guard listener >= 0, bound == 0, listen(listener, 1) == 0 else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: path])
         }
-        // A line that ends just past Browsee's 512-byte reply is still too long.
-        let longLine = try FakeBrowseeSocket(reply: String(repeating: "x", count: 600) + "\n")
-        let long = BrowseeTrustKeyClient(endpoint: { longLine.path }, peerIsBrowsee: { _ in true })
-        XCTAssertEqual(long.issue(paneID: "programa-p", label: "web"), .unavailable(reason: "no_reply"))
-
         DispatchQueue.global().async { [self] in serve(reply) }
     }
 

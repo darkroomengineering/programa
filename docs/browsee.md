@@ -59,8 +59,10 @@ How a pane gets trusted:
 1. The agent's client starts `programa browsee mcp`, which finds the pane from its
    `programa-<surface id>` session, or else from `PROGRAMA_SURFACE_ID`.
 2. It asks Programa over Programa's socket (`browsee.trust_key`). Programa checks that the
-   calling process runs in that pane: its chain of parent processes reaches the pane's shell,
-   and its start time is checked again afterwards so a reused process id cannot pass.
+   process that opened the connection runs in that pane: its chain of parent processes reaches
+   the pane's shell. Programa notes that process's start time when the connection opens and
+   checks it before and after the walk, so a process that later gets the same process id
+   cannot pass.
 3. Programa checks the code signature of the browsee it reaches and asks it for a single-use
    key for the pane. browsee checks Programa's code signature in turn and issues keys only to
    Programa's signed app.

@@ -1629,7 +1629,7 @@ class TerminalController {
         // `close(socket)` defer is declared FIRST (runs last) and `connection.teardown()` is
         // declared SECOND (runs first).
         let connection = SocketConnection(socket: socket)
-        Self.v2SetCurrentSocketClientFD(socket)  // lets long waits notice a hung-up client
+        Self.v2SetCurrentSocketClientFD(socket, peerPid: peerPid)  // lets long waits notice a hung-up client
         defer { close(socket) }
         defer { connection.teardown() }
 

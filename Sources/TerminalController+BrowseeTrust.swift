@@ -11,7 +11,7 @@ extension TerminalController {
         guard let surfaceID = v2String(params, "surface_id").flatMap(UUID.init(uuidString:))
             .map(RestoredSessionIdAliases.shared.resolve) else { return v2InvalidParam("surface_id") }
         return BrowseeTrustGrant.decide(
-            caller: v2SocketPeerPid(),
+            caller: Self.v2SocketPeerAtConnect(),
             // Main: the terminal's process and titles live on the main actor. A read only; it
             // changes no focus or selection. Browsee is asked off main.
             pane: { v2MainSync { browseeTrustPane(surfaceID) } },
@@ -42,21 +42,23 @@ nonisolated enum BrowseeTrustGrant {
         var id: String { "programa-\(surfaceID.uuidString)" }
     }
 
+    /// `caller` is the process that opened the socket, with its start time when it connected. The
+    /// same start time before and after the walk proves its pid still names that process, not one
+    /// that reused the pid since, perhaps in the pane, while a child kept the socket open.
     static func decide(
-        caller: pid_t?,
+        caller: TerminalController.SocketPeer?,
         pane: () -> Pane?,
         startOf: (pid_t) -> TerminalController.ProcessStart? = TerminalController.processStart,
         runsUnder: (pid_t, pid_t) -> Bool = TerminalController.process(_:runsUnder:),
         issue: (Pane) -> BrowseeTrustKeyClient.Outcome
     ) -> TerminalController.V2CallResult {
-        guard let caller, let started = startOf(caller) else {
+        guard let caller, startOf(caller.pid) == caller.started else {
             return .err(code: "unavailable", message: "Could not identify the calling process", data: nil)
         }
         guard let pane = pane() else {
             return .err(code: "not_found", message: "Terminal not found", data: nil)
         }
-        // The start time read again after the walk proves the pid was not reused by another process meanwhile.
-        guard runsUnder(caller, pane.root), startOf(caller) == started else {
+        guard runsUnder(caller.pid, pane.root), startOf(caller.pid) == caller.started else {
             return .err(
                 code: "permission_denied", message: "Only a process running in that terminal can get a Browsee key for it", data: nil
             )

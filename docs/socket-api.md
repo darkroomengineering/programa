@@ -1319,8 +1319,10 @@ the paired iPhone, as on macOS, and asks live in memory, so restarting the app d
 
 `programa browsee mcp` calls this from inside an agent's terminal to vouch for that terminal to
 browsee, when "Trust Programa panes" is on in browsee (see [browsee.md](browsee.md#trusted-panes)).
-The caller binding is the same as `agent.ask`: the socket's peer process must be the terminal's own
-process or one of its descendants, and a peer outside it gets `permission_denied`. Programa then
+The caller is the process that opened the socket connection, as Programa recorded it when the
+connection was set up: it must still be running and must be the terminal's own process or one of
+its descendants. A peer outside the terminal gets `permission_denied`. A peer that has exited gets
+`unavailable`, even if another process now has its process id. Programa then
 checks the code signature of the running browsee and asks it for a single-use key for the pane.
 The method changes no focus or selection and reads the terminal on the main thread only to find
 its process and title; browsee is asked off the main thread, for at most one second.
