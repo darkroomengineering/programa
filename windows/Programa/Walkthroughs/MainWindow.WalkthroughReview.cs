@@ -317,7 +317,31 @@ public sealed partial class MainWindow
         Clipboard.SetContent(data);
     }
 
+    /// <summary>The Run Inspector scene. It pastes from and copies to the clipboard, so it runs only when the
+    /// clipboard is empty or holds text it can put back, and puts that back afterwards.</summary>
     private async Task RunInspectorScene(WalkthroughRun run)
+    {
+        run.Begin("clipboard");
+        var content = Clipboard.GetContent();
+        string? before = null;
+        string? problem = null;
+        var other = content.AvailableFormats.Where(format => !format.Contains("Text", StringComparison.OrdinalIgnoreCase) && format != "Locale").ToList();
+        if (other.Count > 0) problem = "it holds formats the scene cannot put back: " + string.Join(", ", other);
+        else if (content.Contains(StandardDataFormats.Text))
+        {
+            try { before = await content.GetTextAsync(); }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { problem = "its text could not be read"; }
+        }
+        if (!run.Assert("the clipboard can be put back afterwards", problem is null, "empty or text", problem)) return;
+        try { await RunInspectorSteps(run); }
+        finally
+        {
+            if (before is null) Clipboard.Clear();
+            else SetClipboard(before);
+        }
+    }
+
+    private async Task RunInspectorSteps(WalkthroughRun run)
     {
         run.Begin("fixtures");
         var repository = WalkthroughRepository("inspector");
@@ -327,7 +351,9 @@ public sealed partial class MainWindow
         var workspace = WalkthroughWorkspace(Summary, repository.Path, $"Write-Output '{WalkthroughSecret} {Command}'");
         await WalkthroughSelectByKeys(run, workspace.WorkspaceId);
         var terminal = _terminals[workspace.SurfaceId];
-        await WalkthroughRun.Until(() => terminal.ScreenText()?.Contains(WalkthroughSecret, StringComparison.Ordinal) == true, 20000);
+        // The redaction checks below only mean something once the seeded values are really on screen.
+        if (!run.Assert("the seeded secret and command are on the terminal's screen",
+            await WalkthroughRun.Until(() => WalkthroughScreen(terminal).Contains(WalkthroughSecret + Command, StringComparison.Ordinal), 20000))) return;
         if (await WalkthroughOpenReview(run, workspace.SurfaceId) is not { } panel) return;
 
         run.Begin("open the Run Inspector");
@@ -447,14 +473,19 @@ public sealed partial class MainWindow
         run.Equal("the button confirms the copy", Text("Copied"), copy?.Content as string);
         var copied = await Clipboard.GetContent().GetTextAsync();
         var allowed = new HashSet<string>(["capturedAt", "stale", "statusAtCapture", "reason", "evidence", "retries", "durationMs", .. RunSnapshot.Keys], StringComparer.Ordinal);
-        var fields = copied.Split('\n').Select(line => line.Split('=', 2)[0]).ToList();
-        run.Equal("only allowlisted fields are copied", "", string.Join(", ", fields.Where(field => !allowed.Contains(field))));
-        run.Contains("the copy names the selected attempt's state", "reason=running", copied);
-        run.Contains("the copy marks the snapshot stale", "stale=true", copied);
+        var lines = copied.Split('\n');
+        // Only allowlisted text goes into the report: a field name outside it shows only when it is a plain identifier.
+        var outside = lines.Select(line => line.Split('=', 2)[0]).Where(field => !allowed.Contains(field))
+            .Select(field => Regex.IsMatch(field, "^[A-Za-z]{1,40}$") ? field : "(other text)").ToList();
+        run.Equal("only allowlisted fields are copied", "", string.Join(", ", outside));
+        run.Assert("the copy names the selected attempt's state", lines.Contains("reason=running"), "reason=running", "missing");
+        run.Assert("the copy marks the snapshot stale", lines.Contains("stale=true"), "stale=true", "missing");
         foreach (var (seed, value) in new[] { ("fake secret", WalkthroughSecret), ("workspace summary", Summary), ("command", Command), ("workspace id", workspace.WorkspaceId),
             ("surface id", workspace.SurfaceId), ("repository path", repository.Path), ("model", "claude-sonnet-5-5"), ("harness", "claude") })
-            run.Assert($"the copy leaves out the {seed}", !copied.Contains(value, StringComparison.OrdinalIgnoreCase), "absent", copied);
-        run.Note("copied diagnostics:\n" + copied);
+            run.Assert($"the copy leaves out the {seed}", !copied.Contains(value, StringComparison.OrdinalIgnoreCase), "absent", "present");
+        // Allowlisted fields with plain values only (timestamps, numbers, states); anything else is withheld.
+        run.Note("copied diagnostics, allowlisted fields only:\n" + string.Join("\n", lines.Where(line => allowed.Contains(line.Split('=', 2)[0]))
+            .Select(line => Regex.IsMatch(line.Split('=', 2).ElementAtOrDefault(1) ?? "", "^[A-Za-z0-9_.:+-]{0,40}$") ? line : line.Split('=', 2)[0] + "=(withheld)")));
         await run.Capture("copied");
 
         run.Begin("narrow window");
