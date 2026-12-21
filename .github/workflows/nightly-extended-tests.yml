@@ -486,7 +486,8 @@ jobs:
           set -uo pipefail
           SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
           LOG_DIR="$RUNNER_TEMP/ui-logs"
-          mkdir -p "$LOG_DIR"
+          BUNDLE_DIR="$RUNNER_TEMP/ui-xcresults"
+          mkdir -p "$LOG_DIR" "$BUNDLE_DIR"
           RESULTS="$RUNNER_TEMP/ui-results.txt"
           : > "$RESULTS"
           fail=0
@@ -504,6 +505,7 @@ jobs:
               -derivedDataPath "$PROGRAMA_DERIVED_DATA_DIR" \
               -destination "platform=macOS" \
               -maximum-test-execution-time-allowance 180 \
+              -resultBundlePath "$BUNDLE_DIR/$safe.xcresult" \
               -only-testing:"programaUITests/$class" \
               ${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"} \
               test-without-building > "$LOG_DIR/$safe.log" 2>&1; then
@@ -535,6 +537,16 @@ jobs:
           path: |
             ${{ runner.temp }}/ui-logs/
             ${{ runner.temp }}/ui-results.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Result bundles keep each test's screenshots and attachments for walkthrough evidence.
+      - name: Upload UI result bundles
+        if: always() && steps.select.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-test-xcresults
+          path: ${{ runner.temp }}/ui-xcresults/
           if-no-files-found: ignore
           retention-days: 14
 
