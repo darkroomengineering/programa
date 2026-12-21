@@ -37,7 +37,7 @@ class WalkthroughUITestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += [
             "-AppleLanguages", "(en)",
-            "-AppleKeyboardUIMode", "3",
+            "-AppleKeyboardUIMode", "2",
             "-socketControlMode", "allowAll",
             "-reviewPanel", "agentsToo",
         ] + arguments
@@ -123,7 +123,7 @@ class WalkthroughUITestCase: XCTestCase {
 
     /// First element whose label or value contains `text`, preferring a hittable one.
     func element(containing text: String) -> XCUIElement {
-        let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
+        let predicate = Self.textPredicate(text)
         return visible(app.descendants(matching: .any).matching(predicate))
     }
 
@@ -134,8 +134,15 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     func elements(containing text: String) -> [XCUIElement] {
-        let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
+        let predicate = Self.textPredicate(text)
         return app.descendants(matching: .any).matching(predicate).allElementsBoundByIndex
+    }
+
+    /// Matches `text` in a label, or in the value of a text element. A value can be a number
+    /// (a slider, a scroll bar), and `CONTAINS` on a number throws inside the app and kills it.
+    static func textPredicate(_ text: String) -> NSPredicate {
+        let textTypes = [XCUIElement.ElementType.staticText, .textView, .textField].map { NSNumber(value: $0.rawValue) }
+        return NSPredicate(format: "label CONTAINS %@ OR (elementType IN %@ AND value CONTAINS %@)", text, textTypes, text)
     }
 
     func require(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10,

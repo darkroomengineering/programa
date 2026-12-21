@@ -43,11 +43,11 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertTrue(mirrored.label.contains("Threads unknown (no PR)"), mirrored.label)
         let sources = sourceButtons()
         XCTAssertEqual(sources.count, 2, "both mirror sources stay choosable: \(sources.map(\.label))")
-        XCTAssertTrue(sources.contains { $0.label.hasPrefix("Large mirror one,") })
-        XCTAssertTrue(sources.contains { $0.label.hasPrefix("Large mirror two,") })
-        let cloneRow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large clone,") }, "\(labels)")
+        XCTAssertTrue(sources.contains { $0.label.hasPrefix("Large mirror one · ") })
+        XCTAssertTrue(sources.contains { $0.label.hasPrefix("Large mirror two · ") })
+        let cloneRow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large clone · ") }, "\(labels)")
         XCTAssertFalse(cloneRow.label.contains("identical sources"), cloneRow.label)
-        let smallRow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Small review,") }, "\(labels)")
+        let smallRow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Small review · ") }, "\(labels)")
         XCTAssertTrue(smallRow.label.contains("1 file changed, HEAD \(smallHead)"), smallRow.label)
         for row in pendingRows() {
             XCTAssertFalse(row.label.contains("CI passing"), "no CI result exists, so none may be claimed: \(row.label)")
@@ -55,7 +55,7 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
         requireText("Pending Reviews")
 
         // Focus order: Tab walks the rows and each mirror source, reading each full label.
-        let mirrorTwoSource = try XCTUnwrap(sources.first { $0.label.hasPrefix("Large mirror two,") })
+        let mirrorTwoSource = try XCTUnwrap(sources.first { $0.label.hasPrefix("Large mirror two · ") })
         guard let order = tab(to: mirrorTwoSource, maxPresses: 14) else {
             attachHierarchy("pending focus")
             return XCTFail("Tab never reached the second mirror's source")
@@ -69,7 +69,7 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
         _ = try socket.call("workspace.close", ["workspace_id": mirrorTwo.workspace])
         XCTAssertTrue(waitUntil(10) { !pendingRows().contains { $0.label.contains("identical sources") } },
                       "closing a source must drop it: \(pendingRows().map(\.label))")
-        let remaining = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large mirror one,") },
+        let remaining = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large mirror one · ") },
                                       "the other mirror's source is kept: \(pendingRows().map(\.label))")
         XCTAssertTrue(remaining.label.contains("12 files changed"))
         XCTAssertFalse(pendingRows().contains { $0.label.contains("Large mirror two") })
@@ -78,7 +78,7 @@ final class PendingReviewWalkthroughUITests: WalkthroughUITestCase {
         // A changed HEAD: commit in the clone, then open its review by keyboard.
         try fixture.git(clone, "commit", "-qam", "clone: land the edits")
         let cloneHead = String(try fixture.head(clone).prefix(7))
-        let cloneNow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large clone,") })
+        let cloneNow = try XCTUnwrap(pendingRows().first { $0.label.hasPrefix("Large clone · ") })
         if tab(to: cloneNow, maxPresses: 14) == nil {
             attachHierarchy("clone focus")
             XCTFail("Tab never reached the clone's review")

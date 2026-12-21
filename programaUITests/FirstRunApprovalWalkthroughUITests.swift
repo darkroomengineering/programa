@@ -14,7 +14,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
     func testSetupAssistantByKeyboard() throws {
         try launchApp()
         openSetupAssistant()
-        let panel = require(app.windows["programa.setupAssistant"], "setup assistant window")
+        let panel = require(element("programa.setupAssistant"), "setup assistant")
         requireText("Step 1 of 4")
         requireText("Choose a Look")
         for title in ["Skip Setup", "Skip", "Continue"] {
@@ -53,7 +53,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         openSetupAssistant()
         requireText("Step 1 of 4")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(waitUntil(5) { !app.windows["programa.setupAssistant"].exists }, "Escape is Skip Setup")
+        XCTAssertTrue(waitUntil(5) { !element("programa.setupAssistant").exists }, "Escape is Skip Setup")
     }
 
     /// Missing sign-in, paused work, a failed action and one approval request each read clearly;
@@ -192,7 +192,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         let help = app.menuBars.menuBarItems["Help"]
         require(help, "Help menu").click()
         require(app.menuItems["Set Up Programa…"], "Set Up Programa… menu item").click()
-        _ = require(app.windows["programa.setupAssistant"], "setup assistant window")
+        _ = require(element("programa.setupAssistant"), "setup assistant")
     }
 
     private func runPaletteEntry(_ name: String) {
