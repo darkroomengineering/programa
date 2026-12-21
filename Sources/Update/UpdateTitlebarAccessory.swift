@@ -54,14 +54,14 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
             let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
             popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
         }
-        // A popover opened from the keyboard never becomes key on its own: the main window stays
-        // key with the terminal as first responder, so Tab and typing reach the terminal behind
-        // the popover. Make the popover key and give its content first responder.
+        // The popover never becomes the app's key window: it shares key state with the main
+        // window, whose first responder stays the terminal, so Tab and typing would reach the
+        // terminal behind it. Its content takes first responder instead; the terminal focus
+        // repairs check `holdsKeyboardFocus` so they do not take it back while it is open.
         let popoverWindow = hostingController.view.window
 #if DEBUG
         focusProbe.start(popoverWindow: popoverWindow)
 #endif
-        popoverWindow?.makeKey()
         popoverWindow?.makeFirstResponder(hostingController.view)
 #if DEBUG
         dlog("popover.focus take responder=\(popoverWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") " +
@@ -72,6 +72,17 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 #if DEBUG
     private let focusProbe = NotificationsPopoverFocusProbe()
 #endif
+
+    /// Whether `responder` belongs to the open popover's content.
+    func holdsKeyboardFocus(_ responder: NSResponder?) -> Bool {
+        guard popover.isShown, let content = popover.contentViewController?.view else { return false }
+        var current = responder
+        while let candidate = current {
+            if candidate === content { return true }
+            current = candidate.nextResponder
+        }
+        return false
+    }
 
     @discardableResult
     func dismissIfShown() -> Bool {

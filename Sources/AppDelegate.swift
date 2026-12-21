@@ -2629,6 +2629,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     ) -> Bool {
         guard let responder else { return true }
         if responder is NSWindow { return true }
+        // The notifications popover's content lives in the popover's window but is this
+        // window's first responder while the popover is open.
+        if notificationsPopoverController.holdsKeyboardFocus(responder) { return false }
         guard responderHasViableKeyRoutingOwner(responder, in: window) else {
             return true
         }
@@ -4216,6 +4219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
 
     func isNotificationsPopoverShown() -> Bool {
         notificationsPopoverController.isShown
+    }
+
+    func notificationsPopoverHoldsKeyboardFocus(_ responder: NSResponder?) -> Bool {
+        notificationsPopoverController.holdsKeyboardFocus(responder)
     }
 
     // MARK: - Agent status badges
