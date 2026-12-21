@@ -4989,9 +4989,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
             return false
         }
 
-#if DEBUG
-        if notificationsPopoverController.isShown { NotificationsPopoverFocusProbe.logKey(event) }
-#endif
         // When the notifications popover is open, Escape should dismiss it immediately.
         if flags.isEmpty, event.keyCode == 53, notificationsPopoverController.dismissIfShown() {
             return true
