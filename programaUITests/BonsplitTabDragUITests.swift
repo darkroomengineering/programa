@@ -81,11 +81,15 @@ final class BonsplitTabDragUITests: XCTestCase {
             steps: 28,
             dragDuration: 0.45
         )
+        let dropIndicatorShown = waitForCondition(timeout: 2.0) { dropIndicator.exists }
+        // A screen capture needs no accessibility snapshot, which a drag in progress can block.
+        attach(XCUIScreen.main.screenshot(), named: "tab-drag-drop-indicator")
         XCTAssertTrue(
-            waitForCondition(timeout: 2.0) { dropIndicator.exists },
+            dropIndicatorShown,
             "Expected dragging beta onto alpha to reveal the Bonsplit drop indicator."
         )
         endMouseDrag(dragSession, at: destination)
+        attach(window.screenshot(), named: "tab-drag-after-drop")
 
         XCTAssertTrue(
             waitForJSONKey("trackedPaneTabTitles", equals: reorderedOrder, atPath: dataPath, timeout: 5.0) != nil,
@@ -644,25 +648,25 @@ final class BonsplitTabDragUITests: XCTestCase {
         return min(gapIfOriginIsBottomLeft, gapIfOriginIsTopLeft)
     }
 
+    private func attach(_ screenshot: XCUIScreenshot, named name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private struct RawMouseDragSession {
-        let source: CGEventSource
-        let start: CGPoint
+        let mouse: UITestMouseDriver
     }
 
     private func beginMouseDrag(
         from start: CGPoint,
         holdDuration: TimeInterval = 0.15
     ) -> RawMouseDragSession? {
-        let source = CGEventSource(stateID: .hidSystemState)
-        XCTAssertNotNil(source, "Expected CGEventSource for raw mouse drag")
-        guard let source else { return nil }
-
-        postMouseEvent(type: .mouseMoved, at: start, source: source)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-
-        postMouseEvent(type: .leftMouseDown, at: start, source: source)
+        guard let mouse = UITestMouseDriver.make() else { return nil }
+        mouse.press(at: start)
         RunLoop.current.run(until: Date().addingTimeInterval(holdDuration))
-        return RawMouseDragSession(source: source, start: start)
+        return RawMouseDragSession(mouse: mouse)
     }
 
     private func continueMouseDrag(
@@ -671,43 +675,15 @@ final class BonsplitTabDragUITests: XCTestCase {
         steps: Int = 20,
         dragDuration: TimeInterval = 0.30
     ) {
-        let clampedSteps = max(2, steps)
-        for step in 1...clampedSteps {
-            let progress = CGFloat(step) / CGFloat(clampedSteps)
-            let point = CGPoint(
-                x: session.start.x + ((end.x - session.start.x) * progress),
-                y: session.start.y + ((end.y - session.start.y) * progress)
-            )
-            postMouseEvent(type: .leftMouseDragged, at: point, source: session.source)
-            RunLoop.current.run(until: Date().addingTimeInterval(dragDuration / Double(clampedSteps)))
-        }
+        session.mouse.move(to: end, steps: steps, duration: dragDuration)
     }
 
     private func endMouseDrag(
         _ session: RawMouseDragSession,
         at end: CGPoint
     ) {
-        postMouseEvent(type: .leftMouseUp, at: end, source: session.source)
+        session.mouse.release(at: end)
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-    }
-
-    private func postMouseEvent(
-        type: CGEventType,
-        at point: CGPoint,
-        source: CGEventSource
-    ) {
-        guard let event = CGEvent(
-            mouseEventSource: source,
-            mouseType: type,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        ) else {
-            XCTFail("Expected CGEvent for mouse type \(type.rawValue) at \(point)")
-            return
-        }
-
-        event.setIntegerValueField(.mouseEventClickState, value: 1)
-        event.post(tap: .cghidEventTap)
     }
 
 }
