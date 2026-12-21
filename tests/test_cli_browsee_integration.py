@@ -630,6 +630,14 @@ class BrowseeIntegrationTests(unittest.TestCase):
         box.start_browsee()
         failures = [
             ({"code": "unavailable", "message": "Browsee issued no key: disabled", "data": {"reason": "disabled"}}, "unavailable, disabled"),
+            (
+                {
+                    "code": "unavailable",
+                    "message": "Programa vouches for panes only with Socket Control set to Programa processes only: socket_mode",
+                    "data": {"reason": "socket_mode"},
+                },
+                "unavailable, socket_mode",
+            ),
             ({"code": "permission_denied", "message": "Only a process running in that terminal can get a Browsee key for it"}, "permission_denied"),
             ({"code": "not_found", "message": "Terminal not found"}, "not_found"),
             ({"code": "method_not_found", "message": "Unknown method"}, "method_not_found"),

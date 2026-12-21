@@ -28,6 +28,19 @@ final class BrowseeTrustTests: XCTestCase {
         TerminalController.PinnedProcess(pid: pid, started: TerminalController.ProcessStart(seconds: seconds, microseconds: 0))
     }
 
+    /// `decide` on a socket set to Programa processes only, the one mode that vouches for panes.
+    private func decide(
+        caller: TerminalController.PinnedProcess?,
+        pane: () -> BrowseeTrustGrant.Pane?,
+        startOf: (pid_t) -> TerminalController.ProcessStart? = TerminalController.processStart,
+        runsUnder: (pid_t, pid_t) -> Bool = TerminalController.process(_:runsUnder:),
+        issue: (BrowseeTrustGrant.Pane) -> BrowseeTrustKeyClient.Outcome
+    ) -> TerminalController.V2CallResult {
+        BrowseeTrustGrant.decide(
+            socketMode: .programaOnly, caller: caller, pane: pane, startOf: startOf, runsUnder: runsUnder, issue: issue
+        )
+    }
+
     private func errorCode(_ result: TerminalController.V2CallResult) -> String? {
         guard case let .err(code, _, _) = result else { return nil }
         return code
@@ -37,7 +50,7 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testCallerInTheTerminalGetsBrowseesKeyForThatPane() throws {
         var asked: [BrowseeTrustGrant.Pane] = []
-        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane() }, issue: { pane in
+        let result = decide(caller: try me(), pane: { pane() }, issue: { pane in
             asked.append(pane)
             return .issued(key: key)
         })
@@ -51,7 +64,7 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testCallerOutsideTheTerminalIsRefusedBeforeBrowseeIsAsked() throws {
         let other = try startSleeper()
-        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane(root: .init(pid: other.processIdentifier)) }, issue: { _ in
+        let result = decide(caller: try me(), pane: { pane(root: .init(pid: other.processIdentifier)) }, issue: { _ in
             XCTFail("Browsee must not be asked for a caller outside the terminal")
             return .issued(key: key)
         })
@@ -71,7 +84,7 @@ final class BrowseeTrustTests: XCTestCase {
         for inside in [true, false] {
             let root = pinned(getpid() + 1, startedAt: 7)
             var reads = 0
-            let result = BrowseeTrustGrant.decide(
+            let result = decide(
                 caller: pinned(getpid(), startedAt: 1),
                 pane: { pane(root: root) },
                 startOf: { pid in
@@ -90,7 +103,7 @@ final class BrowseeTrustTests: XCTestCase {
     /// terminal now has its pid.
     func testCallerPidReusedSinceItConnectedIsRefused() {
         var lookedUp = false
-        let result = BrowseeTrustGrant.decide(
+        let result = decide(
             caller: pinned(getpid(), startedAt: 1),
             pane: { lookedUp = true; return pane() },
             issue: { _ in
@@ -107,7 +120,7 @@ final class BrowseeTrustTests: XCTestCase {
     /// The terminal's process exited and another process got its pid, perhaps one the caller runs
     /// under, while the terminal still reports the old pid.
     func testPaneRootReplacedSinceTheTerminalStartedItIsRefusedBeforeBrowseeIsAsked() throws {
-        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane(root: pinned(getpid(), startedAt: 1)) }, issue: { _ in
+        let result = decide(caller: try me(), pane: { pane(root: pinned(getpid(), startedAt: 1)) }, issue: { _ in
             XCTFail("Browsee must not be asked for a terminal whose process ended")
             return .issued(key: key)
         })
@@ -119,7 +132,7 @@ final class BrowseeTrustTests: XCTestCase {
         for inside in [true, false] {
             let root = pinned(getpid() + 1, startedAt: 7)
             var rootReads = 0
-            let result = BrowseeTrustGrant.decide(
+            let result = decide(
                 caller: caller,
                 pane: { pane(root: root) },
                 startOf: { pid in
@@ -138,7 +151,7 @@ final class BrowseeTrustTests: XCTestCase {
     }
 
     func testPaneWithoutALiveRootGetsNoKey() throws {
-        let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane(root: nil) }, issue: { _ in
+        let result = decide(caller: try me(), pane: { pane(root: nil) }, issue: { _ in
             XCTFail("a terminal with no process to vouch under gets no key")
             return .issued(key: key)
         })
@@ -185,6 +198,30 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 4242, started: nil, recorded: started, revived: true), "no process has the pid")
     }
 
+    // MARK: The socket
+
+    /// In the socket's other modes any process running as the user can connect, type into a pane
+    /// and start `programa browsee mcp` there on stdio it controls, so no pane gets a key.
+    func testOnlyASocketForProgramaProcessesGetsAKey() throws {
+        for mode in SocketControlMode.allCases where mode != .programaOnly {
+            var lookedUp = false
+            let result = BrowseeTrustGrant.decide(
+                socketMode: mode, caller: try me(), pane: { lookedUp = true; return pane() }, issue: { _ in
+                    XCTFail("Browsee must not be asked on a \(mode.rawValue) socket")
+                    return .issued(key: key)
+                }
+            )
+            guard case let .err(code, _, data) = result else { return XCTFail("expected an error for \(mode.rawValue)") }
+            XCTAssertEqual(code, "unavailable", mode.rawValue)
+            XCTAssertEqual((data as? [String: Any])?["reason"] as? String, "socket_mode", mode.rawValue)
+            XCTAssertFalse(lookedUp, "no terminal is looked up on a \(mode.rawValue) socket")
+        }
+        let result = BrowseeTrustGrant.decide(
+            socketMode: .programaOnly, caller: try me(), pane: { pane() }, issue: { _ in .issued(key: key) }
+        )
+        guard case .ok = result else { return XCTFail("expected a key on a socket for Programa processes, got \(result)") }
+    }
+
     // MARK: The connection
 
     /// Each connection runs on its own thread, which records the process that connected.
@@ -203,11 +240,11 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testUnknownCallerOrClosedTerminalGetsNoKey() throws {
         var lookedUp = false
-        let unknown = BrowseeTrustGrant.decide(caller: nil, pane: { lookedUp = true; return pane() }, issue: { _ in .issued(key: key) })
+        let unknown = decide(caller: nil, pane: { lookedUp = true; return pane() }, issue: { _ in .issued(key: key) })
         XCTAssertEqual(errorCode(unknown), "unavailable")
         XCTAssertFalse(lookedUp)
 
-        let closed = BrowseeTrustGrant.decide(caller: try me(), pane: { nil }, issue: { _ in
+        let closed = decide(caller: try me(), pane: { nil }, issue: { _ in
             XCTFail("no terminal, no request")
             return .issued(key: key)
         })
@@ -216,7 +253,7 @@ final class BrowseeTrustTests: XCTestCase {
 
     func testBrowseeRefusalOrSilenceIsReportedWithItsReason() throws {
         for outcome in [BrowseeTrustKeyClient.Outcome.refused(reason: "disabled"), .unavailable(reason: "not_running")] {
-            let result = BrowseeTrustGrant.decide(caller: try me(), pane: { pane() }, issue: { _ in outcome })
+            let result = decide(caller: try me(), pane: { pane() }, issue: { _ in outcome })
             guard case let .err(code, _, data) = result else { return XCTFail("expected an error for \(outcome)") }
             XCTAssertEqual(code, "unavailable")
             let reason: String
