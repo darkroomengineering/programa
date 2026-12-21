@@ -14,11 +14,12 @@
 // once the request's events are posted. Any local process can connect, so a line
 // without the token is refused before its JSON is read. While the button is down, only
 // the pid that pressed it may move, release or press again.
-// The job's directory receives ready.json after the permission self-test. While the
-// button is down, the helper releases it if the requesting process exits or sends
-// nothing for --idle-release-seconds. It exits when the directory holds a "stop"
-// file, when the directory disappears, or after --max-seconds. Both checks also run
-// during a move, which stops early and releases the button when one applies.
+// The job's directory receives ready.json once the permission self-test passes; when it
+// fails, the helper exits with status 77 and writes nothing. While the button is down,
+// the helper releases it if the requesting process exits or sends nothing for
+// --idle-release-seconds. It exits when the directory holds a "stop" file, when the
+// directory disappears, or after --max-seconds. Both checks also run during a move,
+// which stops early and releases the button when one applies.
 //
 // Usage: PROGRAMA_UI_MOUSE_HELPER_TOKEN=<random token> \
 //        ui-test-mouse-helper --dir <path> --port <port>
@@ -53,7 +54,6 @@ struct Ready: Encodable {
     let pid: Int32
     let postEventAccess: Bool
     let accessibilityTrusted: Bool
-    let selfTestAccepted: Bool
 }
 
 struct HeldButton {
@@ -77,6 +77,13 @@ func describe(_ point: CGPoint) -> String {
 
 func cursorLocation() -> CGPoint {
     CGEvent(source: nil)?.location ?? .zero
+}
+
+func displayBounds(containing point: CGPoint) -> CGRect {
+    var display = CGMainDisplayID()
+    var count: UInt32 = 0
+    CGGetDisplaysWithPoint(point, 1, &display, &count)
+    return CGDisplayBounds(count > 0 ? display : CGMainDisplayID())
 }
 
 func leftButtonIsDown() -> Bool {
@@ -162,21 +169,35 @@ guard let source = CGEventSource(stateID: .hidSystemState) else {
 // MARK: - Permission check
 
 // Moving the cursor with a posted event shows whether macOS accepts this process's
-// events: without the grant the event is dropped and the cursor stays put.
+// events: without the grant the event is dropped and the cursor stays put. The probe
+// point heads for the middle of the cursor's display, so a screen edge cannot stop it.
 let postEventAccess = CGPreflightPostEventAccess()
 let accessibilityTrusted = AXIsProcessTrusted()
 let origin = cursorLocation()
-let probe = CGPoint(x: origin.x + 9, y: origin.y + 9)
+let screen = displayBounds(containing: origin)
+let probe = CGPoint(
+    x: origin.x + (origin.x < screen.midX ? 9 : -9),
+    y: origin.y + (origin.y < screen.midY ? 9 : -9)
+)
 _ = post(.mouseMoved, at: probe, source: source)
-pause(0.2)
-let afterProbe = cursorLocation()
-let selfTestAccepted = hypot(afterProbe.x - probe.x, afterProbe.y - probe.y) < 1.5
+var afterProbe = cursorLocation()
+var selfTestAccepted = false
+for _ in 0..<20 where !selfTestAccepted {
+    pause(0.1)
+    afterProbe = cursorLocation()
+    selfTestAccepted = hypot(afterProbe.x - probe.x, afterProbe.y - probe.y) < 1.5
+}
 _ = post(.mouseMoved, at: origin, source: source)
 log(
     "pid=\(getpid()) ppid=\(getppid()) CGPreflightPostEventAccess=\(postEventAccess) "
         + "AXIsProcessTrusted=\(accessibilityTrusted) self-test moved \(describe(origin)) -> \(describe(probe)), "
         + "cursor now \(describe(afterProbe)), accepted=\(selfTestAccepted)"
 )
+guard selfTestAccepted else {
+    log("macOS dropped the self-test event: this process may not post mouse events")
+    exit(77)
+}
+
 // MARK: - Request loop
 
 let deadline = Date().addingTimeInterval(maxSeconds)
@@ -381,8 +402,7 @@ do {
         Ready(
             pid: getpid(),
             postEventAccess: postEventAccess,
-            accessibilityTrusted: accessibilityTrusted,
-            selfTestAccepted: selfTestAccepted
+            accessibilityTrusted: accessibilityTrusted
         ),
         to: directory.appendingPathComponent("ready.json")
     )

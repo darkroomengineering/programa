@@ -499,13 +499,21 @@ jobs:
           swiftc -O -o "$RUNNER_TEMP/ui-test-mouse-helper" scripts/ui-test-mouse-helper.swift
           PROGRAMA_UI_MOUSE_HELPER_TOKEN="$HELPER_TOKEN" \
             "$RUNNER_TEMP/ui-test-mouse-helper" --dir "$HELPER_DIR" --port "$HELPER_PORT" --max-seconds 7200 > "$HELPER_LOG" 2>&1 &
-          echo "MOUSE_HELPER_PID=$!" >> "$GITHUB_ENV"
+          HELPER_PID=$!
+          echo "MOUSE_HELPER_PID=$HELPER_PID" >> "$GITHUB_ENV"
           echo "MOUSE_HELPER_DIR=$HELPER_DIR" >> "$GITHUB_ENV"
           # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
           echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_PORT=$HELPER_PORT" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_PROGRAMA_UI_MOUSE_HELPER_TOKEN=$HELPER_TOKEN" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do
             if [ -f "$HELPER_DIR/ready.json" ]; then break; fi
+            if ! kill -0 "$HELPER_PID" 2>/dev/null; then
+              cat "$HELPER_LOG"
+              status=0
+              wait "$HELPER_PID" || status=$?
+              echo "ERROR: mouse helper exited with status $status before it was ready (77: macOS refused its mouse events)" >&2
+              exit 1
+            fi
             sleep 0.5
           done
           cat "$HELPER_LOG"
