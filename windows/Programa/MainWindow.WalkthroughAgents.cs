@@ -71,12 +71,17 @@ public sealed partial class MainWindow
             {
                 run.Equal($"{agent.Title}: row name", $"{agent.Title}, {Localizer.Get("AgentNeedsInput")}", WalkthroughRun.Name(row.Item));
                 run.Equal($"{agent.Title}: the agent's exact words show under it", agent.Message, row.Message.Text);
+                // The line is one trimmed row; the whole command, target and consequence must still reach people.
+                run.Equal($"{agent.Title}: a screen reader hears the agent's exact words", agent.Message, WalkthroughRun.HelpText(row.Item));
+                run.Equal($"{agent.Title}: hovering the line shows all of it", agent.Message, ToolTipService.GetToolTip(row.Message) as string);
+                if (row.Message.IsTextTrimmed) run.Note($"{agent.Title}: the sidebar line is cut off at this width");
             }
             else
             {
                 // A finished or failed agent gives its line to the newer notification (SidebarRowModel.PickStatus).
                 run.Equal($"{agent.Title}: row name", $"{agent.Title}, {Localizer.Get(agent.BodyKey)}", WalkthroughRun.Name(row.Item));
                 run.Equal($"{agent.Title}: the failure shows under it", Localizer.Get(agent.BodyKey), row.Message.Text);
+                run.Note($"{agent.Title}: the agent's own words (\"{agent.Message}\") give way to the notification text in the sidebar");
             }
         }
         await run.Capture("sidebar");
@@ -118,7 +123,7 @@ public sealed partial class MainWindow
         run.Assert("Enter goes to the terminal that asked", await WalkthroughRun.Until(() => SelectedWorkspace()?.Id == api.WorkspaceId, 5000),
             api.WorkspaceId, SelectedWorkspace()?.Id);
         run.Equal("the request is still waiting", "blocked/permission", $"{apiTerminal.ProgramStatus?.State}/{apiTerminal.ProgramStatus?.Kind}");
-        run.Equal("nothing was typed into it", screenBefore, WalkthroughScreen(apiTerminal));
+        WalkthroughUntyped(run, "nothing was typed into it", screenBefore, apiTerminal);
         run.Equal("the approval gate is still pending", "pending", Gates.Value.List().FirstOrDefault()?.State.WireKind);
         await run.Capture("after-opening");
 
@@ -239,7 +244,7 @@ public sealed partial class MainWindow
         await WalkthroughRun.Pause(1000);
         row = _sidebarRows.GetValueOrDefault(mission.WorkspaceId);
         run.Equal("the gate leaves the status alone", $"checkout-mission, {Localizer.Get("AgentWorking")}", row is null ? null : WalkthroughRun.Name(row.Item));
-        run.Equal("the gate types nothing into the terminal", screenBefore, WalkthroughScreen(terminal));
+        WalkthroughUntyped(run, "the gate types nothing into the terminal", screenBefore, terminal);
         run.Equal("the gate posts no notification", notificationsBefore.ToString(), _notifications.Items.Count.ToString());
         await run.Capture("gate-pending");
 

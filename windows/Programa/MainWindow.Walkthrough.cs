@@ -135,6 +135,15 @@ public sealed partial class MainWindow
     /// <summary>The terminal's screen without whitespace, so a reflow after a split or resize reads the same.</summary>
     private static string WalkthroughScreen(TerminalView terminal) => System.Text.RegularExpressions.Regex.Replace(terminal.ScreenText() ?? "", "\\s+", "");
 
+    /// <summary>Checks nothing was typed into the terminal since <paramref name="before"/>. A narrower pane rewraps the
+    /// prompt and can push its head off screen, so the shorter screen must end the longer one; typed text would follow
+    /// the prompt and break that.</summary>
+    private static void WalkthroughUntyped(WalkthroughRun run, string what, string before, TerminalView terminal)
+    {
+        var after = WalkthroughScreen(terminal);
+        run.Assert(what, after.Length > 0 && (after.EndsWith(before, StringComparison.Ordinal) || before.EndsWith(after, StringComparison.Ordinal)), before, after);
+    }
+
     private static bool WalkthroughInside(DependencyObject? node, DependencyObject container) => WalkthroughRun.Inside(node, container);
 
     /// <summary>Moves focus with Tab (or Shift+Tab) until it matches, never leaving <paramref name="scope"/>, so Tab
@@ -150,7 +159,7 @@ public sealed partial class MainWindow
             else await run.Press(VirtualKey.Tab);
         }
         if (match(run.Focused)) return true;
-        run.Note($"{run.Request.Scene}: Tab did not reach {what} from inside its view; focus was on {WalkthroughRun.Name(run.Focused)}");
+        run.Assert($"Tab reaches {what}", false, what, $"focus on {WalkthroughRun.Name(run.Focused)}");
         await run.StartFocus(fallback, $"Tab left the view before {what}");
         return match(run.Focused);
     }

@@ -238,7 +238,7 @@ public sealed partial class MainWindow
         await run.Capture("verified-fix");
 
         run.Begin("view actions only view");
-        run.Equal("nothing was typed into the reviewed terminal", screenBefore, WalkthroughScreen(terminal));
+        WalkthroughUntyped(run, "nothing was typed into the reviewed terminal", screenBefore, terminal);
         run.Equal("Send to agent never ran", "0", sends.ToString());
         run.Equal("no review comment was added", "0", panel.Comments.Count.ToString());
         run.Equal("no approval gate was opened or settled", "0", Gates.Value.List().Count.ToString());
@@ -350,6 +350,7 @@ public sealed partial class MainWindow
             await WalkthroughReach(run, node => ReferenceEquals(node, paste), inspector, paste, "Paste snapshot", backwards: !WalkthroughOnHeader(run.Focused, inspector));
             await run.Press(VirtualKey.Enter);
             await WalkthroughRun.Pause(600);
+            run.Assert("focus stays on Paste snapshot after pasting", ReferenceEquals(run.Focused, paste), Text("Paste"), WalkthroughRun.Name(run.Focused));
         }
 
         run.Begin("unavailable snapshot");
@@ -370,6 +371,7 @@ public sealed partial class MainWindow
         ComboBox? picker = null;
         run.Assert("confirming shows the report", await WalkthroughRun.Until(() => (picker = run.Find<ComboBox>(inspector).FirstOrDefault()) is not null, 5000));
         if (picker is null) return;
+        run.Assert("confirming moves focus to the attempt picker", await WalkthroughRun.Until(() => WalkthroughInside(run.Focused, picker), 2000), Text("Attempt"), WalkthroughRun.Name(run.Focused));
         var text = run.Text(inspector);
         run.Contains("an old snapshot is marked outdated", Text("Stale"), text);
         run.Contains("its latest attempt reads as running at capture, not live", $"{Text("Latest")} · {Text("Running")}", text);
@@ -424,6 +426,8 @@ public sealed partial class MainWindow
             await run.Press(VirtualKey.Enter);
             await WalkthroughRun.Until(() => (picker = run.Find<ComboBox>(inspector).FirstOrDefault()) is not null, 5000);
             run.Equal("pasting it again keeps attempt #3 selected", "2", picker?.SelectedIndex.ToString());
+            run.Assert("confirming again moves focus to the attempt picker", picker is { } again && await WalkthroughRun.Until(() => WalkthroughInside(run.Focused, again), 2000),
+                Text("Attempt"), WalkthroughRun.Name(run.Focused));
         }
         else run.Assert("confirm button after pasting again", false, Text("Confirm"), run.Text(inspector));
         if (picker is null) return;

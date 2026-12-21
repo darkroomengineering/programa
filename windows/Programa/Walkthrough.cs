@@ -255,6 +255,9 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         _ => $"({element.GetType().Name})",
     };
 
+    /// <summary>The help text a screen reader reads after the name.</summary>
+    internal static string HelpText(UIElement element) => Peer(element)?.GetHelpText() ?? "";
+
     internal static string ItemStatus(DependencyObject element) => AutomationProperties.GetItemStatus(element);
 
     private static bool Shown(DependencyObject node) =>
@@ -295,8 +298,16 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     /// <summary>The content of each open popup: flyouts, menus.</summary>
     internal List<UIElement> Popups() => VisualTreeHelper.GetOpenPopupsForXamlRoot(Root).Select(popup => popup.Child).OfType<UIElement>().ToList();
 
-    /// <summary>The open popup's content that holds the element, or null when it is in the window.</summary>
-    internal UIElement? PopupOf(DependencyObject element) => Popups().FirstOrDefault(child => Inside(element, child));
+    /// <summary>The outermost element with a size that holds the element inside an open popup, for captures; null
+    /// when the element is in the window. A flyout's popup root can measure 0x0 around its presenter.</summary>
+    internal UIElement? PopupOf(DependencyObject element)
+    {
+        if (Popups().FirstOrDefault(child => Inside(element, child)) is not { } root) return null;
+        UIElement? sized = null;
+        for (var current = element; current is not null; current = ReferenceEquals(current, root) ? null : VisualTreeHelper.GetParent(current))
+            if (current is UIElement { ActualSize: { X: > 0, Y: > 0 } } candidate) sized = candidate;
+        return sized;
+    }
 
     /// <summary>Elements of a type inside open popups only.</summary>
     internal IEnumerable<T> InPopups<T>() where T : DependencyObject => Popups().SelectMany(child => Find<T>(child));
@@ -372,10 +383,10 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
             var dpi = 96 * Root.RasterizationScale;
             encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
             await encoder.FlushAsync();
-            var bytes = new byte[stream.Size];
             stream.Seek(0);
-            await stream.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None);
-            await File.WriteAllBytesAsync(Path.Combine(request.Folder, file), bytes);
+            using (var input = stream.AsStreamForRead())
+            using (var output = File.Create(Path.Combine(request.Folder, file)))
+                await input.CopyToAsync(output);
             _step.Captures.Add(file);
         }
         catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException)
