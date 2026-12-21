@@ -48,13 +48,20 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
         if let bell = MainWindowToolbar.notificationsItem(in: window) {
             popover.show(relativeTo: bell)
-            return
+        } else {
+            contentView.layoutSubtreeIfNeeded()
+            let bounds = contentView.bounds
+            let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
+            popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
         }
-        contentView.layoutSubtreeIfNeeded()
-        let bounds = contentView.bounds
-        let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
-        popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
+#if DEBUG
+        focusProbe.start(popoverWindow: hostingController.view.window)
+#endif
     }
+
+#if DEBUG
+    private let focusProbe = NotificationsPopoverFocusProbe()
+#endif
 
     @discardableResult
     func dismissIfShown() -> Bool {
@@ -75,6 +82,7 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
         // Clear the content view controller to stop SwiftUI observers when popover is hidden
         popover.contentViewController = nil
 #if DEBUG
+        focusProbe.stop()
         // UI-test seam: lets XCUITests check that typing stayed out of the terminal while the
         // popover was open, without the control socket. No-op unless PROGRAMA_UI_TEST_KEYEQUIV_PATH is set.
         if UITestRecorder.isEnabled,
@@ -385,3 +393,57 @@ private final class NotificationRowContextMenuNSView: NSView {
     @objc private func markReadAction() { onMarkRead?() }
     @objc private func markUnreadAction() { onMarkUnread?() }
 }
+
+#if DEBUG
+/// Debug-log trail of keyboard focus while the notifications popover is open: which window is
+/// key, what its first responder is, and the call stack behind every key-window change.
+@MainActor
+final class NotificationsPopoverFocusProbe {
+    private var observers: [NSObjectProtocol] = []
+
+    func start(popoverWindow: NSWindow?) {
+        stop()
+        Self.log("show", popoverWindow: popoverWindow)
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                let stack = Thread.callStackSymbols.dropFirst(1).prefix(16)
+                    .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
+                    .joined(separator: " | ")
+                MainActor.assumeIsolated {
+                    let window = (note.object as? NSWindow).map(Self.describe) ?? "nil"
+                    dlog("popover.focus \(name.rawValue) window={\(window)} stack=\(stack)")
+                }
+            })
+        }
+        for delay in [0.05, 0.3, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak popoverWindow] in
+                Self.log("after \(delay)s", popoverWindow: popoverWindow)
+            }
+        }
+    }
+
+    func stop() {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+    }
+
+    static func logKey(_ event: NSEvent) {
+        let target = event.window.map(describe) ?? "nil"
+        let key = NSApp.keyWindow.map(describe) ?? "nil"
+        dlog("popover.focus keyDown keyCode=\(event.keyCode) eventWindow={\(target)} keyWindow={\(key)}")
+    }
+
+    private static func log(_ stage: String, popoverWindow: NSWindow?) {
+        let popover = popoverWindow.map(describe) ?? "nil"
+        let key = NSApp.keyWindow.map(describe) ?? "nil"
+        let main = NSApp.mainWindow.map(describe) ?? "nil"
+        dlog("popover.focus \(stage) active=\(NSApp.isActive ? 1 : 0) popover={\(popover)} key={\(key)} main={\(main)}")
+    }
+
+    private static func describe(_ window: NSWindow) -> String {
+        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+        return "\(type(of: window)) id=\(window.identifier?.rawValue ?? "-") isKey=\(window.isKeyWindow ? 1 : 0) " +
+            "canBecomeKey=\(window.canBecomeKey ? 1 : 0) visible=\(window.isVisible ? 1 : 0) firstResponder=\(responder)"
+    }
+}
+#endif
