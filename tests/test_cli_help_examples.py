@@ -239,7 +239,12 @@ while data:
 def spawn_and_wait_for_exit(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
     """Start a process and return once it has exited: the reader runs late."""
     proc: subprocess.Popen[bytes] = subprocess.Popen(*args, **kwargs)
-    proc.wait(timeout=5.0)
+    try:
+        proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=2.0)
+        raise
     return proc
 
 
