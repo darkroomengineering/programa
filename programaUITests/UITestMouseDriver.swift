@@ -109,15 +109,19 @@ final class UITestMouseDriver {
         }
     }
 
-    /// Releases the left button at `point`.
+    /// Releases the left button at `point`. A release that fails leaves the press
+    /// outstanding, so `releaseIfPressed` tries again at teardown.
     func release(at point: CGPoint) {
         position = point
-        isPressed = false
+        let released: Bool
         switch route {
         case .direct(let source):
-            post(.leftMouseUp, at: point, source: source)
+            released = post(.leftMouseUp, at: point, source: source)
         case .helper(let helper):
-            send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: helper, timeout: 5)
+            released = send(HelperRequest(kind: "release", x: point.x, y: point.y, steps: nil, duration: nil, pid: getpid()), to: helper, timeout: 5)
+        }
+        if released {
+            isPressed = false
         }
     }
 
@@ -128,7 +132,9 @@ final class UITestMouseDriver {
         release(at: position)
     }
 
-    private func post(_ type: CGEventType, at point: CGPoint, source: CGEventSource) {
+    /// Returns whether the event was posted; a failure is also a test failure.
+    @discardableResult
+    private func post(_ type: CGEventType, at point: CGPoint, source: CGEventSource) -> Bool {
         guard let event = CGEvent(
             mouseEventSource: source,
             mouseType: type,
@@ -136,23 +142,26 @@ final class UITestMouseDriver {
             mouseButton: .left
         ) else {
             XCTFail("Expected CGEvent for mouse type \(type.rawValue) at \(point)")
-            return
+            return false
         }
         event.setIntegerValueField(.mouseEventClickState, value: 1)
         event.post(tap: .cghidEventTap)
+        return true
     }
 
-    private func send(_ request: HelperRequest, to helper: HelperEndpoint, timeout: TimeInterval) {
+    /// Returns whether the helper acknowledged the request; a failure is also a test failure.
+    @discardableResult
+    private func send(_ request: HelperRequest, to helper: HelperEndpoint, timeout: TimeInterval) -> Bool {
         guard let body = try? JSONEncoder().encode(request) else {
             XCTFail("Expected to encode mouse helper request \(request.kind)")
-            return
+            return false
         }
         let line = Data("\(helper.token) ".utf8) + body + Data("\n".utf8)
 
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
             XCTFail("Expected a socket for the mouse helper: \(String(cString: strerror(errno)))")
-            return
+            return false
         }
         defer { close(fd) }
         var enabled: Int32 = 1
@@ -172,7 +181,7 @@ final class UITestMouseDriver {
         }
         guard connected == 0 else {
             XCTFail("Expected the mouse helper on 127.0.0.1:\(helper.port) for \(request.kind): \(String(cString: strerror(errno)))")
-            return
+            return false
         }
 
         let sent = line.withUnsafeBytes { buffer in
@@ -180,7 +189,7 @@ final class UITestMouseDriver {
         }
         guard sent == line.count else {
             XCTFail("Expected to send mouse helper request \(request.kind): \(String(cString: strerror(errno)))")
-            return
+            return false
         }
 
         // The helper answers with one JSON line once the request's events are posted.
@@ -191,8 +200,9 @@ final class UITestMouseDriver {
         }
         guard let ack = try? JSONDecoder().decode(HelperAck.self, from: reply) else {
             XCTFail("Expected the mouse helper to acknowledge \(request.kind) within \(timeout)s. reply=\(String(decoding: reply, as: UTF8.self))")
-            return
+            return false
         }
         XCTAssertTrue(ack.ok, "Mouse helper refused \(request.kind): \(ack.detail)")
+        return ack.ok
     }
 }

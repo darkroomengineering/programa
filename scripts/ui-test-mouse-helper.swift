@@ -230,12 +230,15 @@ func pauseMove(_ seconds: TimeInterval, holding button: HeldButton) -> String? {
     }
 }
 
-func release(reason: String) {
-    guard let button = held else { return }
-    _ = post(.leftMouseUp, at: button.point, source: source)
+/// Returns false, with the button still held, when the event could not be created.
+@discardableResult
+func release(reason: String) -> Bool {
+    guard let button = held else { return true }
+    guard post(.leftMouseUp, at: button.point, source: source) else { return false }
     pause(0.05)
     log("released at \(describe(button.point)) (\(reason)); leftButtonDown=\(leftButtonIsDown())")
     held = nil
+    return true
 }
 
 func perform(_ request: Request) -> Ack {
@@ -298,7 +301,9 @@ func perform(_ request: Request) -> Ack {
             return Ack(ok: false, detail: "release without a press")
         }
         held?.point = target
-        release(reason: "requested")
+        guard release(reason: "requested") else {
+            return Ack(ok: false, detail: "could not create leftMouseUp")
+        }
         let detail = "release at \(describe(target)): cursor \(describe(cursorLocation())), leftButtonDown=\(leftButtonIsDown())"
         return Ack(ok: true, detail: detail)
     }
