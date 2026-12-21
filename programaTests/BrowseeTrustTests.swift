@@ -152,6 +152,33 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertNil(BrowseeTrustGrant.root(pinned: pinned(1, startedAt: 7), current: 1, exited: false, interrupted: false), "launchd")
     }
 
+    /// A new terminal vouches under the child Programa just started, as Programa first sees it.
+    func testNewTerminalPinsTheChildProgramaJustStarted() {
+        let started = TerminalController.ProcessStart(seconds: 9, microseconds: 1)
+        XCTAssertEqual(
+            BrowseeTrustGrant.pinRoot(pid: 4242, started: started, recorded: nil, revived: false),
+            TerminalController.PinnedProcess(pid: 4242, started: started)
+        )
+        XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 4242, started: nil, recorded: nil, revived: false), "the child is already gone")
+        XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 1, started: started, recorded: nil, revived: false), "launchd")
+    }
+
+    /// A restored terminal's process was started by an earlier run of Programa and reparented
+    /// since, so its saved pid may name another process by now. Programa vouches under it only
+    /// while the process under that pid started when the one it recorded did: not under a process
+    /// that took the pid while Programa was closed, nor for a terminal saved with no start time.
+    func testRestoredTerminalPinsOnlyTheProcessProgramaRecorded() {
+        let started = TerminalController.ProcessStart(seconds: 9, microseconds: 1)
+        let other = TerminalController.ProcessStart(seconds: 11, microseconds: 0)
+        XCTAssertEqual(
+            BrowseeTrustGrant.pinRoot(pid: 4242, started: started, recorded: started, revived: true),
+            TerminalController.PinnedProcess(pid: 4242, started: started)
+        )
+        XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 4242, started: other, recorded: started, revived: true), "another process has the pid")
+        XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 4242, started: started, recorded: nil, revived: true), "no start time was recorded")
+        XCTAssertNil(BrowseeTrustGrant.pinRoot(pid: 4242, started: nil, recorded: started, revived: true), "no process has the pid")
+    }
+
     // MARK: The connection
 
     /// Each connection runs on its own thread, which records the process that connected.
