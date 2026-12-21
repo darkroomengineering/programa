@@ -9,9 +9,10 @@ browsee's socket does not answer it starts browsee with `open -g -b com.darkroom
 waits for the socket, and fails with a clear error if it never answers. Nothing but the
 helper ever writes to stdout, which is the agent's MCP channel.
 
-Inside a pane, `browsee mcp` first asks Programa's socket for a trusted-pane key
-(`browsee.trust_key`) and hands it to the helper on a pipe named by `--trust-key-fd`, never in
-argv or the environment. Any refusal, malformed reply or silence starts the helper without it.
+With a pane's own session, `programa-<surface id>`, `browsee mcp` first asks Programa's socket for
+a trusted-pane key (`browsee.trust_key`) and hands it to the helper on a pipe named by
+`--trust-key-fd`, never in argv or the environment. A shared session such as `programa` gets no
+key, even inside a pane. Any refusal, malformed reply or silence starts the helper without it.
 
 When HOME is so long that browsee's socket path does not fit the 104-byte sun_path, browsee
 keeps its socket under a hashed name in its fallback folder, and any socket answering there
@@ -586,20 +587,26 @@ class BrowseeIntegrationTests(unittest.TestCase):
             self.assertNotIn(KEY, text, f"the key must not reach the helper's {name}")
         self.assertNotIn("trusted-pane key", proc.stderr)
 
-    def test_the_pane_comes_from_the_session_then_the_environment(self) -> None:
+    def test_only_a_panes_own_session_asks_programa_for_a_key(self) -> None:
         box = self.sandbox()
         box.start_browsee()
         programa = box.start_programa(issues_key)
-        for command, args, session, pane in [
-            ("apps", ("mcp", "browsee", "--session", f"programa-{OTHER_SURFACE_ID}"), f"programa-{OTHER_SURFACE_ID}", OTHER_SURFACE_ID),
-            ("browsee", ("mcp", "--session", "programa"), "programa", SURFACE_ID),
-        ]:
-            with self.subTest(command=command, args=args):
-                proc = box.run(*args, surface=SURFACE_ID, command=command, timeout=30)
-                self.assertOK(proc)
-                self.assertEqual(programa.trust_requests()[-1], {"surface_id": pane})
-                self.assertEqual(box.log("helper.log")[0].split(" ")[:3], ["--session", session, "--trust-key-fd"])
-                self.assertEqual((box.state / "helper-key.log").read_text(encoding="utf-8"), KEY + "\n")
+        session = f"programa-{OTHER_SURFACE_ID}"
+        proc = box.run("mcp", "browsee", "--session", session, surface=SURFACE_ID, command="apps", timeout=30)
+        self.assertOK(proc)
+        self.assertEqual(programa.trust_requests(), [{"surface_id": OTHER_SURFACE_ID}])
+        self.assertEqual(box.log("helper.log")[0].split(" ")[:3], ["--session", session, "--trust-key-fd"])
+        self.assertEqual((box.state / "helper-key.log").read_text(encoding="utf-8"), KEY + "\n")
+
+        # The shared session that `install-mcp` registers for Codex and Antigravity asks as usual,
+        # even inside a pane: browsee would refuse a pane's key for it.
+        (box.state / "helper-key.log").unlink()
+        proc = box.run("mcp", "--session", "programa", surface=SURFACE_ID, timeout=30)
+        self.assertOK(proc)
+        self.assertEqual(programa.trust_requests(), [{"surface_id": OTHER_SURFACE_ID}], "no key for a shared session")
+        self.assertEqual(box.log("helper.log"), ["--session programa"])
+        self.assertFalse((box.state / "helper-key.log").exists())
+        self.assertNotIn("trusted-pane key", proc.stderr)
 
     def test_every_refusal_starts_the_asking_helper_and_never_echoes_the_reply(self) -> None:
         box = self.sandbox()
