@@ -148,10 +148,16 @@ def measure(fixture, sample_path=None):
     t0 = time.monotonic()
     app = fixture.launch()
 
+    failures = []
+
     def sampler():
         tick = 0
         while not stop.is_set():
-            table = process_table()
+            try:
+                table = process_table()
+            except HarnessError as error:
+                failures.append(str(error))
+                return
             now = time.monotonic() - t0
             pids = tracked_pids(table, app.pid)
             samples.append((now, {pid: table[pid][1] for pid in pids}))
@@ -170,12 +176,18 @@ def measure(fixture, sample_path=None):
                 except OSError:
                     stop.wait(0.05)
                     continue
+            at = time.monotonic() - t0
+            ping_ms = math.nan
             try:
-                at = time.monotonic() - t0
                 ping_ms = connection.round_trip_ms("system.ping")
-                main_ms = connection.round_trip_ms("window.current")
-                probes.append((at, main_ms, ping_ms))
+                probes.append((at, connection.round_trip_ms("window.current"), ping_ms))
             except (OSError, ValueError):
+                # A probe that never came back is a stall at least as long as the wait so far;
+                # dropping it would hide the worst stalls from the percentiles.
+                waited_ms = (time.monotonic() - t0 - at) * 1000.0
+                if math.isnan(ping_ms):
+                    ping_ms = waited_ms
+                probes.append((at, waited_ms, ping_ms))
                 connection.close()
                 connection = None
                 continue
@@ -199,6 +211,7 @@ def measure(fixture, sample_path=None):
     stop.set()
     for thread in threads:
         thread.join(timeout=PROBE_TIMEOUT_S + 70)
+    require(not failures, f"Process sampling failed: {failures[:1]}")
     require(app.poll() is None, f"App exited during the measurement (status {app.returncode})")
     if stacks:
         print(f"--- main thread, hot frames over 1-11 s ({sample_path.name}) ---\n{stacks[0]}", flush=True)
@@ -240,7 +253,7 @@ def trial_metrics(fixture, app_pid, agents, samples, probes, socket_ready_s, wal
     # A stub run before this launch was started by the seeding launch itself, not by a resume.
     markers = fixture.markers_of("resume")
     early = [m for m in markers if m["started"] < wall_start]
-    markers = [m for m in markers if m["started"] >= wall_start]
+    markers = [m for m in markers if wall_start <= m["started"] <= wall_start + MEASURE_S]
     resumed = sorted(m["started"] - wall_start for m in markers)
     burned = sorted(m["burned"] - wall_start for m in markers if "burned" in m)
     working = sorted(m["working"] - wall_start for m in markers if "working" in m)
@@ -262,11 +275,13 @@ def run_trial(executable, bundle, root, label, agents, providers, mode="busy", r
         quit_mode = seed(fixture, agents, providers)
         samples, probes, socket_ready_s, wall_start = measure(fixture, sample_path)
         app_pid = fixture.app.pid
-        resumed_markers = [m for m in fixture.markers_of("resume") if m["started"] >= wall_start]
+        resumed_markers = [m for m in fixture.markers_of("resume")
+                           if wall_start <= m["started"] <= wall_start + MEASURE_S]
         if resumed_markers:
             print(f"agent process chain: {ancestry(resumed_markers[0]['pid'])}", flush=True)
+        resumed = len(resumed_markers)
+        require(resumed <= agents, f"{resumed} agents resumed, expected {agents}")
         if agents:
-            resumed = len(resumed_markers)
             if resumed < agents:
                 diagnostics = []
                 try:

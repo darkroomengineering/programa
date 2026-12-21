@@ -170,9 +170,10 @@ class ProbeConnection:
 
 def process_table():
     """pid -> (ppid, cpu seconds, tty), from one `ps` call."""
-    output = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,time=,tty="], capture_output=True, text=True).stdout
+    result = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,time=,tty="], capture_output=True, text=True)
+    require(result.returncode == 0, f"ps failed ({result.returncode}): {result.stderr.strip()[:200]}")
     table = {}
-    for line in output.splitlines():
+    for line in result.stdout.splitlines():
         parts = line.split()
         if len(parts) != 4:
             continue
