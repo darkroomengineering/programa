@@ -28,10 +28,17 @@ Add-Type -Namespace Walkthrough -Name Native -MemberDefinition @'
 public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.UIntPtr wParam, string lParam, uint flags, uint timeout, out System.UIntPtr result);
 '@
 
-function Set-TextScale([int] $Percent) {
-    $key = 'HKCU:\Software\Microsoft\Accessibility'
-    if (-not (Test-Path -LiteralPath $key)) { $null = New-Item -Path $key -Force }
-    Set-ItemProperty -LiteralPath $key -Name TextScaleFactor -Value $Percent -Type DWord
+$accessibilityKey = 'HKCU:\Software\Microsoft\Accessibility'
+
+# Sets the text size in percent, or removes the setting when Percent is null.
+function Set-TextScale([Nullable[int]] $Percent) {
+    if ($null -eq $Percent) {
+        $key = if (Test-Path -LiteralPath $accessibilityKey) { Get-Item -LiteralPath $accessibilityKey -ErrorAction Stop } else { $null }
+        if ($key -and $null -ne $key.GetValue('TextScaleFactor')) { Remove-ItemProperty -LiteralPath $accessibilityKey -Name TextScaleFactor -ErrorAction Stop }
+    } else {
+        if (-not (Test-Path -LiteralPath $accessibilityKey)) { $null = New-Item -Path $accessibilityKey -Force }
+        Set-ItemProperty -LiteralPath $accessibilityKey -Name TextScaleFactor -Value $Percent -Type DWord
+    }
     $ignored = [UIntPtr]::Zero
     # WM_SETTINGCHANGE to every top-level window, as Settings does after changing text size.
     $null = [Walkthrough.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Accessibility', 2, 5000, [ref] $ignored)
@@ -57,17 +64,23 @@ foreach ($scene in $scenes) {
     Write-Host "Walkthrough $scene"
     $results += Invoke-Scene $scene 'normal'
 }
+# The person's own text size (or its absence) comes back afterwards, whatever happens.
+# A missing key or value reads as null; a key that cannot be read stops the run before anything changes.
+$scaleKey = if (Test-Path -LiteralPath $accessibilityKey) { Get-Item -LiteralPath $accessibilityKey -ErrorAction Stop } else { $null }
+$originalScale = if ($scaleKey -and $null -ne $scaleKey.GetValue('TextScaleFactor')) { [int] $scaleKey.GetValue('TextScaleFactor') } else { $null }
 foreach ($scene in $enlargedScenes) {
     Write-Host "Walkthrough $scene at 200% text"
-    Set-TextScale 200
-    try { $results += Invoke-Scene $scene 'enlarged' }
-    finally { Set-TextScale 100 }
+    try {
+        Set-TextScale 200
+        $results += Invoke-Scene $scene 'enlarged'
+    }
+    finally { Set-TextScale $originalScale }
 }
 
 $summary = @('### Windows walkthroughs', '', '| Scene | Result | Checks | Missed | Captures | Platform gaps |', '| --- | --- | --- | --- | --- | --- |')
 foreach ($result in $results) {
     $report = $result.Report
-    $checks = if ($report) { @($report.steps | ForEach-Object { $_.checks }) } else { @() }
+    $checks = @(if ($report) { $report.steps | ForEach-Object { $_.checks } })
     $missed = @($checks | Where-Object { -not $_.passed })
     $captures = if ($report) { @($report.steps | ForEach-Object { $_.captures }).Count } else { 0 }
     $gaps = if ($report) { @($report.platform_gaps).Count } else { 0 }
