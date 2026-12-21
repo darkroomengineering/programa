@@ -48,20 +48,12 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
         if let bell = MainWindowToolbar.notificationsItem(in: window) {
             popover.show(relativeTo: bell)
-        } else {
-            contentView.layoutSubtreeIfNeeded()
-            let bounds = contentView.bounds
-            let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
-            popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
+            return
         }
-        // Take keyboard focus so Tab reaches the rows and keys never land in the terminal behind.
-        hostingController.view.window?.makeKey()
-    }
-
-    /// Whether `window` is the open popover's own window.
-    func owns(_ window: NSWindow?) -> Bool {
-        guard popover.isShown, let window else { return false }
-        return window === popover.contentViewController?.view.window
+        contentView.layoutSubtreeIfNeeded()
+        let bounds = contentView.bounds
+        let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
+        popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
     }
 
     @discardableResult
