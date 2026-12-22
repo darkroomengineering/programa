@@ -34,7 +34,16 @@ public sealed partial class MainWindow
         ["doc"] = 0xE8A5, ["doc.on.doc"] = 0xE8C8, ["folder"] = 0xE8B7, ["globe"] = 0xE774, ["magnifyingglass"] = 0xE721, ["person"] = 0xE77B,
         ["play"] = 0xE768, ["pause"] = 0xE769, ["stop"] = 0xE71A, ["arrow.clockwise"] = 0xE72C, ["ladybug"] = 0xEBE8,
         ["lock"] = 0xE72E, ["network"] = 0xE968, ["sparkles"] = 0xE945, ["cloud"] = 0xE753, ["flag"] = 0xE7C1,
+        // Segoe has no raised hand; Permissions says the same: a person has to allow it.
+        ["hand.raised"] = 0xE8D7,
     };
+
+    /// <summary>The Segoe glyph for an SF Symbol name ("sf:" and the .fill and .circle variants included), or null for a name without one.</summary>
+    internal static int? SymbolGlyph(string icon)
+    {
+        var name = (icon.StartsWith("sf:", StringComparison.Ordinal) ? icon[3..] : icon).Replace(".fill", "").Replace(".circle", "");
+        return SymbolGlyphs.TryGetValue(name, out var glyph) ? glyph : null;
+    }
 
     internal void OnSidebarMetadataChanged(string workspaceId) => UpdateSidebarRow(workspaceId);
 
@@ -172,8 +181,7 @@ public sealed partial class MainWindow
             var text = icon[(icon.IndexOf(':') + 1)..];
             return text.Length == 0 ? null : new TextBlock { Text = text, FontSize = 11, Foreground = brush, FontWeight = icon[0] == 't' ? FontWeights.SemiBold : FontWeights.Normal };
         }
-        var name = (icon.StartsWith("sf:", StringComparison.Ordinal) ? icon[3..] : icon).Replace(".fill", "").Replace(".circle", "");
-        return SymbolGlyphs.TryGetValue(name, out var glyph)
+        return SymbolGlyph(icon) is { } glyph
             ? new FontIcon { Glyph = char.ConvertFromUtf32(glyph), FontSize = 10, Foreground = brush, VerticalAlignment = VerticalAlignment.Center }
             : null;
     }
