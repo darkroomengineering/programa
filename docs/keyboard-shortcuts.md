@@ -115,7 +115,7 @@ and pending checks, unresolved review conversations, and merge conflicts or a mi
 you press a refresh button. No default keyboard shortcut ships for v1 to avoid colliding with existing bindings
 (⌘⇧R is already Rename Workspace) — bind one yourself if you want a shortcut.
 
-Only you open the panel by default: `programa review open`, event routes and the phone are refused unless `app.reviewPanel` is `agentsToo`, and `never` also turns off the button, the sidebar link, the command palette entry and the shortcut. See [settings.json](settings-json.md).
+Only you open the panel by default: `programa review open` and event routes are refused unless `app.reviewPanel` is `agentsToo`. A diff comment from the phone does not open it either; it is in the panel when you do. `never` also turns off the button, the sidebar link, the command palette entry and the shortcut. See [settings.json](settings-json.md).
 
 ## Git worktrees & named layouts
 

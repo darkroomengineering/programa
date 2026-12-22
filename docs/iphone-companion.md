@@ -43,14 +43,27 @@ Hidden directories (such as `~/.ssh`, `~/.claude`, and `~/.config`), paths outsi
 
 The **Workspaces** screen is the primary home on iOS and Android:
 
-- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command; otherwise the phone opens the terminal for full inspection.
+- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command; otherwise the phone opens the terminal for full inspection, with **Allow (Enter)** under the prompt.
 - **Workspace list:** filter (`All`, `Needs You`, `Working`, `Ready`) or search across open workspaces. Each card shows title, folder/branch (and worktree badge), PR status/checks, listening ports, and active panes/agents. Swipe or open the menu to rename, add a pane, or close a workspace (pinned workspaces and the last workspace in a window are protected).
 - **Unified Workspace screen:** tapping a workspace opens one view with a horizontal **Surface Strip** (switch panes/tabs, tap `+` to add a tab or split right/down, or close a pane) and three segments:
   - **Terminal:** live streaming output with automatic reconnect and a contextual dock showing waiting prompt actions, a natural reply field, and an expandable inline **Keyboard Bar** (`Esc`, `Tab`, sticky `Ctrl`, arrows, `Ctrl-C`, `⌫`, `⏎`, `Paste`, and send-without-Enter). Sign-in/password prompts are automatically redacted and locked to desktop.
-  - **Changes:** uncommitted Git diff viewer with tap-to-comment line reviews, **Send Review**, **Ask to Fix**, and **Revert File** (verified against file revision).
+  - **Changes:** uncommitted Git diff viewer with tap-to-comment line reviews, **Send Review**, **Ask to Fix**, and **Revert File** (verified against file revision). On a Mac, comments work whether or not the Review panel is open there, and commenting opens nothing by default: the terminal keeps the comments, the panel shows them when you open it for that terminal, they survive a restart, and closing the terminal drops them. See `app.reviewPanel` in [settings.json](settings-json.md).
   - **Info:** folder path, Git branch/worktree status, PR checks and **Ship PR**, listening ports with **Stop**, published artifacts/recaps, workspace link sharing, rename, and close.
 
 Every workspace or pane mutation triggered from your phone runs without stealing desktop focus.
+
+### Prompts that still need the computer
+
+With **Control Workspaces** on, you can answer what an agent asks in its terminal from the phone. These cases remain:
+
+| Prompt | Why |
+| --- | --- |
+| A sign-in or password in a terminal | The phone neither shows that terminal nor types into it, so a secret never goes through the phone. |
+| A prompt someone is typing at on the Mac | **Allow**, **Deny**, an option from the card and **Allow (Enter)** are keys, so they would land in that text. The phone says the prompt changed on your computer, sends nothing and keeps the prompt. Answer it there, or clear the text and try again. |
+| Anything in a private workspace | The phone never sees private workspaces. |
+| A milestone approval gate (`gate.open`) | The phone does not list gates. Answer it on the computer or with `gate.resolve`. |
+| A Browsee chat that waits for you | Programa on the Mac only points to it. You answer it in Browsee. |
+| A dialog from the system, such as a macOS permission, Touch ID or an administrator password | The system draws it outside the terminal, and the phone shows only terminals. |
 
 ## Create new workspaces on the go
 
