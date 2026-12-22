@@ -250,8 +250,12 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15), "the app survived")
     }
 
+    /// Reads the saved settings and leaves Settings in front. The helper terminal is in the main window,
+    /// which comes forward over Settings when the helper opens.
     private func savedAccess() throws -> [String: Any] {
-        let data = try XCTUnwrap(Data(base64Encoded: try askApp("read")), "no saved Mobile Access settings")
+        let answer = try askApp("read")
+        _ = try openMobileAccess()
+        let data = try XCTUnwrap(Data(base64Encoded: answer), "no saved Mobile Access settings")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
