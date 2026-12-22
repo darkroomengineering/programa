@@ -4,6 +4,13 @@ import XCTest
 /// each test names, runs the test, then checks what reached the agent, the repository and the system.
 @MainActor
 final class WorkspaceUITests: PhoneUITestCase {
+    /// The first look at the Mac's workspaces after pairing, when the phone fetches everything at once.
+    func testShowsTheSharedWorkspace() throws {
+        let app = launch()
+        require(element(app.buttons, containing: try setting("WORKSPACE")), "the shared workspace", in: app, timeout: 120)
+        attachScreenshot(named: "phone-workspaces")
+    }
+
     // MARK: - Agent prompts
 
     func testAllowsTheExactCommandTheAgentAsksFor() throws {
@@ -59,8 +66,15 @@ final class WorkspaceUITests: PhoneUITestCase {
         )).firstMatch
         require(field, "the reply field", in: app)
         field.tap()
-        field.typeText(try setting("REPLY"))
+        let reply = try setting("REPLY")
+        field.typeText(reply)
+        attachScreenshot(named: "phone-reply-typed")
         app.buttons["Send"].firstMatch.tap()
+        // A reply the Mac refuses comes back into the field.
+        let refused = app.staticTexts["Your computer didn’t accept that input. Try again."].waitForExistence(timeout: 5)
+        attachScreenshot(named: "phone-reply-sent")
+        XCTAssertFalse(refused, "The Mac refused the reply")
+        XCTAssertFalse((field.value as? String ?? "").contains(reply), "The reply is still in the field")
         let keys = app.buttons["Show Terminal Keys"]
         if keys.waitForExistence(timeout: 10) { keys.tap() }
         for key in ["Ctrl-C", "Enter"] {
