@@ -85,6 +85,10 @@ also accepts a `workspace:N` ref; on Windows, pass the id from `programa list-wo
 The line gets an icon and a color when the mission waits for a worker slot, waits for you,
 or is blocked.
 
+To keep a mission's workspaces together, nest each one under the workspace that leads it with
+`programa workspace-parent --workspace <id> --parent <id>`, and use `--clear` to take it out
+again. Closing the lead workspace leaves the others open.
+
 ### Windows preview
 
 The Windows frontend uses WinUI 3 controls, and its workspace, tab, split, and

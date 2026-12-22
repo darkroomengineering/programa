@@ -22,6 +22,32 @@ extension ProgramaCLI {
             ),
 
             CommandDescriptor(
+                names: ["workspace-parent"],
+                helpLines: ["workspace-parent --workspace <id|ref> (--parent <id|ref> | --clear)  (group workspaces in the sidebar)"],
+                detailedUsage: """
+                Usage: programa workspace-parent --workspace <id|ref> --parent <id|ref>
+                       programa workspace-parent --workspace <id|ref> --clear
+
+                Nest a workspace under another one in the sidebar, for example the
+                workspaces of one mission. --clear returns it to the top level. Both
+                workspaces must be named: neither is taken from focus or the
+                environment. Closing the parent keeps its grouped workspaces open.
+
+                Example:
+                  programa workspace-parent --workspace workspace:3 --parent workspace:2
+                """,
+                grammar: CLIArgumentGrammar(
+                    valueOptions: ["workspace", "parent"], booleanOptions: ["clear"], requiredOptions: ["workspace"],
+                    validate: { command, parsed in
+                        guard (parsed.options["parent"] == nil) != (parsed.options["clear"] == nil) else {
+                            throw CLIError(message: "\(command): pass either --parent <id|ref> or --clear")
+                        }
+                    }
+                ),
+                execute: self.runWorkspaceParent
+            ),
+
+            CommandDescriptor(
                 names: ["set-status"],
                 helpLines: ["set-status <key> <value> [--icon <name>] [--color <#hex>] [--url <url>] [--priority <n>] [--format <plain|markdown>] [--workspace <id|ref>]"],
                 detailedUsage: """

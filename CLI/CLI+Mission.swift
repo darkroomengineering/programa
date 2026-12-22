@@ -109,6 +109,18 @@ extension ProgramaCLI {
         print("OK")
     }
 
+    func runWorkspaceParent(_ ctx: CommandContext) throws {
+        let options = parseFlagArgs(ctx.commandArgs).options
+        let child = try explicitWorkspace(options, "workspace", command: ctx.command)
+        let parent = options["clear"] == nil ? try explicitWorkspace(options, "parent", command: ctx.command) : nil
+        let childId = try resolveWorkspaceId(child, client: ctx.client)
+        let parentId = try parent.map { try resolveWorkspaceId($0, client: ctx.client) }
+        let result = try ctx.client.sendV2(method: V2MethodNames.workspaceSetParent, params: [
+            "workspace_id": childId, "parent_workspace_id": parentId as Any? ?? NSNull(),
+        ])
+        print(ctx.jsonOutput ? jsonString(result) : "OK")
+    }
+
     /// The general workspace resolver can fall back to the focused workspace, so these commands
     /// take only a named one.
     private func explicitWorkspace(_ options: [String: String], _ name: String, command: String) throws -> String {

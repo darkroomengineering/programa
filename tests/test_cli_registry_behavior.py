@@ -414,6 +414,32 @@ def main() -> int:
             } | indicators.get(changes.get("phase"), {}),
                 "mission-status must only update the named workspace's plain Engine entry")
 
+    expect_without_connection("workspace-parent help", ["workspace-parent", "--help"],
+                              expected_status=0, output_contains="--clear")
+    with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+        with SocketRecorder(directory) as recorder:
+            for args in [[], ["--parent", WORKSPACE_ID], ["--clear"], ["--workspace", WORKSPACE_ID],
+                         ["--workspace", WORKSPACE_ID, "--parent", " "],
+                         ["--workspace", WORKSPACE_ID, "--parent", "pane:1"],
+                         ["--workspace", "1", "--parent", WORKSPACE_ID],
+                         ["--workspace", WORKSPACE_ID, "--parent", CHILD_WORKSPACE_ID, "--clear"]]:
+                result = run_cli(recorder.path, ["workspace-parent", *args], env_overrides=ambient)
+                check(result.returncode != 0, f"workspace-parent accepted {args}")
+        check(not recorder.errors and not recorder.frames, "workspace-parent sent a request for an implicit or invalid workspace")
+    for args, parent in [
+        (["--workspace", "workspace:1", "--parent", CHILD_WORKSPACE_ID], CHILD_WORKSPACE_ID),
+        (["--workspace", WORKSPACE_ID, "--clear"], None),
+        (["--clear", "--workspace", WORKSPACE_ID], None),
+    ]:
+        with tempfile.TemporaryDirectory(prefix="pcli-", dir="/tmp") as directory:
+            with SocketRecorder(directory) as recorder:
+                result = run_cli(recorder.path, ["workspace-parent", *args], env_overrides=ambient)
+            check(not recorder.errors and result.returncode == 0 and result.stdout.strip() == "OK",
+                  f"workspace-parent {args} failed: {merged_output(result)}")
+            check(recorder.frames and recorder.frames[-1].get("method") == "workspace.set_parent"
+                  and recorder.frames[-1].get("params") == {"workspace_id": WORKSPACE_ID, "parent_workspace_id": parent},
+                  f"workspace-parent {args} sent {recorder.frames}")
+
     expect_without_connection("codex help", ["codex", "--help"], expected_status=0, output_contains="Usage: programa codex")
     expect_without_connection(
         "claude provider rejects unknown action",
