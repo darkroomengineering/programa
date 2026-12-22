@@ -771,13 +771,9 @@ struct ThemePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusable()
+                .singleKeyboardStop { onSelect(mode) }
                 .focused($focusedMode, equals: mode)
                 .focusEffectDisabled()
-                .onKeyPress(.space) {
-                    onSelect(mode)
-                    return .handled
-                }
                 .accessibilityLabel(mode.displayName)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
