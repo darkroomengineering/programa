@@ -325,6 +325,26 @@ final class RouteActionsTests: XCTestCase {
         XCTAssertEqual(notification.body, "1 passing\n1 failing")
     }
 
+    func testAFailedRunForAnApprovalNamesNoPath() throws {
+        log.runResult = CanonicalSubprocessResult(
+            stdout: "Permission to run: cat a/b\n", stderr: "can't open: \"/Users/me/My Files/plan.pdf\"\nexit 2\n",
+            exitStatus: 2, outcome: .exited
+        )
+        try install(#"{ "name": "tests", "on": "agent/#", "run": { "command": "x" } }"#)
+        let surface = surfaceId.uuidString
+        engine.ingest(RouteEvent(
+            topic: "agent/\(surface)/needs_input/permission",
+            fields: [
+                "workspace_id": workspaceId.uuidString, "surface_id": surface, "kind": "permission", "cwd": directory.path,
+            ],
+            writer: agent
+        ))
+
+        let body = try XCTUnwrap(log.notifications.first).body
+        XCTAssertFalse(body.contains("a/b") || body.contains("Files") || body.contains("plan"), body)
+        XCTAssertTrue(body.hasSuffix("exit 2"), body)
+    }
+
     func testTimedOutRunIsAFailure() throws {
         log.runResult = CanonicalSubprocessResult(stdout: nil, stderr: nil, exitStatus: nil, outcome: .timedOut)
         try install(#"{ "name": "slow", "on": "agent/#", "run": { "command": "sleep 9", "timeoutMs": "4s" } }"#)

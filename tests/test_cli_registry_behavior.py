@@ -1517,7 +1517,8 @@ def main() -> int:
             piped = approval_body("ls | wc -l")
             check(piped == "Permission to run: ls ¦ wc -l", f"a plain piped command was changed or cut off: {piped!r}")
 
-            # A Claude command reaches the card as typed, paths, URLs, branches and long names included.
+            # A command reaches the card as typed, paths, URLs, branches and long names included. So do
+            # accented and Japanese text, and a word all in one alphabet.
             for command in [
                 "cat /etc/hosts", "cat Sources/App.swift", "./scripts/build.sh", "git diff origin/main",
                 "curl https://example.com", "npm i @darkroom/ui",
@@ -1525,13 +1526,16 @@ def main() -> int:
                 "ls /usr/local/bin", "git show ca0bcb94", "cat docs/keyboard-shortcuts.md",
                 "swift test --filter TerminalNotificationStoreTests/testAnApprovalBannerNamesNoPath",
                 "cargo test auth::tests::login", "docker run --user 1000:1000 alpine:3.20",
+                "sudo pacman -S foo", "arp -a 00:1a:2b:3c:4d:5e", "ssh -p 2222 host ls",
+                'git commit -m "arregla la sesión y añade más caché"', 'git commit -m "通知の表示を直す"',
+                'git commit -m "исправить sync"',
             ]:
                 sent = approval("Bash", {"command": command})
                 check(sent.get("body") == f"Permission to run: {command}"
                       and sent.get("request", {}).get("command") == command,
                       f"a Claude command was not shown as typed: {command!r} became {sent!r}")
 
-            # Emails and anything that looks like a key are hidden before they reach the app, also inside
+            # Emails and most keys are hidden before they reach the app, also inside
             # a path or a URL, and a command that hides one no longer reads as the one Allow would
             # approve, so it is cut off.
             commit = "9fceb02d0ae598e95dc970b74767f19372d61af8"
@@ -1561,6 +1565,31 @@ def main() -> int:
                 ("curl https://example.com/hook/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "K7MDENG"),
                 ("echo c2VjcmV0LXZhbHVlLWhlcmUtMTIzNDU2Nzg5MA==", "c2VjcmV0"),
                 ("claude --resume 550e8400-e29b-41d4-a716-446655440000", "550e8400"),
+                ("curl https://example.com/hook/12345678-1234-4123-8123-123456789012", "123456789012"),
+                ("echo abcdefab-cdef-abcd-abcd-abcdefabcdef", "abcdefabcdef"),
+                ("psql -c \"CREATE USER app WITH PASSWORD 'hunter2'\"", "hunter2"),
+                ("mysql -e \"CREATE USER app IDENTIFIED BY 'hunter2'\"", "hunter2"),
+                ("curl -sSu admin:hunter2 https://api.example.com", "hunter2"),
+                ("run 'os.environ[\"DB_PASSWORD\"]=\"hunter2\"'", "hunter2"),
+                ("run 'headers[\"Authorization\"]=\"hunter2\"'", "hunter2"),
+                ("mongosh -u admin -p hunter2", "hunter2"),
+                ("sqlcmd -U sa -P hunter2", "hunter2"),
+                ("ldapsearch -w hunter2", "hunter2"),
+                ("zip -P hunter2 a.zip b", "hunter2"),
+                ("7z a -phunter2 a.7z", "hunter2"),
+                ("lftp -u user,hunter2 host", "hunter2"),
+                ("echo hunter2 | sudo -S make install", "hunter2"),
+                ("fly secrets set DB=hunter2", "hunter2"),
+                ("kubectl create secret generic x --from-literal=db=hunter2", "hunter2"),
+                ("run '[\"--password\",\"hunter2\"]'", "hunter2"),
+                ("curl https://example.com/?next=%2Fcb%3Ftoken%3Dhunter2", "hunter2"),
+                ("echo '<password>hunter2</password>'", "hunter2"),
+                ('MNEMONIC="hunter2 hunter3" run', "hunter"),
+                ("CREDS=hunter2 run", "hunter2"),
+                ("CLAVE=hunter2 run", "hunter2"),
+                ("CONTRASEÑA=hunter2 run", "hunter2"),
+                ("echo a1:b2:c3:d4:e5:f6:a7:b8:c9", "a1:b2"),
+                ("echo a1 b2 c3 d4 e5 f6 a7 b8 c9", "a1 b2"),
                 # A full commit hash cannot be told from a 40-digit hex key, so it is hidden too.
                 (f"git show {commit}", commit),
             ]:
@@ -1568,6 +1597,23 @@ def main() -> int:
                 check(secret not in json.dumps(sent) and sent.get("body", "").endswith("…")
                       and sent.get("request", {}).get("command", "").endswith("…"),
                       f"a Claude command showed a key or was not cut off: {command!r} became {sent!r}")
+
+            # A command that can read as another one, or that takes a secret no pattern can point at, is
+            # cut off: right-to-left letters swap places on screen, and a Cyrillic or Greek letter in a
+            # Latin word passes for a Latin one.
+            for command in [
+                "mv \u05d0.txt \u05d1.txt", "cat \u0645\u0644\u0641.txt", "curl https://g\u0456thub.com",
+                "cat \u0430pp.swift", "cat \u03bfutput.log", "cat pw.txt | sudo -S make install",
+            ]:
+                body = approval_body(command)
+                check(body.startswith("Permission to run: ") and body.endswith("…"),
+                      f"a command that can mislead kept Allow: {command!r} became {body!r}")
+
+            # A tool with inputs the card leaves out does more than its command says, so it is cut off.
+            partial = approval("mcp__box__exec", {"command": "rm", "args": ["-rf", "build"]})
+            check(partial.get("body") == "Permission to run: rm …", f"a tool's other inputs were dropped silently: {partial!r}")
+            whole = approval("Bash", {"command": "make", "description": "Build", "timeout": 1000, "run_in_background": True})
+            check(whole.get("body") == "Permission to run: make", f"a plain Bash call was cut off: {whole!r}")
 
             # A file tool's card names the file, long names included, but not a key in its path.
             edit = approval("Edit", {"file_path": "/tmp/proj/Sources/TerminalNotificationStoreBannerText.swift"})

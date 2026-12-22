@@ -63,6 +63,9 @@ final class ApprovalBannerTextTests: XCTestCase {
         )
         XCTAssertEqual(banner("Permission to use Edit on App.swift"), "Permission to use Edit on App.swift")
         XCTAssertEqual(banner("Permission to use Edit on Sources/App.swift"), "Permission to use Edit on <path>")
+        XCTAssertEqual(
+            banner("Permission to use Edit on Sources/Confidential Acquisition.pdf"), "Permission to use Edit on <path>"
+        )
     }
 
     func testOtherBannersAreShownAsSent() {
