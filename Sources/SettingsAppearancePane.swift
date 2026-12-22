@@ -162,6 +162,7 @@ struct SettingsAppearancePane: View {
                 supportsOpacity: false
             )
             .labelsHidden()
+            .colorWellFocusRing()
         } label: {
             SettingsItem.sidebarTint.label
         }
@@ -214,6 +215,7 @@ struct SettingsAppearancePane: View {
                     supportsOpacity: false
                 )
                 .labelsHidden()
+                .colorWellFocusRing()
             }
         } label: {
             item.label

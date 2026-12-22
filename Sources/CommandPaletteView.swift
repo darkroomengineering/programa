@@ -77,7 +77,7 @@ extension CommandPaletteView {
                 VStack(spacing: 0) {
                     switch commandPaletteController.commandPaletteMode {
                     case .commands:
-                        commandPaletteCommandListView
+                        commandPaletteCommandListView(availableHeight: proxy.size.height)
                     case .renameInput(let target):
                         commandPaletteRenameInputView(target: target)
                     case .workspaceDescriptionInput(let target):
@@ -107,12 +107,14 @@ extension CommandPaletteView {
         .zIndex(2000)
     }
 
-    private var commandPaletteCommandListView: some View {
+    private func commandPaletteCommandListView(availableHeight: CGFloat) -> some View {
         let visibleResults = commandPaletteController.commandPaletteVisibleResults
         let selectedIndex = commandPaletteSelectedIndex(resultCount: visibleResults.count)
         let commandPaletteListIdentity = commandPaletteListScope.rawValue
-        let commandPaletteListMaxHeight: CGFloat = 450
         let commandPaletteRowHeight: CGFloat = 24
+        // 84: the 40 above the palette, its search field, and a margin below. A palette taller than the window
+        // hides its last rows, and accessibility hit tests find the backdrop in place of every row.
+        let commandPaletteListMaxHeight = min(450, max(commandPaletteRowHeight, availableHeight - 84))
         let commandPaletteEmptyStateHeight: CGFloat = 44
         let commandPaletteListContentHeight = visibleResults.isEmpty
             ? commandPaletteEmptyStateHeight

@@ -712,21 +712,105 @@ jobs:
           while IFS= read -r skip; do
             SKIP_ARGS+=("-skip-testing:programaUITests/${skip#!}")
           done < <(grep '^!' "$RUNNER_TEMP/ui-classes.txt" || true)
+          # One class checks Increase Contrast and Reduce Motion, which the app reads from macOS. Only
+          # this step's bash may write that domain; the tests confirm that macOS took both.
+          # Reading a missing key fails like any other failed read, and macOS versions word it
+          # differently. So the domain is read once, and only a key that is not in it was not set.
+          export_settings() { defaults export "$1" - > "$2" && plutil -convert xml1 "$2"; }
+          DISPLAY_PLIST="$RUNNER_TEMP/display-settings.plist"
+          NOW_PLIST="$RUNNER_TEMP/settings-now.plist"
+          if ! export_settings com.apple.universalaccess "$DISPLAY_PLIST"; then
+            echo "::error::Could not read the runner's display settings, so they could not be put back after the tests"
+            exit 1
+          fi
+          # Prints the value of a key in an exported domain, or nothing for a key that is not set. Fails
+          # for a key that is there but cannot be read, because without its value it could not be put back.
+          saved_value() {
+            local value
+            case "$(grep -cxF "$(printf '\t')<key>$2</key>" "$1")" in
+              0) return 0 ;;
+              1) ;;
+              *) echo "::error::Could not look for $2 in the runner's settings" >&2; return 1 ;;
+            esac
+            if ! value="$(plutil -extract "$2" raw -o - "$1")" || [ -z "$value" ]; then
+              echo "::error::$2 is set on the runner but could not be read" >&2
+              return 1
+            fi
+            echo "$value"
+          }
+          # Prints true, false, or nothing for a key that is not set.
+          saved_display() {
+            local value
+            value="$(saved_value "$1" "$2")" || return 1
+            case "$value" in
+              '') ;;
+              true|1) echo true ;;
+              false|0) echo false ;;
+              *) echo "::error::Unexpected value for $2 in the runner's display settings: $value" >&2; return 1 ;;
+            esac
+          }
+          CONTRAST="$(saved_display "$DISPLAY_PLIST" increaseContrast)" || exit 1
+          MOTION="$(saved_display "$DISPLAY_PLIST" reduceMotion)" || exit 1
+          echo "Runner's own settings: Increase Contrast ${CONTRAST:-not set}, Reduce Motion ${MOTION:-not set}" | tee "$LOG_DIR/display-settings.log"
+          # A setting is read again after it was put back: deleting a key that is not there fails too, so
+          # only its value shows whether a later class would run with a changed setting.
+          put_back_display() {
+            local now
+            if [ -n "$2" ]; then
+              defaults write com.apple.universalaccess "$1" -bool "$2"
+            else
+              defaults delete com.apple.universalaccess "$1" 2>/dev/null
+            fi
+            if ! export_settings com.apple.universalaccess "$NOW_PLIST" || ! now="$(saved_display "$NOW_PLIST" "$1")" || [ "$now" != "$2" ]; then
+              echo "::error::Could not put $1 back to ${2:-not set}"
+              return 1
+            fi
+          }
+          restore_display() {
+            local status=0
+            put_back_display increaseContrast "$CONTRAST" || status=1
+            put_back_display reduceMotion "$MOTION" || status=1
+            return "$status"
+          }
+          # Lets tests that change saved access settings run here and nowhere else.
+          export TEST_RUNNER_PROGRAMA_UI_DISPOSABLE_RUNNER=1
           # Keyboard walkthroughs Tab through every control, which needs Full Keyboard Access.
           # Other classes keep the runner's own setting.
-          KBD_MODE="$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)"
+          GLOBAL_PLIST="$RUNNER_TEMP/global-settings.plist"
+          if ! export_settings -g "$GLOBAL_PLIST"; then
+            echo "::error::Could not read the runner's keyboard setting, so it could not be put back after the tests"
+            exit 1
+          fi
+          KBD_MODE="$(saved_value "$GLOBAL_PLIST" AppleKeyboardUIMode)" || exit 1
+          case "$KBD_MODE" in
+            *[!0-9]*) echo "::error::Unexpected value for AppleKeyboardUIMode on the runner: $KBD_MODE"; exit 1 ;;
+          esac
           restore_kbd() {
-            if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null || true; fi
+            local now
+            if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null; fi
+            if ! export_settings -g "$NOW_PLIST" || ! now="$(saved_value "$NOW_PLIST" AppleKeyboardUIMode)" || [ "$now" != "$KBD_MODE" ]; then
+              echo "::error::Could not put the runner's keyboard setting back to ${KBD_MODE:-not set}"
+              return 1
+            fi
           }
-          # A cancelled or failed step must not leave the setting on for the next job.
-          trap restore_kbd EXIT
+          # A cancelled or failed step must not leave a setting on for the next job.
+          trap 'restore_kbd || true; restore_display || true' EXIT
           while IFS= read -r class; do
             pkill -x "Programa DEV" 2>/dev/null || true
             echo "== $class =="
             safe="${class//\//_}"
             case "$class" in
               *WalkthroughUITests*) defaults write -g AppleKeyboardUIMode -int 2 ;;
-              *) restore_kbd ;;
+              *) restore_kbd || fail=1 ;;
+            esac
+            unset TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS
+            case "$class" in
+              DisplayAccommodationsWalkthroughUITests*)
+                defaults write com.apple.universalaccess increaseContrast -bool true
+                defaults write com.apple.universalaccess reduceMotion -bool true
+                export TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS=1
+                ;;
+              *) restore_display || fail=1 ;;
             esac
             if xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
               -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
@@ -746,6 +830,8 @@ jobs:
             grep -E "^Test [Cc]ase .* (passed|failed)" "$LOG_DIR/$safe.log" | sed 's/^/    /' >> "$RESULTS" || true
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
+          restore_kbd || fail=1
+          restore_display || fail=1
           exit "$fail"
 
       - name: Summarize results
