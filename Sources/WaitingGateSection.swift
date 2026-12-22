@@ -51,6 +51,8 @@ private struct WaitingGateRow: View {
     let onOpen: () -> Void
 
     @State private var isHovering = false
+    @State private var titleIsCut = false
+    @State private var summaryIsCut = false
     /// Set by this row's own button, so a draft left open elsewhere never takes focus.
     @State private var startedFeedback = false
     @FocusState private var isWriting: Bool
@@ -92,13 +94,10 @@ private struct WaitingGateRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: row.title)
+                    AgentText(text: row.title, showsAll: row.showsWholeSummary, isCut: $titleIsCut)
                         .font(compact ? .subheadline.weight(.semibold) : .headline)
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
                     Text(openTitle)
                         .font(.caption.weight(.semibold))
                         .foregroundColor(programaAccentColor())
@@ -144,15 +143,13 @@ private struct WaitingGateRow: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: row.summary)
+            AgentText(text: row.summary, showsAll: row.showsWholeSummary, isCut: $summaryIsCut)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
-                .lineLimit(row.showsWholeSummary ? nil : 3)
-                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 // The whole text, also while the row shows only its start.
                 .accessibilityLabel(row.summary)
-            if row.summaryMayBeCut {
+            if titleIsCut || summaryIsCut {
                 action(
                     row.showsWholeSummary
                         ? String(localized: "notifications.showLess", defaultValue: "Show less")
@@ -293,5 +290,37 @@ private struct WaitingGateRow: View {
         case .fail: .red
         case .cannotTell: .secondary
         }
+    }
+}
+
+/// The agent's words in at most three lines, or all of them. `isCut` says whether three lines leave
+/// anything out at the width the text really gets, which only drawing it can tell.
+private struct AgentText: View {
+    let text: String
+    let showsAll: Bool
+    @Binding var isCut: Bool
+
+    @State private var cutHeight: CGFloat = 0
+    @State private var wholeHeight: CGFloat = 0
+
+    var body: some View {
+        lines(showsAll ? nil : 3)
+            // All of the width on offer, so the copies measured below wrap exactly like this one.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .topLeading) {
+                lines(3).textSelection(.disabled).hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cutHeight = $0 }
+            }
+            .background(alignment: .topLeading) {
+                lines(nil).textSelection(.disabled).hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wholeHeight = $0 }
+            }
+            .onChange(of: wholeHeight > cutHeight + 1, initial: true) { _, cut in isCut = cut }
+    }
+
+    private func lines(_ limit: Int?) -> some View {
+        Text(verbatim: text)
+            .lineLimit(limit)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

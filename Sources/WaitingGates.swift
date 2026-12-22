@@ -33,12 +33,14 @@ struct WaitingGate: Identifiable, Equatable {
     }
 
     let gate: WorkspaceApprovalGate
-    /// The agent's words as the row shows them: whole, with every hidden character visible.
+    /// The agent's words with every hidden character visible. The row offers to show all of them
+    /// whenever the width it is drawn at cuts them short.
     let title: String
     let summary: String
     let prLabel: String?
     fileprivate(set) var place: Place
     fileprivate(set) var phase: Phase = .waiting
+    /// Whether the row shows its summary, and its title, past their first three lines.
     fileprivate(set) var showsWholeSummary = false
     /// The list change that put this row where it is, until a double-click could no longer carry
     /// over from what was there before. Nil once the row's buttons take the pointer.
@@ -55,12 +57,6 @@ struct WaitingGate: Identifiable, Equatable {
     var id: UUID { gate.id }
     var workspaceTitle: String { Self.oneLine(place.workspaceTitle) }
     var takesPointer: Bool { move == nil }
-
-    /// Whether three lines at the popover's narrowest could cut the summary short. Bytes stand in
-    /// for width: a Japanese character is about two columns wide and three bytes long.
-    var summaryMayBeCut: Bool {
-        summary.utf8.count > 160 || summary.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count > 3
-    }
 
     /// Every kind of line break becomes a plain one first, so none is shown as a hidden character.
     private static func revealed(_ text: String, lineBreak: Character = "\n") -> String {
