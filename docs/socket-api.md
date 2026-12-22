@@ -1356,6 +1356,8 @@ Groups a workspace under another one in the sidebar, for example the workspaces 
 `parent_workspace_id` key is required: `null` returns the workspace to the top level, and leaves
 one that is not grouped as it is. It returns `{ok, workspace_id, parent_workspace_id}` with both
 ids as UUIDs (`parent_workspace_id` is `null` after ungrouping). Focus and selection never change.
+A collapsed worktree folder named as the parent opens when it would hide the selected workspace or
+has no nested workspace yet, and otherwise stays collapsed.
 
 `not_found` means either workspace does not exist. `invalid_params` means a missing or malformed
 param, or a group the sidebar cannot show: a workspace as its own parent, a parent that is itself
@@ -1376,18 +1378,23 @@ Structured milestone approval gates: an agent pauses at a milestone with its ver
 attached, and the owner approves, asks for changes, or holds. None of the three methods changes
 focus or selection.
 
-`gate.open` takes `workspace_id`, `title` (at most 256 characters) and `summary` (4000), plus
+`gate.open` takes `workspace_id`, `title` (at most 256 characters and 1024 UTF-8 bytes) and
+`summary` (4000 characters and 16384 UTF-8 bytes), plus
 optional `surface_id` (the agent's terminal), `diff_summary` (4000), `pr_label` (128),
 `supersede_pending` and `receipts`. `supersede_pending` first marks the workspace's pending gates
 superseded (only those of `surface_id` when it is given). `receipts` holds at most 32 objects:
 `kind` (`build`, `test`, `browsee`, `ax`, `ci` or `command`) and `summary` (2000) are required;
 `command` (1000), `artifact_path` (1024), `exit_code`, `verdict` (`pass`, `fail` or `cannot_tell`),
 `recorded_at` (ISO 8601, no fractions of a second) and `id` are optional. Without a `verdict`, an
-`exit_code` of 0 passes, any other code fails, and no code cannot tell. It returns `{ok, gate_id,
-gate}`.
+`exit_code` of 0 passes, any other code fails, and no code cannot tell. A `verdict` of `pass`
+with an `exit_code` other than 0 is stored as `fail`. It returns `{ok, gate_id, gate}`.
 
 A gate's `proof_verdict` is always rolled up from its receipts and fails closed: none, or any
-that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
+that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`. The agent writes its own receipts, so the app shows
+the verdict as reported proof.
+
+The app lists pending gates under Waiting for You in Notifications, the one that has waited longest
+first.
 
 `gate.list` takes `workspace_id`, `surface_id`, `state` (`pending`, `approved`,
 `changes_requested`, `held` or `superseded`) and `limit` (1 to 200, default 50), and returns
@@ -1404,7 +1411,9 @@ reply's `delivery_status` says what happened: `delivered` (with `delivered_messa
 `not_requested`, `skipped_no_surface`, `skipped_private_workspace`, `skipped_auth_prompt` (a
 sign-in is up), `skipped_busy_or_not_waiting` (a question or approval is up, the agent is
 working, or text is typed there), `skipped_invalid_input` or `skipped_delivery_failed`. The gate
-settles in every case. Each settled gate is recorded, with who settled it, in the decision
+settles in every case. After Programa relaunches, a restored agent has to report through a hook
+once before anything can be typed to it: feedback given before that is recorded but not delivered
+(`skipped_busy_or_not_waiting`), and the Waiting for You row says so. Each settled gate is recorded, with who settled it, in the decision
 history that Ultra's Needs You history reads; private workspaces are not recorded, and their
 gates are not written to disk.
 
