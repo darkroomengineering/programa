@@ -46,9 +46,8 @@ internal sealed class MissionGroups
         if (parentId == workspaceId) throw Invalid("A workspace cannot be its own parent");
         var parent = Find(snapshot, parentId)
             ?? throw (isOpenElsewhere(parentId) ? Invalid("Both workspaces must be in the same window") : NotFound("Parent workspace not found", "parent_workspace_id", parentId));
-        if (parent.ParentId is not null) throw Invalid("The parent workspace is itself nested");
-        if (child.WorktreeRepo is not null || snapshot.Workspaces.Any(item => item.ParentId == workspaceId))
-            throw Invalid("A workspace that holds nested workspaces cannot be nested");
+        if (parent.ParentId is not null) throw Invalid("The parent workspace is itself nested under another workspace");
+        if (snapshot.Workspaces.Any(item => item.ParentId == workspaceId)) throw Invalid("The workspace has nested workspaces of its own");
         if (child.ParentId is not null && !IsGrouped(child)) throw Invalid("The workspace is already nested as a worktree or an agent helper");
         // The workspace on screen stays visible, and a parent that hid children it no longer has does not hide its first one.
         if (parent.Collapsed && (snapshot.SelectedWorkspaceId == workspaceId || !snapshot.Workspaces.Any(item => item.ParentId == parentId)))

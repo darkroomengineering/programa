@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
         ApplyAppearance();
         _shortcuts = LoadSettingsOrDefaults();
         _snapshot = _core.Snapshot();
+        Root.PreviewKeyDown += SwallowHeldEnter;
         Root.PreviewKeyDown += OnKeyDown;
         Root.Loaded += OnRootLoaded;
         Closed += OnClosed;

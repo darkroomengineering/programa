@@ -56,9 +56,9 @@ public sealed partial class MainWindow
             return Guid.Parse((string)gate["gate_id"]!);
         }
         object Receipt(int exitCode) => new { kind = "test", summary = "unit tests", command = "bun test", exit_code = exitCode };
-        var ship = OpenGate("Ship the retry queue", LongSummary, worker.SurfaceId, [Receipt(0)]);
-        var rename = OpenGate("Rename the charge API", "Renames charge to payment everywhere.", null, []);
         var drop = OpenGate("Drop the old table", "Removes the unused charges table.", worker.SurfaceId, [Receipt(1)]);
+        var rename = OpenGate("Rename the charge API", "Renames charge to payment everywhere.", null, []);
+        var ship = OpenGate("Ship the retry queue", LongSummary, worker.SurfaceId, [Receipt(0)]);
         var workerTerminal = _terminals[worker.SurfaceId];
         await WalkthroughRun.Until(() => ActiveTerminal() is { } active && run.Focused is not null && WalkthroughInside(run.Focused, active), 3000);
         UIElement? panel = null;
@@ -78,10 +78,10 @@ public sealed partial class MainWindow
         }
         if (!run.Assert("the panel opens with the section", await OpenPanel()) || panel is null) return;
         run.Contains("the section has its heading", Localizer.Get("WaitingGatesTitle"), run.Text(panel));
-        run.Equal("newest first", "Drop the old table | Rename the charge API | Ship the retry queue", string.Join(" | ",
+        run.Equal("the one that waited longest first", "Drop the old table | Rename the charge API | Ship the retry queue", string.Join(" | ",
             run.Texts(panel).Where(text => text is "Drop the old table" or "Rename the charge API" or "Ship the retry queue")));
-        run.Assert("focus starts on the newest gate, not on a button", OnRow("Drop the old table"), "the Drop the old table row", WalkthroughRun.Name(run.Focused));
-        run.Equal("its row reads whole", $"Drop the old table, payments-api · PR #42, {Localizer.Get("GateProofFailed")}", WalkthroughRun.Name(run.Focused));
+        run.Assert("focus starts on the oldest gate, not on a button", OnRow("Drop the old table"), "the Drop the old table row", WalkthroughRun.Name(run.Focused));
+        run.Equal("its row reads whole", $"Drop the old table, payments-api, {Localizer.Get("GateProofFailed")}, PR #42", WalkthroughRun.Name(run.Focused));
         foreach (var verdict in new[] { "GateProofPassed", "GateProofFailed", "GateProofCannotTell" })
             run.Contains($"the panel says \"{Localizer.Get(verdict)}\"", Localizer.Get(verdict), run.Text(panel));
         await run.Capture("waiting", panel);
@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         await run.Press(VirtualKey.Enter);
         run.Equal("Enter requests the changes", "changes_requested", Gates.Value.Gate(rename)?.State.WireKind);
         run.Equal("with the words the person wrote", "Keep charge as an alias", Gates.Value.Gate(rename)?.State.RequestedFeedback);
-        var undelivered = string.Format(Localizer.Get("GateNotDelivered"), Localizer.Get("GateNotDeliveredNoTerminal"));
+        var undelivered = Localizer.Get("GateNotDeliveredNoTerminal");
         run.Contains("the row says the feedback was not delivered", undelivered, run.Text(panel));
         run.Assert("focus is on that row", OnRow("Rename the charge API"), "the Rename the charge API row", WalkthroughRun.Name(run.Focused));
         run.Contains("a screen reader hears it", undelivered, WalkthroughRun.Name(run.Focused));

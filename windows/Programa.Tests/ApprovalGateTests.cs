@@ -486,6 +486,37 @@ public sealed class ApprovalGateTests
     }
 
     [TestMethod]
+    public void AReceiptThatExitedWithAnErrorDidNotPass()
+    {
+        var fixture = Stores();
+        (string Proof, string Receipt) Open(string receipt)
+        {
+            var opened = Call(fixture, "gate.open", $$"""{"workspace_id":"{{Guid.NewGuid()}}","title":"t","summary":"s","receipts":[{"kind":"test","summary":"x",{{receipt}}}]}""");
+            var stored = fixture.Store.Gate(Guid.Parse((string)opened["gate_id"]!))!;
+            return (stored.ProofVerdict.Raw(), stored.Receipts[0].Verdict.Raw());
+        }
+        Assert.AreEqual(("fail", "fail"), Open("\"verdict\":\"pass\",\"exit_code\":1"));
+        Assert.AreEqual(("fail", "fail"), Open("\"verdict\":\"pass\",\"exit_code\":-1"));
+        Assert.AreEqual(("pass", "pass"), Open("\"verdict\":\"pass\",\"exit_code\":0"));
+        Assert.AreEqual(("pass", "pass"), Open("\"verdict\":\"pass\""));
+        Assert.AreEqual(("cannot_tell", "cannot_tell"), Open("\"verdict\":\"cannot_tell\",\"exit_code\":1"));
+    }
+
+    [TestMethod]
+    public void OpenBoundsTitleAndSummaryInBytesToo()
+    {
+        var fixture = Stores();
+        // One character each to a person, but as long as the agent likes.
+        string Marked(int marks) => "a" + new string('\u0301', marks);
+        string Json(string title, string summary) => JsonSerializer.Serialize(new { workspace_id = Guid.NewGuid().ToString(), title, summary });
+        StringAssert.Contains(Fails(() => Call(fixture, "gate.open", Json(Marked(512), "s"))).Message, "title exceeds maximum length of 1024 UTF-8 bytes");
+        StringAssert.Contains(Fails(() => Call(fixture, "gate.open", Json("t", Marked(8192)))).Message, "summary exceeds maximum length of 16384 UTF-8 bytes");
+        Assert.AreEqual(0, fixture.Store.List(includePrivate: true).Count);
+        Call(fixture, "gate.open", Json(Marked(511), Marked(8191)));
+        Assert.AreEqual(1, fixture.Store.List(includePrivate: true).Count);
+    }
+
+    [TestMethod]
     public void ControlRefusesBadParams()
     {
         var fixture = Stores();
