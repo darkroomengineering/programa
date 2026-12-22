@@ -5,9 +5,10 @@ import Foundation
 /// normalized `agent.event` socket calls; call sites live in CLI+Hooks.swift.
 extension ProgramaCLI {
     /// A PermissionRequest payload carries the pending tool call but no message; name what
-    /// the agent wants to do so Global chat can ask about it in a sentence. With `redacting`
-    /// (Claude Code), emails, paths and token-like spans in a command are hidden.
-    func describePermissionRequest(_ object: [String: Any], redacting: Bool = false) -> String? {
+    /// the agent wants to do so Global chat can ask about it in a sentence. Emails and most keys
+    /// are hidden (`ApprovalRedactor`). Paths stay: the cards need them, and the app hides them
+    /// from the lock screen (`ApprovalBannerText`).
+    func describePermissionRequest(_ object: [String: Any]) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
         let argv = input?["command"] as? [String]
@@ -19,33 +20,51 @@ extension ProgramaCLI {
             // The phone allows a command whose text it shows, so that text must read exactly as the
             // command. The summary is one line and the app gets `|` as `¦`; a command those change (a
             // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own, a redacted
-            // span) or with an argument that can't be quoted faithfully is marked as cut off ("…"),
-            // which is deny-only.
+            // span), with an argument that can't be quoted faithfully, with letters that can read as
+            // another command, or with inputs the card leaves out is marked as cut off ("…"), which is
+            // deny-only.
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown = normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(trimmed) : trimmed)
+            let shown = normalizedSingleLine(ApprovalRedactor.redact(trimmed))
             let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
+                || ApprovalRedactor.readsSecretElsewhere(trimmed) || Self.canReadAsAnotherCommand(trimmed)
+                || object[Self.omittedInputsKey] != nil
             return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
-            return "Permission to use \(tool) on \(shortenPath(path))"
+            return "Permission to use \(tool) on \(ApprovalRedactor.redact(shortenPath(path)))"
         }
         return "Permission to use \(tool)"
     }
 
+    /// Set on a hook payload whose tool call has inputs a command card does not show.
+    static let omittedInputsKey = "tool_input_omitted"
+
+    /// The inputs a command card shows, or that do not change what the command does.
+    static let commandCardInputs: Set<String> = ["command", "description", "timeout", "run_in_background"]
+
+    /// Whether the letters of a command can read as another one: right-to-left letters swap places on screen, and a
+    /// word that mixes Latin with Cyrillic or Greek letters (`gіthub`) passes for a Latin one.
+    static func canReadAsAnotherCommand(_ command: String) -> Bool {
+        let word = #"[\p{L}\p{M}\p{N}]*"#, lookalike = #"[\p{Cyrillic}\p{Greek}]"#
+        return command.range(
+            of: #"[\p{bc=R}\p{bc=AL}\p{bc=AN}]|\p{Latin}"# + word + lookalike + "|" + lookalike + word + #"\p{Latin}"#,
+            options: .regularExpression
+        ) != nil
+    }
+
     /// The tool call of a PermissionRequest as fields, for the Mac and phone cards. Its command reads exactly as the
     /// one in `describePermissionRequest`, so the text Allow is judged on is the text a card shows.
-    func permissionDetail(_ object: [String: Any], redacting: Bool = false) -> PermissionDetail? {
+    func permissionDetail(_ object: [String: Any]) -> PermissionDetail? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any] ?? [:]
         var detail = PermissionDetail(tool: tool)
-        let text = describePermissionRequest(object, redacting: redacting)
+        let text = describePermissionRequest(object)
         if let text, text.hasPrefix("Permission to run: ") { detail.command = String(text.dropFirst("Permission to run: ".count)) }
         func shown(_ value: String, _ limit: Int) -> String {
-            truncate(normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(value) : value), maxLength: limit)
+            truncate(normalizedSingleLine(ApprovalRedactor.redact(value)), maxLength: limit)
         }
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
-            let card = Self.cardPath(path, cwd: object["cwd"] as? String)
-            detail.path = truncate(normalizedSingleLine(redacting ? Self.redactNonPathSpans(card) : card), maxLength: 300)
+            detail.path = shown(Self.cardPath(path, cwd: object["cwd"] as? String), 300)
         }
         let named: Set<String> = ["command", "cmd", "file_path", "path"]
         var arguments: [PermissionDetail.Argument] = []
@@ -74,13 +93,6 @@ extension ProgramaCLI {
         if let inside = relative(home) { return "~/" + inside }
         // Outside both: the folders above the file could name anyone, so only its last two parts show.
         return path.hasPrefix("/") ? "…/" + path.split(separator: "/").suffix(2).joined(separator: "/") : path
-    }
-
-    /// An email or token-like span hidden, as in `redactClaudeSensitiveSpans`, but with paths left readable.
-    static func redactNonPathSpans(_ value: String) -> String {
-        [(#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"), (#"\b[A-Za-z0-9_-]{24,}\b"#, "<token>")].reduce(value) {
-            $0.replacingOccurrences(of: $1.0, with: $1.1, options: [.regularExpression, .caseInsensitive])
-        }
     }
 
     func describeAskUserQuestion(_ object: [String: Any]?) -> String? {
@@ -479,8 +491,8 @@ extension ProgramaCLI {
     func saveClaudePendingPermission(_ ctx: AgentHookContext) {
         guard let object = ctx.parsed.object, let sessionId = ctx.parsed.sessionId,
               let request = ClaudePermissionRequest(rawInput: ctx.rawInput) else { return }
-        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object, redacting: true).map {
-            var detail = permissionDetail(object, redacting: true)
+        let pending = request.toolName == "AskUserQuestion" ? nil : describePermissionRequest(object).map {
+            var detail = permissionDetail(object)
             detail?.id = UUID().uuidString
             return ClaudePendingPermission(
                 owner: request.owner, tool: request.toolName, body: $0, savedAt: Date().timeIntervalSince1970,
@@ -534,7 +546,7 @@ extension ProgramaCLI {
     func forgetClaudePendingPermission(_ ctx: AgentHookContext, keepingSameCall: Bool = false) {
         guard let sessionId = ctx.parsed.sessionId, let saved = ctx.store.lookup(sessionId: sessionId)?.pendingPermission,
               saved.owner == ClaudePermissionRequest(rawInput: ctx.rawInput)?.owner,
-              !(keepingSameCall && ctx.parsed.object.flatMap { describePermissionRequest($0, redacting: true) } == saved.body)
+              !(keepingSameCall && ctx.parsed.object.flatMap { describePermissionRequest($0) } == saved.body)
         else { return }
         try? ctx.store.update(sessionId: sessionId) { if $0.pendingPermission == saved { $0.pendingPermission = nil } }
     }

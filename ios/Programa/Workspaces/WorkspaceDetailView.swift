@@ -656,7 +656,14 @@ struct WorkspaceDetailView: View {
             }
 
             if let prompt = surface.prompt, prompt.kind == .permission, canInteract {
-                permissionCard(prompt: prompt, surface: surface)
+                // A command too long for the dock scrolls with its buttons after it, so Allow follows all of it.
+                ViewThatFits(in: .vertical) {
+                    permissionCard(prompt: prompt, surface: surface)
+                    ScrollView { permissionCard(prompt: prompt, surface: surface) }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(minHeight: 160)
+                }
+                .id(prompt.id)
             } else if let choicePrompt, showingChoices {
                 choicePickerCard(choicePrompt, signature: signature!, surface: surface)
             } else if let choicePrompt, !showingChoices {
@@ -692,7 +699,6 @@ struct WorkspaceDetailView: View {
             Text(verbatim: prompt.command ?? prompt.text)
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(.primary)
-                .lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 10) {
